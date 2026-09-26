@@ -213,6 +213,75 @@ fn identity_slots_publish_only_corroborated_values() {
     );
 }
 
+/// F2 (astra-final): a captured request id may use the structured 128-byte
+/// bound inside a template; uncaptured ids stay capped at 64 bytes.
+#[test]
+fn captured_request_ids_up_to_the_structured_bound_match_templates() {
+    let overloaded = "That model is currently overloaded with other requests. You can retry your request, or contact us through our help center at help.openai.com if the error persists. (Please include the request ID req_captured01 in your message.)";
+    for suffix_len in [70, 124] {
+        let id = format!("req_{}", "a".repeat(suffix_len));
+        let message = overloaded.replace("req_captured01", &id);
+        let captured =
+            replay_openai_http_error(503, None, body("server_error", &message).as_bytes())
+                .with_http_metadata(503, Some(&id));
+        assert_eq!(
+            captured.presentation.provider_request_id.as_deref(),
+            Some(id.as_str())
+        );
+        assert_eq!(captured.presentation.detail, message, "{suffix_len}");
+        assert!(captured.provider_raw_detail.is_none());
+        let uncaptured =
+            replay_openai_http_error(503, None, body("server_error", &message).as_bytes());
+        assert!(
+            uncaptured.presentation.detail.ends_with(WITHHELD),
+            "{suffix_len}"
+        );
+    }
+    // Beyond the structured bound nothing is published.
+    let id = format!("req_{}", "a".repeat(125));
+    let message = overloaded.replace("req_captured01", &id);
+    let over = replay_openai_http_error(503, None, body("server_error", &message).as_bytes())
+        .with_http_metadata(503, Some(&id));
+    assert!(over.presentation.provider_request_id.is_none());
+    assert!(over.presentation.detail.ends_with(WITHHELD));
+}
+
+/// B1 (astra-final): email addresses and echoed request data are removed
+/// from the owner-local raw detail on every HTTP family and ACP, while the
+/// rest of the provider's prose stays visible to the owner.
+#[test]
+fn local_raw_detail_redacts_emails_and_request_body_echo() {
+    let address = "robin.quillv5uf@synthetic.example";
+    let email = format!("Permission denied for {address}");
+    let echo = r#"Invalid request: {"model":"fixture-model","messages":[{"role":"user","content":"quillbodyecho"}]} could not be processed"#;
+    for classify in classifiers() {
+        for json in [body("permission_error", &email), gemini_body(&email)] {
+            let error = classify(403, None, json.as_bytes());
+            let raw = error.provider_raw_detail.clone().expect("raw local");
+            assert!(!raw.contains("quillv5uf"), "{raw}");
+            assert!(!raw.contains('@'), "{raw}");
+            assert!(raw.starts_with("Permission denied for "), "{raw}");
+            assert!(raw.contains("[email redacted]"), "{raw}");
+            assert!(!shareable_text(&error).contains("quillv5uf"));
+        }
+        let error = classify(400, None, body("invalid_request_error", echo).as_bytes());
+        let raw = error.provider_raw_detail.clone().expect("raw local");
+        assert!(!raw.contains("quillbodyecho"), "{raw}");
+        assert!(!raw.contains("\"messages\""), "{raw}");
+        assert!(raw.starts_with("Invalid request: "), "{raw}");
+        assert!(raw.ends_with("could not be processed"), "{raw}");
+    }
+    let acp = AcpError::Rpc(JsonRpcError {
+        code: -32000,
+        message: email.clone(),
+        data: None,
+    })
+    .into_provider_error(&format!("agent stderr: account {address}"));
+    let raw = acp.provider_raw_detail.expect("raw local");
+    assert!(!raw.contains("quillv5uf"), "{raw}");
+    assert!(raw.contains("Agent stderr tail"), "{raw}");
+}
+
 #[test]
 fn near_miss_messages_do_not_match_a_template() {
     for prose in [
@@ -697,6 +766,7 @@ fn acp_rpc_messages_render_from_templates_or_stay_local() {
     assert!(unknown.presentation.detail.ends_with(WITHHELD));
     let raw = unknown.provider_raw_detail.clone().expect("raw local");
     assert!(raw.contains("Agent stderr tail"), "{raw}");
+    assert!(!raw.contains(private), "{raw}");
 
     // A known RPC message with a stderr tail: the detail renders from the
     // template while the tail stays local.

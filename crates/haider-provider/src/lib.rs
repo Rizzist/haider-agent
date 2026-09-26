@@ -28,6 +28,9 @@ mod error_detail;
 mod error_templates;
 mod gemini;
 mod idle;
+mod local_redact;
+#[cfg(test)]
+mod local_redact_tests;
 mod model_limits;
 mod output_budget;
 pub use idle::{ProviderIdleDeadline, ProviderIdleTimeout};

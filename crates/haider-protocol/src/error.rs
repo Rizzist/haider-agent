@@ -487,7 +487,18 @@ impl Default for ErrorPresentation {
 }
 
 fn local_raw_text(value: &str) -> String {
-    let cleaned: String = value
+    let cleaned = neutralize_local_text(value);
+    bounded_public_text(cleaned.trim(), PROVIDER_RAW_DETAIL_LIMIT)
+}
+
+/// The character cleanup applied to owner-local raw provider text, without
+/// the length bound: control characters become spaces and invisible/bidi
+/// formatting characters are dropped. Redactors run on this form first so
+/// that a zero-width character cannot split a value past them and then be
+/// removed here, rejoining it.
+#[must_use]
+pub fn neutralize_local_text(value: &str) -> String {
+    value
         .chars()
         .filter(|character| !invisible_format_character(*character))
         .map(|character| {
@@ -497,8 +508,7 @@ fn local_raw_text(value: &str) -> String {
                 character
             }
         })
-        .collect();
-    bounded_public_text(cleaned.trim(), PROVIDER_RAW_DETAIL_LIMIT)
+        .collect()
 }
 
 const fn invisible_format_character(character: char) -> bool {

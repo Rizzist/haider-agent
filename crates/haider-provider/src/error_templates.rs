@@ -725,7 +725,9 @@ impl Slot {
                     .to_owned()
             }
             Self::RateUnit => alternation(RATE_UNITS),
-            Self::RequestId => r"req[_-][A-Za-z0-9_-]{1,60}".to_owned(),
+            // Up to the structured 128-byte bound; `request_id_corroborated`
+            // keeps the 64-byte limit for ids Haider did not capture.
+            Self::RequestId => r"req[_-][A-Za-z0-9_-]{1,124}".to_owned(),
             Self::ApiVersion => alternation(API_VERSIONS),
             Self::Method => alternation(GEMINI_METHODS),
             Self::AccountId => r"[A-Za-z0-9_-]{1,96}".to_owned(),

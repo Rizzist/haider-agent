@@ -9,7 +9,8 @@
 //! - Unknown prose is never published on a shareable surface. Shareable
 //!   surfaces get the provider-class default explanation plus
 //!   [`PROVIDER_DETAIL_WITHHELD`]; the raw text, after the credential
-//!   redactor ([`local_raw_detail`]), is kept only in the owner-local
+//!   redactor and the personal-data pass (emails, echoed request data;
+//!   [`local_raw_detail`]), is kept only in the owner-local
 //!   `provider_raw_detail` field.
 //! - [`safe_error_type`] — provider error `type`/`code`, exact allowlist.
 //! - [`safe_request_id`] — provider request-id header, exact shape.
@@ -68,11 +69,13 @@ pub(crate) fn classify_provider_prose_with(
 
 /// Owner-local rendering of unknown provider text: the shared output
 /// redactor plus the credential scanner run even though the text never
-/// leaves this machine. The protocol layer then removes control/bidi
-/// characters and bounds it.
+/// leaves this machine, then the personal-data pass
+/// ([`crate::local_redact`]: email addresses and echoed request data). The
+/// protocol layer then bounds it.
 pub(crate) fn local_raw_detail(raw: &str) -> String {
     let redacted = haider_tools::redact_output_text(raw);
-    redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned())
+    let redacted = redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned());
+    crate::local_redact::redact_local_personal_data(&redacted)
 }
 
 /// Provider error `type`/`code` values that may be published verbatim. Any
