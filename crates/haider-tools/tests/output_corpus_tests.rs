@@ -82,6 +82,8 @@ fn corpus_hygiene() {
         let lower = body.to_ascii_lowercase();
         for forbidden in [
             "/users/",
+            "/private/tmp/",
+            "/private/var/folders/",
             "rizzist",
             "@digitalagency",
             "-----begin private key-----",
