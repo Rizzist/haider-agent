@@ -3840,5 +3840,166 @@
         "class": "must"
       }
     ]
+  },
+  {
+    "file": "48-check-generated-mixed-warnings-errors.log",
+    "kind": "check",
+    "command": "cargo check --offline",
+    "failed": true,
+    "exit_code": 1,
+    "source": "generated: research-build-output/sol/scratch/captured/rust_check_default_cold.log",
+    "notes": "Frozen research fixture with diagnostic warnings and errors; warning locations are soft marks.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::collections::HashMap`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:1:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:6:24",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "6 |     let _number: i32 = \"oops\";",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                  ---   ^^^^^^ expected `i32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |                  |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                  expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0277]: `Widget` doesn't implement `std::fmt::Display`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:7:19",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "7 |     needs_display(Widget);",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |     ------------- ^^^^^^ unsatisfied trait bound",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |     |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |     required by a bound introduced by this call",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: the trait `std::fmt::Display` is not implemented for `Widget`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:2:1",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2 | struct Widget;",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  | ^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "note: required by a bound in `needs_display`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:21",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3 | fn needs_display<T: std::fmt::Display>(_: T) {}",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                     ^^^^^^^^^^^^^^^^^ required by this bound in `needs_display`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:8:34",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "4 | macro_rules! expect_u8 { ($value:expr) => {{ let v: u8 = $value; v }}; }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                                                     -- expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "8 |     let _from_macro = expect_u8!(String::from(\"x\"));",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                                  ^^^^^^^^^^^^^^^^^ expected `u8`, found `String`",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: `diag-rust` (bin \"diag-rust\") generated 1 warning",
+        "class": "warn"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `diag-rust` (bin \"diag-rust\") due to 3 previous errors; 1 warning emitted",
+        "class": "must"
+      }
+    ]
   }
 ]
