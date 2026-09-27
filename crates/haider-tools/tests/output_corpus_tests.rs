@@ -63,7 +63,12 @@ fn corpus_hygiene() {
         !email.is_match(&manifest_text),
         "manifest contains an email"
     );
-    for forbidden in ["/Users/", "rizzist", "@digitalagency", "sk-", "ghp_"] {
+    let api_key = regex::Regex::new(r"sk-[A-Za-z0-9_-]{16,}").expect("API-key hygiene pattern");
+    assert!(
+        !api_key.is_match(&manifest_text),
+        "manifest contains an API key"
+    );
+    for forbidden in ["/Users/", "rizzist", "@digitalagency", "ghp_"] {
         assert!(
             !manifest_text.contains(forbidden),
             "manifest contains {forbidden}"
