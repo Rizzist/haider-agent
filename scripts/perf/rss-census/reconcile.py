@@ -15,7 +15,8 @@ import json
 from pathlib import Path
 
 MIB = 1 << 20
-BASES = {"rss_regions", "footprint_bridge", "footprint_components", "private_plus_shared_envelope", "subsystem_delta"}
+BASES = {"rss_regions", "footprint_bridge", "footprint_components", "private_plus_shared_envelope",
+         "malloc_zone_rss", "malloc_zone_footprint", "subsystem_delta"}
 REGION_NAMES = {
     "image_text", "other_images", "malloc", "stacks", "sqlite_shm", "other_regions"
 }
@@ -66,6 +67,10 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
         raise ReconciliationError(f"{name}: footprint components include an overlapping RSS term")
     if basis == "private_plus_shared_envelope" and not seen <= (PRIVATE_NAMES | {"shared_file_envelope"}):
         raise ReconciliationError(f"{name}: private/shared basis contains an overlapping counter")
+    if basis in {"malloc_zone_rss", "malloc_zone_footprint"}:
+        other = "other_rss" if basis == "malloc_zone_rss" else "other_footprint"
+        if seen != {"zone_live_allocated", "zone_free_but_resident", other}:
+            raise ReconciliationError(f"{name}: malloc zone basis must have disjoint live/free/other terms")
     if sum_bytes + residual != total:
         raise ReconciliationError(
             f"{name}: {sum_bytes} components + {residual} residual != {total} total"

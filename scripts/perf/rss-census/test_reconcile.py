@@ -91,6 +91,16 @@ class ReconcileVariants(unittest.TestCase):
         with self.assertRaises(reconcile.ReconciliationError):
             reconcile.check_entry(delta, delta=True)
 
+    def test_malloc_zone_split_rejects_resident_double_count(self):
+        self.entry.update(basis="malloc_zone_rss", components=[
+            {"name": "zone_live_allocated", "bytes": 5 * reconcile.MIB},
+            {"name": "zone_free_but_resident", "bytes": 20 * reconcile.MIB},
+            {"name": "other_rss", "bytes": 5 * reconcile.MIB}])
+        reconcile.check_entry(self.entry)
+        self.entry["components"].append({"name": "physical_footprint", "bytes": 0})
+        with self.assertRaisesRegex(reconcile.ReconciliationError, "disjoint live/free/other"):
+            reconcile.check_entry(self.entry)
+
 
 if __name__ == "__main__":
     unittest.main()

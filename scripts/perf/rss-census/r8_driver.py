@@ -147,7 +147,7 @@ def one(args: argparse.Namespace, width: int, repeat: int, binary: Path) -> dict
             result["peak_rss_bytes"] = max(s["rss_bytes"] for s in sampler.samples)
             result["peak_footprint_bytes"] = max(s["footprint_bytes"] for s in sampler.samples)
             result["post_turn"] = snapshot(args.helper, process.pid, binary,
-                                           args.output / f"{label}-post-turn.json", False)
+                                           args.output / f"{label}-post-turn.json", args.diagnostics)
             result["native_closes"] = []
             for client, session_id, _, attachment in clients:
                 closed = client.call("session.detach", attachment_id=attachment,
@@ -156,12 +156,12 @@ def one(args: argparse.Namespace, width: int, repeat: int, binary: Path) -> dict
                     raise RuntimeError(f"native close not acknowledged: {closed}")
                 result["native_closes"].append(closed)
             result["post_close"] = snapshot(args.helper, process.pid, binary,
-                                            args.output / f"{label}-post-close.json", False)
+                                            args.output / f"{label}-post-close.json", args.diagnostics)
             if args.close_settle_seconds > 0:
                 time.sleep(args.close_settle_seconds)
                 result["post_close_settled"] = snapshot(
                     args.helper, process.pid, binary,
-                    args.output / f"{label}-post-close-settled.json", False)
+                    args.output / f"{label}-post-close-settled.json", args.diagnostics)
             result["load_1m_end"] = os.getloadavg()[0]
             result["slot_state_end"] = slot_state()
             result["outcome"] = "PASS"
@@ -189,6 +189,8 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--close-settle-seconds", type=float, default=0,
                         help="optional idle interval after acknowledged native close")
+    parser.add_argument("--diagnostics", action="store_true",
+                        help="separate slow footprint/vmmap snapshots at post-turn and post-close")
     parser.add_argument("--width", type=int, action="append", choices=[1, 2, 4, 8])
     parser.add_argument("--toggle", action="append", nargs=2, default=[], metavar=("KEY", "VALUE"))
     args = parser.parse_args()
