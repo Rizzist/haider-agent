@@ -116,11 +116,21 @@ fn version_or_model_id(found: &str) -> bool {
     if local.contains('.') || local.contains('+') {
         return false;
     }
-    let numeric_release = domain
-        .split('.')
+    let mut labels = domain.split('.');
+    let numeric_release = labels
         .next()
-        .is_some_and(|s| s.chars().next().is_some_and(|c| c.is_ascii_digit()))
-        && domain.split('.').count() >= 3;
+        .is_some_and(|s| s.chars().all(|c| c.is_ascii_digit()))
+        && labels
+            .next()
+            .is_some_and(|s| s.chars().all(|c| c.is_ascii_digit()))
+        && labels.next().is_some_and(|s| {
+            s.split_once('-').is_some_and(|(number, prerelease)| {
+                !number.is_empty()
+                    && number.chars().all(|c| c.is_ascii_digit())
+                    && !prerelease.is_empty()
+            })
+        })
+        && labels.next().is_some();
     let model_version = local
         .split('-')
         .skip(1)
