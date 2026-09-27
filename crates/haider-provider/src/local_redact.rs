@@ -6,38 +6,13 @@
 //! in the local journal. Two kinds of content are removed from that text even
 //! there:
 //!
-//! - **Email addresses** ([`redact_email_addresses`]). Pattern:
-//!   `local@domain.tld`, where the local part is RFC 5322 "atext" without
-//!   the quoting and query characters (`' \` { } | / = ? &`, so surrounding
-//!   quotes, URL paths and `key=value` labels stay intact) in dot-separated
-//!   atoms, and the domain is one or
-//!   more DNS labels followed by a top-level label that starts with a letter
-//!   and has at least two characters. Unicode letters/digits are accepted in
-//!   both parts (internationalised addresses). Cheap obfuscations are covered:
-//!   fullwidth/small `@`, `%40`, `&#64;`/`&commat;`, `[at]`/`(at)`/`{at}`/`<at>`
-//!   and `[dot]`-style separators, and the spelled-out `name at host dot tld`.
-//!
-//!   Not treated as email (no false positives): model/version ids such as
-//!   `claude-fixture@20250514` (no dotted domain with an alphabetic top-level
-//!   label), URL userinfo (`scheme://user@host`, preceded by `//`), scp/SSH
-//!   targets (`git@github.com:org/repo`, a `:` directly followed by a
-//!   non-space), and a target that directly follows an `ssh`/`scp`/`sftp`/
-//!   `mosh`/`rsync` command word. An email-shaped token that is really an
-//!   identifier (for example `` `gpt-x@corp.example` ``) is redacted: privacy
-//!   wins over the rare identifier that looks like an address.
-//!
-//! - **Echoed request data** ([`omit_structured_echo`]). Every request Haider
-//!   sends to a provider (Anthropic, OpenAI-compatible, Gemini, ACP JSON-RPC)
-//!   is a JSON document, so a provider that echoes a request body, or part of
-//!   one, emits a JSON object/array. Any `{` or `[` whose first non-space
-//!   character opens a key/string (`"`, `'`, or an escaped `\"`) or a nested
-//!   structure (`{`, `[`) starts an omitted span that runs to its matching
-//!   bracket (strings and escapes respected) or, for a truncated echo, to the
-//!   end of the text. Parameter paths (`messages[0]`), slot-like braces
-//!   (`{model}`) and bracket tags (`[REDACTED]`) do not qualify. A single
-//!   double-quoted value of 80 or more characters is also omitted, because a
-//!   provider quoting a rejected field value may quote the user's prompt. The
-//!   surrounding diagnostic prose is kept.
+//! - **Email addresses** ([`redact_email_addresses`]). Ordinary and common
+//!   obfuscated mailboxes are removed; remote targets and version/model IDs
+//!   are exempt only under the narrow rules next to [`remote_target`].
+//! - **Echoed request data** ([`omit_structured_echo`]). A JSON-like span is
+//!   omitted when a quoted key names request content (or a Haider error-wire
+//!   field), or its length reaches 256 characters. Short diagnostic objects
+//!   and enum lists survive, with email and long quoted values still redacted.
 
 use regex::Regex;
 use std::sync::LazyLock;
@@ -50,6 +25,26 @@ pub(crate) const JSON_OMITTED: &str = "[request data omitted]";
 pub(crate) const QUOTED_OMITTED: &str = "\"[long quoted value omitted]\"";
 /// Double-quoted values at least this many characters long are omitted.
 const LONG_QUOTED_CHARS: usize = 80;
+const LARGE_STRUCTURE_CHARS: usize = 256;
+const REQUEST_KEYS: &[&str] = &[
+    "messages",
+    "input",
+    "contents",
+    "prompt",
+    "system",
+    "content",
+    "parts",
+    "text",
+    "tools",
+    "instructions",
+    "input_schema",
+    // A provider error cannot legitimately assign Haider's error-wire fields;
+    // treating such an object as data prevents local wire-field injection.
+    "detail",
+    "provider_raw_detail",
+    "local_message_detail",
+    "explanation",
+];
 
 const ATOM: &str = r"[\p{L}\p{N}!#$%*+^_~-]+";
 const OPEN: &str = r"[\[({<]";
@@ -58,39 +53,122 @@ const LABEL: &str = r"[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?";
 const TLD: &str = r"\p{L}[\p{L}\p{N}-]{0,61}[\p{L}\p{N}]";
 
 fn dot_separator() -> String {
-    format!(r"(?:\.|\s*{OPEN}\s*(?i:dot)\s*{CLOSE}\s*)")
+    format!(r"(?:[.．。]|[ \t]*{OPEN}[ \t]*(?i:dot)[ \t]*{CLOSE}[ \t]*)")
 }
 
 #[allow(clippy::expect_used)]
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let dot = dot_separator();
-    let at = format!(r"(?:@|＠|﹫|%40|&#0*64;|&commat;|\s*{OPEN}\s*(?i:at)\s*{CLOSE}\s*)");
-    let pattern = format!(r"{ATOM}(?:{dot}{ATOM})*{at}(?:{LABEL}{dot})+{TLD}");
+    let at = format!(
+        r"(?:@|＠|﹫|(?i:%40|&#(?:0*64|x0*40);|&commat;)|{OPEN}[ \t]*(?i:at)[ \t]*{CLOSE})"
+    );
+    let local = format!(r#"(?:{ATOM}(?:{dot}{ATOM})*|"[^"\r\n]{{1,64}}")"#);
+    let pattern = format!(r"{local}[ \t]*{at}[ \t]*(?:{LABEL}{dot})+{TLD}");
     Regex::new(&pattern).expect("static email pattern")
 });
 
 #[allow(clippy::expect_used)]
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let pattern = format!(
-        r"[\p{{L}}\p{{N}}._%+-]+\s+(?i:at)\s+{LABEL}(?:\s+(?i:dot)\s+{LABEL})*\s+(?i:dot)\s+{TLD}\b"
+        r"[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+(?:{LABEL}\.)+{TLD}\b|[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+{LABEL}(?:[ \t]+(?i:dot)[ \t]+{LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|example|test|invalid|co|uk|de)\b"
     );
     Regex::new(&pattern).expect("static spoken email pattern")
 });
 
 const REMOTE_COMMANDS: &[&str] = &["ssh", "scp", "sftp", "mosh", "rsync"];
+const MAIL_DOMAINS: &[&str] = &[
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "yahoo.com",
+    "icloud.com",
+    "me.com",
+    "proton.me",
+    "protonmail.com",
+    "aol.com",
+    "fastmail.com",
+    "mail.ru",
+    "qq.com",
+    "163.com",
+];
+
+fn personal_remote_address(found: &str) -> bool {
+    let Some((local, domain)) = found.split_once('@') else {
+        return found.contains("%40") || found.contains("&#") || found.contains("&commat;");
+    };
+    let domain = domain.to_ascii_lowercase();
+    (local.contains('.') || local.contains('+'))
+        || local.contains("%40")
+        || MAIL_DOMAINS.contains(&domain.as_str())
+        || domain.starts_with("gmx.")
+        || domain.starts_with("yandex.")
+}
+
+fn version_or_model_id(found: &str) -> bool {
+    let Some((local, domain)) = found.split_once('@') else {
+        return false;
+    };
+    // Semver/prerelease domains start with numeric release components. Model
+    // IDs have a version after the family name; provider namespaces such as
+    // .openai are not plausible mail domains. A dotted personal local wins.
+    if local.contains('.') || local.contains('+') {
+        return false;
+    }
+    let numeric_release = domain
+        .split('.')
+        .next()
+        .is_some_and(|s| s.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        && domain.split('.').count() >= 3;
+    let model_version = local
+        .split('-')
+        .skip(1)
+        .any(|s| s.chars().next().is_some_and(|c| c.is_ascii_digit()));
+    numeric_release || (model_version && domain.ends_with(".openai"))
+}
 
 /// A match that is URL userinfo, an scp/SSH target, or a remote-shell
 /// argument, not a mailbox.
 fn remote_target(text: &str, start: usize, end: usize) -> bool {
     let before = &text[..start];
+    let found = &text[start..end];
+    if version_or_model_id(found) {
+        return true;
+    }
     if before.ends_with("//") {
+        // Bare service userinfo is kept; personal-looking or encoded email
+        // userinfo is still a mailbox even in a URL.
+        return !personal_remote_address(found) && !text[end..].starts_with('@');
+    }
+    if before
+        .strip_suffix('/')
+        .and_then(|s| s.split_whitespace().next_back())
+        .is_some_and(|token| token.starts_with('@') && !token[1..].contains('/'))
+    {
+        // Scoped package paths (@scope/name@version) are identifiers.
         return true;
     }
-    let mut after = text[end..].chars();
-    if after.next() == Some(':') && after.next().is_some_and(|c| !c.is_whitespace()) {
+    if let Some(rest) = text[end..].strip_prefix(':') {
+        // scp syntax needs either the conventional git user or a path after
+        // the colon; arbitrary role suffixes such as :admin are not paths.
+        let path = matches!(rest.chars().next(), Some('/' | '~' | '.'))
+            || rest
+                .split_whitespace()
+                .next()
+                .is_some_and(|token| token.contains('/') || token.ends_with(".git"));
+        if found.split('@').next() == Some("git") || path {
+            return true;
+        }
+    }
+    if found.starts_with("git@")
+        && ["github.com", "gitlab.com", "bitbucket.org"]
+            .iter()
+            .any(|host| found.ends_with(host))
+    {
         return true;
     }
-    before
+    if before
         .strip_suffix(|c: char| c.is_whitespace())
         .and_then(|rest| rest.split_whitespace().next_back())
         .is_some_and(|word| {
@@ -98,6 +176,12 @@ fn remote_target(text: &str, start: usize, end: usize) -> bool {
                 .iter()
                 .any(|command| word.eq_ignore_ascii_case(command))
         })
+    {
+        // Keep automation account targets, but personal-looking local parts
+        // and familiar mailbox hosts are redacted even after ssh/scp/etc.
+        return !personal_remote_address(found);
+    }
+    false
 }
 
 fn replace_matches(text: &str, regex: &Regex) -> String {
@@ -163,6 +247,77 @@ fn structure_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
+/// A key is a quoted string immediately followed by a colon. Inspect keys at
+/// every nesting level, never values such as Pydantic's `loc` tuple.
+fn contains_request_key(span: &str) -> bool {
+    // Some providers quote their rendered JSON a second time. Unescape just
+    // the quotes for this key scan; the original span is retained or omitted.
+    let scan = span.replace("\\\"", "\"");
+    let mut chars = scan.char_indices().peekable();
+    while let Some((_, ch)) = chars.next() {
+        if ch != '\'' && ch != '"' {
+            continue;
+        }
+        let mut value = String::new();
+        let mut escaped = false;
+        let mut closed = false;
+        for (_, part) in chars.by_ref() {
+            if escaped {
+                value.push(part);
+                escaped = false;
+            } else if part == '\\' {
+                escaped = true;
+            } else if part == ch {
+                closed = true;
+                break;
+            } else {
+                value.push(part);
+            }
+        }
+        if !closed {
+            break;
+        }
+        while chars.peek().is_some_and(|(_, c)| c.is_whitespace()) {
+            chars.next();
+        }
+        if chars.peek().is_some_and(|(_, c)| *c == ':')
+            && REQUEST_KEYS.iter().any(|key| *key == value)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Short enum choices have no request body and remain useful diagnostics even
+/// when a large list crosses the ordinary length threshold.
+fn short_identifier_list(span: &str) -> bool {
+    let Some(inner) = span.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+        return false;
+    };
+    let mut any = false;
+    for item in inner.split(',') {
+        let item = item.trim();
+        let Some(value) = item
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| item.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+        else {
+            return false;
+        };
+        if value.is_empty()
+            || value.chars().count() > 32
+            || !value
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
 fn omit_json_spans(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
@@ -170,8 +325,16 @@ fn omit_json_spans(text: &str) -> String {
         let open = cursor + relative;
         if opens_structure(text, open) {
             output.push_str(&text[cursor..open]);
-            output.push_str(JSON_OMITTED);
-            cursor = structure_end(text, open);
+            let end = structure_end(text, open);
+            let span = &text[open..end];
+            if contains_request_key(span)
+                || (span.chars().count() >= LARGE_STRUCTURE_CHARS && !short_identifier_list(span))
+            {
+                output.push_str(JSON_OMITTED);
+            } else {
+                output.push_str(&omit_long_quoted_values(span, true));
+            }
+            cursor = end;
         } else {
             output.push_str(&text[cursor..=open]);
             cursor = open + 1;
@@ -181,11 +344,23 @@ fn omit_json_spans(text: &str) -> String {
     output
 }
 
-fn omit_long_quoted_values(text: &str) -> String {
+fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
-    while let Some(relative) = text[cursor..].find('"') {
+    while let Some(relative) = text[cursor..].find(|c| c == '"' || (single_quoted && c == '\'')) {
         let open = cursor + relative;
+        let delimiter = text[open..].chars().next().unwrap_or('"');
+        // An apostrophe in ordinary prose is not the start of a quoted value.
+        if delimiter == '\''
+            && text[..open]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric())
+        {
+            output.push_str(&text[cursor..=open]);
+            cursor = open + 1;
+            continue;
+        }
         let body = &text[open + 1..];
         let mut escaped = false;
         let close = body.char_indices().find_map(|(offset, character)| {
@@ -196,7 +371,7 @@ fn omit_long_quoted_values(text: &str) -> String {
                 escaped = true;
                 None
             } else {
-                (character == '"').then_some(offset)
+                (character == delimiter).then_some(offset)
             }
         });
         let Some(close) = close else {
@@ -205,7 +380,11 @@ fn omit_long_quoted_values(text: &str) -> String {
         let end = open + 1 + close + 1;
         output.push_str(&text[cursor..open]);
         if body[..close].chars().count() >= LONG_QUOTED_CHARS {
-            output.push_str(QUOTED_OMITTED);
+            if delimiter == '"' {
+                output.push_str(QUOTED_OMITTED);
+            } else {
+                output.push_str("'[long quoted value omitted]'");
+            }
         } else {
             output.push_str(&text[open..end]);
         }
@@ -218,13 +397,12 @@ fn omit_long_quoted_values(text: &str) -> String {
 /// Removes echoed request data (JSON structures and long quoted values)
 /// from provider prose. See the module documentation for the rule.
 pub(crate) fn omit_structured_echo(text: &str) -> String {
-    omit_long_quoted_values(&omit_json_spans(text))
+    omit_long_quoted_values(&omit_json_spans(text), false)
 }
 
-/// The personal-data pass of the owner-local boundary: neutralizes
-/// control/invisible characters (so none can split a value past the
-/// patterns), omits echoed request data, then redacts email addresses.
+/// The personal-data pass of the owner-local boundary: omits echoed request
+/// data, then redacts email addresses. The caller neutralizes invisible text
+/// before running any secret or personal-data scanner.
 pub(crate) fn redact_local_personal_data(text: &str) -> String {
-    let neutral = haider_protocol::error::neutralize_local_text(text);
-    redact_email_addresses(&omit_structured_echo(&neutral))
+    redact_email_addresses(&omit_structured_echo(text))
 }

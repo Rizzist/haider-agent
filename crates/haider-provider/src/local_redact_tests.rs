@@ -175,3 +175,116 @@ fn unknown_prose_classification_keeps_redacted_local_text() {
     };
     assert_eq!(local_raw, JSON_OMITTED);
 }
+
+#[test]
+fn extended_mail_forms_and_remote_exemptions() {
+    for raw in [
+        "robin.quill @ synthetic.example",
+        "robin.quill@ synthetic.example",
+        "robin.quill @synthetic.example",
+        "robin.quill&#x40;synthetic.example",
+        "robin.quill&#X40;synthetic.example",
+        "robin.quill&#064;synthetic.example",
+        "robin.quill＠synthetic．example",
+        "robin.quill@synthetic。example",
+        "robin.quill at synthetic.example",
+        "\"robin quill\"@synthetic.example",
+        "user:robin.quill@synthetic.example:admin",
+        "ssh robin.quill@synthetic.example",
+        "scp robin@gmail.com",
+        "https://robin.quill@synthetic.example",
+        "mailto:robin@synthetic.example",
+    ] {
+        let local = redact_email_addresses(raw);
+        assert!(local.contains(EMAIL_REDACTED), "{raw} -> {local}");
+        assert!(!local.contains("robin"), "{raw} -> {local}");
+    }
+    for raw in [
+        "git@github.com:org/repo.git",
+        "ssh deploy@build.example.com",
+        "https://deploy@registry.example.com/simple",
+    ] {
+        assert_eq!(redact_email_addresses(raw), raw);
+    }
+}
+
+#[test]
+fn useful_identifiers_and_prose_remain_visible() {
+    for raw in [
+        "pkg@1.0.0-alpha.beta",
+        "@types/node@next.canary",
+        "gpt-4o@azure.openai",
+        "Invalid value at position dot notation",
+        "Error at line dot py",
+        "publishers/anthropic/models/claude-opus-4@20250514",
+        "gemini-1.5-pro@001",
+        "@scope/pkg@1.2.3",
+        "pkg@latest",
+        "@dataclass",
+        "@functools.lru_cache",
+        "github.com/org/mod@v1.2.3",
+        "golang.org/x/tools@latest",
+        "registry.io/team/app@sha256:0123456789abcdef",
+        "pkg@git+https://github.com/org/repo.git@v1.0",
+        "pkg @ https://example.com/pkg.whl",
+        "git@github.com:org/repo.git",
+        "Permission denied (publickey) for git@github.com.",
+    ] {
+        assert_eq!(redact_email_addresses(raw), raw);
+    }
+}
+
+#[test]
+fn diagnostic_structures_are_kept_and_request_echoes_omitted() {
+    for kept in [
+        "Error code: 400 - {'error': {'message': 'Unsupported parameter: temperature', 'type': 'invalid_request_error', 'param': 'temperature', 'code': 'unsupported_parameter'}}",
+        r#"Upstream error: {"type":"invalid_request_error","message":"max_tokens must be <= 8192"}"#,
+        "['none', 'auto', 'required']",
+        r#"["low", "medium", "high"]"#,
+        "[{'type': 'missing', 'loc': ('body', 'messages'), 'msg': 'Field required'}]",
+        r#"{"level":"error","msg":"auth failed","ts":"2026-09-27T00:00:00Z"}"#,
+    ] {
+        assert_eq!(omit_structured_echo(kept), kept, "{kept}");
+    }
+    let padded = format!(
+        "Error code: 400 - {{'error': {{'message': '{}'}}}}",
+        "x".repeat(256)
+    );
+    for omitted in [
+        "Error code: 400 - {'error': {'message': 'Unsupported parameter', 'messages': []}}",
+        padded.as_str(),
+        r#"Upstream error: {"type":"invalid_request_error","messages":[]}"#,
+        r#"[{"role":"user","content":"private"}]"#,
+        "[{'type': 'missing', 'input': {'messages': []}}]",
+        r#"{"level":"error","msg":"auth failed","prompt":"private"}"#,
+    ] {
+        assert!(
+            omit_structured_echo(omitted).contains(JSON_OMITTED),
+            "{omitted}"
+        );
+    }
+    assert_eq!(
+        redact_local_personal_data(r#"Denied: {"email":"robin@synthetic.example"}"#),
+        r#"Denied: {"email":"[email redacted]"}"#,
+    );
+    let long = "x".repeat(80);
+    assert_eq!(
+        omit_structured_echo(&format!("{{'msg': '{long}'}}")),
+        "{'msg': '[long quoted value omitted]'}"
+    );
+}
+
+#[test]
+fn neutralization_precedes_every_secret_scanner() {
+    for raw in [
+        "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCd",
+        "sk-proj-AbCdEfGhIjKlMnOpQr\u{200b}StUvWxYz0123456789AbCd",
+        "sk-ant-api03-AbCdEfGhIj\u{200b}KlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl",
+        "robin.quill\u{00ad}@synthetic.example",
+        "robin.quill\u{0000}@synthetic.example",
+    ] {
+        let local = local_raw_detail(raw);
+        assert!(!local.contains("AbCdEfGh"), "{local}");
+        assert!(!local.contains("robin.quill"), "{local}");
+    }
+}
