@@ -272,6 +272,22 @@ fn diagnostic_structures_are_kept_and_request_echoes_omitted() {
         omit_structured_echo(&format!("{{'msg': '{long}'}}")),
         "{'msg': '[long quoted value omitted]'}"
     );
+    let mut boundary = "{'msg':'ok'".to_owned();
+    while boundary.chars().count() < 254 {
+        boundary.push(' ');
+    }
+    boundary.push('}');
+    assert_eq!(boundary.chars().count(), 255);
+    assert_eq!(omit_structured_echo(&boundary), boundary);
+    let unicode = boundary.replacen(' ', "é", 1);
+    assert_eq!(unicode.chars().count(), 255);
+    assert!(unicode.len() >= 256);
+    assert_eq!(omit_structured_echo(&unicode), unicode);
+    boundary.insert(boundary.len() - 1, ' ');
+    assert_eq!(omit_structured_echo(&boundary), JSON_OMITTED);
+    let long_enum = format!("[{}]", vec!["'identifier'"; 30].join(", "));
+    assert!(long_enum.chars().count() > 256);
+    assert_eq!(omit_structured_echo(&long_enum), long_enum);
 }
 
 #[test]
