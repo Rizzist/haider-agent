@@ -43,6 +43,8 @@ def main() -> None:
                    if row["path"] == binary and row["section"] == "__TEXT")
     selected = [row for row in rows if any(name in row["path"] for name in (
         "/CoreGraphics.framework/", "/ApplicationServices.framework/"))]
+    gui_added = [row for row in rows if any(name in row["path"] for name in (
+        "/AppKit.framework/", "/Foundation.framework/", "/libobjc."))]
     summary = {"schema": "rss-census-vmmap-images-v1", "source": str(args.snapshot),
                "warning": "vmmap mapped-image RSDNT can count shared-cache pages also present in other processes; these values overlap RSS and footprint and are non-additive",
                "binary": binary, "vmmap_exit_code": vmmap["exit_code"],
@@ -50,6 +52,9 @@ def main() -> None:
                "graphics_applicationservices_resident_bytes_rounded": sum(
                    row["resident_bytes_rounded"] for row in selected),
                "graphics_applicationservices_rows": selected,
+               "appkit_foundation_objc_resident_bytes_rounded": sum(
+                   row["resident_bytes_rounded"] for row in gui_added),
+               "appkit_foundation_objc_rows": gui_added,
                "all_image_rows": rows}
     args.output.write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps({key: summary[key] for key in (

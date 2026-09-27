@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import statistics
 import subprocess
@@ -20,8 +21,26 @@ DAEMON = ["CoreGraphics", "ApplicationServices", "CoreFoundation",
           "SystemConfiguration", "Security"]
 TUI = ["AppKit", "Foundation", "CoreGraphics", "CoreFoundation", "AudioUnit",
        "CoreAudio", "SystemConfiguration", "Security"]
-SETS = {"plain": [], "daemon_full": DAEMON, "daemon_without_graphics": DAEMON[2:],
-        "tui": TUI}
+def direct_link_set(binary: Path) -> tuple[list[str], list[str], str]:
+    output = subprocess.run(["otool", "-L", str(binary)], check=True,
+                            capture_output=True, text=True).stdout
+    frameworks: list[str] = []
+    libraries: list[str] = []
+    for line in output.splitlines()[1:]:
+        match = re.search(r"/([^/]+)\.framework/", line)
+        if match:
+            frameworks.append(match.group(1))
+        elif "/usr/lib/libiconv." in line:
+            libraries.append("iconv")
+        elif "/usr/lib/libobjc." in line:
+            libraries.append("objc")
+        elif "/usr/lib/libSystem." in line:
+            pass  # The plain C probe already links libSystem.
+        else:
+            raise ValueError(f"unrecognized direct library in {binary}: {line}")
+    if not frameworks:
+        raise ValueError(f"no direct frameworks in {binary}")
+    return frameworks, libraries, output
 
 
 def measure_one(binary: Path, helper: Path, output: Path, repeat: int) -> dict:
@@ -60,20 +79,35 @@ def main() -> None:
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--daemon-binary", type=Path,
+                        help="derive the exact direct framework/dylib set from otool -L")
+    parser.add_argument("--tui-binary", type=Path,
+                        help="derive the exact direct TUI set from otool -L")
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
     args.output.mkdir(parents=True, exist_ok=True)
     samples = {}
+    daemon_frameworks, daemon_libraries, daemon_otool = (
+        direct_link_set(args.daemon_binary) if args.daemon_binary else
+        (DAEMON, ["iconv"], None))
+    tui_frameworks, tui_libraries, tui_otool = (
+        direct_link_set(args.tui_binary) if args.tui_binary else
+        (TUI, ["iconv", "objc"], None))
+    sets = {"plain": ([], []),
+            "daemon_full": (daemon_frameworks, daemon_libraries),
+            "daemon_without_graphics": (
+                [name for name in daemon_frameworks
+                 if name not in {"CoreGraphics", "ApplicationServices"}],
+                daemon_libraries),
+            "tui": (tui_frameworks, tui_libraries)}
     try:
-        for name, frameworks in SETS.items():
+        for name, (frameworks, libraries) in sets.items():
             binary = args.scratch / f"framework-{name}"
             argv = ["clang", "-O2", str(HERE / "framework-pause.c")]
             for framework in frameworks:
                 argv.append(f"-Wl,-needed_framework,{framework}")
-            if name != "plain":
-                argv.append("-liconv")
-            if name == "tui":
-                argv.append("-lobjc")
+            for library in libraries:
+                argv.append(f"-l{library}")
             argv.extend(["-o", str(binary)])
             compiled = subprocess.run(argv, capture_output=True, text=True)
             if compiled.returncode:
@@ -86,6 +120,8 @@ def main() -> None:
             rss = [r["snapshot"]["rusage_v6"]["rss_bytes"] for r in rows]
             footprint = [r["snapshot"]["rusage_v6"]["footprint_bytes"] for r in rows]
             samples[name] = {"compile_argv": argv, "binary_sha256": digest,
+                             "requested_direct_frameworks": frameworks,
+                             "requested_direct_libraries": libraries,
                              "otool_L": linked.stdout, "rss_bytes": median_mad(rss),
                              "footprint_bytes": median_mad(footprint), "runs": rows}
             (args.output / "framework-report.json").write_text(json.dumps(samples, indent=2) + "\n")
@@ -98,11 +134,13 @@ def main() -> None:
         samples["daemon_graphics_delta_rss_bytes"] = (
             samples["daemon_full"]["rss_bytes"]["median"]
             - samples["daemon_without_graphics"]["rss_bytes"]["median"])
+        samples["target_otool_L"] = {"daemon": daemon_otool, "tui": tui_otool}
         (args.output / "framework-report.json").write_text(json.dumps(samples, indent=2) + "\n")
         print(json.dumps({name: {"rss": value["rss_bytes"], "footprint": value["footprint_bytes"]}
-                          for name, value in samples.items() if isinstance(value, dict)}))
+                          for name, value in samples.items()
+                          if isinstance(value, dict) and "rss_bytes" in value}))
     finally:
-        for name in SETS:
+        for name in sets:
             (args.scratch / f"framework-{name}").unlink(missing_ok=True)
 
 
