@@ -139,8 +139,8 @@ fn version_or_model_id(found: &str) -> bool {
     numeric_release || (model_version && domain.ends_with(".openai"))
 }
 
-/// A match that is URL userinfo, an scp/SSH target, or a remote-shell
-/// argument, not a mailbox.
+/// Whether a matched token is a version/model identifier or a nonpersonal
+/// URL/remote target rather than a mailbox.
 fn remote_target(text: &str, start: usize, end: usize) -> bool {
     let before = &text[..start];
     let found = &text[start..end];
