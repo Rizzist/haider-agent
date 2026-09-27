@@ -47,22 +47,24 @@ def middle(values: list[int]) -> tuple[int, int]:
     return median, int(statistics.median(abs(value - median) for value in values))
 
 
-def cell(version: str, width: int, metric: str, rows: list[dict], sha: str) -> dict:
+def cell(version: str, width: int, metric: str, rows: list[dict], sha: str,
+         stage: str = "post_turn") -> dict:
     key = "rss_bytes" if metric == "rss_settled_bytes" else "footprint_bytes"
-    values = [run["post_turn"]["rusage_v6"][key] for run in rows]
+    values = [run[stage]["rusage_v6"][key] for run in rows]
     total, spread = middle(values)
-    representative = min(rows, key=lambda run: abs(run["post_turn"]["rusage_v6"][key] - total))
-    z = representative["zone"]
+    representative = min(rows, key=lambda run: abs(run[stage]["rusage_v6"][key] - total))
+    z = representative[f"zone_{stage}"]
     other = total - z["resident_bytes"]
     if other < 0:
         raise ValueError("vmmap malloc-zone resident exceeds process total")
     basis = "malloc_zone_rss" if key == "rss_bytes" else "malloc_zone_footprint"
-    result = {"id": f"R8-vmmap-{version}-w{width}-{metric}", "row": "R8",
+    suffix = f"-{metric}" if stage == "post_turn" else f"-post-close-{metric}"
+    result = {"id": f"R8-vmmap-{version}-w{width}{suffix}", "row": "R8",
               "contender": version, "metric": metric, "total_bytes": total,
               "n": len(rows), "spread_bytes": spread, "binary_sha256": sha,
               "launch_mode": "persistent", "width": width, "close_mode": "native_rpc",
               "instrumentation_overhead_bytes": "diagnostic-only vmmap after turn; primary peak uses separate uninstrumented runs",
-              "diagnostic_only": True, "basis": basis,
+              "diagnostic_only": True, "stage": stage, "basis": basis,
               "components": [{"name": "zone_live_allocated", "bytes": z["live_allocated_bytes"]},
                              {"name": "zone_free_but_resident",
                               "bytes": z["resident_bytes"] - z["live_allocated_bytes"]},
@@ -73,10 +75,10 @@ def cell(version: str, width: int, metric: str, rows: list[dict], sha: str) -> d
               "next_measurement": "Correlate same-phase feature retention trace with malloc_zone_statistics",
               "non_additive": {"vmmap_reported_fragmentation_bytes": z["reported_fragmentation_bytes"],
                                "vmmap_reported_fragmentation_percent": z["reported_fragmentation_percent"],
-                               "physical_footprint_bytes": representative["post_turn"]["rusage_v6"]["footprint_bytes"]
+                               "physical_footprint_bytes": representative[stage]["rusage_v6"]["footprint_bytes"]
                                if key == "rss_bytes" else None,
                                "libproc_malloc_tags_resident_bytes":
-                                   representative["post_turn"]["malloc_tags_resident_bytes"]}}
+                                   representative[stage]["malloc_tags_resident_bytes"]}}
     return result
 
 
@@ -111,30 +113,42 @@ def materialize(raw: Path) -> dict:
             if len(runs) != 5:
                 raise ValueError(f"{version} width {width} has {len(runs)} repeats")
             for run in runs:
-                command = run["post_turn"]["vmmap_command"]
-                if command.get("exit_code") != 0:
-                    raise ValueError(f"{version} width {width} vmmap failed: {command.get('stderr')}")
-                run["zone"] = zone(command["stdout"])
-            for metric in ("rss_settled_bytes", "footprint_bytes"):
-                cells.append(cell(version, width, metric, runs, report["sha256_after"]))
+                for stage in ("post_turn", "post_close"):
+                    command = run[stage]["vmmap_command"]
+                    if command.get("exit_code") != 0:
+                        raise ValueError(f"{version} width {width} {stage} vmmap failed: {command.get('stderr')}")
+                    run[f"zone_{stage}"] = zone(command["stdout"])
+            for stage in ("post_turn", "post_close"):
+                for metric in ("rss_settled_bytes", "footprint_bytes"):
+                    cells.append(cell(version, width, metric, runs, report["sha256_after"], stage))
     by_id = {row["id"]: row for row in cells}
     deltas = []
     for version in ("971", "972", "973"):
         for metric in ("rss_settled_bytes", "footprint_bytes"):
-            left = by_id[f"R8-vmmap-{version}-w4-{metric}"]
-            right = by_id[f"R8-vmmap-{version}-w8-{metric}"]
-            deltas.append(contrast(f"R8-vmmap-{version}-marginal-4-to-8-{metric}",
-                                   left, right, 4))
+            for stage in ("post_turn", "post_close"):
+                suffix = f"-{metric}" if stage == "post_turn" else f"-post-close-{metric}"
+                left = by_id[f"R8-vmmap-{version}-w4{suffix}"]
+                right = by_id[f"R8-vmmap-{version}-w8{suffix}"]
+                delta_suffix = metric if stage == "post_turn" else f"post-close-{metric}"
+                deltas.append(contrast(f"R8-vmmap-{version}-marginal-4-to-8-{delta_suffix}",
+                                       left, right, 4))
+            for width in (4, 8):
+                left = by_id[f"R8-vmmap-{version}-w{width}-{metric}"]
+                right = by_id[f"R8-vmmap-{version}-w{width}-post-close-{metric}"]
+                deltas.append(contrast(f"R8-vmmap-{version}-w{width}-native-close-{metric}",
+                                       left, right))
     by_delta = {row["id"]: row for row in deltas}
     for older, newer in (("971", "972"), ("972", "973")):
         for metric in ("rss_settled_bytes", "footprint_bytes"):
-            old = by_delta[f"R8-vmmap-{older}-marginal-4-to-8-{metric}"]
-            new = by_delta[f"R8-vmmap-{newer}-marginal-4-to-8-{metric}"]
-            old_parts = {part["name"]: part["bytes"] for part in old["components"]}
-            new_parts = {part["name"]: part["bytes"] for part in new["components"]}
-            parts = [{"name": key, "bytes": new_parts[key] - old_parts[key]} for key in old_parts]
-            total = new["total_bytes"] - old["total_bytes"]
-            deltas.append({"id": f"R8-vmmap-{older}-to-{newer}-marginal-{metric}",
+            for stage in ("post_turn", "post_close"):
+                delta_suffix = metric if stage == "post_turn" else f"post-close-{metric}"
+                old = by_delta[f"R8-vmmap-{older}-marginal-4-to-8-{delta_suffix}"]
+                new = by_delta[f"R8-vmmap-{newer}-marginal-4-to-8-{delta_suffix}"]
+                old_parts = {part["name"]: part["bytes"] for part in old["components"]}
+                new_parts = {part["name"]: part["bytes"] for part in new["components"]}
+                parts = [{"name": key, "bytes": new_parts[key] - old_parts[key]} for key in old_parts]
+                total = new["total_bytes"] - old["total_bytes"]
+                deltas.append({"id": f"R8-vmmap-{older}-to-{newer}-marginal-{delta_suffix}",
                            "is_delta": True, "basis": old["basis"], "total_bytes": total,
                            "components": parts,
                            "residual_bytes": total - sum(part["bytes"] for part in parts),
