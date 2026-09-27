@@ -14,6 +14,9 @@ import time
 
 NAMES = ("haider", "haiderd", "haider-tui")
 CENSUS_NAMES = ("HAIDER_RSS_CENSUS_PROMPT_CAP", "HAIDER_RSS_CENSUS_IDLE_EVICT")
+BUILD_ENV_NAMES = ("CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_PROFILE_RELEASE_STRIP",
+                   "MACOSX_DEPLOYMENT_TARGET", "CARGO_BUILD_TARGET", "SOURCE_DATE_EPOCH",
+                   "RUSTC_WRAPPER")
 
 
 def digest(path: Path) -> str:
@@ -52,6 +55,8 @@ def capture(args: argparse.Namespace) -> None:
     build = {"label": args.label, "source_commit": args.source_commit,
              "source_tree": args.source_tree, "features": args.features,
              "cargo_target_dir": os.environ.get("CARGO_TARGET_DIR"),
+             "capture_environment": {name: os.environ.get(name) for name in BUILD_ENV_NAMES},
+             "build_slot_exports": {"CARGO_BUILD_JOBS": "2", "CARGO_INCREMENTAL": "0"},
              "rustc_version": run("rustc", "--version").strip(),
              "cargo_version": run("cargo", "--version").strip(),
              "build_command": args.build_command, "build_exit_code": args.build_exit_code,
