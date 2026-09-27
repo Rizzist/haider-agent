@@ -4,9 +4,9 @@
     "kind": "test",
     "command": "cargo test --locked -p haider-provider -p haider-protocol -p haider-rpc -p haider-daemon -p haider-core -p haider-tools -p haider-store -p haider-tui",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/2-finish/gates/touched-1.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -225,9 +225,9 @@
     "kind": "test",
     "command": "cargo test --locked --no-fail-fast -p haider-android -p haider-daemon -p haider-accounts -p haider-platform -p haider-rpc",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-subagent-wait/14-repair5-opus/gate-android_host.log",
-    "notes": "Real test failure with many pass lines and one lock failure; full log retained.",
+    "notes": "Real test failure with many pass lines and one lock failure; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -261,9 +261,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/7-repair2-opus/gates/daemon-attempt1.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -312,9 +312,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/6-repair2/gates/base-daemon-repeat.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -348,9 +348,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/6-repair2/gates/base-daemon-third.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -399,9 +399,9 @@
     "kind": "test",
     "command": "cargo test --locked -p haider-daemon",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/5-verify/gates/daemon.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -455,9 +455,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/4-repair/gates/daemon-attempt2.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -491,9 +491,9 @@
     "kind": "test",
     "command": "cargo test --locked -p haider-provider -p haider-store -p haider-protocol -p haider-rpc -p haider-tools -p haider-core -p haider-tui",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/6-repair2/gates/libraries-attempt3.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -542,9 +542,9 @@
     "kind": "test",
     "command": "cargo test --locked --no-fail-fast -p haider-cli",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-context-meter/5-integrate-opus/gates/test-haider-cli.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -578,9 +578,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/4-repair-opus/runs/run3/gates/test-haider-cli.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -614,9 +614,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-request-budget-fixes/1-repair-opus/gate-test-haider-core.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -730,9 +730,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-session-growth/2-cont/gate-suite-haider-store.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -831,9 +831,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "972-redaction-precision/3-fix1/gate-test-tools.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -882,9 +882,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-session-growth/2-cont/gate-touched-suites.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1043,9 +1043,9 @@
     "kind": "test",
     "command": "cargo test --no-fail-fast -p haider-client --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-ci-winpath/1-impl-opus/attempt1/gate-test-haider-client.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1129,9 +1129,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/7-repair2-opus/gates/daemond-attempt1.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1180,9 +1180,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-context-meter/1-impl/gates/run1-disk-emergency/test-haider-client.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1266,9 +1266,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "972-workspace-dated/3-fix1/logs/gate-required-suites-rerun.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1317,9 +1317,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "972-workspace-dated/3-fix1/logs/gate-required-suites.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1363,9 +1363,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-request-budget-fixes/1-repair-opus/gate-probe-after.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1419,9 +1419,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-gate.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1465,9 +1465,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-gate_only.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1511,9 +1511,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/9-repair5-opus/logs/gates/mutation-gate.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1557,9 +1557,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/8-verify2-opus/logs/gates/mutation-B-resume.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1608,9 +1608,9 @@
     "kind": "test",
     "command": "cargo test --locked",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-resume.log",
-    "notes": "Cargo test command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1661,7 +1661,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-subagent-wait/8-repair3-opus/gates-run1-5317fa01/gate-windows_clippy.log",
-    "notes": "Command inferred from named Windows Clippy gate; full log retained.",
+    "notes": "Command inferred from named Windows Clippy gate; full log retained. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
     "marks": [
       {
         "kind": "headline",
@@ -2315,9 +2315,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-cu-presence/3-repair/gates/attempt-1-8443f8e3/clippy.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -2406,9 +2406,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-catalog-accuracy/12-final-opus/gates/clippy.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -2447,9 +2447,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/4-repair-opus/runs/run3/gates/clippy.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -2538,9 +2538,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-ui/6-repair2/gates/attempt1/clippy.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -2599,9 +2599,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/clippy.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -2640,9 +2640,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/11-repair6-opus/logs/gates/clippy.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -2683,7 +2683,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-catalog-accuracy/12-final-opus/gates/windows-clippy.log",
-    "notes": "Exact Windows cross-clippy command from the adjacent ticket script; full log retained.",
+    "notes": "Exact Windows cross-clippy command from the adjacent ticket script; full log retained. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
     "marks": [
       {
         "kind": "headline",
@@ -2722,9 +2722,9 @@
     "kind": "build",
     "command": "cargo test --locked --no-fail-fast -p haider-provider",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/test-haider-provider.log",
-    "notes": "Cargo test compilation failure; command inferred from the adjacent gate script. Full log retained.",
+    "notes": "Cargo test compilation failure; command inferred from the adjacent gate script. Full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "summary",
@@ -2745,7 +2745,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "972-workspace-dated/3-fix1/logs/gate-windows-client-clippy.log",
-    "notes": "Command inferred from named Windows Clippy gate; full log retained.",
+    "notes": "Command inferred from named Windows Clippy gate; full log retained. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
     "marks": [
       {
         "kind": "headline",
@@ -2804,9 +2804,9 @@
     "kind": "build",
     "command": "cargo test --locked -p haider-tui",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-context-meter/1-impl/gates/run1-disk-emergency/test-haider-tui.log",
-    "notes": "Command inferred from gate name/content; retained full log. Gate log is cargo-test compilation output; kind denotes compiler failure.",
+    "notes": "Command inferred from gate name/content; retained full log. Gate log is cargo-test compilation output; kind denotes compiler failure. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "summary",
@@ -2881,9 +2881,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/6-repair2/gates/clippy-attempt1.log",
-    "notes": "Command inferred from named gate; full Rust failure log retained.",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -2932,9 +2932,9 @@
     "kind": "build",
     "command": "cargo test --locked -p haider-daemon",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/9-repair3-opus/gates/attempt1/iter1-compile-fail.log",
-    "notes": "Command inferred from named gate; full Rust failure log retained.",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -3078,9 +3078,9 @@
     "kind": "build",
     "command": "cargo test --locked -p haider-daemon",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/8-verify-opus/gates/ticket1-invalid-archive-phase/flake-base-1.log",
-    "notes": "Command inferred from named gate; full Rust failure log retained.",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -3149,9 +3149,9 @@
     "kind": "build",
     "command": "cargo test --locked -p haider-daemon",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-accounts-ux/5-verify-opus/logs/gates/verifier-daemon.log",
-    "notes": "Command inferred from named gate; full Rust failure log retained.",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -3190,9 +3190,9 @@
     "kind": "build",
     "command": "cargo test --locked --no-fail-fast --workspace",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/11-final-opus/gates/test-workspace.log",
-    "notes": "Command inferred from named gate; full Rust failure log retained.",
+    "notes": "Command inferred from named gate; full Rust failure log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -3258,7 +3258,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-subagent-wait/7-final-opus/gate-fmt.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command inferred from gate name/content; retained full log. Exit code 1 records the enclosing gate failure; command status was not preserved in the log.",
     "marks": [
       {
         "kind": "suggestion",
@@ -3282,9 +3282,9 @@
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "973-usage-data/4-repair/gates/clippy-cold-attempt1.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -3423,9 +3423,9 @@
     "kind": "build",
     "command": "cargo build --offline",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "generated: research-build-output/opus/captures/raw-build.txt",
-    "notes": "Frozen research fixture generated with cargo; no source changes.",
+    "notes": "Frozen research fixture generated with cargo; no source changes. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -3709,9 +3709,9 @@
     "kind": "check",
     "command": "cargo check --offline",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "generated: research-build-output/sol/scratch/captured/rust_borrow_default.log",
-    "notes": "Frozen research fixture generated with cargo; no source changes.",
+    "notes": "Frozen research fixture generated with cargo; no source changes. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
@@ -3831,9 +3831,9 @@
     "kind": "check",
     "command": "cargo check --offline",
     "failed": true,
-    "exit_code": 1,
+    "exit_code": 101,
     "source": "generated: research-build-output/sol/scratch/captured/rust_check_default_cold.log",
-    "notes": "Frozen research fixture with diagnostic warnings and errors; warning locations are soft marks.",
+    "notes": "Frozen research fixture with diagnostic warnings and errors; warning locations are soft marks. Cargo failure status 101 is inferred; the source log did not preserve the shell exit status.",
     "marks": [
       {
         "kind": "headline",
