@@ -119,7 +119,8 @@ def one(args: argparse.Namespace, repeat: int) -> dict:
                     row["own_build_overlapped"] = True
                 label = str(offset).replace(".", "p")
                 snap = snapshot(args.helper, pid, args.daemon_binary,
-                                args.output / f"warm-{repeat}-{label}s.json", False)
+                                args.output / f"warm-{repeat}-{label}s.json",
+                                args.diagnostics_at_end and offset == 0)
                 snap["actual_offset_s"] = (time.monotonic_ns() - row["last_completion_monotonic_ns"]) / 1e9
                 row["snapshots"][str(offset)] = snap
             row["load_1m_end"] = os.getloadavg()[0]
@@ -146,6 +147,8 @@ def main() -> None:
     parser.add_argument("--helper", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--diagnostics-at-end", action="store_true",
+                        help="separate slow footprint/vmmap probes at R4 end only")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     before = digest(args.daemon_binary)
