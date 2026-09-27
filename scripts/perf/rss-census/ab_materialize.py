@@ -36,6 +36,8 @@ def contrast(name: str, left: dict, right: dict, divisor: int = 1) -> dict:
                 and abs(residual) <= max(MIB, abs(total) * .05))
     result = {"id": name, "is_delta": True, "basis": basis, "total_bytes": total,
               "components": components, "residual_bytes": residual,
+              "left_binary_sha256": left["binary_sha256"],
+              "right_binary_sha256": right["binary_sha256"],
               "n_per_endpoint": min(left["n"], right["n"]),
               "endpoint_mad_sum_bound_bytes":
                   (left["spread_bytes"] + right["spread_bytes"]) // divisor,
@@ -128,6 +130,10 @@ def materialize(root: Path, base_cells: Path | None = None) -> dict:
                                "basis": new["basis"] if common else "subsystem_delta",
                                "total_bytes": total, "components": parts,
                                "residual_bytes": total - sum(p["bytes"] for p in parts),
+                               "left_binary_sha256": by_id[
+                                   f"R8-{baseline}-daemon-w{upper}-{suffix}"].get("binary_sha256"),
+                               "right_binary_sha256": by_id[
+                                   f"R8-{arm}-daemon-w{upper}-{suffix}"].get("binary_sha256"),
                                "n_per_endpoint": min(old["n_per_endpoint"], new["n_per_endpoint"]),
                                "endpoint_mad_sum_bound_bytes":
                                    old["endpoint_mad_sum_bound_bytes"] + new["endpoint_mad_sum_bound_bytes"],
