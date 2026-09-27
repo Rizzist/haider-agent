@@ -99,6 +99,11 @@ def main() -> None:
                                     for n in (1000, 50000))
                 footprint = "; ".join(f"{n} rows: {value(f'R10-{version}-tui-{n}-rows-footprint_bytes')}"
                                       for n in (1000, 50000))
+                summaries = {n: raw / f"tui-{version}-{n}/summary.json" for n in (1000, 50000)}
+                if all(path.exists() for path in summaries.values()):
+                    cpu = "; ".join(
+                        f"{n} rows: {timing([sample['cpu_total_us']/1000 for sample in json.loads(summaries[n].read_text())['samples']], 'ms TUI process')}"
+                        for n in (1000, 50000))
             elif row == "R11":
                 peak = value(f"R11-{version}-tui-image-rss_peak_bytes")
                 settled = value(f"R11-{version}-tui-image-rss_settled_bytes")
