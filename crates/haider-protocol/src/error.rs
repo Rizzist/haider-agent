@@ -353,9 +353,9 @@ impl ErrorPresentation {
         self
     }
 
-    /// Attaches the owner-local raw provider text. Control characters become
-    /// spaces and invisible/bidi formatting characters are dropped so the
-    /// text cannot restyle or reorder a terminal line; the result is bounded.
+    /// Attaches the owner-local raw provider text. Newlines and tabs preserve
+    /// stack frames; other control characters become spaces and invisible/bidi
+    /// formatting characters are dropped. The result is bounded.
     #[must_use]
     pub fn with_provider_raw_detail(mut self, raw: Option<&str>) -> Self {
         self.provider_raw_detail = raw
@@ -488,12 +488,20 @@ impl Default for ErrorPresentation {
 
 fn local_raw_text(value: &str) -> String {
     let cleaned = neutralize_local_text(value);
-    bounded_public_text(cleaned.trim(), PROVIDER_RAW_DETAIL_LIMIT)
+    cleaned
+        .trim()
+        .chars()
+        .scan(0usize, |size, character| {
+            *size = size.saturating_add(character.len_utf8());
+            (*size <= PROVIDER_RAW_DETAIL_LIMIT).then_some(character)
+        })
+        .collect()
 }
 
 /// The character cleanup applied to owner-local raw provider text, without
-/// the length bound: control characters become spaces and invisible/bidi
-/// formatting characters are dropped. Redactors run on this form first so
+/// the length bound: newline and tab are retained for stack frames, other
+/// control characters become spaces, and invisible/bidi formatting characters
+/// are dropped. Redactors run on this form first so
 /// that a zero-width character cannot split a value past them and then be
 /// removed here, rejoining it.
 #[must_use]
@@ -502,7 +510,7 @@ pub fn neutralize_local_text(value: &str) -> String {
         .chars()
         .filter(|character| !invisible_format_character(*character))
         .map(|character| {
-            if character.is_control() {
+            if character.is_control() && character != '\n' && character != '\t' {
                 ' '
             } else {
                 character
@@ -871,7 +879,15 @@ mod tests {
         )
         .with_provider_raw_detail(Some("Denied for org quillmere\u{202e}\u{0007}\nretry"));
         let raw = presentation.provider_raw_detail.clone().expect("raw kept");
-        assert_eq!(raw, "Denied for org quillmere  retry");
+        assert_eq!(raw, "Denied for org quillmere \nretry");
+        let frames = ErrorPresentation::new("x", "t", "d", ErrorScope::Turn, [ErrorAction::None])
+            .with_provider_raw_detail(Some(
+                "java.lang.Exception\n\tat Foo.bar(Foo.java:10)\r\0end",
+            ));
+        assert_eq!(
+            frames.provider_raw_detail.as_deref(),
+            Some("java.lang.Exception\n\tat Foo.bar(Foo.java:10)  end")
+        );
         let mut payload = serde_json::json!({
             "type": "run_failed",
             "presentation": presentation,

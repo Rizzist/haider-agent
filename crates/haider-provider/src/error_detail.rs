@@ -75,7 +75,22 @@ pub(crate) fn classify_provider_prose_with(
 pub(crate) fn local_raw_detail(raw: &str) -> String {
     // Strip invisible separators before either secret scanner sees the text.
     let neutral = haider_protocol::error::neutralize_local_text(raw);
-    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(&neutral);
+    // A second, flattened scan retains the old whitespace boundary. If a
+    // value split across stack-line whitespace is sensitive, use that fully
+    // redacted flat rendering; otherwise preserve the diagnostic frame layout.
+    let flat = neutral.replace(['\n', '\t'], " ");
+    if flat != neutral {
+        let flat_redacted = scan_local_detail(&flat);
+        if flat_redacted != flat {
+            return flat_redacted;
+        }
+    }
+    scan_local_detail(&neutral)
+}
+
+fn scan_local_detail(neutral: &str) -> String {
+    let atom_redacted = crate::local_redact::redact_url_atoms(neutral);
+    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(&atom_redacted);
     let redacted = haider_tools::redact_output_text(&shielded);
     let redacted = redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned());
     let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);
