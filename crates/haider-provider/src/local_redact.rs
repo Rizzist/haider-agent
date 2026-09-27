@@ -52,6 +52,10 @@ const OPEN: &str = r"[\[({<]";
 const CLOSE: &str = r"[\])}>]";
 const LABEL: &str = r"[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?";
 const TLD: &str = r"\p{L}[\p{L}\p{N}-]{0,61}[\p{L}\p{N}]";
+// Spoken forms use unbounded label repetition: counted Unicode repetitions
+// make the combined spoken pattern exceed regex's compiled-size limit.
+const SPOKEN_LABEL: &str = r"[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?";
+const SPOKEN_TLD: &str = r"\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}]";
 
 fn dot_separator() -> String {
     format!(r"(?:[.．。]|[ \t]*{OPEN}[ \t]*(?i:dot)[ \t]*{CLOSE}[ \t]*)")
@@ -71,11 +75,11 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 #[allow(clippy::expect_used)]
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let local_at = r"[\p{L}\p{N}._%+-]+[ \t]+(?i:at)[ \t]+";
-    let real_dot = format!(r"(?:{LABEL}[.．。])+{TLD}\b");
+    let real_dot = format!(r"(?:{SPOKEN_LABEL}[.．。])+{SPOKEN_TLD}\b");
     // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
     // such as "at position dot notation" and "at line dot py".
     let spoken_dot = format!(
-        r"{LABEL}(?:[ \t]+(?i:dot)[ \t]+{LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|example|test|invalid|co|uk|de)\b"
+        r"{SPOKEN_LABEL}(?:[ \t]+(?i:dot)[ \t]+{SPOKEN_LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|example|test|invalid|co|uk|de)\b"
     );
     let pattern = format!("{local_at}(?:{real_dot}|{spoken_dot})");
     Regex::new(&pattern).expect("static spoken email pattern")
