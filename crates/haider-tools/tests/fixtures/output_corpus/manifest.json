@@ -2735,6 +2735,26 @@
         "kind": "summary",
         "line": "error: could not compile `haider-provider` (lib test)",
         "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name anthropic_live_tests --edition=2024 crates/haider-provider/tests/anthropic_live_tests.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values(\"test-support\"))' -C metadata=fad6124dada25585 -C extra-filename=-c43f12de738e275c --out-dir /work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps --extern async_trait=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libasync_trait-afa2154a2cd833c9.dylib --extern base64=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libbase64-b7980f9af0bfd38e.rlib --extern blake3=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libblake3-2e47638004862e74.rlib --extern haider_accounts=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_accounts-bc6d106c4d7febb9.rlib --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_platform-380a799db2094916.rlib --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_protocol-06bbc2b4859b62a7.rlib --extern haider_provider=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_provider-9c097296beb7c26f.rlib --extern haider_webextract=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_webextract-0741433f61720019.rlib --extern httpdate=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhttpdate-d664c5695a03ddd2.rlib --extern reqwest=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libreqwest-db0338fdcefac9d2.rlib --extern rustls=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/librustls-c3321eae03ef691a.rlib --extern serde=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde-1e9c5403700115fe.rlib --extern serde_json=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde_json-47d03c381ac68b95.rlib --extern sha2=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libsha2-f6163a70a1bd3044.rlib --extern tokio=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtokio-abc1018f57071eb4.rlib --extern tracing=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtracing-c44b25a27cb005e1.rlib --extern unicode_width=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libunicode_width-2cf22dacc60a7273.rlib -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/aws-lc-sys-550c8789e6929e85/out` (signal: 15, SIGTERM: termination signal)",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name haider_provider --edition=2024 crates/haider-provider/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values(\"test-support\"))' -C metadata=877eb608a8675764 -C extra-filename=-abdb8643a620df85 --out-dir /work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps --extern async_trait=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libasync_trait-afa2154a2cd833c9.dylib --extern base64=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libbase64-b7980f9af0bfd38e.rlib --extern blake3=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libblake3-2e47638004862e74.rlib --extern haider_accounts=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_accounts-bc6d106c4d7febb9.rlib --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_platform-380a799db2094916.rlib --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_protocol-06bbc2b4859b62a7.rlib --extern haider_webextract=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_webextract-0741433f61720019.rlib --extern httpdate=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhttpdate-d664c5695a03ddd2.rlib --extern reqwest=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libreqwest-db0338fdcefac9d2.rlib --extern rustls=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/librustls-c3321eae03ef691a.rlib --extern serde=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde-1e9c5403700115fe.rlib --extern serde_json=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde_json-47d03c381ac68b95.rlib --extern sha2=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libsha2-f6163a70a1bd3044.rlib --extern tokio=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtokio-abc1018f57071eb4.rlib --extern tracing=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtracing-c44b25a27cb005e1.rlib --extern unicode_width=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libunicode_width-2cf22dacc60a7273.rlib -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/aws-lc-sys-550c8789e6929e85/out` (signal: 15, SIGTERM: termination signal)",
+        "class": "must"
       }
     ]
   },
@@ -2816,6 +2836,26 @@
       {
         "kind": "summary",
         "line": "error: could not compile `haider-rpc` (lib)",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name haider_client --edition=2024 crates/haider-client/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=ce113b55650ae258 -C extra-filename=-8652ec569890e622 --out-dir /work/haiderharness/state/priv-targets/context-meter/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter/debug/deps --extern blake3=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libblake3-2e47638004862e74.rmeta --extern getrandom=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libgetrandom-bbdaee9d23637dde.rmeta --extern haider_pdf=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_pdf-2bad077b6881d032.rmeta --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_platform-730b163477342d86.rmeta --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_protocol-a62385e200e6b5ee.rmeta --extern haider_rpc=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_rpc-f03c7a9b76cc3b19.rmeta --extern libc=/work/haiderharness/state/priv-targets/context-meter/debug/deps/liblibc-db874985d4859b6d.rmeta --extern rustix=/work/haiderharness/state/priv-targets/context-meter/debug/deps/librustix-e9bc676c1d2cabec.rmeta --extern serde=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde-404400ae9291763b.rmeta --extern serde_json=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde_json-b5085f7c0fabaee1.rmeta --extern tokio=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libtokio-d8c56436519ba1c0.rmeta --extern zeroize=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libzeroize-4f88742ef6a53ae8.rmeta -L native=/work/haiderharness/state/priv-targets/context-meter/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter/debug/build/aws-lc-sys-550c8789e6929e85/out` (exit status: 101)",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Caused by:",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  process didn't exit successfully: `rustc --crate-name haider_rpc --edition=2024 crates/haider-rpc/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=72276c03b0ff976e -C extra-filename=-f03c7a9b76cc3b19 --out-dir /work/haiderharness/state/priv-targets/context-meter/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter/debug/deps --extern bytes=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libbytes-dcaf20c8d8190daa.rmeta --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libhaider_protocol-a62385e200e6b5ee.rmeta --extern rmp_serde=/work/haiderharness/state/priv-targets/context-meter/debug/deps/librmp_serde-01442c8875bebacc.rmeta --extern serde=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde-404400ae9291763b.rmeta --extern serde_json=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libserde_json-b5085f7c0fabaee1.rmeta --extern zeroize=/work/haiderharness/state/priv-targets/context-meter/debug/deps/libzeroize-4f88742ef6a53ae8.rmeta -L native=/work/haiderharness/state/priv-targets/context-meter/debug/build/blake3-f05cdd8a0caa7d7c/out` (exit status: 101)",
         "class": "must"
       }
     ]
@@ -3983,6 +4023,502 @@
       {
         "kind": "summary",
         "line": "error: could not compile `diag-rust` (bin \"diag-rust\") due to 3 previous errors; 1 warning emitted",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "49-build-generated-lifetime.log",
+    "kind": "build",
+    "command": "cargo build --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/lifetime/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/lifetime",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0515]: cannot return reference to local variable `text`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:5",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3 |     &text",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |     ^^^^^ returns a reference to data owned by the current function",
+        "class": "must"
+      },
+      {
+        "kind": "headline",
+        "line": "error: lifetime may not live long enough",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:5:51",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "5 | fn borrowed<'a>(input: &'a str) -> &'static str { input }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |             -- lifetime `'a` defined here         ^^^^^ returning this value requires that `'a` must outlive `'static`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `output_lifetime` (bin \"output_lifetime\") due to 2 previous errors",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "50-build-generated-macro.log",
+    "kind": "build",
+    "command": "cargo build --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/macro/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/macro",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:20",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1 | macro_rules! inner { ($value:expr) => { let number: u32 = $value; }; }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                                                     --- expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "2 | macro_rules! outer { ($value:expr) => { inner!($value); }; }",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "3 | fn main() { outer!(\"not a number\"); }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |                    ^^^^^^^^^^^^^^ expected `u32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `output_macro` (bin \"output_macro\") due to 1 previous error",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "51-test-generated-test-many.log",
+    "kind": "test",
+    "command": "cargo test --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/test-many/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/test-many",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test tests::fails_should_panic - should panic ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test tests::fails_panic ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "test tests::fails_assertion ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "note: test did not panic as expected at src/lib.rs:164:28",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'tests::fails_panic' (127034869) panicked at src/lib.rs:163:28:",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'tests::fails_assertion' (127034868) panicked at src/lib.rs:162:32:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: 13",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: 21",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    tests::fails_assertion",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 160 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: test failed, to rerun pass `--lib`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "52-build-generated-duplicate-warning.log",
+    "kind": "build",
+    "command": "cargo test --offline --no-run --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/duplicate-warning/Cargo.toml",
+    "failed": false,
+    "exit_code": 0,
+    "source": "generated: output-reducers-gen/duplicate-warning",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: function `unused_internal_for_duplicate_warning` is never used",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/lib.rs:1:4",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "  |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "1 | fn unused_internal_for_duplicate_warning() {}",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `output_duplicate_warning` (lib) generated 1 warning",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `output_duplicate_warning` (lib test) generated 1 warning (1 duplicate)",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "53-check-generated-mixed-many-warnings.log",
+    "kind": "check",
+    "command": "cargo check --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/mixed-many-warnings/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/mixed-many-warnings",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug00`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:1:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug01`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:2:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug02`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:3:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug03`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:4:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug04`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:5:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug05`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:6:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug06`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:7:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug07`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:8:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug08`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": " --> src/main.rs:9:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug09`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:10:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug10`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:11:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug11`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:12:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug12`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:13:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug13`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:14:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "warning: unused import: `std::fmt::Debug as UnusedDebug14`",
+        "class": "warn"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:15:5",
+        "class": "warn"
+      },
+      {
+        "kind": "headline",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> src/main.rs:16:30",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "16 | fn main() { let wrong: u32 = \"mismatch\"; println!(\"{wrong}\"); }",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                        ---   ^^^^^^^^^^ expected `u32`, found `&str`",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |                        |",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |                        expected due to this",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "warning: `output_mixed_many_warnings` (bin \"output_mixed_many_warnings\") generated 15 warnings",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `output_mixed_many_warnings` (bin \"output_mixed_many_warnings\") due to 1 previous error; 15 warnings emitted",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "54-test-generated-doctest-failure.log",
+    "kind": "test",
+    "command": "cargo test --doc --offline --manifest-path /work/haiderharness/state/scratch/output-reducers-gen/doctest-failure/Cargo.toml",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated: output-reducers-gen/doctest-failure",
+    "notes": "Built offline through the machine-wide build slot; full diagnostic output retained.",
+    "marks": [
+      {
+        "kind": "failing_test",
+        "line": "test src/lib.rs - example (line 3) ... FAILED",
+        "class": "must"
+      },
+      {
+        "kind": "panic_location",
+        "line": "thread 'main' (127035127) panicked at src/lib.rs:3:1:",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "assertion `left == right` failed",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": "  left: 4",
+        "class": "must"
+      },
+      {
+        "kind": "assertion",
+        "line": " right: 5",
+        "class": "must"
+      },
+      {
+        "kind": "failing_test",
+        "line": "    src/lib.rs - example (line 3)",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s",
+        "class": "must"
+      },
+      {
+        "kind": "rerun_hint",
+        "line": "error: doctest failed, to rerun pass `--doc`",
         "class": "must"
       }
     ]

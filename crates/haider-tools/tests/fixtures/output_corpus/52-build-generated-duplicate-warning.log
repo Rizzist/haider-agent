@@ -1,0 +1,13 @@
+   Compiling output_duplicate_warning v0.1.0 (/work/haiderharness/state/scratch/output-reducers-gen/duplicate-warning)
+warning: function `unused_internal_for_duplicate_warning` is never used
+ --> src/lib.rs:1:4
+  |
+1 | fn unused_internal_for_duplicate_warning() {}
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `output_duplicate_warning` (lib) generated 1 warning
+warning: `output_duplicate_warning` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized] target(s) in 0.07s
+  Executable unittests src/lib.rs (/work/haiderharness/state/priv-targets/output-reducers/debug/deps/output_duplicate_warning-085f8596062c4970)
