@@ -71,9 +71,34 @@ def main() -> None:
             commands.append(run([sys.executable, str(HERE / "feature_trace_summary.py"),
                                  "--trace-summary", str(parsed), "--output", str(summary)],
                                 output / "summarize.log"))
+            r8 = output / "r8"
+            r8.mkdir(exist_ok=True)
+            commands.append(run([sys.executable, str(HERE / "r8_driver.py"),
+                                 "--binary", str(args.binary_dir / "haiderd"),
+                                 "--helper", str(args.helper), "--output", str(r8),
+                                 "--repeats", "1", "--width", "4", "--width", "8",
+                                 "--diagnostics", "--toggle", "HAIDER_RSS_CENSUS_PROMPT_CAP", str(cap),
+                                 "--toggle", "HAIDER_RSS_CENSUS_IDLE_EVICT", str(idle_evict),
+                                 "--toggle", "HAIDER_DAEMON_RETENTION_TRACE", "1"],
+                                output / "r8-driver.log"))
+            r8_traces = {}
+            for width in (4, 8):
+                label_width = f"r8-w{width}-n1"
+                parsed_width = output / f"{label_width}-retention-parsed.json"
+                commands.append(run([sys.executable, str(HERE / "parse_retention.py"),
+                                     "--log", str(r8 / f"{label_width}.daemon.log"),
+                                     "--output", str(parsed_width)],
+                                    output / f"{label_width}-parse.log"))
+                summary_width = output / f"{label_width}-retention-feature-summary.json"
+                commands.append(run([sys.executable, str(HERE / "feature_trace_summary.py"),
+                                     "--trace-summary", str(parsed_width),
+                                     "--output", str(summary_width)],
+                                    output / f"{label_width}-summarize.log"))
+                r8_traces[str(width)] = json.loads(summary_width.read_text())
             document["arms"][label] = {"toggles": toggles, "wrappers": wrappers,
                                        "commands": commands,
-                                       "trace": json.loads(summary.read_text())}
+                                       "trace": json.loads(summary.read_text()),
+                                       "r8_trace_diagnostic": r8_traces}
             (args.output / "summary.json").write_text(json.dumps(document, indent=2) + "\n")
             print(f"completed traced diagnostic {label}", flush=True)
     after = digest(args.binary_dir / "haiderd")
