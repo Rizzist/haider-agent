@@ -23,7 +23,8 @@ pub(crate) const EMAIL_REDACTED: &str = "[email redacted]";
 pub(crate) const JSON_OMITTED: &str = "[request data omitted]";
 /// Replacement for a long quoted value.
 pub(crate) const QUOTED_OMITTED: &str = "\"[long quoted value omitted]\"";
-/// Double-quoted values at least this many characters long are omitted.
+/// Quoted values at least this many characters long are omitted. Single-quoted
+/// values are scanned only inside kept structures, avoiding prose apostrophes.
 const LONG_QUOTED_CHARS: usize = 80;
 const LARGE_STRUCTURE_CHARS: usize = 256;
 const REQUEST_KEYS: &[&str] = &[
