@@ -40,14 +40,14 @@ int main(int argc, char **argv) {
         return 3;
     }
 
-    struct rusage_info_v0 usage;
+    struct rusage_info_v6 usage;
     memset(&usage, 0, sizeof(usage));
     struct timespec captured;
     if (clock_gettime(CLOCK_REALTIME, &captured) != 0) {
         perror("clock_gettime(CLOCK_REALTIME)");
         return 4;
     }
-    if (proc_pid_rusage(pid, RUSAGE_INFO_V0, (rusage_info_t *)&usage) != 0) {
+    if (proc_pid_rusage(pid, RUSAGE_INFO_V6, (rusage_info_t *)&usage) != 0) {
         perror("proc_pid_rusage");
         return 4;
     }

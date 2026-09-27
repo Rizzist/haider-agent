@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Print a conservative R1–R11 main table from reconciled cells."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import statistics
+
+MIB = 1 << 20
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cells", type=Path)
+    args = parser.parse_args()
+    document = json.loads(args.cells.read_text())
+    cells = {cell["id"]: cell for cell in document["cells"]}
+    raw = args.cells.parent
+
+    def timing(values: list[float], unit: str) -> str:
+        median = statistics.median(values)
+        mad = statistics.median(abs(value - median) for value in values)
+        return f"{median:.2f} ± {mad:.2f} {unit} (n={len(values)}; noisy — not for acceptance)"
+
+    def value(key: str, suffix: str = "") -> str:
+        cell = cells.get(key)
+        if cell is None:
+            return "UNMEASURED (n=0)"
+        authority = " wait4" if cell.get("peak_source") == "wait4_high_water" else " sampled" if cell.get("metric") == "rss_peak_bytes" else ""
+        return (f"{cell['total_bytes']/MIB:.2f} ± {cell['spread_bytes']/MIB:.2f} MiB"
+                f" (n={cell['n']}{authority}){suffix}")
+
+    print("| Row | Contender | RSS peak | RSS settled | Physical footprint | CPU | Wall |")
+    print("|---|---|---|---|---|---|---|")
+    for row in [f"R{index}" for index in range(1, 12)]:
+        for version in ("971", "972", "973"):
+            peak = settled = footprint = "UNMEASURED (n=0)"
+            cpu = wall = "UNMEASURED; noisy — not for acceptance"
+            if row == "R1":
+                peak = value(f"R1-{version}-daemon-rss_peak_bytes")
+                settled = value(f"R1-{version}-daemon-10s-rss_settled_bytes")
+                footprint = value(f"R1-{version}-daemon-10s-footprint_bytes")
+            elif row == "R2":
+                peak = value(f"R2-{version}-combined-rss_peak_bytes", " simultaneous client+daemon")
+                path = raw / f"r2-{version}.json"
+                if path.exists():
+                    report = json.loads(path.read_text())
+                    cpu = timing([sample["process_tree_cpu_ms"] for sample in report["samples"]], "ms")
+                    wall = timing([sample["wall_ms"] for sample in report["samples"]], "ms")
+            elif row == "R3":
+                peak = value(f"R3-{version}-client-rss_peak_bytes", " CLI only")
+                path = raw / f"conformance-{version}-good/report.json"
+                if path.exists():
+                    rounds = json.loads(path.read_text())["rounds"]
+                    cpu = timing([r["large_reply"]["evidence"]["cpu_total_ms"] for r in rounds], "ms")
+                    wall = timing([r["large_reply"]["evidence"]["harness_wall_ms"] for r in rounds], "ms")
+            elif row == "R4":
+                peak = value(f"R4-{version}-daemon-rss_peak_bytes")
+                settled = value(f"R4-{version}-daemon-0s-rss_settled_bytes")
+                footprint = value(f"R4-{version}-daemon-0s-footprint_bytes")
+                path = raw / f"warm-{version}-n5/report.json"
+                if path.exists():
+                    report = json.loads(path.read_text())
+                    wall = timing([run["burst_duration_s"] * 1000 for run in report["rows"]],
+                                  "ms burst")
+                    cpu = timing([sum(turn["client_cpu_ms"] for turn in run["turns"])
+                                  for run in report["rows"]], "ms CLI/reaped children only")
+            elif row in {"R5", "R6", "R7"}:
+                offset = {"R5": "5", "R6": "15", "R7": "60"}[row]
+                settled = value(f"{row}-{version}-daemon-{offset}s-rss_settled_bytes")
+                footprint = value(f"{row}-{version}-daemon-{offset}s-footprint_bytes")
+            elif row == "R8":
+                peak = "; ".join(f"w{w}: {value(f'R8-{version}-daemon-w{w}-rss_peak_bytes')}"
+                                 for w in (1, 2, 4, 8))
+                settled = "; ".join(f"w{w}: {value(f'R8-{version}-daemon-w{w}-post-close-rss_settled_bytes')}"
+                                    for w in (1, 2, 4, 8))
+                footprint = "; ".join(f"w{w}: {value(f'R8-{version}-daemon-w{w}-post-close-footprint_bytes')}"
+                                      for w in (1, 2, 4, 8))
+                path = raw / f"r8-{version}-n5/report.json"
+                if path.exists():
+                    report = json.loads(path.read_text())
+                    if all("turn_cpu_ms" in run for run in report["runs"]):
+                        cpu = "; ".join(
+                            f"w{w}: {timing([run['turn_cpu_ms'] for run in report['runs'] if run['width'] == w], 'ms process+reaped children')}"
+                            for w in (1, 2, 4, 8))
+                    wall = "; ".join(
+                        f"w{w}: {timing([run['turn_wall_ns']/1e6 for run in report['runs'] if run['width'] == w], 'ms turns')}"
+                        for w in (1, 2, 4, 8))
+            elif row == "R9":
+                peak = value(f"R9-{version}-tui-live-rss_peak_bytes")
+                settled = value(f"R9-{version}-tui-live-rss_settled_bytes")
+                footprint = value(f"R9-{version}-tui-live-footprint_bytes")
+            elif row == "R10":
+                peak = "; ".join(f"{n} rows: {value(f'R10-{version}-tui-{n}-rows-rss_peak_bytes')}"
+                                 for n in (1000, 50000))
+                settled = "; ".join(f"{n} rows: {value(f'R10-{version}-tui-{n}-rows-rss_settled_bytes')}"
+                                    for n in (1000, 50000))
+                footprint = "; ".join(f"{n} rows: {value(f'R10-{version}-tui-{n}-rows-footprint_bytes')}"
+                                      for n in (1000, 50000))
+            elif row == "R11":
+                peak = value(f"R11-{version}-tui-image-rss_peak_bytes")
+                settled = value(f"R11-{version}-tui-image-rss_settled_bytes")
+                footprint = value(f"R11-{version}-tui-image-footprint_bytes")
+            print(f"| {row} | {version} | {peak} | {settled} | {footprint} | {cpu} | {wall} |")
+
+
+if __name__ == "__main__":
+    main()

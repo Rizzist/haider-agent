@@ -10180,6 +10180,20 @@ pub(crate) struct WarmJournalProjectionCache {
 }
 
 impl WarmJournalProjectionCache {
+    #[cfg(feature = "rss-census")]
+    pub(crate) fn rss_census_stats(&self) -> serde_json::Value {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        serde_json::json!({
+            "entries": entries.projections.len(),
+            "entry_struct_bytes_lower_bound": entries.projections.len()
+                .saturating_mul(std::mem::size_of::<CachedWarmJournalProjection>()),
+            "nested_allocations_included": false,
+        })
+    }
+
     fn reduction_gate(&self, session_id: &SessionId) -> &tokio::sync::Mutex<()> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         session_id.hash(&mut hasher);
@@ -10508,6 +10522,17 @@ pub(crate) struct TurnSetupReductionCache {
 }
 
 impl TurnSetupReductionCache {
+    #[cfg(feature = "rss-census")]
+    pub(crate) async fn rss_census_stats(&self) -> serde_json::Value {
+        let entries = self.entries.lock().await;
+        serde_json::json!({
+            "entries": entries.reductions.len(),
+            "entry_struct_bytes_lower_bound": entries.reductions.len()
+                .saturating_mul(std::mem::size_of::<CachedTurnSetupReduction>()),
+            "nested_allocations_included": false,
+        })
+    }
+
     pub(crate) async fn retention_entry_count(&self) -> usize {
         self.entries.lock().await.reductions.len()
     }
@@ -14383,6 +14408,28 @@ impl TurnToolPackCache {
 fn turn_tool_pack_cache() -> &'static StdMutex<TurnToolPackCache> {
     static CACHE: OnceLock<StdMutex<TurnToolPackCache>> = OnceLock::new();
     CACHE.get_or_init(|| StdMutex::new(TurnToolPackCache::new()))
+}
+
+#[cfg(feature = "rss-census")]
+pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
+    let cache = turn_tool_pack_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let key_and_pointer_slots = cache.packs.capacity().saturating_mul(
+        std::mem::size_of::<TurnToolPackCacheKey>()
+            .saturating_add(std::mem::size_of::<Arc<SharedToolPacks>>()),
+    );
+    let insertion_order_slots = cache
+        .insertion_order
+        .capacity()
+        .saturating_mul(std::mem::size_of::<TurnToolPackCacheKey>());
+    serde_json::json!({
+        "entries": cache.packs.len(),
+        "key_and_pointer_slot_bytes_estimate": key_and_pointer_slots,
+        "insertion_order_slot_bytes_estimate": insertion_order_slots,
+        "shared_pack_payload_bytes": null,
+        "estimate_notice": "cache key/vector slots only; SharedToolPacks payload remains unmeasured",
+    })
 }
 
 const FILTERED_TOOL_PACK_CACHE_CAPACITY: usize = 128;

@@ -221,6 +221,53 @@ fn retention_trace_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("HAIDER_DAEMON_RETENTION_TRACE").is_some())
 }
 
+#[cfg(all(feature = "rss-census", target_os = "macos"))]
+fn rss_census_allocator_stats() -> serde_json::Value {
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct MallocStatistics {
+        blocks_in_use: u32,
+        size_in_use: usize,
+        max_size_in_use: usize,
+        size_allocated: usize,
+    }
+    unsafe extern "C" {
+        fn malloc_default_zone() -> *mut c_void;
+        fn malloc_zone_statistics(zone: *mut c_void, stats: *mut MallocStatistics);
+    }
+    let mut stats = MallocStatistics::default();
+    // This observes the default zone only; other zones and free-but-resident
+    // pages are a separately named residual in the census.
+    unsafe { malloc_zone_statistics(malloc_default_zone(), &mut stats) };
+    serde_json::json!({
+        "zone": "default",
+        "blocks_in_use": stats.blocks_in_use,
+        "size_in_use_bytes": stats.size_in_use,
+        "max_size_in_use_bytes": stats.max_size_in_use,
+        "size_allocated_bytes": stats.size_allocated,
+        "other_zones_included": false,
+    })
+}
+
+#[cfg(all(feature = "rss-census", not(target_os = "macos")))]
+fn rss_census_allocator_stats() -> serde_json::Value {
+    serde_json::json!({"unavailable": "Darwin malloc zones only"})
+}
+
+#[cfg(all(feature = "rss-census", target_os = "macos"))]
+fn rss_census_sqlite_memory_used() -> i64 {
+    unsafe extern "C" {
+        fn sqlite3_memory_used() -> i64;
+    }
+    unsafe { sqlite3_memory_used() }
+}
+
+#[cfg(all(feature = "rss-census", not(target_os = "macos")))]
+fn rss_census_sqlite_memory_used() -> i64 {
+    -1
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FleetNodeIdentity {
     callsign: Option<String>,
@@ -2283,6 +2330,7 @@ impl SessionHub {
             .values()
             .filter(|owner| owner.session_id == *session_id)
             .count();
+        #[cfg(not(feature = "rss-census"))]
         eprintln!(
             "haider_retention {}",
             serde_json::json!({
@@ -2299,6 +2347,48 @@ impl SessionHub {
                 "attachments": attachments,
             })
         );
+        #[cfg(feature = "rss-census")]
+        {
+            let prompt_detail = self
+                .inner
+                .prompt_history
+                .rss_census_retention_detail()
+                .await;
+            let turn_setup_detail = self.inner.turn_setup_reductions.rss_census_stats().await;
+            let warm_projection_detail = self.inner.warm_journal_projections.rss_census_stats();
+            let tool_pack_detail = crate::worker::tool_pack_rss_census_stats();
+            let sqlite_memory_used_bytes = rss_census_sqlite_memory_used();
+            let allocator_default_zone = rss_census_allocator_stats();
+            eprintln!(
+                "haider_retention {}",
+                serde_json::json!({
+                    "phase": phase,
+                    "session_id": session_id.to_string(),
+                    "head_seq": head_seq,
+                    "prompt": prompt,
+                    "turn_setup_entries": turn_setup_entries,
+                    "observe_ready": observe_ready,
+                    "observe_building": observe_building,
+                    "observe_bytes": observe_bytes,
+                    "observe_session_runs": observe_session_runs,
+                    "observe_session_bytes": observe_session_bytes,
+                    "attachments": attachments,
+                    "rss_census": {
+                        "prompt_detail": prompt_detail,
+                        "turn_setup_detail": turn_setup_detail,
+                        "warm_projection_detail": warm_projection_detail,
+                        "tool_pack_detail": tool_pack_detail,
+                        "attachments_owner_struct_bytes_estimate": attachments
+                            .saturating_mul(std::mem::size_of::<AttachmentOwner>()),
+                        "sqlite_memory_used_bytes": sqlite_memory_used_bytes,
+                        "allocator_default_zone": allocator_default_zone,
+                        "tokio_worker_threads_configured": 4,
+                        "tokio_blocking_threads_observed": null,
+                        "stack_committed_bytes_from_regions": null,
+                    },
+                })
+            );
+        }
     }
 
     fn schedule_idle_derived_state_release(&self, session_id: SessionId, idle_seq: u64) {
@@ -2365,6 +2455,19 @@ impl SessionHub {
         // The terminal compiled prompt is the bounded warm-start state for the
         // next turn. Release decoded journal bodies while retaining that
         // projection; close/delete paths still evict the session outright.
+        #[cfg(feature = "rss-census")]
+        let prompt_bytes = if matches!(
+            std::env::var("HAIDER_RSS_CENSUS_IDLE_EVICT").as_deref(),
+            Ok("1")
+        ) {
+            inner.prompt_history.evict_session_bodies(session_id).await
+        } else {
+            inner
+                .prompt_history
+                .compact_session_history(session_id)
+                .await
+        };
+        #[cfg(not(feature = "rss-census"))]
         let prompt_bytes = inner
             .prompt_history
             .compact_session_history(session_id)

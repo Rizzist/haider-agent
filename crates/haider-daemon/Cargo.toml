@@ -10,6 +10,7 @@ rust-version.workspace = true
 default = ["legacy-termux"]
 legacy-termux = []
 android-standalone = ["haider-tools/android-standalone"]
+rss-census = ["haider-core/rss-census"]
 
 [dependencies]
 async-trait.workspace = true

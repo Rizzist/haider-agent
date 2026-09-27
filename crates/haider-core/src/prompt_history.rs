@@ -40,6 +40,17 @@ mod prompt_history_cache_tests;
 
 const HISTORY_PAGE: usize = 256;
 const PROMPT_CACHE_SESSION_LIMIT: usize = 16;
+
+#[cfg(feature = "rss-census")]
+fn rss_census_prompt_cache_session_limit() -> usize {
+    match std::env::var("HAIDER_RSS_CENSUS_PROMPT_CAP")
+        .ok()
+        .as_deref()
+    {
+        Some("8") => 8,
+        _ => PROMPT_CACHE_SESSION_LIMIT,
+    }
+}
 const PROMPT_SUFFIX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 /// Every outer journal kind read by prompt reconstruction.
 ///
@@ -980,6 +991,75 @@ impl PromptHistoryCompiler {
 impl PromptHistoryCache {
     /// Samples one cache's retained shape for the opt-in memory-attribution
     /// harness. This is diagnostic only; cache admission never reads it.
+    #[cfg(feature = "rss-census")]
+    pub async fn rss_census_retention_detail(&self) -> serde_json::Value {
+        let sessions = self.sessions.lock().await;
+        let mut total_projection = 0_usize;
+        let mut total_envelope = 0_usize;
+        let mut total_node_spine = 0_usize;
+        let mut total_indexes = 0_usize;
+        let mut total_reply_live = 0_usize;
+        let mut per_session = Vec::with_capacity(sessions.len());
+        for (session_id, cached) in sessions.iter() {
+            let projection = cached.retained_projection_bytes();
+            let envelope = cached.retained_envelope_allocation_bytes();
+            let node_spine = cached
+                .tree_index
+                .ordered
+                .capacity()
+                .saturating_mul(std::mem::size_of::<IndexedTreeEntry>());
+            // A lower-bound slot estimate: nested key/value allocations are
+            // deliberately omitted and the field is never used for policy.
+            let index_slots = cached
+                .projections
+                .capacity()
+                .saturating_add(cached.append_prefixes.capacity())
+                .saturating_add(cached.render_facts.timelines.capacity())
+                .saturating_add(cached.tree_index.by_id.capacity())
+                .saturating_add(cached.tree_index.by_run.capacity())
+                .saturating_add(cached.lineage_scopes.capacity());
+            let indexes = index_slots.saturating_mul(4 * std::mem::size_of::<usize>());
+            let reply_live = cached
+                .active_reply_arenas
+                .values()
+                .map(|(_, writer)| writer.len())
+                .chain(
+                    cached
+                        .completed_reply_arenas
+                        .values()
+                        .map(|(_, text)| text.len()),
+                )
+                .fold(0_usize, usize::saturating_add);
+            total_projection = total_projection.saturating_add(projection);
+            total_envelope = total_envelope.saturating_add(envelope);
+            total_node_spine = total_node_spine.saturating_add(node_spine);
+            total_indexes = total_indexes.saturating_add(indexes);
+            total_reply_live = total_reply_live.saturating_add(reply_live);
+            per_session.push(serde_json::json!({
+                "session_id": session_id.to_string(),
+                "compiled_projection_message_bytes_estimate": projection,
+                "decoded_body_bytes_estimate": envelope,
+                "node_spine_bytes_estimate": node_spine,
+                "index_slots_bytes_lower_bound": indexes,
+                "reply_text_live_bytes_non_additive": reply_live,
+                "active_reply_arenas": cached.active_reply_arenas.len(),
+                "completed_reply_arenas": cached.completed_reply_arenas.len(),
+                "bodies_evicted": cached.bodies_evicted,
+                "head_seq": cached.head_seq,
+            }));
+        }
+        serde_json::json!({
+            "estimate_notice": "allocation/slot estimates exclude nested map capacity and overlap resident allocator pages; ReplyText live bytes can overlap decoded/projection bodies",
+            "sessions": sessions.len(),
+            "compiled_projection_message_bytes_estimate": total_projection,
+            "decoded_body_bytes_estimate": total_envelope,
+            "node_spine_bytes_estimate": total_node_spine,
+            "index_slots_bytes_lower_bound": total_indexes,
+            "reply_text_live_bytes_non_additive": total_reply_live,
+            "per_session": per_session,
+        })
+    }
+
     pub async fn retention_stats(&self) -> PromptHistoryRetentionStats {
         let sessions = self.sessions.lock().await;
         let mut stats = PromptHistoryRetentionStats {
@@ -1500,6 +1580,10 @@ impl PromptHistoryCache {
             .saturating_add(1);
         cached.last_touched = last_touched;
         let mut sessions = self.sessions.lock().await;
+        #[cfg(feature = "rss-census")]
+        let session_limit = rss_census_prompt_cache_session_limit();
+        #[cfg(not(feature = "rss-census"))]
+        let session_limit = PROMPT_CACHE_SESSION_LIMIT;
         let candidate_is_current = sessions.get(&session_id).is_none_or(|current| {
             cached.mutation_generation > current.mutation_generation
                 || (cached.mutation_generation == current.mutation_generation
@@ -1507,7 +1591,7 @@ impl PromptHistoryCache {
         });
         if candidate_is_current {
             if !sessions.contains_key(&session_id)
-                && sessions.len() >= PROMPT_CACHE_SESSION_LIMIT
+                && sessions.len() >= session_limit
                 && let Some(evicted) = sessions
                     .iter()
                     .min_by_key(|(_, entry)| entry.last_touched)

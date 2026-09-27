@@ -6,6 +6,9 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+rss-census = []
+
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true

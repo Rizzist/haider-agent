@@ -348,6 +348,7 @@ def measure_tui(
     load_wait_seconds: float,
     metrics: DarwinProcessMetrics,
     artefact_dir: Path,
+    rss_census_sampler: bool = False,
 ) -> dict[str, object]:
     pid, fd = pty.fork()
     if pid == 0:
@@ -363,6 +364,15 @@ def measure_tui(
         struct.pack("HHHH", TUI_ROWS, TUI_COLS, 0, 0),
     )
     os.kill(pid, signal.SIGWINCH)
+
+    sampler = None
+    if rss_census_sampler:
+        # Opt-in census path only. Routine footprint guards retain their
+        # existing one-shot sampling and timing behavior.
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "rss-census"))
+        from measure import Sampler  # type: ignore[import-not-found]
+        sampler = Sampler(pid)
+        sampler.__enter__()
 
     response_sent = False
     query_seen = False
@@ -434,9 +444,21 @@ def measure_tui(
                 "alt_screen_seen": alt_screen_seen,
             }
         )
+        if sampler is not None:
+            sampler.__exit__(None, None, None)
+            sampler_path = artefact_dir / "rss-census-samples.json"
+            sampler_path.write_text(json.dumps(sampler.samples) + "\n", encoding="utf-8")
+            if not sampler.samples:
+                raise RuntimeError("RSS census TUI sampler captured no samples")
+            sample["rss_census_samples_path"] = str(sampler_path)
+            sample["rss_census_sample_cadence_ms"] = 2
+            sample["rss_census_peak_rss_bytes"] = max(value["rss_bytes"] for value in sampler.samples)
+            sample["rss_census_launch_argv"] = [str(haider), "tui", "--demo"]
         (artefact_dir / "pty-tail.bin").write_bytes(bytes(tail))
         return sample
     finally:
+        if sampler is not None and sampler.thread.is_alive():
+            sampler.__exit__(None, None, None)
         (artefact_dir / "pty-tail.bin").write_bytes(bytes(tail))
         terminate_pty_child(pid, fd)
         os.close(fd)
@@ -1013,6 +1035,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=0,
         help="demo-only long transcript: one raw assistant message with N visual rows",
     )
+    parser.add_argument("--rss-census-sampler", action="store_true",
+                        help="opt-in 2 ms TUI RSS samples for the RSS census")
     parser.add_argument("--calibrate", action="store_true")
     parser.add_argument(
         "--diagnostic-allow-missing-vmmap",
@@ -1028,6 +1052,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             or args.output is not None
             or args.budget_bytes is not None
             or args.tui_replay_rows != 0
+            or args.rss_census_sampler
             or args.calibrate
             or args.diagnostic_allow_missing_vmmap
             or args.keep_profiles
@@ -1048,6 +1073,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--tui-replay-rows must be non-negative")
     if args.tui_replay_rows > 0 and not str(args.surface).startswith("tui-demo-"):
         parser.error("--tui-replay-rows requires a tui-demo surface")
+    if args.rss_census_sampler and not str(args.surface).startswith("tui-demo-"):
+        parser.error("--rss-census-sampler requires a tui-demo surface")
     if args.settle_seconds <= 0:
         parser.error("--settle-seconds must be positive")
     if args.calibrate and args.runs != CALIBRATION_RUNS:
@@ -1112,6 +1139,7 @@ def main(argv: list[str] | None = None) -> int:
                 sample = measure_tui(
                     **common,
                     graphics=args.surface == "tui-demo-sixel",
+                    rss_census_sampler=args.rss_census_sampler,
                 )
             sample["run"] = index
             sample["tui_replay_rows"] = args.tui_replay_rows

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Repeat the installed B conformance suite for R2/R3 under sandbox wrappers."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+
+from measure import slot_state
+
+BENCH = Path("/Users/rizzist/Developer/haiderharness/tools/haidercode-web")
+ADAPTER = Path("/Users/rizzist/Developer/haiderharness/state/evidence/972-install/6-postinstall-bench-b/raw/adapters/haider-agent/adapter.toml")
+LARGE = "patch_when_stdout_truncated"
+NO_TOOL = {"exact_model_and_endpoint", "allowed_request_paths", "streamed_text",
+           "structured_terminal_success", "no_interactive_prompt"}
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def median_mad(values: list[int]) -> dict:
+    median = int(statistics.median(values))
+    return {"median": median, "mad": int(statistics.median(abs(v - median) for v in values)),
+            "min": min(values), "max": max(values)}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--executable", type=Path, required=True,
+                        help="sandbox-exec wrapper for haider")
+    parser.add_argument("--original", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--rounds", type=int, default=5)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    original_before = digest(args.original)
+    adapter_copy = args.output / "adapters/haider-agent/adapter.toml"
+    adapter_copy.parent.mkdir(parents=True, exist_ok=True)
+    adapter_copy.write_bytes(ADAPTER.read_bytes())
+    rounds = []
+    for index in range(args.rounds):
+        path = args.output / f"round-{index}.json"
+        argv = [sys.executable, "-m", "bench.conformance", "--adapter", str(adapter_copy),
+                "--executable", str(args.executable), "--model", "deepseek-v4-flash",
+                "--context-window", "131072", "--max-output-tokens", "8192",
+                "--max-turns", "20", "--process-timeout", "15", "--proxy-timeout", "20",
+                "--round-index", str(index), "--json-report", str(path)]
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("HAIDER_") and not key.endswith(("_API_KEY", "_TOKEN", "_SECRET"))}
+        env.update(PYTHONPATH=str(BENCH), PYTHONDONTWRITEBYTECODE="1", TMPDIR="/tmp")
+        load_start = os.getloadavg()[0]
+        slots_start = slot_state()
+        done = subprocess.run(argv, cwd=BENCH, env=env, text=True, capture_output=True)
+        (args.output / f"round-{index}.stdout").write_text(done.stdout)
+        (args.output / f"round-{index}.stderr").write_text(done.stderr)
+        round_row = {"round": index, "argv": argv, "sandbox_executable": str(args.executable),
+                     "exit_code": done.returncode, "load_1m_start": load_start,
+                     "slot_state_start": slots_start, "slot_state_end": slot_state(),
+                     "load_1m_end": os.getloadavg()[0], "report_path": str(path)}
+        if path.exists():
+            report = json.loads(path.read_text())
+            cases = {case["name"]: case for case in report["cases"]}
+            round_row["status_set"] = {name: case["status"] for name, case in cases.items()}
+            round_row["large_reply"] = cases[LARGE]
+            round_row["no_tool"] = {name: cases[name] for name in NO_TOOL}
+            round_row["overall"] = report["overall"]
+        rounds.append(round_row)
+        (args.output / "runs.json").write_text(json.dumps(rounds, indent=2) + "\n")
+        if "large_reply" in round_row:
+            case = round_row["large_reply"]
+            print(f"round={index} exit={done.returncode} {LARGE}={case['status']} peak={case['evidence']['peak_rss_bytes']}", flush=True)
+        else:
+            print(f"round={index} exit={done.returncode} missing report", flush=True)
+    original_after = digest(args.original)
+    peaks = [row["large_reply"]["evidence"]["peak_rss_bytes"] for row in rounds if "large_reply" in row]
+    report = {"schema": "rss-census-conformance-v1", "original_binary": str(args.original),
+              "original_sha256_before": original_before, "original_sha256_after": original_after,
+              "hashes_unchanged": original_before == original_after,
+              "adapter_source_sha256": digest(ADAPTER), "adapter_copy_sha256": digest(adapter_copy),
+              "peak_source": "wait4_high_water_per_cli_process",
+              "large_reply_peak_bytes": median_mad(peaks) if peaks else None,
+              "rounds": rounds}
+    (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    if not report["hashes_unchanged"] or len(peaks) != args.rounds:
+        raise RuntimeError("conformance output incomplete or binary changed")
+
+
+if __name__ == "__main__":
+    main()
