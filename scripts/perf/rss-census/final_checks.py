@@ -54,10 +54,27 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     checks: dict[str, object] = {}
-    for version in ("971", "972"):
-        directory = RELEASE / f"rel-0.0.{version}/payload/haider-v0.0.{version}-aarch64-apple-darwin-split"
-        checks[f"{version}_released_hashes"] = {name: digest(directory / name) == sha
-                                                 for name, sha in EXPECTED[version].items()}
+    identity = read(args.raw.parent / "build-identity.json")
+    base_build = identity["builds"].get("base")
+    versions = ["971", "972"]
+    if (args.raw / "r1-973-n5/report.json").exists():
+        if base_build is None:
+            raise ValueError("973 raw runs exist without a BASE build identity")
+        versions.append("973")
+        EXPECTED["973"] = {name: row["sha256"]
+                           for name, row in base_build["binaries"].items()}
+        checks["973_base_source"] = (
+            base_build["source_commit"] == "58e85f97dc70f37ef088b7e89dbd26cf02ed2e04"
+            and base_build["source_tree"] == "b43b8597377e070c6734743aacda27e5ea486bb1"
+            and base_build["features"] == "default"
+            and base_build["build_exit_code"] == 0)
+    for version in versions:
+        if version == "973":
+            directory = Path(base_build["binaries"]["haider"]["stash_path"]).parent
+        else:
+            directory = RELEASE / f"rel-0.0.{version}/payload/haider-v0.0.{version}-aarch64-apple-darwin-split"
+        checks[f"{version}_binary_hashes"] = {name: digest(directory / name) == sha
+                                               for name, sha in EXPECTED[version].items()}
         r1 = read(args.raw / f"r1-{version}-n5/report.json")
         checks[f"{version}_r1"] = (r1["hashes_unchanged"] and len(r1["runs"]) == 5
                                    and all(all(info["sandbox_argv"][:3] ==

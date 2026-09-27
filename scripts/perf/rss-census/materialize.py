@@ -93,7 +93,9 @@ def load(path: Path) -> dict:
 def materialize(raw: Path) -> dict:
     cells: list[dict] = []
     deltas: list[dict] = []
-    for version in ("971", "972"):
+    versions = [version for version in ("971", "972", "973")
+                if (raw / f"r1-{version}-n5/report.json").exists()]
+    for version in versions:
         r1 = load(raw / f"r1-{version}-n5/report.json")
         sha = r1["binary_hashes_after"]["haiderd"]
         runs = r1["runs"]
@@ -291,15 +293,16 @@ def materialize(raw: Path) -> dict:
             row.pop("next_measurement")
         return row
 
-    if all(f"R3-{version}-client-rss_peak_bytes" in by_id for version in ("971", "972")):
-        deltas.append(delta("R3-971-to-972-cli-wait4", by_id["R3-971-client-rss_peak_bytes"],
-                            by_id["R3-972-client-rss_peak_bytes"]))
-    if all(f"R3-{version}-daemon-region-diagnostic-rss_region_capture_bytes" in by_id
-           for version in ("971", "972")):
-        deltas.append(delta("R3-971-to-972-daemon-region-diagnostic",
-                            by_id["R3-971-daemon-region-diagnostic-rss_region_capture_bytes"],
-                            by_id["R3-972-daemon-region-diagnostic-rss_region_capture_bytes"]))
-    for version in ("971", "972"):
+    for older, newer in (("971", "972"), ("972", "973")):
+        left = by_id.get(f"R3-{older}-client-rss_peak_bytes")
+        right = by_id.get(f"R3-{newer}-client-rss_peak_bytes")
+        if left and right:
+            deltas.append(delta(f"R3-{older}-to-{newer}-cli-wait4", left, right))
+        left = by_id.get(f"R3-{older}-daemon-region-diagnostic-rss_region_capture_bytes")
+        right = by_id.get(f"R3-{newer}-daemon-region-diagnostic-rss_region_capture_bytes")
+        if left and right:
+            deltas.append(delta(f"R3-{older}-to-{newer}-daemon-region-diagnostic", left, right))
+    for version in versions:
         for lo, hi in ((2, 4), (4, 8)):
             left = by_id.get(f"R8-{version}-daemon-w{lo}-rss_peak_bytes")
             right = by_id.get(f"R8-{version}-daemon-w{hi}-rss_peak_bytes")
@@ -314,11 +317,12 @@ def materialize(raw: Path) -> dict:
     for row, name in (("R1", "daemon-10s"), ("R4", "daemon-0s"),
                       ("R5", "daemon-5s"), ("R6", "daemon-15s"),
                       ("R7", "daemon-60s")):
-        left = by_id.get(f"{row}-971-{name}-rss_settled_bytes")
-        right = by_id.get(f"{row}-972-{name}-rss_settled_bytes")
-        if left and right:
-            deltas.append(delta(f"{row}-971-to-972-rss-settled", left, right))
-    for version in ("971", "972"):
+        for older, newer in (("971", "972"), ("972", "973")):
+            left = by_id.get(f"{row}-{older}-{name}-rss_settled_bytes")
+            right = by_id.get(f"{row}-{newer}-{name}-rss_settled_bytes")
+            if left and right:
+                deltas.append(delta(f"{row}-{older}-to-{newer}-rss-settled", left, right))
+    for version in versions:
         left = by_id.get(f"R10-{version}-tui-1000-rows-rss_settled_bytes")
         right = by_id.get(f"R10-{version}-tui-50000-rows-rss_settled_bytes")
         if left and right:
