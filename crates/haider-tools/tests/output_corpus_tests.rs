@@ -83,7 +83,10 @@ fn corpus_hygiene() {
             .count()
             >= 35
     );
-    let mut bytes = manifest_text.len();
+    let mut bytes = manifest_text.len()
+        + std::fs::metadata(root.join(".gitattributes"))
+            .expect("corpus whitespace attributes")
+            .len() as usize;
     for entry in &entries {
         let body = std::fs::read_to_string(root.join(&entry.file)).expect("corpus file");
         bytes += body.len();
