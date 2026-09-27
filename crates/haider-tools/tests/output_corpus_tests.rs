@@ -57,14 +57,18 @@ fn corpus_hygiene() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/output_corpus");
     let manifest_text =
         std::fs::read_to_string(root.join("manifest.json")).expect("corpus manifest");
-    for forbidden in ["/Users/", "rizzist", "@digitalagency"] {
+    let email = regex::Regex::new(r"(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}")
+        .expect("email hygiene pattern");
+    assert!(
+        !email.is_match(&manifest_text),
+        "manifest contains an email"
+    );
+    for forbidden in ["/Users/", "rizzist", "@digitalagency", "sk-", "ghp_"] {
         assert!(
             !manifest_text.contains(forbidden),
             "manifest contains {forbidden}"
         );
     }
-    let email = regex::Regex::new(r"(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}")
-        .expect("email hygiene pattern");
     let entries = corpus();
     assert!((40..=60).contains(&entries.len()));
     assert!(
