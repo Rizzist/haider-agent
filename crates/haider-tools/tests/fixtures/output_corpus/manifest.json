@@ -2892,78 +2892,73 @@
     ]
   },
   {
-    "file": "38-build-android-standalone.log",
-    "kind": "check",
-    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
+    "file": "38-check-e0308-clippy-attempt1.log",
+    "kind": "clippy",
+    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "failed": true,
     "exit_code": 1,
-    "source": "973-cu-presence/7-final-opus/gates/android-standalone.log",
-    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
+    "source": "973-usage-data/6-repair2/gates/clippy-attempt1.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained.",
     "marks": [
       {
         "kind": "headline",
-        "line": "warning: method `set_stop_cancel_delay` is never used",
+        "line": "error[E0308]: mismatched types",
         "class": "must"
       },
       {
         "kind": "location",
-        "line": "   --> crates/haider-daemon/src/cu_presence.rs:107:19",
+        "line": "  --> crates/haider-daemon/src/worker_usage_reset.rs:35:48",
         "class": "must"
       },
       {
         "kind": "snippet",
-        "line": "    |",
+        "line": "   |",
         "class": "must"
       },
       {
         "kind": "snippet",
-        "line": " 87 | impl CuPresence {",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "    | --------------- method in this implementation",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "107 |     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {",
+        "line": "35 |             usage_reset::policy_denial_reason(&self.policy.lock().await, &policy_intent)",
         "class": "must"
       },
       {
         "kind": "label",
-        "line": "    |                   ^^^^^^^^^^^^^^^^^^^^^",
+        "line": "   |                                                ^^^^^^^^^^^^^^^^^^^^^^^^ expected `PermissionPolicy`, found `MutexGuard<'_, PermissionPolicy>`",
         "class": "must"
       },
       {
         "kind": "note",
-        "line": "    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+        "line": "   = note: expected struct `haider_tools::PermissionPolicy`",
         "class": "must"
       },
       {
-        "kind": "headline",
-        "line": "warning: `haider-daemon` (lib test) generated 1 warning",
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib) due to 1 previous error",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 1 previous error",
         "class": "must"
       }
     ]
   },
   {
-    "file": "39-build-gate-android_standalone.log",
-    "kind": "check",
-    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
+    "file": "39-build-e0599-compile-fail.log",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-daemon",
     "failed": true,
     "exit_code": 1,
-    "source": "973-subagent-wait/12-final2-opus/gate-android_standalone.log",
-    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
+    "source": "973-usage-data/9-repair3-opus/gates/attempt1/iter1-compile-fail.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained.",
     "marks": [
       {
         "kind": "headline",
-        "line": "warning: method `set_stop_cancel_delay` is never used",
+        "line": "error[E0599]: no method named `latest_seq` found for struct `haider_core::SqliteStoreHandle` in the current scope",
         "class": "must"
       },
       {
         "kind": "location",
-        "line": "   --> crates/haider-daemon/src/cu_presence.rs:107:19",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:194:29",
         "class": "must"
       },
       {
@@ -2973,53 +2968,143 @@
       },
       {
         "kind": "snippet",
-        "line": " 87 | impl CuPresence {",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "    | --------------- method in this implementation",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "107 |     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {",
+        "line": "194 |     let head_before = store.latest_seq(&session_id).await.expect(\"head before\");",
         "class": "must"
       },
       {
         "kind": "label",
-        "line": "    |                   ^^^^^^^^^^^^^^^^^^^^^",
+        "line": "    |                             ^^^^^^^^^^ method not found in `haider_core::SqliteStoreHandle`",
         "class": "must"
       },
       {
-        "kind": "note",
-        "line": "    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+        "kind": "location",
+        "line": "   ::: crates/haider-core/src/lib.rs:323:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "323 |     async fn latest_seq(&self, session_id: &SessionId) -> Result<u64, HaiderError>;",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |              ---------- the method is available for `haider_core::SqliteStoreHandle` here",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "    = help: items from traits can only be used if the trait is in scope",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: trait `StoreHandle` which provides `latest_seq` is implemented but not in scope; perhaps you want to import it",
+        "class": "must"
+      },
+      {
+        "kind": "suggestion",
+        "line": "  7 + use haider_core::StoreHandle;",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:211:28",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "211 |     let head_after = store.latest_seq(&session_id).await.expect(\"head after\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                            ^^^^^^^^^^ method not found in `haider_core::SqliteStoreHandle`",
         "class": "must"
       },
       {
         "kind": "headline",
-        "line": "warning: `haider-daemon` (lib test) generated 1 warning",
+        "line": "error[E0599]: no method named `read` found for struct `haider_core::SqliteStoreHandle` in the current scope",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:212:24",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "212 |     let events = store.read(&session_id, 0, 1_024).await.expect(\"journal\");",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    |                        ^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   ::: crates/haider-core/src/lib.rs:194:14",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "194 |     async fn read(",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "    |              ---- the method is available for `haider_core::SqliteStoreHandle` here",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: there is a method `read_for` with a similar name, but with different arguments",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   --> crates/haider-core/src/lib.rs:166:1",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "166 | #[async_trait]",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "    | ^^^^^^^^^^^^^^",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: trait `StoreHandle` which provides `read` is implemented but not in scope; perhaps you want to import it",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 3 previous errors",
         "class": "must"
       }
     ]
   },
   {
-    "file": "40-build-android-standalone.log",
-    "kind": "check",
-    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
+    "file": "40-build-e0004-flake-base.log",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-daemon",
     "failed": true,
     "exit_code": 1,
-    "source": "973-cu-presence/5-repair4-opus/gates/android-standalone.log",
-    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
+    "source": "973-usage-data/8-verify-opus/gates/ticket1-invalid-archive-phase/flake-base-1.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained.",
     "marks": [
       {
         "kind": "headline",
-        "line": "warning: method `set_stop_cancel_delay` is never used",
+        "line": "error[E0004]: non-exhaustive patterns: `&EffectClass::UsageResetApply` not covered",
         "class": "must"
       },
       {
         "kind": "location",
-        "line": "   --> crates/haider-daemon/src/cu_presence.rs:107:19",
+        "line": "   --> crates/haider-tools/src/broker.rs:536:25",
         "class": "must"
       },
       {
@@ -3029,109 +3114,109 @@
       },
       {
         "kind": "snippet",
-        "line": " 87 | impl CuPresence {",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "    | --------------- method in this implementation",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "107 |     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {",
+        "line": "536 |             tool: match &intent.class {",
         "class": "must"
       },
       {
         "kind": "label",
-        "line": "    |                   ^^^^^^^^^^^^^^^^^^^^^",
+        "line": "    |                         ^^^^^^^^^^^^^ pattern `&EffectClass::UsageResetApply` not covered",
         "class": "must"
       },
       {
         "kind": "note",
-        "line": "    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+        "line": "note: `EffectClass` defined here",
         "class": "must"
       },
       {
-        "kind": "headline",
-        "line": "warning: `haider-daemon` (lib test) generated 1 warning",
+        "kind": "location",
+        "line": "   --> crates/haider-protocol/src/effect.rs:35:0",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "   ::: crates/haider-protocol/src/effect.rs:65:4",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "    = note: not covered",
+        "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "    = note: the matched value is of type `&EffectClass`",
+        "class": "must"
+      },
+      {
+        "kind": "help",
+        "line": "help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-tools` (lib) due to 1 previous error",
         "class": "must"
       }
     ]
   },
   {
-    "file": "41-build-android-standalone.log",
-    "kind": "check",
-    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
+    "file": "41-build-e0599-verifier-daemon.log",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-daemon",
     "failed": true,
     "exit_code": 1,
-    "source": "973-cu-presence/6-verify2-opus/gates/android-standalone.log",
-    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
+    "source": "973-accounts-ux/5-verify-opus/logs/gates/verifier-daemon.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained.",
     "marks": [
       {
         "kind": "headline",
-        "line": "warning: method `set_stop_cancel_delay` is never used",
+        "line": "error[E0599]: no method named `clone` found for struct `haider_accounts::OAuthTokenBundleV1` in the current scope",
         "class": "must"
       },
       {
         "kind": "location",
-        "line": "   --> crates/haider-daemon/src/cu_presence.rs:107:19",
+        "line": "     --> crates/haider-daemon/src/accounts_tests.rs:16785:23",
         "class": "must"
       },
       {
         "kind": "snippet",
-        "line": "    |",
+        "line": "      |",
         "class": "must"
       },
       {
         "kind": "snippet",
-        "line": " 87 | impl CuPresence {",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "    | --------------- method in this implementation",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "107 |     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {",
+        "line": "16785 |         let old = old.clone();",
         "class": "must"
       },
       {
         "kind": "label",
-        "line": "    |                   ^^^^^^^^^^^^^^^^^^^^^",
+        "line": "      |                       ^^^^^ method not found in `haider_accounts::OAuthTokenBundleV1`",
         "class": "must"
       },
       {
-        "kind": "note",
-        "line": "    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
-        "class": "must"
-      },
-      {
-        "kind": "headline",
-        "line": "warning: `haider-daemon` (lib test) generated 1 warning",
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 1 previous error",
         "class": "must"
       }
     ]
   },
   {
-    "file": "42-build-gate-android-standalone.log",
-    "kind": "check",
-    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
+    "file": "42-build-e0063-test-workspace.log",
+    "kind": "build",
+    "command": "cargo test --locked --workspace",
     "failed": true,
     "exit_code": 1,
-    "source": "wave-973/land-cu-presence/gate-android-standalone.log",
-    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
+    "source": "973-usage-data/11-final-opus/gates/test-workspace.log",
+    "notes": "Command inferred from named gate; full Rust failure log retained.",
     "marks": [
       {
         "kind": "headline",
-        "line": "warning: method `set_stop_cancel_delay` is never used",
+        "line": "error[E0063]: missing field `max_tokens_source` in initializer of `haider_core::SessionCreateCommand`",
         "class": "must"
       },
       {
         "kind": "location",
-        "line": "   --> crates/haider-daemon/src/cu_presence.rs:107:19",
+        "line": "   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:105:33",
         "class": "must"
       },
       {
@@ -3141,32 +3226,42 @@
       },
       {
         "kind": "snippet",
-        "line": " 87 | impl CuPresence {",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "    | --------------- method in this implementation",
-        "class": "must"
-      },
-      {
-        "kind": "snippet",
-        "line": "107 |     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {",
+        "line": "105 |     hub.create_internal_session(SessionCreateCommand {",
         "class": "must"
       },
       {
         "kind": "label",
-        "line": "    |                   ^^^^^^^^^^^^^^^^^^^^^",
-        "class": "must"
-      },
-      {
-        "kind": "note",
-        "line": "    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default",
+        "line": "    |                                 ^^^^^^^^^^^^^^^^^^^^ missing `max_tokens_source`",
         "class": "must"
       },
       {
         "kind": "headline",
-        "line": "warning: `haider-daemon` (lib test) generated 1 warning",
+        "line": "error[E0063]: missing field `max_tokens_source` in initializer of `haider_protocol::session::SessionMetadataV1`",
+        "class": "must"
+      },
+      {
+        "kind": "location",
+        "line": "  --> crates/haider-daemon/src/usage_reset_policy_tests.rs:39:5",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "   |",
+        "class": "must"
+      },
+      {
+        "kind": "snippet",
+        "line": "39 |     SessionMetadataV1 {",
+        "class": "must"
+      },
+      {
+        "kind": "label",
+        "line": "   |     ^^^^^^^^^^^^^^^^^ missing `max_tokens_source`",
+        "class": "must"
+      },
+      {
+        "kind": "summary",
+        "line": "error: could not compile `haider-daemon` (lib test) due to 2 previous errors",
         "class": "must"
       }
     ]

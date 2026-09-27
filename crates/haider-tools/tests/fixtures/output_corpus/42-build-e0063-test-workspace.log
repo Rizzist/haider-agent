@@ -1,0 +1,38 @@
+   Compiling rustix v1.1.4
+   Compiling x11rb-protocol v0.13.2
+   Compiling haider-platform v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-platform)
+   Compiling tempfile v3.27.0
+   Compiling haider-accounts v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-accounts)
+   Compiling haider-client v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-client)
+   Compiling haider-provider v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-provider)
+   Compiling haider-stt v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-stt)
+   Compiling crossterm v0.29.0
+   Compiling ratatui-crossterm v0.1.2
+   Compiling ratatui v0.30.2
+   Compiling ratatui-image v11.0.6
+   Compiling haider-tui v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-tui)
+   Compiling haider-store v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-store)
+   Compiling haider-tools v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-tools)
+   Compiling haider-cli v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-cli)
+   Compiling haider-core v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-core)
+   Compiling gethostname v1.1.0
+   Compiling x11rb v0.13.2
+   Compiling haider-android v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-android)
+   Compiling haider-compat v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-compat)
+   Compiling haider-verify v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-verify)
+   Compiling haider-daemon v0.0.972 (/work/haider/worktrees/scratch-973-usage-data-final/crates/haider-daemon)
+error[E0063]: missing field `max_tokens_source` in initializer of `haider_core::SessionCreateCommand`
+   --> crates/haider-daemon/src/usage_reset_policy_tests.rs:105:33
+    |
+105 |     hub.create_internal_session(SessionCreateCommand {
+    |                                 ^^^^^^^^^^^^^^^^^^^^ missing `max_tokens_source`
+
+error[E0063]: missing field `max_tokens_source` in initializer of `haider_protocol::session::SessionMetadataV1`
+  --> crates/haider-daemon/src/usage_reset_policy_tests.rs:39:5
+   |
+39 |     SessionMetadataV1 {
+   |     ^^^^^^^^^^^^^^^^^ missing `max_tokens_source`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `haider-daemon` (lib test) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
