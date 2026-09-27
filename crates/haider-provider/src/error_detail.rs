@@ -75,8 +75,10 @@ pub(crate) fn classify_provider_prose_with(
 pub(crate) fn local_raw_detail(raw: &str) -> String {
     // Strip invisible separators before either secret scanner sees the text.
     let neutral = haider_protocol::error::neutralize_local_text(raw);
-    let redacted = haider_tools::redact_output_text(&neutral);
+    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(&neutral);
+    let redacted = haider_tools::redact_output_text(&shielded);
     let redacted = redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned());
+    let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);
     crate::local_redact::redact_local_personal_data(&redacted)
 }
 

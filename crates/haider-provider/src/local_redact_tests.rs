@@ -188,6 +188,7 @@ fn extended_mail_forms_and_remote_exemptions() {
         "robin.quill＠synthetic．example",
         "robin.quill@synthetic。example",
         "robin.quill at synthetic.example",
+        "robin quill at synthetic dot example",
         "\"robin quill\"@synthetic.example",
         "user:robin.quill@synthetic.example:admin",
         "ssh robin.quill@synthetic.example",
@@ -205,7 +206,11 @@ fn extended_mail_forms_and_remote_exemptions() {
         "https://deploy@registry.example.com/simple",
     ] {
         assert_eq!(redact_email_addresses(raw), raw);
+        assert_eq!(local_raw_detail(raw), raw);
     }
+    let secret_url = local_raw_detail("https://user:hunter2@registry.example.com/simple");
+    assert!(secret_url.contains("[REDACTED:password]"), "{secret_url}");
+    assert!(!secret_url.contains("hunter2"), "{secret_url}");
 }
 
 #[test]
@@ -231,6 +236,7 @@ fn useful_identifiers_and_prose_remain_visible() {
         "Permission denied (publickey) for git@github.com.",
     ] {
         assert_eq!(redact_email_addresses(raw), raw);
+        assert_eq!(local_raw_detail(raw), raw);
     }
 }
 

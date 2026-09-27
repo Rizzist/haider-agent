@@ -74,7 +74,10 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 
 #[allow(clippy::expect_used)]
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    let local_at = r"[\p{L}\p{N}._%+-]+[ \t]+(?i:at)[ \t]+";
+    // A spaced personal name is also a common spoken local part. The
+    // two-word arm excludes punctuation so `for robin.quill at ...` starts at
+    // `robin.quill`, rather than swallowing the preceding diagnostic word.
+    let local_at = r"(?:[\p{L}\p{N}]+[ \t]+[\p{L}\p{N}]+|[\p{L}\p{N}._%+-]+)[ \t]+(?i:at)[ \t]+";
     let real_dot = format!(r"(?:{SPOKEN_LABEL}[.．。])+{SPOKEN_TLD}\b");
     // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
     // such as "at position dot notation" and "at line dot py".
@@ -116,6 +119,109 @@ fn personal_remote_address(found: &str) -> bool {
         || domain.starts_with("yandex.")
 }
 
+#[allow(clippy::expect_used)]
+static BENIGN_URI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i:https?)://(?:[A-Za-z][A-Za-z0-9_-]{0,15}@)?(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/[A-Za-z0-9._/-]+(?:@[A-Za-z0-9._-]+)?",
+    )
+    .expect("static benign URI pattern")
+});
+
+fn benign_uri_component(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 16
+        && value != "."
+        && value != ".."
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && haider_tools::redact_output_text(value) == value
+}
+
+/// A short public URL or package artifact reference can look high-entropy as
+/// one token even when every component is ordinary. Shield only URLs with a
+/// plain host, short individually safe components, no password, port, query,
+/// or fragment, and nonpersonal service userinfo. The ordinary scanners still
+/// see everything else, including `https://user:password@host`.
+fn benign_uri(text: &str, start: usize, end: usize) -> bool {
+    let before = text[..start].chars().next_back();
+    let after = text[end..].chars().next();
+    if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '/'))
+        || after.is_some_and(|c| {
+            c.is_alphanumeric() || matches!(c, '_' | '-' | '/' | '?' | '#' | ':' | '@' | '%')
+        })
+    {
+        return false;
+    }
+    let found = &text[start..end];
+    if found.len() > 128 {
+        return false;
+    }
+    let Some((_, rest)) = found.split_once("://") else {
+        return false;
+    };
+    let Some((authority, path)) = rest.split_once('/') else {
+        return false;
+    };
+    let (user, host) = authority
+        .split_once('@')
+        .map_or((None, authority), |(user, host)| (Some(user), host));
+    if user.is_some_and(|user| {
+        !benign_uri_component(user) || personal_remote_address(&format!("{user}@{host}"))
+    }) {
+        return false;
+    }
+    let Some((prefix, tld)) = host.rsplit_once('.') else {
+        return false;
+    };
+    if tld.len() < 2 || !tld.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        return false;
+    }
+    if !prefix.split('.').all(benign_uri_component) {
+        return false;
+    }
+    let (path, revision) = path
+        .rsplit_once('@')
+        .map_or((path, None), |(path, revision)| (path, Some(revision)));
+    path.split('/').all(benign_uri_component) && revision.is_none_or(benign_uri_component)
+}
+
+/// Hide narrowly validated public URI identifiers from the generic entropy
+/// scanner; a private-use sentinel cannot collide with input because the
+/// shielding pass is disabled when either sentinel already appears in it.
+pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
+    const OPEN: char = '\u{e000}';
+    const CLOSE: char = '\u{e001}';
+    if text.contains(OPEN) || text.contains(CLOSE) {
+        return (text.to_owned(), Vec::new());
+    }
+    let mut output = String::with_capacity(text.len());
+    let mut values = Vec::new();
+    let mut cursor = 0;
+    for found in BENIGN_URI.find_iter(text) {
+        if !benign_uri(text, found.start(), found.end()) {
+            continue;
+        }
+        output.push_str(&text[cursor..found.start()]);
+        output.push(OPEN);
+        output.push_str(&values.len().to_string());
+        output.push(CLOSE);
+        values.push(found.as_str().to_owned());
+        cursor = found.end();
+    }
+    output.push_str(&text[cursor..]);
+    (output, values)
+}
+
+/// Restore only the identifiers produced by [`shield_benign_uris`], after the
+/// shared and provider credential scanners have processed the other text.
+pub(crate) fn restore_benign_uris(mut text: String, values: &[String]) -> String {
+    for (index, value) in values.iter().enumerate() {
+        text = text.replace(&format!("\u{e000}{index}\u{e001}"), value);
+    }
+    text
+}
+
 fn version_or_model_id(found: &str) -> bool {
     let Some((local, domain)) = found.split_once('@') else {
         return false;
@@ -154,6 +260,11 @@ fn remote_target(text: &str, start: usize, end: usize) -> bool {
     let before = &text[..start];
     let found = &text[start..end];
     if version_or_model_id(found) {
+        return true;
+    }
+    // A domain ending at `_` is a prefix of an identifier such as a Python
+    // decorator, not a complete DNS mail domain (`@functools.lru_cache`).
+    if text[end..].starts_with('_') {
         return true;
     }
     if before.ends_with("//") {
