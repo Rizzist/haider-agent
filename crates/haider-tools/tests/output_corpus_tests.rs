@@ -173,10 +173,9 @@ fn rust_output_corpus_recall_and_reduction() {
             .text
             .lines()
             .find(|line| line.contains("identical duplicate blocks removed"))
-            .and_then(|line| {
-                line.split_whitespace()
-                    .find_map(|word| word.parse::<usize>().ok())
-            })
+            .and_then(|line| line.split("identical duplicate blocks removed").next())
+            .and_then(|prefix| prefix.split_whitespace().last())
+            .and_then(|number| number.parse::<usize>().ok())
             .unwrap_or(0);
         println!(
             "{}\t{}\t{}\t{}\t{:.1}\t{}/{}\t{:?}\t{}",
