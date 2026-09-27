@@ -222,6 +222,7 @@ fn retention_trace_enabled() -> bool {
 }
 
 #[cfg(all(feature = "rss-census", target_os = "macos"))]
+#[allow(unsafe_code)] // Opt-in Darwin allocator FFI is isolated to the retention diagnostic.
 fn rss_census_allocator_stats() -> serde_json::Value {
     use std::ffi::c_void;
     #[repr(C)]
@@ -256,6 +257,7 @@ fn rss_census_allocator_stats() -> serde_json::Value {
 }
 
 #[cfg(all(feature = "rss-census", target_os = "macos"))]
+#[allow(unsafe_code)] // Opt-in SQLite memory counter uses the library's C ABI.
 fn rss_census_sqlite_memory_used() -> i64 {
     unsafe extern "C" {
         fn sqlite3_memory_used() -> i64;
