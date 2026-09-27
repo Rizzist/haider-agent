@@ -18,6 +18,8 @@ def main() -> None:
     document = json.loads(args.cells.read_text())
     cells = {cell["id"]: cell for cell in document["cells"]}
     raw = args.cells.parent
+    timebase_path = raw / "helper-timebase-correction.json"
+    timebase = json.loads(timebase_path.read_text()) if timebase_path.exists() else None
 
     def timing(values: list[float], unit: str) -> str:
         median = statistics.median(values)
@@ -31,6 +33,20 @@ def main() -> None:
         authority = " wait4" if cell.get("peak_source") == "wait4_high_water" else " sampled" if cell.get("metric") == "rss_peak_bytes" else ""
         return (f"{cell['total_bytes']/MIB:.2f} ± {cell['spread_bytes']/MIB:.2f} MiB"
                 f" (n={cell['n']}{authority}){suffix}")
+
+    def live_tui_timing(version: str, row: str) -> tuple[str, str] | None:
+        path = raw / f"{row.lower()}-{version}-n5/report.json"
+        if not path.exists() or not timebase:
+            return None
+        runs = json.loads(path.read_text())["rows"]
+        clocks = [run["tui"]["samples"] for run in runs]
+        cpu = timing([
+            samples[-1].get("cpu_mach_ticks", samples[-1].get("cpu_ns"))
+            * timebase["mach_timebase_numer"] / timebase["mach_timebase_denom"] / 1e6
+            for samples in clocks], "ms TUI-only through settle")
+        wall = timing([(samples[-1]["monotonic_ns"] - samples[0]["monotonic_ns"]) / 1e6
+                       for samples in clocks], "ms TUI paint+2s settle")
+        return cpu, wall
 
     print("| Row | Contender | RSS peak | RSS settled | Physical footprint | CPU | Wall |")
     print("|---|---|---|---|---|---|---|")
@@ -92,6 +108,9 @@ def main() -> None:
                 peak = value(f"R9-{version}-tui-live-rss_peak_bytes")
                 settled = value(f"R9-{version}-tui-live-rss_settled_bytes")
                 footprint = value(f"R9-{version}-tui-live-footprint_bytes")
+                tui_timing = live_tui_timing(version, row)
+                if tui_timing:
+                    cpu, wall = tui_timing
             elif row == "R10":
                 peak = "; ".join(f"{n} rows: {value(f'R10-{version}-tui-{n}-rows-rss_peak_bytes')}"
                                  for n in (1000, 50000))
@@ -108,6 +127,9 @@ def main() -> None:
                 peak = value(f"R11-{version}-tui-image-rss_peak_bytes")
                 settled = value(f"R11-{version}-tui-image-rss_settled_bytes")
                 footprint = value(f"R11-{version}-tui-image-footprint_bytes")
+                tui_timing = live_tui_timing(version, row)
+                if tui_timing:
+                    cpu, wall = tui_timing
             print(f"| {row} | {version} | {peak} | {settled} | {footprint} | {cpu} | {wall} |")
 
 
