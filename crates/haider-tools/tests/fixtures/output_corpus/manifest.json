@@ -248,6 +248,11 @@
         "kind": "rerun_hint",
         "line": "error: test failed, to rerun pass `-p haider-platform --lib`",
         "class": "must"
+      },
+      {
+        "kind": "note",
+        "line": "Error: Kind(WouldBlock)",
+        "class": "must"
       }
     ]
   },
