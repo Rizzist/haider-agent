@@ -2,7 +2,7 @@
   {
     "file": "01-test-touched-1.log",
     "kind": "test",
-    "command": "cargo test --locked",
+    "command": "cargo test --locked -p haider-provider -p haider-protocol -p haider-rpc -p haider-daemon -p haider-core -p haider-tools -p haider-store -p haider-tui",
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/2-finish/gates/touched-1.log",
@@ -223,7 +223,7 @@
   {
     "file": "02-test-android-host-lock-failure.log",
     "kind": "test",
-    "command": "cargo test --locked -p haider-platform --lib",
+    "command": "cargo test --locked --no-fail-fast -p haider-android -p haider-daemon -p haider-accounts -p haider-platform -p haider-rpc",
     "failed": true,
     "exit_code": 1,
     "source": "973-subagent-wait/14-repair5-opus/gate-android_host.log",
@@ -397,7 +397,7 @@
   {
     "file": "06-test-daemon.log",
     "kind": "test",
-    "command": "cargo test --locked",
+    "command": "cargo test --locked -p haider-daemon",
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/5-verify/gates/daemon.log",
@@ -489,7 +489,7 @@
   {
     "file": "08-test-libraries-attempt3.log",
     "kind": "test",
-    "command": "cargo test --locked",
+    "command": "cargo test --locked -p haider-provider -p haider-store -p haider-protocol -p haider-rpc -p haider-tools -p haider-core -p haider-tui",
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/6-repair2/gates/libraries-attempt3.log",
@@ -540,7 +540,7 @@
   {
     "file": "09-test-test-haider-cli.log",
     "kind": "test",
-    "command": "cargo test --locked",
+    "command": "cargo test --locked --no-fail-fast -p haider-cli",
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/5-integrate-opus/gates/test-haider-cli.log",
@@ -2719,12 +2719,12 @@
   },
   {
     "file": "34-clippy-test-haider-provider.log",
-    "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "kind": "build",
+    "command": "cargo test --locked -p haider-provider",
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/test-haider-provider.log",
-    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
+    "notes": "Cargo test compilation failure; command inferred from the adjacent gate script. Full log retained.",
     "marks": [
       {
         "kind": "summary",
@@ -2802,11 +2802,11 @@
   {
     "file": "36-build-test-haider-tui.log",
     "kind": "build",
-    "command": "cargo build --locked",
+    "command": "cargo test --locked -p haider-tui",
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/1-impl/gates/run1-disk-emergency/test-haider-tui.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command inferred from gate name/content; retained full log. Gate log is cargo-test compilation output; kind denotes compiler failure.",
     "marks": [
       {
         "kind": "summary",
