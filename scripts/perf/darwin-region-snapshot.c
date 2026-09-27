@@ -2,6 +2,7 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <libproc.h>
+#include <mach/mach_time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,13 +52,22 @@ int main(int argc, char **argv) {
         perror("proc_pid_rusage");
         return 4;
     }
+    mach_timebase_info_data_t timebase;
+    if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.denom == 0) {
+        fputs("mach_timebase_info failed\n", stderr);
+        return 4;
+    }
+    const uint64_t user_cpu_ns = (uint64_t)(
+        ((unsigned __int128)usage.ri_user_time * timebase.numer) / timebase.denom);
+    const uint64_t system_cpu_ns = (uint64_t)(
+        ((unsigned __int128)usage.ri_system_time * timebase.numer) / timebase.denom);
     uint64_t capture_wall_ns = (uint64_t)captured.tv_sec * UINT64_C(1000000000) +
                                (uint64_t)captured.tv_nsec;
     printf("# pid=%d capture_wall_ns=%" PRIu64 " rss_bytes=%" PRIu64
            " footprint_bytes=%" PRIu64
            " user_cpu_ns=%" PRIu64 " system_cpu_ns=%" PRIu64 "\n",
            pid, capture_wall_ns, usage.ri_resident_size, usage.ri_phys_footprint,
-           usage.ri_user_time, usage.ri_system_time);
+           user_cpu_ns, system_cpu_ns);
     puts("address\tsize_bytes\tresident_bytes\tprivate_resident_bytes\tshared_resident_bytes\tdirtied_bytes\tprotection\tmax_protection\tuser_tag\tshare_mode\toffset\tpath");
     uint64_t cursor = 0;
     size_t region_count = 0;
