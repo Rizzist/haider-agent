@@ -47,26 +47,52 @@ fn redacted(input: &str) -> String {
 }
 
 fn contains_line(output: &str, needle: &str) -> bool {
-    output.lines().any(|line| line.trim_end() == needle.trim_end())
+    output
+        .lines()
+        .any(|line| line.trim_end() == needle.trim_end())
 }
 
 #[test]
 fn corpus_hygiene() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/output_corpus");
+    let manifest_text =
+        std::fs::read_to_string(root.join("manifest.json")).expect("corpus manifest");
+    for forbidden in ["/Users/", "rizzist", "@digitalagency"] {
+        assert!(
+            !manifest_text.contains(forbidden),
+            "manifest contains {forbidden}"
+        );
+    }
     let entries = corpus();
     assert!((40..=60).contains(&entries.len()));
-    assert!(entries.iter().filter(|e| !e.source.starts_with("generated:")).count() >= 35);
-    let mut bytes = 0;
+    assert!(
+        entries
+            .iter()
+            .filter(|e| !e.source.starts_with("generated:"))
+            .count()
+            >= 35
+    );
+    let mut bytes = manifest_text.len();
     for entry in &entries {
         let body = std::fs::read_to_string(root.join(&entry.file)).expect("corpus file");
         bytes += body.len();
         assert!(body.len() <= 256 * 1024, "{} too large", entry.file);
         let lower = body.to_ascii_lowercase();
-        for forbidden in ["/users/", "rizzist", "@digitalagency", "-----begin private key-----"] {
-            assert!(!lower.contains(forbidden), "{} contains {forbidden}", entry.file);
+        for forbidden in [
+            "/users/",
+            "rizzist",
+            "@digitalagency",
+            "-----begin private key-----",
+        ] {
+            assert!(
+                !lower.contains(forbidden),
+                "{} contains {forbidden}",
+                entry.file
+            );
         }
         assert!(
-            !lower.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            !lower
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
                 .any(|word| word.starts_with("sk-") && word.len() >= 12),
             "{} contains an API-key shape",
             entry.file
@@ -84,7 +110,9 @@ fn rust_output_corpus_recall_and_reduction() {
     let mut missing = Vec::new();
     let mut real_raw = 0;
     let mut real_reduced = 0;
-    println!("file\tkind\traw_tokens\treduced_tokens\treduction_pct\tmust_recall\tadapter\tduplicate_blocks");
+    println!(
+        "file\tkind\traw_tokens\treduced_tokens\treduction_pct\tmust_recall\tadapter\tduplicate_blocks"
+    );
     for entry in corpus() {
         let input = std::fs::read_to_string(root.join(&entry.file)).expect("corpus file");
         let safe = redacted(&input);
@@ -93,6 +121,11 @@ fn rust_output_corpus_recall_and_reduction() {
         assert_eq!(first, second, "{} is nondeterministic", entry.file);
         let mut must = 0;
         let mut retained = 0;
+        let warning_blocks = entry
+            .marks
+            .iter()
+            .filter(|mark| mark.class_name == "warn" && mark.kind == "headline")
+            .count();
         for mark in &entry.marks {
             assert!(
                 contains_line(&safe, &mark.line),
@@ -110,7 +143,10 @@ fn rust_output_corpus_recall_and_reduction() {
                     missing.push(format!("{} {:?}: {:?}", entry.file, mark.kind, mark.line));
                 }
             } else if !contains_line(&first.text, &mark.line)
-                && !first.text.lines().any(|line| line.starts_with("rust:") && line.contains("warnings"))
+                && !first.text.lines().any(|line| {
+                    line.starts_with("rust:")
+                        && line.contains(&format!("{warning_blocks} warnings"))
+                })
             {
                 missing.push(format!("{} uncovered warning: {:?}", entry.file, mark.line));
             }
@@ -126,21 +162,47 @@ fn rust_output_corpus_recall_and_reduction() {
             real_raw += raw;
             real_reduced += reduced;
         }
-        let duplicate_blocks = first.text.lines().find(|line| line.contains("identical duplicate blocks removed"))
-            .and_then(|line| line.split_whitespace().find_map(|word| word.parse::<usize>().ok()))
+        let duplicate_blocks = first
+            .text
+            .lines()
+            .find(|line| line.contains("identical duplicate blocks removed"))
+            .and_then(|line| {
+                line.split_whitespace()
+                    .find_map(|word| word.parse::<usize>().ok())
+            })
             .unwrap_or(0);
-        println!("{}\t{}\t{}\t{}\t{:.1}\t{}/{}\t{:?}\t{}",
-            entry.file, entry.kind, raw, reduced,
+        println!(
+            "{}\t{}\t{}\t{}\t{:.1}\t{}/{}\t{:?}\t{}",
+            entry.file,
+            entry.kind,
+            raw,
+            reduced,
             100.0 * (1.0 - reduced as f64 / raw.max(1) as f64),
-            retained, must, first.adapter, duplicate_blocks);
+            retained,
+            must,
+            first.adapter,
+            duplicate_blocks
+        );
     }
     println!("kind\traw_tokens\treduced_tokens\treduction_pct\tmust_recall");
     for (kind, (raw, reduced, must, retained)) in totals {
-        println!("{kind}\t{raw}\t{reduced}\t{:.1}\t{retained}/{must}",
-            100.0 * (1.0 - reduced as f64 / raw.max(1) as f64));
+        println!(
+            "{kind}\t{raw}\t{reduced}\t{:.1}\t{retained}/{must}",
+            100.0 * (1.0 - reduced as f64 / raw.max(1) as f64)
+        );
     }
-    println!("real_total\t{real_raw}\t{real_reduced}\t{:.1}",
-        100.0 * (1.0 - real_reduced as f64 / real_raw.max(1) as f64));
-    assert!(missing.is_empty(), "{} missing marks:\n{}", missing.len(), missing.join("\n"));
-    assert!(real_reduced * 100 <= real_raw * 15, "real-log reduction is below 85%");
+    println!(
+        "real_total\t{real_raw}\t{real_reduced}\t{:.1}",
+        100.0 * (1.0 - real_reduced as f64 / real_raw.max(1) as f64)
+    );
+    assert!(
+        missing.is_empty(),
+        "{} missing marks:\n{}",
+        missing.len(),
+        missing.join("\n")
+    );
+    assert!(
+        real_reduced * 100 <= real_raw * 15,
+        "real-log reduction is below 85%"
+    );
 }
