@@ -2892,7 +2892,7 @@
     ]
   },
   {
-    "file": "38-check-e0308-clippy-attempt1.log",
+    "file": "38-clippy-e0308-clippy-attempt1.log",
     "kind": "clippy",
     "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "failed": true,
