@@ -63,6 +63,8 @@ fn corpus_hygiene() {
             "manifest contains {forbidden}"
         );
     }
+    let email = regex::Regex::new(r"(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}")
+        .expect("email hygiene pattern");
     let entries = corpus();
     assert!((40..=60).contains(&entries.len()));
     assert!(
@@ -83,6 +85,11 @@ fn corpus_hygiene() {
             "rizzist",
             "@digitalagency",
             "-----begin private key-----",
+            "-----begin openssh private key-----",
+            "ghp_",
+            "github_pat_",
+            "xoxb-",
+            "akia",
         ] {
             assert!(
                 !lower.contains(forbidden),
@@ -90,6 +97,7 @@ fn corpus_hygiene() {
                 entry.file
             );
         }
+        assert!(!email.is_match(&body), "{} contains an email", entry.file);
         assert!(
             !lower
                 .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
