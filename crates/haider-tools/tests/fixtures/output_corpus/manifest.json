@@ -6,7 +6,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/2-finish/gates/touched-1.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -227,7 +227,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-subagent-wait/12-final2-opus/gate-android_inventory_check.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -278,7 +278,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/7-repair2-opus/gates/daemon-attempt1.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -329,7 +329,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/6-repair2/gates/base-daemon-repeat.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -365,7 +365,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/6-repair2/gates/base-daemon-third.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -416,7 +416,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/5-verify/gates/daemon.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -472,7 +472,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/4-repair/gates/daemon-attempt2.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -508,7 +508,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/6-repair2/gates/libraries-attempt3.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -559,7 +559,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/5-integrate-opus/gates/test-haider-cli.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -595,7 +595,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/4-repair-opus/runs/run3/gates/test-haider-cli.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -631,7 +631,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-request-budget-fixes/1-repair-opus/gate-test-haider-core.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -747,7 +747,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-session-growth/2-cont/gate-suite-haider-store.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -848,7 +848,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "972-redaction-precision/3-fix1/gate-test-tools.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -899,7 +899,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-session-growth/2-cont/gate-touched-suites.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1060,7 +1060,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-ci-winpath/1-impl-opus/attempt1/gate-test-haider-client.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1146,7 +1146,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/7-repair2-opus/gates/daemond-attempt1.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1197,7 +1197,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/1-impl/gates/run1-disk-emergency/test-haider-client.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1283,7 +1283,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "972-workspace-dated/3-fix1/logs/gate-required-suites-rerun.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1334,7 +1334,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "972-workspace-dated/3-fix1/logs/gate-required-suites.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1380,7 +1380,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-request-budget-fixes/1-repair-opus/gate-probe-after.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "panic_location",
@@ -1436,7 +1436,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-gate.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1482,7 +1482,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-gate_only.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1528,7 +1528,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/9-repair5-opus/logs/gates/mutation-gate.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1574,7 +1574,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/8-verify2-opus/logs/gates/mutation-B-resume.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1625,7 +1625,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/10-verify3-opus/logs/gates/mutation-resume.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo test command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "failing_test",
@@ -1672,11 +1672,11 @@
   {
     "file": "26-clippy-gate-windows_clippy.log",
     "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "command": "haider-validate windows --phase clippy",
     "failed": true,
     "exit_code": 1,
     "source": "973-subagent-wait/8-repair3-opus/gates-run1-5317fa01/gate-windows_clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command inferred from named Windows Clippy gate; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2332,7 +2332,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-cu-presence/3-repair/gates/attempt-1-8443f8e3/clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2423,7 +2423,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-catalog-accuracy/12-final-opus/gates/clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2464,7 +2464,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/4-repair-opus/runs/run3/gates/clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2555,7 +2555,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-ui/6-repair2/gates/attempt1/clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2616,7 +2616,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2657,7 +2657,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/11-repair6-opus/logs/gates/clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2694,11 +2694,11 @@
   {
     "file": "33-clippy-windows-clippy.log",
     "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "command": "haider-validate windows --phase clippy",
     "failed": true,
     "exit_code": 1,
     "source": "973-catalog-accuracy/12-final-opus/gates/windows-clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command inferred from named Windows Clippy gate; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2739,7 +2739,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/test-haider-provider.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "summary",
@@ -2756,11 +2756,11 @@
   {
     "file": "35-clippy-gate-windows-client-clippy.log",
     "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "command": "haider-validate windows --phase clippy",
     "failed": true,
     "exit_code": 1,
     "source": "972-workspace-dated/3-fix1/logs/gate-windows-client-clippy.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command inferred from named Windows Clippy gate; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2837,12 +2837,12 @@
   },
   {
     "file": "37-build-android-standalone.log",
-    "kind": "build",
-    "command": "cargo build --locked",
+    "kind": "check",
+    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
     "failed": true,
     "exit_code": 1,
     "source": "973-activity-icons/1-impl/gates/android-standalone.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2893,12 +2893,12 @@
   },
   {
     "file": "38-build-android-standalone.log",
-    "kind": "build",
-    "command": "cargo build --locked",
+    "kind": "check",
+    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
     "failed": true,
     "exit_code": 1,
     "source": "973-cu-presence/7-final-opus/gates/android-standalone.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2949,12 +2949,12 @@
   },
   {
     "file": "39-build-gate-android_standalone.log",
-    "kind": "build",
-    "command": "cargo build --locked",
+    "kind": "check",
+    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
     "failed": true,
     "exit_code": 1,
     "source": "973-subagent-wait/12-final2-opus/gate-android_standalone.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
     "marks": [
       {
         "kind": "headline",
@@ -3005,12 +3005,12 @@
   },
   {
     "file": "40-build-android-standalone.log",
-    "kind": "build",
-    "command": "cargo build --locked",
+    "kind": "check",
+    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
     "failed": true,
     "exit_code": 1,
     "source": "973-cu-presence/5-repair4-opus/gates/android-standalone.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
     "marks": [
       {
         "kind": "headline",
@@ -3061,12 +3061,12 @@
   },
   {
     "file": "41-build-android-standalone.log",
-    "kind": "build",
-    "command": "cargo build --locked",
+    "kind": "check",
+    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
     "failed": true,
     "exit_code": 1,
     "source": "973-cu-presence/6-verify2-opus/gates/android-standalone.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
     "marks": [
       {
         "kind": "headline",
@@ -3117,12 +3117,12 @@
   },
   {
     "file": "42-build-gate-android-standalone.log",
-    "kind": "build",
-    "command": "cargo build --locked",
+    "kind": "check",
+    "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
     "failed": true,
     "exit_code": 1,
     "source": "wave-973/land-cu-presence/gate-android-standalone.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
     "marks": [
       {
         "kind": "headline",
@@ -3204,7 +3204,7 @@
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/4-repair/gates/clippy-cold-attempt1.log",
-    "notes": "Command inferred from gate name/content; retained full log.",
+    "notes": "Cargo Clippy command inferred from gate name/content; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -3688,11 +3688,11 @@
   {
     "file": "47-clippy-clippy-lints.log",
     "kind": "clippy",
-    "command": "cargo clippy --offline -- -D warnings",
-    "failed": true,
-    "exit_code": 1,
+    "command": "cargo clippy --offline",
+    "failed": false,
+    "exit_code": 0,
     "source": "generated: research-build-output/sol/scratch/captured/rust_clippy_lints_default.log",
-    "notes": "Frozen research fixture generated with cargo; no source changes.",
+    "notes": "Warnings-only successful research fixture; cargo exit code 0.",
     "marks": [
       {
         "kind": "headline",
