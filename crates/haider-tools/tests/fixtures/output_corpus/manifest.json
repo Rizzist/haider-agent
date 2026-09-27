@@ -1041,7 +1041,7 @@
   {
     "file": "15-test-gate-test-haider-client.log",
     "kind": "test",
-    "command": "cargo test --locked",
+    "command": "cargo test --no-fail-fast -p haider-client --locked",
     "failed": true,
     "exit_code": 1,
     "source": "973-ci-winpath/1-impl-opus/attempt1/gate-test-haider-client.log",
@@ -2404,7 +2404,7 @@
   {
     "file": "28-clippy-clippy.log",
     "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
     "exit_code": 1,
     "source": "973-catalog-accuracy/12-final-opus/gates/clippy.log",
@@ -2536,7 +2536,7 @@
   {
     "file": "30-clippy-clippy.log",
     "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-ui/6-repair2/gates/attempt1/clippy.log",
@@ -2597,7 +2597,7 @@
   {
     "file": "31-clippy-clippy.log",
     "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/clippy.log",
@@ -2638,7 +2638,7 @@
   {
     "file": "32-clippy-clippy.log",
     "kind": "clippy",
-    "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "command": "cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings",
     "failed": true,
     "exit_code": 1,
     "source": "973-accounts-ux/11-repair6-opus/logs/gates/clippy.log",
@@ -2679,11 +2679,11 @@
   {
     "file": "33-clippy-windows-clippy.log",
     "kind": "clippy",
-    "command": "haider-validate windows --phase clippy",
+    "command": "env PATH=\"/opt/homebrew/opt/llvm/bin:$PATH\" XWIN_ARCH=x86_64 cargo xwin clippy --locked -p haider-protocol -p haider-core -p haider-tools -p haider-rpc -p haider-provider -p haider-daemon -p haider-daemond -p haider-cli -p haider-store -p haider-client -p haider-tui -p haider-tui-exe --all-targets --keep-going --target x86_64-pc-windows-msvc -- -D warnings",
     "failed": true,
     "exit_code": 1,
     "source": "973-catalog-accuracy/12-final-opus/gates/windows-clippy.log",
-    "notes": "Command inferred from named Windows Clippy gate; full log retained.",
+    "notes": "Exact Windows cross-clippy command from the adjacent ticket script; full log retained.",
     "marks": [
       {
         "kind": "headline",
@@ -2720,7 +2720,7 @@
   {
     "file": "34-clippy-test-haider-provider.log",
     "kind": "build",
-    "command": "cargo test --locked -p haider-provider",
+    "command": "cargo test --locked --no-fail-fast -p haider-provider",
     "failed": true,
     "exit_code": 1,
     "source": "973-context-meter/5-integrate-opus/gates/run1-clippy-E0063/test-haider-provider.log",
@@ -3188,7 +3188,7 @@
   {
     "file": "42-build-e0063-test-workspace.log",
     "kind": "build",
-    "command": "cargo test --locked --workspace",
+    "command": "cargo test --locked --no-fail-fast --workspace",
     "failed": true,
     "exit_code": 1,
     "source": "973-usage-data/11-final-opus/gates/test-workspace.log",
