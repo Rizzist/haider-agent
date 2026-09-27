@@ -70,9 +70,14 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 
 #[allow(clippy::expect_used)]
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    let pattern = format!(
-        r"[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+(?:{LABEL}[.．。])+{TLD}\b|[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+{LABEL}(?:[ \t]+(?i:dot)[ \t]+{LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|example|test|invalid|co|uk|de)\b"
+    let local_at = r"[\p{L}\p{N}._%+-]+[ \t]+(?i:at)[ \t]+";
+    let real_dot = format!(r"(?:{LABEL}[.．。])+{TLD}\b");
+    // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
+    // such as "at position dot notation" and "at line dot py".
+    let spoken_dot = format!(
+        r"{LABEL}(?:[ \t]+(?i:dot)[ \t]+{LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|example|test|invalid|co|uk|de)\b"
     );
+    let pattern = format!("{local_at}(?:{real_dot}|{spoken_dot})");
     Regex::new(&pattern).expect("static spoken email pattern")
 });
 
