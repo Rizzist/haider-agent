@@ -10186,10 +10186,26 @@ impl WarmJournalProjectionCache {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut session_counts = std::collections::BTreeMap::<String, usize>::new();
+        for session_id in entries.projections.keys() {
+            *session_counts.entry(session_id.to_string()).or_default() += 1;
+        }
+        let per_session: Vec<_> = session_counts
+            .into_iter()
+            .map(|(session_id, count)| {
+                serde_json::json!({
+                    "session_id": session_id,
+                    "entries": count,
+                    "entry_struct_bytes_lower_bound": count
+                        .saturating_mul(std::mem::size_of::<CachedWarmJournalProjection>()),
+                })
+            })
+            .collect();
         serde_json::json!({
             "entries": entries.projections.len(),
             "entry_struct_bytes_lower_bound": entries.projections.len()
                 .saturating_mul(std::mem::size_of::<CachedWarmJournalProjection>()),
+            "per_session": per_session,
             "nested_allocations_included": false,
         })
     }
@@ -10525,10 +10541,26 @@ impl TurnSetupReductionCache {
     #[cfg(feature = "rss-census")]
     pub(crate) async fn rss_census_stats(&self) -> serde_json::Value {
         let entries = self.entries.lock().await;
+        let mut session_counts = std::collections::BTreeMap::<String, usize>::new();
+        for (session_id, _) in entries.reductions.keys() {
+            *session_counts.entry(session_id.to_string()).or_default() += 1;
+        }
+        let per_session: Vec<_> = session_counts
+            .into_iter()
+            .map(|(session_id, count)| {
+                serde_json::json!({
+                    "session_id": session_id,
+                    "entries": count,
+                    "entry_struct_bytes_lower_bound": count
+                        .saturating_mul(std::mem::size_of::<CachedTurnSetupReduction>()),
+                })
+            })
+            .collect();
         serde_json::json!({
             "entries": entries.reductions.len(),
             "entry_struct_bytes_lower_bound": entries.reductions.len()
                 .saturating_mul(std::mem::size_of::<CachedTurnSetupReduction>()),
+            "per_session": per_session,
             "nested_allocations_included": false,
         })
     }

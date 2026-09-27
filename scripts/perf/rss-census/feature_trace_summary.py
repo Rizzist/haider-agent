@@ -27,6 +27,10 @@ def snapshot(record: dict) -> dict:
                 "reply_text_live_bytes_non_additive"):
         if sum(item[key] for item in per_session) != prompt[key]:
             raise ValueError(f"prompt per-session {key} does not sum to total")
+    for name, cache in (("turn setup", turn), ("warm projection", warm)):
+        for key in ("entries", "entry_struct_bytes_lower_bound"):
+            if sum(item[key] for item in cache["per_session"]) != cache[key]:
+                raise ValueError(f"{name} per-session {key} does not sum to total")
     return {
         "phase": record["phase"], "session_id": record["session_id"],
         "head_seq": record["head_seq"],
@@ -39,6 +43,9 @@ def snapshot(record: dict) -> dict:
         "attachments_count": record["attachments"],
         "attachments_owner_struct_bytes_estimate":
             census["attachments_owner_struct_bytes_estimate"],
+        "attachments_total_count": census["attachments_total_count"],
+        "attachments_total_owner_struct_bytes_estimate":
+            census["attachments_total_owner_struct_bytes_estimate"],
         "reply_arenas_live_bytes_non_additive": prompt["reply_text_live_bytes_non_additive"],
         "sqlite_memory_used_bytes": census["sqlite_memory_used_bytes"],
         "tokio_worker_threads_configured": census["tokio_worker_threads_configured"],

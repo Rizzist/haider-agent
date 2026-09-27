@@ -16,10 +16,18 @@ def record():
     return {"phase": "compacted", "session_id": "s1", "head_seq": 1,
             "observe_bytes": 3, "observe_session_bytes": 2, "attachments": 0,
             "rss_census": {"prompt_detail": prompt,
-                           "turn_setup_detail": {"entries": 1},
-                           "warm_projection_detail": {"entries": 1},
+                           "turn_setup_detail": {"entries": 1,
+                                                 "entry_struct_bytes_lower_bound": 8,
+                                                 "per_session": [{"session_id": "s1", "entries": 1,
+                                                                  "entry_struct_bytes_lower_bound": 8}]},
+                           "warm_projection_detail": {"entries": 1,
+                                                      "entry_struct_bytes_lower_bound": 16,
+                                                      "per_session": [{"session_id": "s1", "entries": 1,
+                                                                       "entry_struct_bytes_lower_bound": 16}]},
                            "tool_pack_detail": {"entries": 1},
                            "attachments_owner_struct_bytes_estimate": 0,
+                           "attachments_total_count": 0,
+                           "attachments_total_owner_struct_bytes_estimate": 0,
                            "sqlite_memory_used_bytes": 7,
                            "tokio_worker_threads_configured": 4,
                            "tokio_blocking_threads_observed": None,
@@ -40,6 +48,12 @@ class FeatureTraceSummaryTests(unittest.TestCase):
         bad = copy.deepcopy(record())
         bad["rss_census"]["prompt_detail"]["decoded_body_bytes_estimate"] = 21
         with self.assertRaisesRegex(ValueError, "per-session decoded_body"):
+            snapshot(bad)
+
+    def test_mismatched_reduction_session_total_rejected(self):
+        bad = copy.deepcopy(record())
+        bad["rss_census"]["turn_setup_detail"]["entries"] = 2
+        with self.assertRaisesRegex(ValueError, "turn setup per-session entries"):
             snapshot(bad)
 
 

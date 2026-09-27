@@ -2330,6 +2330,13 @@ impl SessionHub {
             .values()
             .filter(|owner| owner.session_id == *session_id)
             .count();
+        #[cfg(feature = "rss-census")]
+        let attachments_total = self
+            .inner
+            .attachments
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len();
         #[cfg(not(feature = "rss-census"))]
         eprintln!(
             "haider_retention {}",
@@ -2379,6 +2386,9 @@ impl SessionHub {
                         "warm_projection_detail": warm_projection_detail,
                         "tool_pack_detail": tool_pack_detail,
                         "attachments_owner_struct_bytes_estimate": attachments
+                            .saturating_mul(std::mem::size_of::<AttachmentOwner>()),
+                        "attachments_total_count": attachments_total,
+                        "attachments_total_owner_struct_bytes_estimate": attachments_total
                             .saturating_mul(std::mem::size_of::<AttachmentOwner>()),
                         "sqlite_memory_used_bytes": sqlite_memory_used_bytes,
                         "allocator_default_zone": allocator_default_zone,
