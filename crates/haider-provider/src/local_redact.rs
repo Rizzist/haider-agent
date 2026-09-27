@@ -290,9 +290,7 @@ fn contains_request_key(span: &str) -> bool {
         while chars.peek().is_some_and(|(_, c)| c.is_whitespace()) {
             chars.next();
         }
-        if chars.peek().is_some_and(|(_, c)| *c == ':')
-            && REQUEST_KEYS.iter().any(|key| *key == value)
-        {
+        if chars.peek().is_some_and(|(_, c)| *c == ':') && REQUEST_KEYS.contains(&value.as_str()) {
             return true;
         }
     }
