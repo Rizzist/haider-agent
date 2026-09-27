@@ -1,0 +1,64 @@
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;
+Diff in /work/haider/worktrees/sw-final-trial/crates/haider-cli/tests/../src/agent.rs:900:
+     })
+ }
+ 
+-
+(B fn write_json(document: &Value) -> io::Result<()> {
+     let mut output = io::stdout().lock();
+     serde_json::to_writer(&mut output, document).map_err(io::Error::other)?;

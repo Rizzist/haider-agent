@@ -1,0 +1,631 @@
+   Compiling futures-util v0.3.33
+   Compiling objc2-core-foundation v0.3.2
+   Compiling haider-protocol v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-protocol)
+   Compiling hyper-util v0.1.20
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.13.4
+   Compiling haider-platform v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-platform)
+   Compiling objc2-foundation v0.3.2
+   Compiling objc2-core-graphics v0.3.2
+   Compiling objc2-app-kit v0.3.2
+   Compiling unicode-properties v0.1.4
+   Compiling haider-tools v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-tools)
+   Compiling haider-accounts v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-accounts)
+   Compiling haider-store v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-store)
+   Compiling haider-provider v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-provider)
+   Compiling haider-core v0.0.972 (/work/haider/worktrees/973-request-budget-fixes/crates/haider-core)
+    Finished `test` profile [unoptimized] target(s) in 33.94s
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/haider_core-3911751298b8fddc)
+
+running 155 tests
+test actor::actor_request_attempt_tests::automatic_rate_limit_retry_preserves_the_terminal_deadline_margin ... ok
+test actor::actor_context_economy_tests::context_accounting_reports_headroom_and_the_next_mode_specific_tier ... ok
+test actor::actor_request_attempt_tests::deadline_terminal_class_is_derived_from_provider_retry_state ... ok
+test actor::actor_context_economy_tests::structural_trim_keeps_an_image_bearing_exchange_whole ... ok
+test actor::actor_context_economy_tests::structural_trim_drops_only_old_complete_pairs_and_preserves_other_blocks ... ok
+test actor::actor_request_attempt_tests::promoted_terminal_fence_preserves_agent_input_between_human_messages ... ok
+test actor::actor_request_attempt_tests::provider_timeout_retry_requires_a_full_post_backoff_budget ... ok
+test actor::actor_request_attempt_tests::no_boundary_post_stream_facts_share_one_ordered_append ... ok
+test actor::actor_request_attempt_tests::hard_request_checkpoint_and_named_terminal_share_one_atomic_append ... ok
+test actor::actor_journalview_tests::journalview_admission_refusal_never_invents_a_physical_request ... ok
+test actor::actor_request_attempt_tests::provider_view_and_request_attempt_share_one_ordered_append ... ok
+test actor::actor_request_attempt_tests::rejected_combined_append_does_not_publish_or_advance_state ... ok
+test actor::actor_request_attempt_tests::terminal_fence_reports_an_unresolved_promotion_without_waiting ... ok
+test actor::actor_request_attempt_tests::production_request_path_batches_provider_view_with_attempt_facts ... ok
+test actor::actor_tool_repair_tests::three_consecutive_output_truncations_return_the_repeated_tool_error ... ok
+test actor::actor_tool_repair_tests::only_invalid_tool_calls_consume_the_malformed_strike ... ok
+test actor::actor_journalview_tests::recovered_child_settlement_keeps_its_source_request_before_next_provider_round ... ok
+test actor::actor_journalview_tests::narrative_items_keep_request_correlation_and_exact_live_journal_parity ... ok
+test actor::actor_request_attempt_tests::rejected_request_boundary_publishes_neither_half_and_never_opens_provider ... ok
+test actor::actor_request_attempt_tests::rejected_hard_request_checkpoint_exposes_neither_handle_nor_terminal ... ok
+test actor::actor_tool_result_tests::envelope_shaped_command_output_and_file_contents_are_opaque ... ok
+test actor::actor_tool_result_tests::declared_process_footer_changes_only_cost_and_preserves_omission_disclosures ... ok
+test actor::actor_tool_result_tests::every_bounded_tool_truncation_gets_a_machine_marker_at_the_model_boundary ... ok
+test actor::actor_tool_result_tests::local_process_output_keeps_its_existing_model_adapter ... ok
+test actor::actor_journalview_tests::journalview_rebind_failure_closes_recovered_items_under_the_source_request ... ok
+test actor::actor_tool_result_tests::filesystem_model_result_drops_receipt_and_preserves_journal_effects ... ok
+test actor::actor_tool_result_tests::process_without_exit_code_retains_terminal_failure_diagnosis ... ok
+test actor::actor_tool_result_tests::process_model_envelope_is_output_and_only_nonzero_exit_with_journal_unchanged ... ok
+test actor::actor_tool_result_tests::escaping_heavy_output_uses_the_serialized_provider_projection_unit ... ok
+test actor::actor_tool_result_tests::profile_targeted_process_output_uses_the_same_model_only_cap ... ok
+test actor::actor_tool_result_tests::repaired_tool_name_preserves_declared_json_and_text_result_provenance ... ok
+test actor::actor_tool_result_tests::shell_text_cannot_forge_a_trusted_process_savings_detail ... ok
+test actor::actor_context_economy_tests::structural_measurement_reports_comparable_before_and_after_estimates ... ok
+test actor::actor_tool_result_tests::stale_read_digests_and_graph_receipt_fingerprints_stay_journal_only ... ok
+test actor::actor_tool_result_tests::ssh_inventory_is_compacted_only_for_the_model_boundary ... ok
+test actor::actor_tool_result_tests::typed_filesystem_text_cannot_impersonate_trusted_process_savings ... ok
+test actor::actor_request_attempt_tests::tool_call_response_does_not_batch_usage_with_done ... ok
+test actor::actor_tool_result_tests::typed_process_savings_is_journal_only_and_recosted_for_model_output ... ok
+test actor::actor_tool_result_tests::remote_shell_output_is_compacted_only_for_the_model_boundary ... ok
+test actor::actor_tool_result_tests::numbered_file_pages_keep_the_entire_prefix_and_continuation_at_model_boundary ... ok
+test actor::actor_tool_result_tests::cursor_output_pages_survive_source_truncation_without_losing_their_middle ... ok
+test actor::actor_tool_result_tests::remote_model_output_keeps_nonzero_exit_and_bounds_after_envelope_removal ... ok
+test actor::continuation_progress_tests::identical_numeric_a11y_tree_still_stops_at_61 ... FAILED
+test actor::continuation_progress_tests::mobile_numeric_a11y_tree_paging_300_pages_completes ... FAILED
+test actor::actor_tool_result_tests::untruncated_oversize_results_are_projected_at_model_boundary ... ok
+test actor::continuation_progress_tests::identical_tool_use_loop_is_steered_at_thirty_repeats_and_stopped_at_sixty ... ok
+test actor::actor_tool_result_tests::typed_filesystem_truncation_preserves_savings_and_first_send_replay_footer_bytes ... ok
+test actor::continuation_progress_tests::ordinary_text_numeric_polling_is_still_masked ... FAILED
+test actor::continuation_progress_tests::parallel_batch_crossing_both_thresholds_steers_for_both ... ok
+test actor::continuation_progress_tests::parallel_repeat_batch_is_steered_before_it_is_stopped ... ok
+test actor::continuation_progress_tests::round_four_incidental_noise_stops ... ok
+test actor::continuation_progress_tests::narration_does_not_unlock_an_identical_call_loop ... ok
+test actor::continuation_progress_tests::round_three_adversarial_repeats_stop_after_ninth_no_progress_continuation ... ok
+test actor::continuation_progress_tests::stuck_at_end_of_list_identical_screenshots_stop_at_61 ... ok
+test actor::continuation_progress_tests::distinct_work_and_cycles ... ok
+test actor::continuation_progress_tests::round_four_real_progress_keeps_going ... ok
+test actor::continuation_progress_tests::unicode_decimal_counters_in_continuations_stop ... ok
+test actor::continuation_progress_tests::text_never_resets_the_repeat_streaks_but_a_new_call_does ... ok
+test actor::cu1_actor_tests::completed_tool_arguments_reuse_one_parsed_value ... ok
+test actor::cu1_actor_tests::admission_validates_all_refs_without_caching_then_resolution_caches_only_budget ... ok
+test actor::cu1_actor_tests::malformed_tool_argument_buffer_is_a_typed_provider_failure ... ok
+test actor::cu1_actor_tests::prompt_compile_image_projection_reaches_every_actor_request ... ok
+test actor::cu1_actor_tests::provider_timeout_presentation_maps_to_existing_timeout_error_code ... ok
+test actor::cu1_actor_tests::provider_rebind_epoch_reaches_real_cache_metadata_and_is_stable_between_turns ... ok
+test actor::cu1_actor_tests::reusable_cache_epoch_ignores_turn_tail_but_isolates_prefix_and_compaction ... ok
+test actor::cu1_actor_tests::root_workflow_rejects_a_forged_unadvertised_actor_tool ... ok
+test actor::continuation_progress_tests::identical_call_with_letter_noise_is_steered_at_100_and_stopped_at_200 ... ok
+test actor::cu1_actor_tests::second_computer_screenshot_declares_request_only_history_rewrite ... ok
+test actor::cu1_actor_tests::shared_pair_switch_retains_fallback_when_requested_web_tool_is_unauthorized ... ok
+test actor::cu1_actor_tests::transport_fault_classifier_is_narrow ... ok
+test actor::cu1_actor_tests::standalone_mutable_tool_vectors_never_retain_cached_digests ... ok
+test actor::peer_prompt_tests::cross_session_provider_request_messages_golden ... ok
+test actor::cu1_actor_tests::unsupported_actor_without_reader_degrades_refs_before_provider_projection ... ok
+test actor::peer_prompt_tests::peer_message_appends_without_rewriting_the_cached_prefix ... ok
+test actor::peer_prompt_tests::peer_message_is_a_tail_block_with_an_explicit_untrusted_boundary ... ok
+test actor::provider_detail_lockdown_tests::one_gate_keeps_templates_and_drops_local_raw_under_lockdown ... ok
+test actor::tool_exposure::tests::broad_discovery_promotes_only_described_rows_with_honest_truncation ... ok
+test actor::tool_exposure::tests::capability_profile_fallback_reapplies_profile_and_durable_promotions ... ok
+test actor::continuation_progress_tests::mixed_screen_and_text_cycle_still_bounds_the_text_loop ... ok
+test actor::tool_exposure::tests::capability_profile_without_discovery_preserves_complete_restricted_catalog ... ok
+test actor::tool_exposure::tests::default_coding_surface_and_catalog_read_do_not_promote ... ok
+test actor::tool_exposure::tests::capability_profiles_preserve_promotions_across_refresh_and_grant_narrowing ... ok
+test actor::tool_exposure::tests::default_delegation_does_not_restore_a_tool_removed_by_provider_refresh ... ok
+test actor::tool_exposure::tests::default_spawn_projection_keeps_unfamiliar_schemas_intact ... ok
+test actor::tool_exposure::tests::discovery_cannot_promote_outside_catalog_or_from_rejected_results ... ok
+test actor::tool_exposure::tests::default_spawn_preserves_required_contract_and_full_discovery ... ok
+test actor::tool_exposure::tests::discovery_promotes_once_in_catalog_order_and_keeps_policy_byte_stable ... ok
+test actor::tool_exposure::tests::durable_promotions_cannot_restore_a_disabled_tool_or_widen_a_new_pack ... ok
+test actor::tool_exposure::tests::owned_catalog_survives_provider_refresh_without_a_provider_base ... ok
+test actor::tool_exposure::tests::owned_provider_base_retains_fallback_across_enablement_and_refresh ... ok
+test actor::tool_exposure::tests::shell_discovery_never_recovers_process_exec_outside_the_installed_catalog ... ok
+test actor::tool_exposure::tests::provider_refresh_and_fallback_preserve_the_discovery_tier ... ok
+test actor::peer_prompt_tests::peer_list_model_view_compacts_without_rewriting_the_raw_journal_value ... ok
+test actor::tool_exposure::tests::task_outcome_is_initially_visible_only_when_granted ... ok
+test actor::usage_tests::cache_diagnostic_changed_system_is_first_differing_breakpoint ... ok
+test actor::usage_tests::cache_diagnostic_old_length_proves_grown_prefix_contains_previous_entry ... ok
+test actor::tool_exposure::tests::discovery_is_committed_before_the_next_request_advertises_it ... ok
+test actor::tool_exposure::tests::spawn_projection_survives_owned_refresh_and_provider_fallback ... ok
+test actor::usage_tests::cache_diagnostic_planned_rewarm_is_distinct_from_unexpected_miss ... ok
+test actor::usage_tests::cache_diagnostic_stable_prefix_has_identical_keyed_breakpoints ... ok
+test actor::usage_tests::cm2a_system_and_tool_digests_are_stable_across_append_only_history ... ok
+test actor::usage_tests::cache_diagnostic_records_never_contain_prompt_or_secret_content ... ok
+test actor::usage_tests::cumulative_usage_saturates_each_counter_without_failing_the_turn ... ok
+test actor::usage_tests::unbudgeted_provider_request_skips_projection_estimator ... ok
+test actor::webextract_token_harness_tests::measure_webextract_token_economics ... ignored, explicit token-economics measurement harness
+test actor::usage_tests::provider_retry_wake_discards_a_stale_notify_permit_between_events ... ok
+test actor::continuation_progress_tests::mobile_swipe_screenshot_paging_300_pages_completes ... ok
+test continuation_fingerprint::tests::arguments_order_keys_and_normalize_strings_but_keep_digits ... ok
+test continuation_fingerprint::tests::assistant_text_folds_unicode_case_space_digits_and_punctuation_runs ... ok
+test continuation_fingerprint::tests::digit_mask_covers_unicode_decimal_digits_but_keeps_identifiers ... ok
+test continuation_fingerprint::tests::digit_mask_keeps_identifier_digits_only ... ok
+test continuation_fingerprint::tests::result_keeps_letters_identifiers_and_new_lines ... ok
+test continuation_fingerprint::tests::result_masks_digit_noise_order_and_confusables ... ok
+test continuation_fingerprint::tests::screen_result_keeps_digits_and_order ... ok
+test prompt_history::cache_bound_tests::body_cap_retains_the_compiled_terminal_projection ... ok
+test actor::webextract_token_harness_tests::webextract_token_fixture_set_is_deterministic_and_meaningful ... ok
+test prompt_history::cache_bound_tests::session_limit_evicts_the_least_recently_touched_entry ... ok
+test actor::webextract_token_harness_tests::js_shell_fixture_degrades_with_an_honest_marker ... ok
+test prompt_history::prompt_history_cache_tests::advanced_boundary_revalidates_the_cached_terminal_event ... ok
+test actor::webextract_token_harness_tests::table_heavy_fixture_is_markdown_and_beats_legacy_tokens ... ok
+test prompt_history::prompt_history_cache_tests::explicit_idle_eviction_drops_bodies_but_keeps_replay_correct ... ok
+test prompt_history::prompt_history_cache_tests::idle_compaction_keeps_cross_run_prefix_and_replays_only_the_new_suffix ... ok
+test prompt_history::prompt_history_cache_tests::cached_tree_head_uses_the_revision_checked_terminal_projection ... ok
+test prompt_history::prompt_history_cache_tests::compacted_retraction_and_context_corruption_match_the_full_oracle ... ok
+test prompt_history::prompt_history_cache_tests::prompt_suffix_kind_matrix_covers_every_compiler_input_family ... ok
+test prompt_history::prompt_history_cache_tests::retracted_prompt_is_excluded_from_cold_warm_compacted_and_evicted_history ... ok
+test prompt_history::prompt_history_cache_tests::retained_prefix_mutations_rebuild_from_journal_authority ... ok
+test prompt_history::prompt_history_cache_tests::same_sequence_replacement_and_truncation_rebuild_from_journal_authority ... ok
+test prompt_history::prompt_history_cache_tests::terminal_projection_skips_irrelevant_rows_and_decodes_only_the_suffix ... ok
+test recovery::reducer_filter_tests::recovery_evidence_reducer_matches_unfiltered_output ... ok
+test recovery::reducer_filter_tests::startup_recovery_reducer_matches_unfiltered_output ... ok
+test actor::continuation_progress_tests::screen_step_exemption_is_typed_and_letter_noise_still_stops ... ok
+test actor::actor_tool_result_tests::typed_large_tool_results_keep_legacy_model_prefix_suffix_cap_and_replay_bytes ... ok
+test turn_workspace::tests::cancelled_receipt_await_returns_without_observing_the_tree ... ok
+test turn_workspace::tests::complete_nonrepository_receipt_preserves_unchanged_preexisting_dirt ... ok
+test turn_workspace::tests::complete_receipt_detects_permission_changes ... ok
+test sqlite_store::error_wave_tests::e5a_swallowed_store_write_still_surfaces_and_names_failed_id ... ok
+test sqlite_store::error_wave_tests::e5a_swallowed_profile_write_surfaces_stable_lost_id ... ok
+test prompt_history::prompt_history_cache_tests::reply_arena_remains_canonical_across_history_page_boundaries ... ok
+test turn_workspace::tests::complete_receipt_detects_same_size_edit_and_orders_created_and_deleted_files ... ok
+test turn_workspace::tests::complete_receipt_excludes_linked_worktree_git_file_and_detects_type_changes ... ok
+test turn_workspace::tests::complete_receipt_missing_workspace_is_typed_error ... ok
+test sqlite_store::error_wave_tests::schema_zero_proof_is_open_scoped_and_generations_still_advance ... ok
+test actor::actor_context_economy_tests::structural_benchmark_reports_cumulative_estimated_savings_per_million ... ok
+test turn_workspace::tests::complete_receipt_ignores_content_restoration_timestamps ... ok
+test turn_workspace::tests::complete_receipt_hashes_symlink_targets_without_following_them ... ok
+test turn_workspace::tests::complete_receipt_tracks_empty_directories_without_inventing_written_files ... ok
+test turn_workspace::tests::complete_receipt_includes_ignored_and_hidden_entries_and_excludes_git_metadata ... ok
+test turn_workspace::tests::synthetic_pem_filename_is_absent_from_receipt_error ... ok
+test turn_workspace::tests::secret_bearing_tree_has_no_published_path_or_raw_content_digest ... ok
+test turn_workspace::tests::receipt_worker_stops_between_file_chunks_on_cancellation ... ok
+test actor::cu1_actor_tests::untrusted_frame_message_is_public_only_through_templates ... ok
+test actor::cu1_actor_tests::provider_message_is_scrubbed_before_run_failed_journaling ... ok
+test prompt_history::prompt_history_cache_tests::retained_value_trees_compact_to_the_terminal_projection ... ok
+test actor::usage_tests::cache_diagnostic_record_size_and_cpu_cost_are_bounded ... ok
+
+failures:
+
+---- actor::continuation_progress_tests::identical_numeric_a11y_tree_still_stops_at_61 stdout ----
+
+thread 'actor::continuation_progress_tests::identical_numeric_a11y_tree_still_stops_at_61' (117555769) panicked at crates/haider-core/src/actor.rs:1983:14:
+called `Result::unwrap()` on an `Err` value: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- actor::continuation_progress_tests::mobile_numeric_a11y_tree_paging_300_pages_completes stdout ----
+
+thread 'actor::continuation_progress_tests::mobile_numeric_a11y_tree_paging_300_pages_completes' (117555772) panicked at crates/haider-core/src/actor.rs:1983:14:
+called `Result::unwrap()` on an `Err` value: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+
+---- actor::continuation_progress_tests::ordinary_text_numeric_polling_is_still_masked stdout ----
+
+thread 'actor::continuation_progress_tests::ordinary_text_numeric_polling_is_still_masked' (117555776) panicked at crates/haider-core/src/actor.rs:1983:14:
+called `Result::unwrap()` on an `Err` value: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+
+
+failures:
+    actor::continuation_progress_tests::identical_numeric_a11y_tree_still_stops_at_61
+    actor::continuation_progress_tests::mobile_numeric_a11y_tree_paging_300_pages_completes
+    actor::continuation_progress_tests::ordinary_text_numeric_polling_is_still_masked
+
+test result: FAILED. 151 passed; 3 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+error: test failed, to rerun pass `-p haider-core --lib`
+     Running tests/agent_spawn_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/agent_spawn_tests-2c9957031b89de88)
+
+running 4 tests
+test public_spawn_recovery_read_failure_retains_child_cancellation_ownership ... ok
+test public_spawn_commits_one_child_result_without_a_parent_provider_request ... ok
+test public_spawn_red_child_result_is_a_failed_operation_without_provider_work ... ok
+test public_spawn_obeys_parent_finalization_guard_without_provider_work ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/deferred_tool_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/deferred_tool_tests-977ae8731341766d)
+
+running 3 tests
+test errored_child_is_a_red_report_and_parent_tool_result ... ok
+test toolshape_deferred_report_carries_original_digest_to_durable_result_and_model ... ok
+test waits_for_every_sibling_then_auto_continues_without_idle ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/delta_coalescing_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/delta_coalescing_tests-7d1fda375b49f355)
+
+running 6 tests
+test coalesce_window_literal_is_fifty_milliseconds ... ok
+test interleaved_delta_kinds_flush_as_ordered_separate_envelopes ... ok
+test zero_window_restores_the_envelope_per_delta_cadence ... ok
+test contiguous_text_deltas_coalesce_into_one_envelope_before_completion ... ok
+test window_elapse_flushes_a_buffered_delta_without_a_semantic_boundary ... ok
+test timed_flush_publishes_the_delta_during_provider_silence ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+
+     Running tests/e1_provider_failure_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/e1_provider_failure_tests-cf60e9f42587dd86)
+
+running 16 tests
+test e1b_refusal_only_is_visible_done_and_nonempty ... ok
+test e1b_normal_completion_has_no_refusal_row ... ok
+test e1e_permanent_connection_configuration_does_not_retry ... ok
+test e1c_quota_exhaustion_terminalizes_without_retry_budget ... ok
+test e3a_quota_exhaustion_card_has_top_up_and_zero_retries ... ok
+test e1a_actor_preserves_failed_and_successful_tool_status ... ok
+test e4b_continue_partial_primes_followup_exactly_once ... ok
+test e3b_oauth_expired_produces_relogin_card ... ok
+test e4a_midstream_failure_preserves_provider_explanation ... ok
+test e1e_premature_eof_before_content_retries_and_recovers ... ok
+test premature_eof_after_content_is_run_failed_not_input_required ... ok
+test provider_permission_denial_opens_a_diagnostic_card_and_journals_its_identity ... ok
+test e4a_midstream_failure_journals_incomplete_item_and_choice_card ... ok
+test autonomous_partial_stream_preserves_output_without_human_wait ... ok
+test recovered_autonomous_partial_stream_continues_without_waiting ... ok
+test lockdown_untrusted_malformed_frame_journals_no_raw_provider_text ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/graph_brief_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/graph_brief_tests-95ed2c9fdc5bf9e2)
+
+running 2 tests
+test graph_brief_is_volatile_but_stable_inside_its_turn_epoch ... ok
+test volatile_snapshot_refreshes_at_each_logical_request_boundary ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/idle_deadline_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/idle_deadline_tests-3c3787649150f869)
+
+running 8 tests
+test progressing_stream_can_outlive_total_idle_budget ... ok
+test genuine_request_timeout_retains_provider_timeout ... ok
+test retryable_transport_failure_can_recover_before_idle_exhaustion ... ok
+test initial_response_open_stall_is_bounded_by_idle_budget ... ok
+test stall_after_progress_expires_from_last_frame_without_retrying_content ... ok
+test idle_exhaustion_interrupts_backoff_before_another_attempt ... ok
+test stop_fallback_wait_shares_idle_budget_and_preserves_fast_resolution ... ok
+test retries_share_idle_budget_and_retain_transport_cause ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/m4_retry_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/m4_retry_tests-ebf1cae0b7cbf033)
+
+running 11 tests
+test m4_backoff_schedule_is_a_pure_function_of_attempt ... ok
+test m4_non_retryable_error_is_immediate_errored_without_retrying ... ok
+test m4_duplicate_and_distinct_wakes_coalesce_to_one_attempt ... ok
+test m4_manual_wake_fires_next_attempt_without_natural_backoff_completion ... ok
+test m4_retry_after_overrides_computed_backoff ... ok
+test m4_failure_after_committed_content_is_not_retried ... ok
+test m4_retryable_failure_retries_then_completes_with_visible_counter ... ok
+test m4_deadline_expiry_in_backoff_is_bounded_provider_failure ... ok
+test m4_exhausted_retries_latch_errored_once ... ok
+test m4_old_event_cannot_wake_the_next_backoff_in_the_same_run ... ok
+test m4_natural_backoff_completion_racing_wake_never_double_fires ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/monitor_wake_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/monitor_wake_tests-5be98795097c498e)
+
+running 5 tests
+test monitor_wake_keeps_completed_results_when_holding_a_later_call ... ok
+test monitor_wake_after_completed_registration_wire_golden ... ok
+test monitor_wake_with_fully_redacted_payload_wire_golden ... ok
+test monitor_wake_with_pending_call_wire_golden ... ok
+test two_monitor_wakes_back_to_back_wire_golden ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/permission_required_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/permission_required_tests-7ac3f1c3db88d7bf)
+
+running 3 tests
+test recovered_approval_preserves_image_ref_and_resolves_it_for_continuation ... ok
+test tool_script_carrier_card_and_dispatch_preserve_redacted_raw_source ... ok
+test permission_menu_parks_in_permission_required_and_needs_committed_answer ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/plan_tool_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/plan_tool_tests-a17ce75813b89341)
+
+running 1 test
+test plan_journals_the_document_and_auto_accepts_without_parking ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/prompt_history_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/prompt_history_tests-f576cdbc4b188058)
+
+running 44 tests
+test checkpoint_membership_detects_a_suffix_duplicate_node ... ok
+test crash_after_intent_never_half_substitutes_the_prompt ... ok
+test compaction_on_another_branch_does_not_invalidate_the_checkpoint ... ok
+test checkpoint_from_another_branch_is_rejected ... ok
+test current_run_recovery_keeps_every_durable_steer_message ... ok
+test cancelled_and_errored_runs_keep_their_committed_history ... ok
+test file_review_digests_never_reach_the_provider_prompt ... ok
+test checkpoint_replays_a_late_envelope_for_a_covered_run ... ok
+test injected_agent_node_replays_as_a_separate_untrusted_user_message ... ok
+test measure_cold_fold_after_several_compactions ... ignored, manual multi-compaction cold-cache timing probe
+test missing_compaction_artifact_is_store_corruption ... ok
+test malformed_and_duplicate_user_command_origins_are_store_corruption ... ok
+test malformed_context_savings_event_fails_closed_during_restart_replay ... ok
+test named_forks_before_and_after_compaction_diverge ... ok
+test nested_lineage_uses_every_owner_ceiling_and_virgin_head ... ok
+test idle_compaction_input_includes_completed_user_command_after_the_tree_head ... ok
+test cancelled_and_failed_user_commands_reach_later_context_in_their_exact_scope ... ok
+test old_peer_prompt_checkpoint_rebuilds_envelope_and_typed_agent_origin ... ok
+test prompt_cache_does_not_seed_a_late_lossy_live_run_prefix ... ok
+test prompt_cache_extends_interleaved_agents_from_exact_heads ... ok
+test provider_opaque_extension_rehydrates_for_a_terminal_prior_run ... ok
+test prompt_cache_matches_fresh_compile_after_append ... ok
+test prompt_cache_requires_a_terminal_prefix_before_cross_run_extension ... ok
+test prompt_cache_rebuilds_when_suffix_facts_revise_the_prefix ... ok
+test branch_agent_and_nonterminal_history_are_excluded_structurally ... ok
+test same_event_log_compiles_to_byte_identical_message_bytes ... ok
+test journal_keeps_full_tool_output_while_replay_builds_the_same_compact_model_view ... ok
+test replacement_summary_source_never_contains_the_prior_summary ... ok
+test session_without_compaction_folds_from_zero_without_a_checkpoint ... ok
+test image_turn_moves_the_summary_boundary_back_and_stays_whole ... ok
+test structural_selection_replays_from_the_append_only_journal_after_restart ... ok
+test tool_result_is_presented_after_its_completed_tool_call ... ok
+test unreadable_checkpoint_falls_back_to_full_replay ... ok
+test task_facts_reach_the_next_turn_prompt_and_omit_is_the_off_switch ... ok
+test tree_compilation_is_byte_identical_to_journal_rendering ... ok
+test user_command_and_output_reach_the_next_turn_as_one_labeled_record ... ok
+test compaction_split_is_always_a_clean_turn_boundary ... ok
+test warm_compaction_epoch_invalidation_is_timeline_scoped ... ok
+test user_command_context_is_bounded_and_model_exec_is_not_reclassified ... ok
+test skill_turn_is_never_folded_into_a_summary ... ok
+test user_command_output_keeps_raw_delta_but_models_head_marker_and_failure_tail ... ok
+test recent_context_window_stays_verbatim_after_the_summary_boundary ... ok
+test peer_tool_images_survive_automatic_and_idle_compaction_boundaries ... ok
+test compaction_substitutes_summary_and_keeps_only_the_suffix ... ok
+
+test result: ok. 43 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/recovery_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/recovery_tests-c5f22baa760fbe22)
+
+running 3 tests
+test startup_reconciliation_is_durable_and_idempotent ... ok
+test recovery_event_ids_are_unambiguous_for_opaque_id_tuples ... ok
+test e6a_crash_mid_effect_journals_unknown_and_exact_four_choice_card ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/request_input_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/request_input_tests-bb1ec9435cd48b99)
+
+running 11 tests
+test autonomous_request_input_checkpoint_resumes_after_restart_without_waiting ... ok
+test cancellation_while_input_is_required_closes_the_tool_as_cancelled ... ok
+test free_form_question_requires_and_returns_the_typed_value ... ok
+test branch_scoped_request_input_keeps_every_interaction_on_its_branch ... ok
+test provider_request_ceiling_preserves_a_typed_budget_continuation ... ok
+test autonomous_request_input_without_default_returns_typed_tool_result ... ok
+test invalid_choice_keeps_the_menu_open_for_a_later_valid_answer ... ok
+test losing_menu_answer_is_rejected_while_the_followup_provider_hangs ... ok
+test committed_menu_event_wakes_waiter_without_reappending_resolution ... ok
+test request_input_journals_menu_round_trip_and_returns_answer_as_tool_result ... ok
+test autonomous_request_input_uses_only_its_declared_default ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/retraction_actor_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/retraction_actor_tests-6a062d153bf2f7bb)
+
+running 2 tests
+test retraction_cancellation_tie_discards_the_already_ready_first_delta ... ok
+test retraction_wins_while_the_first_response_boundary_is_waiting_to_commit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/runtime_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/runtime_tests-26ddf35552ee3413)
+
+running 124 tests
+test compaction_guard_uses_exact_fifteen_percent_and_hard_fit_laws ... ok
+test budget_guard_pre_request_cancellation_never_opens_provider_or_errors ... ok
+test completed_tool_call_is_pending_execution ... ok
+test cancellation_interrupts_provider_stream_startup ... ok
+test compaction_promotion_refuses_a_model_without_a_larger_known_window ... ok
+test cancellation_during_finish_item_close_wins_before_done ... ok
+test cancellation_mid_tool_completes_tool_as_cancelled_never_failed ... ok
+test actually_down_route_waits_once_then_live_retry_never_opens_and_terminalizes ... ok
+test actor_restarts_do_not_reuse_run_or_item_ids ... ok
+test cancellation_wins_provider_retry_backoff_without_second_request ... ok
+test a_progressing_pause_does_not_spend_the_empty_continuation_allowance ... ok
+test explicit_hosted_web_rejection_falls_back_locally_once_in_the_same_turn ... ok
+test context_overflow_forces_one_compaction_and_only_one_retry ... ok
+test finalization_failure_journals_top_level_workflow_unfinished_without_parking ... ok
+test feature_off_retains_post_compaction_hard_fit_error ... ok
+test explicit_retry_after_is_respected_beyond_computed_jitter_ceiling ... ok
+test footprint_is_exact_only_for_request_local_provider_usage ... ok
+test forged_generic_image_ref_fails_before_any_tool_result_is_journaled ... ok
+test full_turn_commits_exact_projected_sequence ... ok
+test hanging_provider_can_always_be_cancelled ... ok
+test completed_tool_settlement_is_atomic_after_durable_running_tool ... ok
+test image_footprint_uses_fixed_vision_estimate_not_base64_length ... ok
+test ineffective_compaction_without_promotion_errors_without_a_second_compaction ... ok
+test known_window_hard_fit_compacts_while_unknown_window_stays_disabled ... ok
+test ineffective_compaction_promotes_to_a_larger_same_provider_model ... ok
+test lifecycle_refused_tool_script_still_emits_one_carrier_pair ... ok
+test distinct_tool_results_reset_the_continuation_streak ... ok
+test live_route_failure_retries_to_never_opening_provider_without_route_wait ... ok
+test loop_guard_screen_digits::arabic_indic_counter_continuations_stop ... ok
+test loop_guard_screen_digits::ascii_counter_continuations_stop ... ok
+test loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops ... FAILED
+test daemon_nudge_reaches_the_next_safe_provider_boundary_in_the_same_turn ... ok
+test loop_guard_screen_digits::letter_identifier_a11y_pages_complete ... FAILED
+test m2c_end_turn_defers_once_then_waits_for_committed_abandonment ... ok
+test loop_guard_screen_digits::productive_numeric_a11y_pages_complete ... FAILED
+test malformed_frame_is_errored_with_typed_error ... ok
+test malformed_tool_json_is_durable_invalid_result_with_one_repair_continuation ... ok
+test max_tokens_continuation_rechecks_hard_fit_and_compacts_first ... ok
+test malformed_tool_result_replays_with_the_same_provider_safe_arguments ... ok
+test loop_guard_screen_digits::persian_counter_continuations_stop ... ok
+test memory_store_allocates_and_reads_committed_sequences ... ok
+test max_tokens_continues_in_the_same_logical_run ... ok
+test native_pdf_footprint_counts_resolved_document_request_bytes ... ok
+test fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_not ... ok
+test nine_empty_pause_turns_stop_at_the_no_progress_limit ... ok
+test non_object_tool_arguments_are_repairable_invalid_calls ... ok
+test identical_tool_use_loop_is_steered_then_stopped_with_loop_limit ... ok
+test output_limited_tool_is_not_executed_and_gets_one_split_retry ... ok
+test disabled_tool_loop_guard_allows_identical_calls ... ok
+test distinct_tool_calls_run_past_the_repeat_thresholds ... ok
+test output_truncation_does_not_consume_the_malformed_call_strike ... ok
+test oversized_max_tokens_retries_once_at_the_provider_stated_maximum ... ok
+test output_savings_is_one_atomic_child_event_and_replay_uses_only_the_bounded_projection ... ok
+test persistent_401_refresh_terminates_in_errored_within_a_bound ... ok
+test pause_turn_resends_the_paused_assistant_unchanged_and_journals_web_activity ... ok
+test peer_nudges_and_promotions_keep_agent_provenance_at_provider_boundary ... ok
+test provider_error_mid_tool_completes_failed_item_before_errored ... ok
+test provider_failure_commits_run_failed_and_errored_in_one_batch ... ok
+test provider_http_5xx_never_enters_route_wait ... ok
+test narration_between_identical_calls_does_not_unlock_the_loop ... ok
+test proactive_compaction_can_repeat_after_continuation_growth ... ok
+test provider_rebind_initial_rotation_is_durable_before_target_request ... ok
+test provider_opaque_state_is_journaled_and_replayed_on_tool_follow_up ... ok
+test provider_rebind_cannot_refund_or_drop_consumed_rotation_budget ... ok
+test recovered_malformed_tool_keeps_safe_arguments_and_consumed_repair_allowance ... ok
+test link_drop_mid_stream_is_waiting_not_a_provider_fault ... ok
+test output_limit_retry_fires_for_real_adapter_errors ... ok
+test network_transport_break_mid_stream_waits_resumes_same_run_without_duplicate_transcript ... ok
+test network_break_after_tool_effect_replays_without_redispatch ... ok
+test cancellation_mid_stream_is_terminal_and_discards_later_events ... ok
+test recovered_tool_name_correction_survives_a_checkpoint ... ok
+test rejected_tool_settlement_batch_publishes_none_of_its_facts ... ok
+test repair_reset_store_failure_closes_pending_tools_without_dispatch ... ok
+test repair_recovery_read_failure_leaves_the_checkpoint_recoverable ... ok
+test repeated_identical_provider_tool_results_do_not_reset_the_streak ... ok
+test repeated_identical_tool_results_do_not_reset_the_continuation_streak ... ok
+test repeated_max_tokens_is_bounded_independently ... ok
+test request_budget_laws::capped_actor_counts_reused_provider_call_id_in_each_logical_request ... ok
+test request_budget_laws::capped_actor_preserves_typed_cap_and_progress_when_post_tree_is_unavailable ... ok
+test repair_allowance_survives_restart_after_a_new_request_epoch ... ok
+test request_budget_laws::capped_actor_seals_untouched_tree_and_exact_partial_progress_with_hidden_baseline ... ok
+test request_budget_laws::default_request_budget_is_unbounded ... ok
+test request_budget_laws::hard_request_bound_preserves_typed_terminal_before_provider_rebind_refresh ... ok
+test request_budget_laws::hard_request_bound_restores_partial_text_and_tool_history_after_actor_restart ... ok
+test request_budget_laws::recovered_child_checkpoint_restores_budget_even_without_legacy_count ... ok
+test request_budget_laws::request_budget_ignores_transport_retries_at_the_soft_and_hard_bounds ... ok
+test request_budget_laws::soft_request_bound_is_once_typed_and_in_the_actual_model_request ... ok
+test request_budget_laws::unavailable_pre_turn_tree_allows_chat_and_preserves_cap_with_partial_progress ... ok
+test request_start_batches_thinking_with_cache_attempt_in_event_order ... ok
+test resumed_output_truncation_uses_the_same_third_call_policy ... ok
+test retry_after_above_respect_cap_terminalizes_retryable_exhaustion ... ok
+test request_budget_laws::capped_actor_recovery_uses_original_durable_tree_receipt_and_prior_tool_progress ... ok
+test reuse_gap_tracks_request_send_interval_across_long_tool_loop ... ok
+test rotation_is_once_pre_first_event_and_durable_before_the_alternate ... ok
+test second_consecutive_malformed_tool_json_terminates_after_one_repair ... ok
+test soft_threshold_and_footprints_are_feature_gated ... ok
+test soft_threshold_honors_eighty_five_percent_and_output_reserve ... ok
+test soft_threshold_preannounces_compacts_and_publishes_the_reset_before_provider ... ok
+test split_utf8_reassembles_in_completed_agent_message ... ok
+test submit_flood_is_bounded_and_cannot_starve_provider_progress ... ok
+test request_budget_laws::default_budget_completes_more_than_sixty_four_logical_requests ... ok
+test subturn_holds_the_pending_tool_and_reprompts_before_dispatch ... ok
+test third_consecutive_output_limited_tool_returns_a_typed_error_and_run_continues ... ok
+test tool_image_footprint_uses_the_same_oldest_first_budget_as_the_request ... ok
+test subturn_without_a_tool_degrades_to_turn_end_delivery ... ok
+test tool_name_case_and_underscore_repair_is_reported_in_durable_and_live_result ... ok
+test tool_name_repair_does_not_resolve_ambiguous_or_unadvertised_names ... ok
+test tool_round_crossing_soft_threshold_compacts_before_the_next_request ... ok
+test tool_script_finalized_arguments_precede_preflight_failure ... ok
+test tool_script_ceiling_refusal_emits_exactly_one_carrier_pair ... ok
+test transport_error_after_first_event_is_typed_failure_not_input_required ... ok
+test toolshape_fatal_applied_effects_are_journaled_once_before_errored_and_replay ... ok
+test two_malformed_calls_in_one_response_terminate_without_a_repair_send ... ok
+test usage_batches_context_footprint_before_usage ... ok
+test valid_tool_call_resets_malformed_repair_allowance ... ok
+test unknown_window_publishes_an_estimate_but_never_auto_compacts ... ok
+test polling_a_changing_result_150_times_completes ... ok
+test recovered_route_wait_does_not_reissue_until_route_returns ... ok
+test recovered_route_wait_rebuilds_completed_and_open_text_in_event_order ... ok
+test recovered_route_wait_restores_completed_effect_without_redispatch ... ok
+test recovered_route_wait_restores_partial_tool_without_duplicate_dispatch ... ok
+test identical_call_with_letter_noise_results_is_bounded_by_the_action_guard ... ok
+test route_wait_deadline_keeps_wait_fact_and_never_reissues ... ok
+test provider_retry_classification_and_retry_after_survive_actor_boundary ... ok
+
+failures:
+
+---- loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops stdout ----
+
+thread 'loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:
+typed mobile output: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:
+outcome: HaiderError { code: Internal, message: "session actor stopped before reporting the turn outcome", retryable: true, details: None, presentation: None }
+
+---- loop_guard_screen_digits::letter_identifier_a11y_pages_complete stdout ----
+
+thread 'loop_guard_screen_digits::letter_identifier_a11y_pages_complete' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:
+typed mobile output: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+
+thread 'loop_guard_screen_digits::letter_identifier_a11y_pages_complete' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:
+outcome: HaiderError { code: Internal, message: "session actor stopped before reporting the turn outcome", retryable: true, details: None, presentation: None }
+
+---- loop_guard_screen_digits::productive_numeric_a11y_pages_complete stdout ----
+
+thread 'loop_guard_screen_digits::productive_numeric_a11y_pages_complete' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:
+typed mobile output: Error("unknown variant `A11yTree`, expected one of `screenshot`, `a11y_tree`, `app_list`, `ack`, `sms_list`", line: 0, column: 0)
+
+thread 'loop_guard_screen_digits::productive_numeric_a11y_pages_complete' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:
+outcome: HaiderError { code: Internal, message: "session actor stopped before reporting the turn outcome", retryable: true, details: None, presentation: None }
+
+
+failures:
+    loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops
+    loop_guard_screen_digits::letter_identifier_a11y_pages_complete
+    loop_guard_screen_digits::productive_numeric_a11y_pages_complete
+
+test result: FAILED. 121 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.24s
+
+error: test failed, to rerun pass `-p haider-core --test runtime_tests`
+     Running tests/session_metafork_prompt_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/session_metafork_prompt_tests-3fbeba90afebc336)
+
+running 1 test
+test metafork_content_is_in_child_journal_but_not_child_prompt ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/smoke_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/smoke_tests-e061982323cfb612)
+
+running 1 test
+test crate_name_is_stable ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/sqlite_store_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/sqlite_store_tests-f9bf972966ca4e8d)
+
+running 7 tests
+test real_store_is_a_durable_tool_result_cas_sink ... ok
+test explicit_close_drops_cached_statements_and_allows_immediate_reopen ... ok
+test real_store_profile_lock_is_exclusive_across_handles ... ok
+test real_store_reopen_replays_the_identical_envelope_bytes ... ok
+test durable_generation_prevents_same_millisecond_restart_id_collisions ... ok
+test append_completion_is_held_until_commit_and_precedes_broadcast ... ok
+test cache_request_attempt_sqlite_write_cost_is_measured ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/task_outcome_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/task_outcome_tests-b3a5028bf940870a)
+
+running 5 tests
+test free_text_failure_remains_done_without_a_task_outcome ... ok
+test typed_failure_acceptance_and_terminal_share_one_batch_and_stop_the_stream ... ok
+test failed_terminal_append_never_leaves_an_accepted_signal_or_done ... ok
+test task_outcome_rejects_a_signal_while_another_call_is_open ... ok
+test invalid_or_unadvertised_signals_are_rejected_without_selecting_a_terminal ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/todo_write_runtime_tests.rs (/work/haiderharness/state/priv-targets/request-budget-fixes/debug/deps/todo_write_runtime_tests-8dd1e492bf917340)
+
+running 6 tests
+test born_finished_plan_closes_its_lifecycle_immediately ... ok
+test two_writes_in_one_run_share_one_item_id_and_replace_the_list ... ok
+test invalid_list_is_rejected_without_plan_facts_or_turn_failure ... ok
+test empty_list_is_a_noop_when_nothing_listed_and_a_clear_after_a_list ... ok
+test all_completed_write_commits_a_todos_node ... ok
+test an_unfinished_plan_does_not_leak_into_the_next_run ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests haider_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `-p haider-core --lib`
+    `-p haider-core --test runtime_tests`

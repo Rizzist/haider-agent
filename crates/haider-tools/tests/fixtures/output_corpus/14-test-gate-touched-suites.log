@@ -1,0 +1,602 @@
+   Compiling libc v0.2.189
+   Compiling typenum v1.20.1
+   Compiling zeroize v1.9.0
+   Compiling subtle v2.6.1
+   Compiling rand_core v0.10.1
+   Compiling libm v0.2.16
+   Compiling getrandom v0.4.3
+   Compiling bitflags v2.13.1
+   Compiling log v0.4.33
+   Compiling cmov v0.5.4
+   Compiling ctutils v0.4.2
+   Compiling num-traits v0.2.19
+   Compiling hybrid-array v0.4.14
+   Compiling errno v0.3.14
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.18
+   Compiling bytes v1.12.1
+   Compiling allocator-api2 v0.2.21
+   Compiling equivalent v1.0.2
+   Compiling foldhash v0.2.0
+   Compiling signal-hook-registry v1.4.8
+   Compiling generic-array v0.14.7
+   Compiling crypto-common v0.2.2
+   Compiling mio v1.2.2
+   Compiling futures-core v0.3.33
+   Compiling smallvec v1.15.2
+   Compiling pin-project-lite v0.2.17
+   Compiling hashbrown v0.17.1
+   Compiling zerofrom v0.1.8
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.3
+   Compiling crypto-common v0.1.7
+   Compiling futures-sink v0.3.33
+   Compiling block-buffer v0.12.1
+   Compiling socket2 v0.6.5
+   Compiling zerovec v0.11.6
+   Compiling tokio v1.53.1
+   Compiling slab v0.4.12
+   Compiling simd-adler32 v0.3.10
+   Compiling futures-channel v0.3.33
+   Compiling untrusted v0.9.0
+   Compiling crc32fast v1.5.0
+   Compiling block-buffer v0.10.4
+   Compiling http v1.4.2
+   Compiling rustls-pki-types v1.15.1
+   Compiling futures-io v0.3.33
+   Compiling futures-task v0.3.33
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.8.9
+   Compiling futures-util v0.3.33
+   Compiling digest v0.10.7
+   Compiling getrandom v0.3.4
+   Compiling aws-lc-sys v0.43.0
+   Compiling tinystr v0.8.3
+   Compiling indexmap v2.14.0
+   Compiling cpufeatures v0.2.17
+   Compiling litemap v0.8.2
+   Compiling writeable v0.6.3
+   Compiling icu_locale_core v2.2.0
+   Compiling zerocopy v0.8.55
+   Compiling aws-lc-rs v1.17.3
+   Compiling flate2 v1.1.9
+   Compiling potential_utf v0.1.5
+   Compiling zerotrie v0.2.4
+   Compiling utf8_iter v1.0.4
+   Compiling icu_collections v2.2.0
+   Compiling icu_provider v2.2.0
+   Compiling rustls-webpki v0.103.13
+   Compiling serde_core v1.0.229
+   Compiling core-foundation-sys v0.8.7
+   Compiling rustix v1.1.4
+   Compiling rustls v0.23.42
+   Compiling httparse v1.10.1
+   Compiling icu_properties_data v2.2.0
+   Compiling icu_normalizer_data v2.2.0
+   Compiling http-body v1.1.0
+   Compiling tracing-core v0.1.36
+   Compiling percent-encoding v2.3.2
+   Compiling tracing v0.1.44
+   Compiling serde v1.0.229
+   Compiling icu_normalizer v2.2.0
+   Compiling icu_properties v2.2.0
+   Compiling zmij v1.0.23
+   Compiling tokio-util v0.7.19
+   Compiling fnv v1.0.7
+   Compiling tower-service v0.3.3
+   Compiling weezl v0.1.12
+   Compiling base64 v0.22.1
+   Compiling atomic-waker v1.1.2
+   Compiling try-lock v0.2.5
+   Compiling h2 v0.4.15
+   Compiling want v0.3.1
+   Compiling serde_json v1.0.151
+   Compiling idna_adapter v1.2.2
+   Compiling sha2 v0.10.9
+   Compiling idna v1.1.0
+   Compiling tokio-rustls v0.26.4
+   Compiling hyper v1.11.0
+   Compiling form_urlencoded v1.2.2
+   Compiling core-foundation v0.10.1
+   Compiling security-framework-sys v2.17.0
+   Compiling sync_wrapper v1.0.2
+   Compiling hashbrown v0.16.1
+   Compiling tower-layer v0.3.3
+   Compiling ipnet v2.12.0
+   Compiling arrayvec v0.7.8
+   Compiling constant_time_eq v0.4.2
+   Compiling arrayref v0.3.9
+   Compiling hyper-util v0.1.20
+   Compiling blake3 v1.8.5
+   Compiling tower v0.5.3
+   Compiling security-framework v3.7.0
+   Compiling url v2.5.8
+   Compiling nix v0.31.3
+   Compiling bytemuck v1.25.2
+   Compiling tower-http v0.6.11
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling hyper-rustls v0.27.9
+   Compiling http-body-util v0.1.4
+   Compiling rmp v0.8.15
+   Compiling reqwest v0.13.4
+   Compiling rmp-serde v1.3.1
+   Compiling zune-core v0.5.3
+   Compiling zune-jpeg v0.5.15
+   Compiling haider-platform v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-platform)
+   Compiling haider-protocol v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-protocol)
+   Compiling half v2.7.1
+   Compiling fdeflate v0.3.7
+   Compiling block-padding v0.4.2
+   Compiling fax v0.2.7
+   Compiling quick-error v2.0.1
+   Compiling pxfm v0.1.30
+   Compiling moxcms v0.8.1
+   Compiling tiff v0.11.3
+   Compiling inout v0.2.2
+   Compiling png v0.18.1
+   Compiling byteorder-lite v0.1.0
+   Compiling image v0.25.10
+   Compiling hex v0.4.3
+   Compiling cipher v0.5.2
+   Compiling libsqlite3-sys v0.36.0
+   Compiling hashlink v0.11.1
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling fallible-iterator v0.3.0
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling rusqlite v0.38.0
+   Compiling cpufeatures v0.3.0
+   Compiling haider-store v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-store)
+   Compiling cpubits v0.1.1
+   Compiling universal-hash v0.6.1
+   Compiling polyval v0.7.3
+   Compiling ghash v0.6.0
+   Compiling aes v0.9.2
+   Compiling ctr v0.10.1
+   Compiling aead v0.6.1
+   Compiling aes-gcm v0.11.1
+   Compiling crossbeam-utils v0.8.22
+   Compiling crossbeam-epoch v0.9.20
+   Compiling unicode-width v0.2.2
+   Compiling crossbeam-deque v0.8.7
+   Compiling aho-corasick v1.1.4
+   Compiling regex-syntax v0.8.11
+   Compiling regex-automata v0.4.18
+   Compiling bstr v1.13.1
+   Compiling same-file v1.0.6
+   Compiling walkdir v2.5.0
+   Compiling globset v0.4.20
+   Compiling ignore v0.4.33
+   Compiling regex v1.13.1
+   Compiling haider-accounts v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-accounts)
+   Compiling haider-webextract v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-webextract)
+   Compiling httpdate v1.0.3
+   Compiling thiserror v2.0.19
+   Compiling haider-provider v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-provider)
+   Compiling haider-tools v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-tools)
+   Compiling const-oid v0.10.2
+   Compiling chacha20 v0.10.1
+   Compiling block-padding v0.3.3
+   Compiling inout v0.1.4
+   Compiling cipher v0.4.4
+   Compiling digest v0.11.3
+   Compiling tinyvec_macros v0.1.1
+   Compiling tinyvec v1.12.0
+   Compiling rand v0.10.2
+   Compiling unicode-normalization v0.1.25
+   Compiling unicode-bidi v0.3.18
+   Compiling unicode-properties v0.1.4
+   Compiling pom v1.1.0
+   Compiling stringprep v0.1.5
+   Compiling ecb v0.1.2
+   Compiling cbc v0.1.2
+   Compiling aes v0.8.4
+   Compiling md-5 v0.10.6
+   Compiling nom v8.0.0
+   Compiling encoding_rs v0.8.35
+   Compiling ttf-parser v0.25.1
+   Compiling rangemap v1.7.1
+   Compiling type1-encoding-parser v0.1.1
+   Compiling adobe-cmap-parser v0.4.1
+   Compiling euclid v0.20.14
+   Compiling lopdf v0.42.0
+   Compiling postscript v0.14.1
+   Compiling cff-parser v0.2.0
+   Compiling haider-rpc v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-rpc)
+   Compiling pdf-extract v0.12.0
+   Compiling haider-pdf v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-pdf)
+   Compiling base64ct v1.8.3
+   Compiling haider-core v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-core)
+   Compiling haider-client v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-client)
+   Compiling pem-rfc7468 v1.0.0
+   Compiling hmac v0.13.0
+   Compiling der v0.8.1
+   Compiling pbkdf2 v0.13.0
+   Compiling sha2 v0.11.0
+   Compiling crypto-bigint v0.7.5
+   Compiling spki v0.8.0
+   Compiling salsa20 v0.11.0
+   Compiling scrypt v0.12.0
+   Compiling cbc v0.2.1
+   Compiling pkcs5 v0.8.1
+   Compiling pkcs8 v0.11.0
+   Compiling ff v0.14.0
+   Compiling num_threads v0.1.7
+   Compiling powerfmt v0.2.0
+   Compiling deranged v0.5.8
+   Compiling time v0.3.54
+   Compiling group v0.14.0
+   Compiling signature v3.0.0
+   Compiling base16ct v1.0.0
+   Compiling sec1 v0.8.1
+   Compiling hkdf v0.13.0
+   Compiling getrandom v0.2.17
+   Compiling elliptic-curve v0.14.1
+   Compiling wnaf v0.14.0
+   Compiling primefield v0.14.0
+   Compiling rfc6979 v0.6.0
+   Compiling ecdsa v0.17.0
+   Compiling primeorder v0.14.0
+   Compiling num-integer v0.1.46
+   Compiling data-encoding v2.11.1
+   Compiling ssh-encoding v0.3.0
+   Compiling keccak v0.2.2
+   Compiling either v1.17.0
+   Compiling byteorder v1.5.0
+   Compiling bumpalo v3.20.3
+   Compiling blowfish v0.10.0
+   Compiling zopfli v0.8.3
+   Compiling curve25519-dalek v5.0.0
+   Compiling num-bigint v0.4.8
+   Compiling ed25519 v3.0.0
+   Compiling pkcs1 v0.8.0-rc.4
+   Compiling crypto-primes v0.7.2
+   Compiling blake2 v0.11.0
+   Compiling poly1305 v0.9.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling ssh-cipher v0.3.0
+   Compiling rsa v0.10.0-rc.18
+   Compiling argon2 v0.6.0
+   Compiling ed25519-dalek v3.0.0
+   Compiling zip v2.4.2
+   Compiling ring v0.17.14
+   Compiling bcrypt-pbkdf v0.11.0
+   Compiling sha3 v0.11.0
+   Compiling p521 v0.14.0
+   Compiling p256 v0.14.0
+   Compiling p384 v0.14.0
+   Compiling sha1 v0.11.0
+   Compiling rand_core v0.9.5
+   Compiling futures-executor v0.3.33
+   Compiling kem v0.3.0
+   Compiling module-lattice v0.2.3
+   Compiling sponge-cursor v0.1.0
+   Compiling sha3 v0.12.0
+   Compiling ml-kem v0.3.2
+   Compiling futures v0.3.33
+   Compiling ssh-key v0.7.0-rc.11
+   Compiling simple_asn1 v0.6.4
+   Compiling russh-cryptovec v0.62.0
+   Compiling internal-russh-num-bigint v0.5.0
+   Compiling generic-array v1.4.5
+   Compiling pem v3.0.6
+   Compiling russh-util v0.52.0
+   Compiling hex-literal v1.1.0
+   Compiling haider-daemon v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-daemon)
+   Compiling scopeguard v1.2.0
+   Compiling md5 v0.8.1
+   Compiling lock_api v0.4.14
+   Compiling russh v0.63.1
+   Compiling jsonwebtoken v9.3.1
+   Compiling parking_lot_core v0.9.12
+   Compiling signal-hook v0.3.18
+   Compiling rand_chacha v0.9.0
+   Compiling itertools v0.14.0
+   Compiling castaway v0.2.4
+   Compiling static_assertions v1.1.0
+   Compiling ryu v1.0.23
+   Compiling compact_str v0.9.1
+   Compiling unicode-truncate v2.0.1
+   Compiling rand v0.9.5
+   Compiling signal-hook-mio v0.2.5
+   Compiling parking_lot v0.12.5
+   Compiling strum v0.28.0
+   Compiling kasuari v0.4.12
+   Compiling lru v0.18.1
+   Compiling critical-section v1.2.0
+   Compiling objc2-encode v4.1.0
+   Compiling objc2 v0.6.4
+   Compiling ratatui-core v0.1.2
+   Compiling tap v1.0.1
+   Compiling wyz v0.5.1
+   Compiling derive_more v2.1.1
+   Compiling objc2-core-foundation v0.3.2
+   Compiling rayon-core v1.13.0
+   Compiling radium v0.7.0
+   Compiling safe_arch v0.9.3
+   Compiling line-clipping v0.3.7
+   Compiling predicates-core v1.0.10
+   Compiling fast-srgb8 v1.0.0
+   Compiling funty v2.0.0
+   Compiling bitvec v1.1.1
+   Compiling palette v0.7.6
+   Compiling ratatui-widgets v0.3.2
+   Compiling ref-cast v1.0.26
+   Compiling wide v0.8.3
+   Compiling rayon v1.12.0
+   Compiling crossterm v0.29.0
+   Compiling coreaudio-sys v0.2.18
+   Compiling rustix v0.38.44
+   Compiling rand_xoshiro v0.7.0
+   Compiling rand_core v0.6.4
+   Compiling sha1 v0.10.7
+   Compiling webpki-roots v1.0.9
+   Compiling ordered-float v5.3.0
+   Compiling anstyle v1.0.14
+   Compiling bitflags v1.3.2
+   Compiling termtree v0.5.1
+   Compiling utf-8 v0.7.6
+   Compiling tungstenite v0.26.2
+   Compiling predicates-tree v1.0.13
+   Compiling coreaudio-rs v0.11.3
+   Compiling predicates v3.1.4
+   Compiling quantette v0.5.1
+   Compiling webpki-roots v0.26.11
+   Compiling rand_chacha v0.3.1
+   Compiling ratatui-crossterm v0.1.2
+   Compiling ratatui-macros v0.7.2
+   Compiling objc2-foundation v0.3.2
+   Compiling objc2-core-graphics v0.3.2
+   Compiling fragile v2.1.0
+   Compiling mach2 v0.4.3
+   Compiling termcolor v1.4.1
+   Compiling downcast v0.11.0
+   Compiling vsimd v0.8.0
+   Compiling outref v0.5.2
+   Compiling dasp_sample v0.11.0
+   Compiling cpal v0.15.3
+   Compiling base64-simd v0.8.0
+   Compiling mockall v0.13.1
+   Compiling simplelog v0.12.2
+   Compiling thiserror v1.0.69
+   Compiling objc2-app-kit v0.3.2
+   Compiling ratatui v0.30.2
+   Compiling rand v0.8.7
+   Compiling tokio-tungstenite v0.26.2
+   Compiling icy_sixel v0.5.0
+   Compiling crossterm v0.28.1
+   Compiling haider-cli v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-cli)
+   Compiling self_cell v1.3.0
+   Compiling haider-verify v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-verify)
+   Compiling ratatui-image v11.0.6
+   Compiling termbg v0.6.2
+   Compiling haider-stt v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-stt)
+   Compiling arboard v3.6.1
+   Compiling haider-tui v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-tui)
+   Compiling haider-daemond v0.0.972 (/work/haider/worktrees/973-session-growth/crates/haider-daemond)
+    Finished `test` profile [unoptimized] target(s) in 4m 21s
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/session-growth-2/debug/deps/haider_cli-5ae701dc6159f106)
+
+running 87 tests
+test account::account_custom_tests::update_accepts_auth_mode_changes_but_rejects_api_family_changes ... ok
+test account::account_custom_tests::parser_requires_one_explicit_auth_choice_on_add ... ok
+test account::account_custom_tests::add_parser_accepts_every_secret_source_and_redacts_inline_keys ... ok
+test account::tests::account_list_projection_is_additive_and_preserves_legacy_absence ... ok
+test account::account_custom_tests::direct_add_execution_without_auth_refuses_before_any_request ... ok
+{"schema":"haider.account.custom.v1","operation":"add","alias":"router","base_url":"http://127.0.0.1:8080","api_family":"openai","auth_state":"no_auth","reachable":true,"latency_ms":0,"model_count":2,"models":["router/alpha","router/beta"]}
+{"schema":"haider.account.custom.v1","operation":"probe","alias":"router","base_url":"http://127.0.0.1:8080","api_family":"openai","auth_state":"authenticated","reachable":true,"latency_ms":0,"model_count":2,"models":["router/alpha","router/beta"]}
+{"schema":"haider.account.custom.v1","operation":"update","alias":"router","base_url":"http://127.0.0.1:8080","api_family":"openai","auth_state":"no_auth","reachable":true,"latency_ms":0,"model_count":2,"models":["router/alpha","router/beta"]}
+test account::tests::confirmed_remove_refuses_to_mutate_without_a_snapshot_revision ... {"schema":"haider.account.custom.v1","operation":"update","alias":"router","base_url":"https://router.example.test/v1","api_family":"openai","auth_state":"authenticated","reachable":true,"latency_ms":0,"model_count":2,"models":["router/alpha","router/beta"]}
+{"schema":"haider.account.custom.v1","operation":"add","alias":"router","base_url":"http://127.0.0.1:8080","api_family":"openai","auth_state":"authenticated","reachable":true,"latency_ms":0,"model_count":2,"models":["router/alpha","router/beta"]}
+ok
+test account::account_custom_tests::probe_preserves_the_typed_failure_class ... ok
+test account::tests::confirmed_remove_is_list_first_and_revision_fenced ... ok
+test account::tests::account_use_resolves_alias_then_sets_the_profile_default ... ok
+test account::account_custom_tests::probe_refreshes_alias_and_reports_exact_namespaced_models ... ok
+test account::account_custom_tests::no_auth_add_skips_vault_and_login_and_discovers_empty_input ... ok
+test account::account_custom_tests::update_base_key_and_timeout_preserves_immutable_shape ... ok
+test account::account_custom_tests::update_to_no_auth_reuses_the_provider_and_removes_its_key ... ok
+test account::account_custom_tests::keyed_add_reserves_one_stage_for_the_durable_login ... ok
+test account::tests::import_and_refresh_parsing_are_explicit ... ok
+test account::tests::source_and_profile_default_commands_have_exact_grammar ... ok
+test account::tests::confirmed_import_sends_only_the_opaque_candidate ... ok
+test automation::tests::resume_parser_preserves_interactive_spelling ... ok
+test account::tests::unconfirmed_import_discovers_but_never_mutates ... ok
+test graph::tests::parses_all_graph_cli_surfaces ... ok
+test lockdown::lockdown_tests::lockdown_cli_parses_status_quota_and_json_without_signed_sizes ... ok
+test account::tests::source_add_accepts_every_enrolled_source_kind_vocabulary ... ok
+test account::tests::source_add_sends_coordinates_without_credential_material ... ok
+test models::tests::refresh_parser_distinguishes_global_and_provider_scopes ... ok
+test models::tests::global_refresh_targets_every_fetched_provider ... ok
+test models::tests::automatic_refresh_starts_at_the_exact_ttl_boundary ... ok
+test lockdown::lockdown_tests::lockdown_status_json_golden_is_exact ... ok
+test peer::tests::non_live_peer_refusal_has_unavailable_exit ... ok
+test peer::tests::peer_delivery_cli_options_status_watch_and_cancel ... ok
+test peer::tests::peer_cli_explicit_sender_is_preserved ... ok
+test peer::tests::peer_cli_parser_pins_all_surfaces ... ok
+test peer::tests::peer_wait_idle_parser_requires_one_address ... ok
+test payload::tests::launch_lock_is_compatible_with_the_updater_owner_only_contract ... ok
+test provider::provider_tests::provider_trust_flags_are_mutually_exclusive ... ok
+test models::tests::models_json_publishes_fetch_time_and_age_without_fabrication ... ok
+test provider::provider_tests::provider_list_json_does_not_omit_full_trust ... ok
+test provider::provider_tests::provider_list_json_golden_exposes_lockdown_trust ... ok
+test provider::provider_tests::provider_show_json_golden_includes_the_fixed_envelope_and_quota ... ok
+test routing::tests::every_headless_entry_stays_in_control_executable ... ok
+test models::tests::one_oauth_failure_keeps_other_provider_rows_and_its_own_reason ... ok
+test routing::tests::every_interactive_entry_selects_the_payload ... ok
+test routing::tests::peer_verbs_reach_the_control_dispatcher ... ok
+test routing::tests::ssh_mode_and_resume_usage_keep_their_existing_grammar ... ok
+test automation::tests::readiness_parser_requires_exact_named_count_and_finite_json ... ok
+test models::tests::legacy_flat_seed_cannot_override_never_fetched_provenance ... ok
+test peer::tests::peer_json_contract_shapes_are_golden ... ok
+test run::tests::cli_model_is_not_duplicated_into_post_create_session_config ... ok
+test run::tests::jsonl_adapter_flushes_a_queued_batch_when_the_interval_expires ... ok
+test run::tests::jsonl_adapter_writes_accepted_before_any_envelope ... ok
+test run::tests::jsonl_emitter_covers_unavailable_incompatible_and_no_default_failures ... ok
+test observe::roster_scalar_tests::roster_scalars_ride_sessions_json_rows_additively ... ok
+test run::tests::jsonl_adapter_flushes_a_queued_batch_at_acceptance_and_terminal ... ok
+test run::tests::replay_preserves_the_complete_permission_pin ... ok
+test run::tests::request_budget_exit_is_distinct_and_json_preserves_resume_instruction ... ok
+test run::tests::resume_parser_accepts_defaults_and_each_budget_without_prompt ... ok
+test run::tests::request_budget_flags_preserve_defaults_and_reject_invalid_or_duplicate_limits ... ok
+test run::tests::resume_parser_accepts_handle_and_budget_without_prompt ... ok
+test run::tests::jsonl_adapter_preserves_provider_wait_and_run_failed_payload_shapes ... ok
+test run::tests::resume_parser_rejects_explicit_permission_overrides_in_either_order ... ok
+test run::tests::run_daemon_linger_defaults_to_thirty_seconds_and_zero_restores_one_shot ... ok
+test run::tests::run_daemon_linger_rejects_unbounded_or_malformed_values ... ok
+test runtime_tests::footprint_hold_is_opt_in_and_bounded ... ok
+test session_item::tests::item_not_found_names_the_head ... ok
+test session_item::tests::parse_options_is_strict_and_typed ... ok
+test session_item::tests::collect_target_stops_once_a_plain_target_is_captured ... ok
+test session_provider::tests::provider_rebind_cli_requires_explicit_target_and_rejects_ambiguous_flags ... ok
+test session_recover::tests::completion_requires_the_selected_actions_durable_follow_up ... ok
+test session_recover::tests::parse_accepts_one_action_and_refuses_combinations ... ok
+test session_recover::tests::recovery_command_ids_are_stable_for_lost_response_retries ... ok
+test session_recover::tests::recovery_menu_selects_the_crash_window_kind_only ... ok
+test session_retract::tests::retract_requires_an_explicit_unique_session_argument ... ok
+test session_transcript::tests::transcript_cli_parses_defaults_and_explicit_paging ... ok
+test session_transcript::tests::transcript_cli_rejects_invalid_or_ambiguous_arguments ... ok
+test session_workspace::tests::shorthand_requires_one_unambiguous_session ... ok
+test shell_registry::tests::shell_list_json_shape_is_stable_and_public ... ok
+test ssh::tests::cli_json_shapes_are_stable_and_secret_free ... ok
+test ssh::tests::cli_parser_distinguishes_interactive_pty_from_one_shot_exec ... ok
+test run::tests::journalview_replay_private_summary_never_becomes_final_response ... ok
+test run::tests::legacy_replay_preserves_unknown_retained_terminal_without_synthesis ... ok
+test ssh::tests::cli_parser_requires_one_explicit_auth_method_and_has_no_jump_host ... ok
+test ssh::tests::typed_refusals_map_to_scriptable_exit_codes ... ok
+test run::tests::legacy_replay_projects_success_failure_and_cancellation_terminals ... ok
+test run::tests::legacy_replay_requires_global_sequence_adjacency_for_run_failure ... ok
+test session_item::tests::collect_result_stops_at_the_call_seq_boundary ... ok
+test run::tests::legacy_replay_preserves_first_blocker_on_cancelled_terminal ... ok
+test run::tests::replay_preserves_known_retained_terminal_without_reclassification ... ok
+test session_item::tests::collect_target_stops_once_the_tool_join_resolves ... ok
+
+test result: ok. 87 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/main.rs (/work/haiderharness/state/priv-targets/session-growth-2/debug/deps/haider-d33e205851e556a0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/agent_cli_tests.rs (/work/haiderharness/state/priv-targets/session-growth-2/debug/deps/agent_cli_tests-757f976bfe3fae7b)
+
+running 12 tests
+test agent_and_workflow_no_spawn_leave_fresh_profile_without_daemon ... FAILED
+test agent_spawn_list_wait_publish_durable_child_result_and_exact_identities ... FAILED
+test agent_wait_failed_child_returns_durable_red_report_and_exit_one ... FAILED
+test agent_missing_target_and_malformed_cli_are_typed_errors ... FAILED
+test agent_spawn_provider_without_published_default_retains_native_rejection ... FAILED
+test agent_spawn_provider_only_resolves_model_through_daemon_session_authority ... FAILED
+test agent_spawn_without_tool_exposure_completes_the_actual_child ... FAILED
+test agent_spawn_prompt_flag_and_cwd_are_public_noninteractive_inputs ... FAILED
+test agent_message_to_idle_child_returns_new_run_delivery_receipt ... FAILED
+test agent_headless_input_is_rejected_and_provider_continues_to_child_result ... FAILED
+test workflow_list_run_status_expose_actual_child_graph_activation ... FAILED
+test agent_wait_timeout_observes_without_cancelling_then_cancel_is_terminal ... FAILED
+
+failures:
+
+---- agent_and_workflow_no_spawn_leave_fresh_profile_without_daemon stdout ----
+
+thread 'agent_and_workflow_no_spawn_leave_fresh_profile_without_daemon' (63649328) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_spawn_list_wait_publish_durable_child_result_and_exact_identities stdout ----
+
+thread 'agent_spawn_list_wait_publish_durable_child_result_and_exact_identities' (63649332) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_wait_failed_child_returns_durable_red_report_and_exit_one stdout ----
+
+thread 'agent_wait_failed_child_returns_durable_red_report_and_exit_one' (63649337) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_missing_target_and_malformed_cli_are_typed_errors stdout ----
+
+thread 'agent_missing_target_and_malformed_cli_are_typed_errors' (63649331) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_spawn_provider_without_published_default_retains_native_rejection stdout ----
+
+thread 'agent_spawn_provider_without_published_default_retains_native_rejection' (63649335) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_spawn_provider_only_resolves_model_through_daemon_session_authority stdout ----
+
+thread 'agent_spawn_provider_only_resolves_model_through_daemon_session_authority' (63649334) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_spawn_without_tool_exposure_completes_the_actual_child stdout ----
+
+thread 'agent_spawn_without_tool_exposure_completes_the_actual_child' (63649336) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_spawn_prompt_flag_and_cwd_are_public_noninteractive_inputs stdout ----
+
+thread 'agent_spawn_prompt_flag_and_cwd_are_public_noninteractive_inputs' (63649333) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- agent_message_to_idle_child_returns_new_run_delivery_receipt stdout ----
+
+thread 'agent_message_to_idle_child_returns_new_run_delivery_receipt' (63649330) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_headless_input_is_rejected_and_provider_continues_to_child_result stdout ----
+
+thread 'agent_headless_input_is_rejected_and_provider_continues_to_child_result' (63649329) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- workflow_list_run_status_expose_actual_child_graph_activation stdout ----
+
+thread 'workflow_list_run_status_expose_actual_child_graph_activation' (63649342) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+---- agent_wait_timeout_observes_without_cancelling_then_cancel_is_terminal stdout ----
+
+thread 'agent_wait_timeout_observes_without_cancelling_then_cancel_is_terminal' (63649341) panicked at crates/haider-cli/tests/agent_cli_tests.rs:29:9:
+assertion `left == right` failed: prebuild haider/haiderd siblings before real-daemon CLI tests
+  left: Err(NotPresent)
+ right: Ok("1")
+
+
+failures:
+    agent_and_workflow_no_spawn_leave_fresh_profile_without_daemon
+    agent_headless_input_is_rejected_and_provider_continues_to_child_result
+    agent_message_to_idle_child_returns_new_run_delivery_receipt
+    agent_missing_target_and_malformed_cli_are_typed_errors
+    agent_spawn_list_wait_publish_durable_child_result_and_exact_identities
+    agent_spawn_prompt_flag_and_cwd_are_public_noninteractive_inputs
+    agent_spawn_provider_only_resolves_model_through_daemon_session_authority
+    agent_spawn_provider_without_published_default_retains_native_rejection
+    agent_spawn_without_tool_exposure_completes_the_actual_child
+    agent_wait_failed_child_returns_durable_red_report_and_exit_one
+    agent_wait_timeout_observes_without_cancelling_then_cancel_is_terminal
+    workflow_list_run_status_expose_actual_child_graph_activation
+
+test result: FAILED. 0 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p haider-cli --test agent_cli_tests`
