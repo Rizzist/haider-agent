@@ -73,7 +73,9 @@ pub(crate) fn classify_provider_prose_with(
 /// ([`crate::local_redact`]: email addresses and echoed request data). The
 /// protocol layer then bounds it.
 pub(crate) fn local_raw_detail(raw: &str) -> String {
-    let redacted = haider_tools::redact_output_text(raw);
+    // Strip invisible separators before either secret scanner sees the text.
+    let neutral = haider_protocol::error::neutralize_local_text(raw);
+    let redacted = haider_tools::redact_output_text(&neutral);
     let redacted = redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned());
     crate::local_redact::redact_local_personal_data(&redacted)
 }
