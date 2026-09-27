@@ -2836,13 +2836,13 @@
     ]
   },
   {
-    "file": "37-build-android-standalone.log",
+    "file": "37-check-android-standalone-warnings.log",
     "kind": "check",
     "command": "cargo run --locked -p xtask -- android-standalone-check (runs cargo ndk -t arm64-v8a -P 26 check)",
-    "failed": true,
-    "exit_code": 1,
+    "failed": false,
+    "exit_code": 0,
     "source": "973-activity-icons/1-impl/gates/android-standalone.log",
-    "notes": "Command recorded in the log; full cargo-shaped gate output retained.",
+    "notes": "Warnings-only successful Android Rust check; command and PASS recorded in full gate log.",
     "marks": [
       {
         "kind": "headline",
