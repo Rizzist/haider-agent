@@ -145,7 +145,14 @@ fn rust_output_corpus_recall_and_reduction() {
             } else if !contains_line(&first.text, &mark.line)
                 && !first.text.lines().any(|line| {
                     line.starts_with("rust:")
-                        && line.contains(&format!("{warning_blocks} warnings"))
+                        && line
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .windows(2)
+                            .any(|words| {
+                                words[0].parse::<usize>().ok() == Some(warning_blocks)
+                                    && words[1].starts_with("warning")
+                            })
                 })
             {
                 missing.push(format!("{} uncovered warning: {:?}", entry.file, mark.line));
