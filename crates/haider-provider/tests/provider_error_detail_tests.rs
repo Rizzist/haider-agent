@@ -54,6 +54,200 @@ fn shareable_text(error: &ProviderError) -> String {
     )
 }
 
+#[test]
+fn r3_public_error_boundary_rejects_url_and_request_echo_leaks() {
+    for (name, prose, marker) in [
+        (
+            "segmented",
+            "Fetch https://api.example.com/Qt5eR8tY/1uI4oP7a/S0dF3gH6/jK9lZ2xC failed",
+            "Qt5eR8tY",
+        ),
+        (
+            "base64url-underscore",
+            "Open https://share.example.com/s/Qb7kR2nX_vL4pT6w/report.pdf failed",
+            "Qb7kR2nX_vL4pT6w",
+        ),
+        (
+            "base64url-hyphen",
+            "Open https://share.example.com/s/Qb7kR2nX-vL4pT6w/report.pdf failed",
+            "Qb7kR2nX-vL4pT6w",
+        ),
+        (
+            "capability-15",
+            "Open https://share.example.com/s/Qz7kR2nX9vL4pT6/report.pdf failed",
+            "Qz7kR2nX9vL4pT6",
+        ),
+        (
+            "segments-4",
+            "Fetch https://api.example.com/Qa9f/Q2mZ/7pL4/wR8t/Nc3v/B6yH failed",
+            "Qa9f/Q2mZ",
+        ),
+        (
+            "segments-6",
+            "Fetch https://api.example.com/Qa9fT2/Q2mZ7p/L4wR8t/Nc3vB6 failed",
+            "Qa9fT2/Q2mZ7p",
+        ),
+        (
+            "segments-12",
+            "Fetch https://api.example.com/Qt5eR8tY1uI4/oP7aS0dF3gH6 failed",
+            "Qt5eR8tY1uI4",
+        ),
+        (
+            "word-mixed",
+            "Fetch https://api.example.com/v1/files/Qt5eR8tY1uI4/download failed",
+            "Qt5eR8tY1uI4",
+        ),
+        (
+            "lowercase",
+            "Fetch https://api.example.com/k/q7x2m9p4z8w3r6t1 failed",
+            "q7x2m9p4z8w3r6t1",
+        ),
+        (
+            "hex",
+            "Fetch https://api.example.com/v2/0f3a9c7e1b5d8f2a/4c6e8a0b2d4f6a8c failed",
+            "0f3a9c7e1b5d8f2a",
+        ),
+        (
+            "alphabetic-segments",
+            "Fetch https://api.example.com/xavopire/beluzamo/tesijora/quvenapu failed",
+            "xavopire/beluzamo",
+        ),
+        (
+            "userinfo",
+            "Clone https://Qc5hT8jW2mN6bV4x@git.example.com/org/repo failed",
+            "Qc5hT8jW2mN6bV4x",
+        ),
+        (
+            "revision",
+            "pip install pkg@git+https://github.com/org/repo.git@Qd3gF6hJ9kL2zX5c failed",
+            "Qd3gF6hJ9kL2zX5c",
+        ),
+        (
+            "node",
+            "Request failed: { model: 'fixture-model', messages: [ { role: 'user', content: 'qs1 private prompt' } ] }",
+            "qs1 private prompt",
+        ),
+        ("unquoted", "Request failed: {detail: 'qs13'}", "qs13"),
+        (
+            "case",
+            "Request failed: {\"Prompt\":\"qs3 private\"}",
+            "qs3 private",
+        ),
+        (
+            "camel",
+            "Request failed: {\"systemInstruction\":\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "snake",
+            "Request failed: {system_instruction: 'qs4 private'}",
+            "qs4 private",
+        ),
+        (
+            "kebab",
+            "Request failed: {'system-prompt': 'qs4 private'}",
+            "qs4 private",
+        ),
+        (
+            "contents",
+            "Request failed: {contents: ['qs4 private']}",
+            "qs4 private",
+        ),
+        (
+            "parts",
+            "Request failed: {parts: ['qs4 private']}",
+            "qs4 private",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error
+                .provider_raw_detail
+                .as_deref()
+                .expect("owner-local detail");
+            assert!(!local.contains(marker), "{name}: {local}");
+            assert!(!shareable_text(&error).contains(marker), "{name}");
+        }
+    }
+}
+
+#[test]
+fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
+    for prose in [
+        "Error raised at main.py line 3",
+        "Request timed out at api.example.com after 30s",
+        "Connection refused at generativelanguage.googleapis.com",
+        "TypeError: x is not a function\n    at Object.run (/app/x.js:1:2)\n    at Module._compile (node:internal/modules/cjs/loader:1105:14)",
+        "java.lang.NullPointerException\n\tat com.example.Foo.bar(Foo.java:10)",
+        "Parse failed at config.yaml: missing key",
+        "Model deployed at us-east-1.amazonaws.com is unavailable",
+        "listening at 127.0.0.1:8080",
+        "served at localhost.localdomain",
+        "Error at app.module.ts:12:3",
+        "File \"x.py\", line 3, in <module>",
+        "at async Promise.all (index 0)",
+        "at new Foo (file:///app/a.mjs:3:9)",
+        "Invalid value at position dot notation",
+        "Error at line dot py",
+        "Retry at 10.30 or later",
+        "Failed at step 3.2 of 5",
+        "See https://docs.example.com/errors/rate-limits for details.",
+        "Known issue https://github.com/org/repo/issues/123 (see thread)",
+        "Visit https://platform.openai.com/account/api-keys to create a key.",
+        "pip install pkg@git+https://github.com/org/repo.git@v1.0 failed",
+        "Service account https://iam.example.com/projects/demo/serviceAccounts/bot lacks permission",
+        "POST https://api.anthropic.com/v1/messages returned 529",
+        "{ code: 'ECONNRESET', errno: -54 }",
+        "Download https://files.pythonhosted.org/packages/py3/r/requests/requests-2.32.3-py3-none-any.whl failed",
+        "Endpoint https://us-central1-aiplatform.googleapis.com/v1/projects/demo/locations/us-central1 not found",
+        "Model https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct is gated",
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(error.provider_raw_detail.as_deref(), Some(prose), "{prose}");
+        }
+    }
+    for (prose, marker) in [
+        ("Contact robin.qe5 at synthetic.co.uk today", "robin.qe5"),
+        ("Contact robin qe8 at synthetic.example today", "qe8"),
+        ("Contact ROBIN AT SYNTHETIC DOT COM today", "ROBIN"),
+        ("Contact robin qe8 at synthetic dot ca today", "qe8"),
+        ("Contact robin qe6 at synthetic dot fr today", "qe6"),
+        (
+            "Seat owner robin a qe2 at synthetic dot example has no access",
+            "robin",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert!(
+                !error
+                    .provider_raw_detail
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains(marker),
+                "{prose}"
+            );
+        }
+    }
+    for tld in [
+        "ca", "fr", "io", "ai", "dev", "app", "co", "me", "info", "biz",
+    ] {
+        let prose = format!("Contact robin qe8 at synthetic dot {tld} today");
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+            assert!(
+                !error
+                    .provider_raw_detail
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("qe8"),
+                "{tld}: {prose}"
+            );
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Templates: must-show list (positive) and near misses (negative)
 // ---------------------------------------------------------------------------

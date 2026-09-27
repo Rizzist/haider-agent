@@ -5,6 +5,174 @@
 use super::error_detail::{ProviderProse, classify_provider_prose, local_raw_detail};
 use super::local_redact::*;
 
+#[test]
+fn url_shield_rejects_segmented_random_material() {
+    for (name, url, secret) in [
+        (
+            "u22",
+            "https://api.example.com/Qt5eR8tY/1uI4oP7a/S0dF3gH6/jK9lZ2xC",
+            "Qt5eR8tY",
+        ),
+        (
+            "underscore",
+            "https://share.example.com/s/Qb7kR2nX_vL4pT6w/report.pdf",
+            "Qb7kR2nX_vL4pT6w",
+        ),
+        (
+            "hyphen",
+            "https://share.example.com/s/Qb7kR2nX-vL4pT6w/report.pdf",
+            "Qb7kR2nX-vL4pT6w",
+        ),
+        (
+            "short-capability",
+            "https://share.example.com/s/Qz7kR2nX9vL4pT6/report.pdf",
+            "Qz7kR2nX9vL4pT6",
+        ),
+        (
+            "four-char",
+            "https://api.example.com/Qa9f/Q2mZ/7pL4/wR8t/Nc3v/B6yH",
+            "Qa9f/Q2mZ",
+        ),
+        (
+            "six-char",
+            "https://api.example.com/Qa9fT2/Q2mZ7p/L4wR8t/Nc3vB6",
+            "Qa9fT2/Q2mZ7p",
+        ),
+        (
+            "twelve-char",
+            "https://api.example.com/Qt5eR8tY1uI4/oP7aS0dF3gH6",
+            "Qt5eR8tY1uI4",
+        ),
+        (
+            "word-mixed",
+            "https://api.example.com/v1/files/Qt5eR8tY1uI4/download",
+            "Qt5eR8tY1uI4",
+        ),
+        (
+            "lowercase",
+            "https://api.example.com/k/q7x2m9p4z8w3r6t1",
+            "q7x2m9p4z8w3r6t1",
+        ),
+        (
+            "hex",
+            "https://api.example.com/v2/0f3a9c7e1b5d8f2a/4c6e8a0b2d4f6a8c",
+            "0f3a9c7e1b5d8f2a",
+        ),
+        (
+            "alphabetic-segments",
+            "https://api.example.com/xavopire/beluzamo/tesijora/quvenapu",
+            "xavopire/beluzamo",
+        ),
+        (
+            "userinfo",
+            "https://Qc5hT8jW2mN6bV4x@git.example.com/org/repo",
+            "Qc5hT8jW2mN6bV4x",
+        ),
+        (
+            "revision",
+            "https://github.com/org/repo.git@Qd3gF6hJ9kL2zX5c",
+            "Qd3gF6hJ9kL2zX5c",
+        ),
+    ] {
+        let raw = format!("Fetch {url} failed");
+        let output = local_raw_detail(&raw);
+        assert!(!output.contains(secret), "{name}: {output}");
+    }
+}
+
+#[test]
+fn public_urls_and_small_url_credentials_keep_their_diagnostics() {
+    for raw in [
+        "See https://docs.example.com/errors/rate-limits for details.",
+        "Known issue https://github.com/org/repo/issues/123 (see thread)",
+        "Visit https://platform.openai.com/account/api-keys to create a key.",
+        "pip install pkg@git+https://github.com/org/repo.git@v1.0 failed",
+        "Service account https://iam.example.com/projects/demo/serviceAccounts/bot lacks permission",
+        "POST https://api.anthropic.com/v1/messages returned 529",
+        "See https://docs.example.com/errors/qadv7-limits for details.",
+        "Fetch https://qgv3deploy@registry.example.com/simple failed",
+        "Download https://files.pythonhosted.org/packages/py3/r/requests/requests-2.32.3-py3-none-any.whl failed",
+        "Endpoint https://us-central1-aiplatform.googleapis.com/v1/projects/demo/locations/us-central1 not found",
+        "Model https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct is gated",
+    ] {
+        assert_eq!(local_raw_detail(raw), raw, "{raw}");
+    }
+}
+
+#[test]
+fn spoken_mailboxes_require_evidence_and_preserve_at_diagnostics() {
+    let split_mail = local_raw_detail("Denied for robin.qe5\n@synthetic.example today");
+    assert!(!split_mail.contains("qe5"), "{split_mail}");
+    let stack_secret = local_raw_detail(
+        "TypeError\n    at Object.run (node:internal/modules/cjs/Qt5eR8tY1uI4oP7a:1:2)",
+    );
+    assert!(!stack_secret.contains("Qt5eR8tY1uI4oP7a"), "{stack_secret}");
+    for secret in [
+        "robin.qe5 at synthetic.co.uk",
+        "robin qe8 at synthetic.example",
+        "ROBIN AT SYNTHETIC DOT COM",
+        "robin qe8 at synthetic dot ca",
+        "robin qe6 at synthetic dot fr",
+        "robin a qe2 at synthetic dot example",
+    ] {
+        let output = local_raw_detail(&format!("Contact {secret} today"));
+        assert!(!output.contains(secret), "{secret}: {output}");
+    }
+    for tld in [
+        "ca", "fr", "io", "ai", "dev", "app", "co", "me", "info", "biz",
+    ] {
+        let secret = format!("robin qe8 at synthetic dot {tld}");
+        let output = local_raw_detail(&format!("Contact {secret} today"));
+        assert!(!output.contains("qe8"), "{tld}: {output}");
+    }
+    for keep in [
+        "Error raised at main.py line 3",
+        "Request timed out at api.example.com after 30s",
+        "Connection refused at generativelanguage.googleapis.com",
+        "TypeError: x is not a function\n    at Object.run (/app/x.js:1:2)\n    at Module._compile (node:internal/modules/cjs/loader:1105:14)",
+        "java.lang.NullPointerException\n\tat com.example.Foo.bar(Foo.java:10)",
+        "Parse failed at config.yaml: missing key",
+        "Model deployed at us-east-1.amazonaws.com is unavailable",
+        "listening at 127.0.0.1:8080",
+        "served at localhost.localdomain",
+        "Error at app.module.ts:12:3",
+        "File \"x.py\", line 3, in <module>",
+        "at async Promise.all (index 0)",
+        "at new Foo (file:///app/a.mjs:3:9)",
+        "Invalid value at position dot notation",
+        "Error at line dot py",
+        "Retry at 10.30 or later",
+        "Failed at step 3.2 of 5",
+    ] {
+        assert_eq!(local_raw_detail(keep), keep, "{keep}");
+    }
+}
+
+#[test]
+fn request_echo_keys_cover_js_and_case_variants() {
+    for secret in [
+        "{ model: 'x', messages: [ { role: 'user', content: 'qs1 private prompt' } ] }",
+        "{detail: 'qs13'}",
+        "{\"Prompt\":\"qs3 private\"}",
+        "{\"systemInstruction\":\"qs4 private\"}",
+        "{\"system_instruction\":\"qs4 private\"}",
+        "{SystemPrompt: 'qs4 private'}",
+        "{'system-prompt': 'qs4 private'}",
+        "{contents: ['qs4 private']}",
+        "{parts: ['qs4 private']}",
+        "{providerRawDetail: 'qs4 private'}",
+    ] {
+        assert_eq!(local_raw_detail(secret), JSON_OMITTED, "{secret}");
+    }
+    for keep in [
+        "{ code: 'ECONNRESET', errno: -54 }",
+        "Upstream error: {\"type\":\"invalid_request_error\",\"message\":\"max_tokens must be <= 8192\"}",
+        "Invalid 'tool_choice': must be one of ['none', 'auto', 'required'].",
+    ] {
+        assert_eq!(local_raw_detail(keep), keep, "{keep}");
+    }
+}
+
 const ADDRESSES: &[&str] = &[
     "robin.quillv5uf@synthetic.example",
     "robin+billing@synthetic.example",
