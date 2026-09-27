@@ -14447,6 +14447,68 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
     let cache = turn_tool_pack_cache()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut seen_packs = HashSet::new();
+    let mut seen_definition_slices = HashSet::new();
+    let mut definition_slice_bytes = 0_usize;
+    let mut pack_payload_bytes = 0_usize;
+    let mut account_definitions = |definitions: &Arc<[ToolDefinition]>| {
+        if seen_definition_slices.insert(Arc::as_ptr(definitions) as *const () as usize) {
+            definition_slice_bytes = definition_slice_bytes.saturating_add(
+                definitions
+                    .len()
+                    .saturating_mul(std::mem::size_of::<ToolDefinition>())
+                    .saturating_add(2 * std::mem::size_of::<usize>()),
+            );
+        }
+    };
+    for packs in cache.packs.values() {
+        if !seen_packs.insert(Arc::as_ptr(packs) as usize) {
+            continue;
+        }
+        pack_payload_bytes = pack_payload_bytes
+            .saturating_add(std::mem::size_of::<SharedToolPacks>())
+            .saturating_add(2 * std::mem::size_of::<usize>())
+            .saturating_add(
+                packs
+                    .local_web_tool_names
+                    .len()
+                    .saturating_mul(std::mem::size_of::<String>()),
+            )
+            .saturating_add(
+                packs
+                    .local_web_tool_names
+                    .iter()
+                    .map(String::capacity)
+                    .sum::<usize>(),
+            )
+            .saturating_add(packs.current_digest.capacity())
+            .saturating_add(
+                packs
+                    .variants
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<(
+                        Vec<String>,
+                        (Arc<[ToolDefinition]>, String),
+                    )>()),
+            );
+        account_definitions(&packs.base);
+        account_definitions(&packs.current);
+        if let Some((fallback, digest)) = &packs.fallback {
+            account_definitions(fallback);
+            pack_payload_bytes = pack_payload_bytes.saturating_add(digest.capacity());
+        }
+        for (names, (definitions, digest)) in packs.variants.iter() {
+            account_definitions(definitions);
+            pack_payload_bytes = pack_payload_bytes
+                .saturating_add(
+                    names
+                        .capacity()
+                        .saturating_mul(std::mem::size_of::<String>()),
+                )
+                .saturating_add(names.iter().map(String::capacity).sum::<usize>())
+                .saturating_add(digest.capacity());
+        }
+    }
     let key_and_pointer_slots = cache.packs.capacity().saturating_mul(
         std::mem::size_of::<TurnToolPackCacheKey>()
             .saturating_add(std::mem::size_of::<Arc<SharedToolPacks>>()),
@@ -14459,8 +14521,9 @@ pub(crate) fn tool_pack_rss_census_stats() -> serde_json::Value {
         "entries": cache.packs.len(),
         "key_and_pointer_slot_bytes_estimate": key_and_pointer_slots,
         "insertion_order_slot_bytes_estimate": insertion_order_slots,
-        "shared_pack_payload_bytes": null,
-        "estimate_notice": "cache key/vector slots only; SharedToolPacks payload remains unmeasured",
+        "shared_pack_payload_bytes_shallow_non_additive": pack_payload_bytes,
+        "definition_slice_bytes_shallow_shared_non_additive": definition_slice_bytes,
+        "estimate_notice": "shallow capacity/struct estimates exclude ToolDefinition nested strings and schema payloads; definition Arcs can be shared with the registry, so these bytes are not additive to cache-exclusive or allocator-in-use totals",
     })
 }
 
