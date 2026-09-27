@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R8: fake-provider concurrent turns followed by native session.close RPC.
+"""R8: fake-provider concurrent turns followed by native session close.
 
 Each width uses a fresh sandboxed daemon and N independent UDS clients. One
 short user message is submitted per distinct session. A real turn terminal and
