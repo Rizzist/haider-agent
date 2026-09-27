@@ -47,9 +47,17 @@ def run_or_resume(argv: list[str], report: Path, log: Path, binary_sha: str,
 def summarize(warm: dict, r8: dict) -> dict:
     burst = median_mad([max(int(turn["daemon_peak_rss_kib"]) for turn in row["turns"]) * 1024
                         for row in warm["rows"]])
+    durations = [float(row["burst_duration_s"]) for row in warm["rows"]]
+    median_duration = statistics.median(durations)
     width = {str(n): median_mad([int(row["peak_rss_bytes"]) for row in r8["runs"]
                                  if row["width"] == n]) for n in (1, 2, 4, 8)}
     return {"warm_burst_peak_rss_bytes": burst, "warm_rss_by_offset": warm["rss_by_offset"],
+            "burst_duration_seconds": {
+                "n": len(durations), "median": median_duration,
+                "mad": statistics.median(abs(value - median_duration) for value in durations),
+                "min": min(durations), "max": max(durations),
+                "at_or_above_5s_count": sum(value >= 5 for value in durations),
+                "idle_timer_seconds": 5},
             "r8_width_peak_rss_bytes": width,
             "r8_marginal_bytes_per_session": {
                 "2_to_4": (width["4"]["median"] - width["2"]["median"]) // 2,
