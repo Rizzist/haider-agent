@@ -620,12 +620,12 @@
     "marks": [
       {
         "kind": "failing_test",
-        "line": "test actor::continuation_progress_tests::identical_numeric_a11y_tree_still_stops_at_61 ... FAILED",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
         "class": "must"
       },
       {
         "kind": "failing_test",
-        "line": "test actor::continuation_progress_tests::mobile_numeric_a11y_tree_paging_300_pages_completes ... FAILED",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
         "class": "must"
       },
       {
@@ -635,12 +635,12 @@
       },
       {
         "kind": "panic_location",
-        "line": "thread 'actor::continuation_progress_tests::identical_numeric_a11y_tree_still_stops_at_61' (117555769) panicked at crates/haider-core/src/actor.rs:1983:14:",
+        "line": "thread '[REDACTED:high_entropy]' (117555769) panicked at crates/haider-core/src/actor.rs:1983:14:",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'actor::continuation_progress_tests::mobile_numeric_a11y_tree_paging_300_pages_completes' (117555772) panicked at crates/haider-core/src/actor.rs:1983:14:",
+        "line": "thread '[REDACTED:high_entropy]' (117555772) panicked at crates/haider-core/src/actor.rs:1983:14:",
         "class": "must"
       },
       {
@@ -650,7 +650,7 @@
       },
       {
         "kind": "failing_test",
-        "line": "    actor::continuation_progress_tests::identical_numeric_a11y_tree_still_stops_at_61",
+        "line": "    [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -665,52 +665,52 @@
       },
       {
         "kind": "failing_test",
-        "line": "test loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops ... FAILED",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
         "class": "must"
       },
       {
         "kind": "failing_test",
-        "line": "test loop_guard_screen_digits::letter_identifier_a11y_pages_complete ... FAILED",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
         "class": "must"
       },
       {
         "kind": "failing_test",
-        "line": "test loop_guard_screen_digits::productive_numeric_a11y_pages_complete ... FAILED",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
+        "line": "thread '[REDACTED:high_entropy]' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
+        "line": "thread '[REDACTED:high_entropy]' (117556349) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'loop_guard_screen_digits::letter_identifier_a11y_pages_complete' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
+        "line": "thread '[REDACTED:high_entropy]' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'loop_guard_screen_digits::letter_identifier_a11y_pages_complete' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
+        "line": "thread '[REDACTED:high_entropy]' (117556350) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'loop_guard_screen_digits::productive_numeric_a11y_pages_complete' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
+        "line": "thread '[REDACTED:high_entropy]' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:51:44:",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'loop_guard_screen_digits::productive_numeric_a11y_pages_complete' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
+        "line": "thread '[REDACTED:high_entropy]' (117556352) panicked at crates/haider-core/tests/support/loop_guard_screen_digits.rs:92:10:",
         "class": "must"
       },
       {
         "kind": "failing_test",
-        "line": "    loop_guard_screen_digits::identical_numeric_a11y_tree_still_stops",
+        "line": "    [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -847,7 +847,7 @@
       },
       {
         "kind": "assertion",
-        "line": "assertion `left == right` failed: glpat-QWERTYUIOPASDFGHJKLZ",
+        "line": "assertion `left == right` failed: [REDACTED:gitlab_token]",
         "class": "must"
       },
       {
@@ -1135,12 +1135,12 @@
     "marks": [
       {
         "kind": "failing_test",
-        "line": "test w8a_shell_busy_builtin_rejection_and_inventory_are_typed ... FAILED",
+        "line": "test [REDACTED:high_entropy] ... FAILED",
         "class": "must"
       },
       {
         "kind": "panic_location",
-        "line": "thread 'w8a_shell_busy_builtin_rejection_and_inventory_are_typed' (73285698) panicked at crates/haider-daemond/tests/live_turn_rpc_tests.rs:5719:5:",
+        "line": "thread '[REDACTED:high_entropy]' (73285698) panicked at crates/haider-daemond/tests/live_turn_rpc_tests.rs:5719:5:",
         "class": "must"
       },
       {
@@ -1160,7 +1160,7 @@
       },
       {
         "kind": "failing_test",
-        "line": "    w8a_shell_busy_builtin_rejection_and_inventory_are_typed",
+        "line": "    [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -2346,7 +2346,7 @@
       },
       {
         "kind": "help",
-        "line": "      = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#needless_borrow",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]#needless_borrow",
         "class": "must"
       },
       {
@@ -2508,7 +2508,7 @@
       },
       {
         "kind": "help",
-        "line": "     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#too_many_arguments",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]#too_many_arguments",
         "class": "must"
       },
       {
@@ -2574,7 +2574,7 @@
       },
       {
         "kind": "help",
-        "line": "   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#assertions_on_constants",
+        "line": "   = help: for further information visit [REDACTED:high_entropy]#assertions_on_constants",
         "class": "must"
       },
       {
@@ -2646,7 +2646,7 @@
     "marks": [
       {
         "kind": "headline",
-        "line": "error[E0599]: no method named `clone` found for struct `haider_accounts::OAuthTokenBundleV1` in the current scope",
+        "line": "error[E0599]: no method named `clone` found for struct `[REDACTED:high_entropy]` in the current scope",
         "class": "must"
       },
       {
@@ -2666,7 +2666,7 @@
       },
       {
         "kind": "label",
-        "line": "     |                           ^^^^^ method not found in `haider_accounts::OAuthTokenBundleV1`",
+        "line": "     |                           ^^^^^ method not found in `[REDACTED:high_entropy]`",
         "class": "must"
       },
       {
@@ -2794,7 +2794,7 @@
       },
       {
         "kind": "help",
-        "line": "    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#useless_conversion",
+        "line": "    = help: for further information visit [REDACTED:high_entropy]#useless_conversion",
         "class": "must"
       },
       {
@@ -3195,7 +3195,7 @@
     "marks": [
       {
         "kind": "headline",
-        "line": "error[E0599]: no method named `clone` found for struct `haider_accounts::OAuthTokenBundleV1` in the current scope",
+        "line": "error[E0599]: no method named `clone` found for struct `[REDACTED:high_entropy]` in the current scope",
         "class": "must"
       },
       {
@@ -3215,7 +3215,7 @@
       },
       {
         "kind": "label",
-        "line": "      |                       ^^^^^ method not found in `haider_accounts::OAuthTokenBundleV1`",
+        "line": "      |                       ^^^^^ method not found in `[REDACTED:high_entropy]`",
         "class": "must"
       },
       {
@@ -3261,7 +3261,7 @@
       },
       {
         "kind": "headline",
-        "line": "error[E0063]: missing field `max_tokens_source` in initializer of `haider_protocol::session::SessionMetadataV1`",
+        "line": "error[E0063]: missing field `max_tokens_source` in initializer of `[REDACTED:high_entropy]`",
         "class": "must"
       },
       {
@@ -3378,7 +3378,7 @@
       },
       {
         "kind": "help",
-        "line": "      = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#collapsible_if",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]#collapsible_if",
         "class": "must"
       },
       {
@@ -3398,7 +3398,7 @@
       },
       {
         "kind": "snippet",
-        "line": "18941 |                         .finish_usage_reset_approval(",
+        "line": "18941 |                         [REDACTED:high_entropy](",
         "class": "must"
       },
       {
@@ -3438,7 +3438,7 @@
       },
       {
         "kind": "help",
-        "line": "     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#cloned_ref_to_slice_refs",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]#cloned_ref_to_slice_refs",
         "class": "must"
       },
       {
@@ -3841,7 +3841,7 @@
       },
       {
         "kind": "help",
-        "line": "  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#ptr_arg",
+        "line": "  = help: for further information visit [REDACTED:high_entropy]#ptr_arg",
         "class": "must"
       },
       {
