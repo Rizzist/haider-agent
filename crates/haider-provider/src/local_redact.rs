@@ -70,7 +70,7 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 #[allow(clippy::expect_used)]
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let pattern = format!(
-        r"[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+(?:{LABEL}\.)+{TLD}\b|[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+{LABEL}(?:[ \t]+(?i:dot)[ \t]+{LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|example|test|invalid|co|uk|de)\b"
+        r"[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+(?:{LABEL}[.．。])+{TLD}\b|[\p{{L}}\p{{N}}._%+-]+[ \t]+(?i:at)[ \t]+{LABEL}(?:[ \t]+(?i:dot)[ \t]+{LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|example|test|invalid|co|uk|de)\b"
     );
     Regex::new(&pattern).expect("static spoken email pattern")
 });
