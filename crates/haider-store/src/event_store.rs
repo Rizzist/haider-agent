@@ -4827,6 +4827,52 @@ impl Store {
         })
     }
 
+    /// Reads only checked, nonterminal run heads. The projection watermark and
+    /// live count are checked against the journal before rows are returned;
+    /// corrupt or missing projections rebuild from journal truth.
+    pub fn session_live_run_heads(
+        &self,
+        session_id: &SessionId,
+    ) -> StoreResult<Vec<SessionLiveRunHead>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreQueryPoint,
+        );
+        let connection = self.connection()?;
+        require_session(&connection, session_id)?;
+        let (heads, _) = checked_live_run_heads(&connection, session_id, None)?;
+        let mut rows = heads
+            .into_iter()
+            .map(|(run_id, head)| SessionLiveRunHead {
+                run_id,
+                state: head.state,
+                accepted_seq: head.accepted_seq,
+                branch_id: head.branch_id,
+                prompt_run_id: head.prompt_run_id,
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|left, right| {
+            left.accepted_seq
+                .unwrap_or(u64::MAX)
+                .cmp(&right.accepted_seq.unwrap_or(u64::MAX))
+                .then_with(|| left.run_id.as_str().cmp(right.run_id.as_str()))
+        });
+        Ok(rows)
+    }
+
+    /// Reads one named run through the checked projection point path.
+    pub fn session_run_state(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> StoreResult<Option<RunState>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreQueryPoint,
+        );
+        let connection = self.connection()?;
+        require_session(&connection, session_id)?;
+        Ok(latest_run_state(&connection, session_id, run_id)?.map(|head| head.0))
+    }
+
     /// Reads an opaque projection checkpoint. Missing rows are cache misses;
     /// malformed rows are reported as corruption so callers can replay the
     /// authoritative journal without silently losing checkpoint capability.
@@ -11771,7 +11817,18 @@ impl Store {
                 })
             })
             .transpose()?;
-        let states = latest_run_states(transaction, &command.session_id)?;
+        let (states, prior_run_count) = if headless_spec
+            .as_ref()
+            .and_then(|spec| spec.continuation_of.as_ref())
+            .is_some()
+        {
+            let states = latest_run_states(transaction, &command.session_id)?;
+            let count = u64::try_from(states.len())
+                .map_err(|_| corrupt("session turn ordinal space is exhausted"))?;
+            (states, count)
+        } else {
+            admission_run_states(transaction, &command.session_id, &command.run_id)?
+        };
         if let Some(source) = headless_spec
             .as_ref()
             .and_then(|spec| spec.continuation_of.as_ref())
@@ -12095,9 +12152,8 @@ impl Store {
                 projected_turn_ordinal(transaction, &command.session_id, &command.run_id)?
                     .ok_or_else(|| corrupt("same-run delivery has no durable turn ordinal"))?
             } else {
-                u64::try_from(states.len())
-                    .ok()
-                    .and_then(|ordinal| ordinal.checked_add(1))
+                prior_run_count
+                    .checked_add(1)
                     .ok_or_else(|| corrupt("session turn ordinal space is exhausted"))?
             },
             accepted_seq,
@@ -18361,6 +18417,17 @@ const RUN_HEADS_PAYLOAD_VERSION: u32 = 1;
 
 type DurableRunHead = (RunState, u64, Option<BranchId>);
 
+/// Checked, transaction-coupled live run head. Terminal history is absent;
+/// callers that need one named terminal run use the point lookup instead.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionLiveRunHead {
+    pub run_id: RunId,
+    pub state: RunState,
+    pub accepted_seq: Option<u64>,
+    pub branch_id: Option<BranchId>,
+    pub prompt_run_id: Option<RunId>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct ProjectedRunHead {
     state: RunState,
@@ -18445,6 +18512,93 @@ fn latest_run_states(
                 .map(|state_seq| (run_id, (head.state, state_seq, head.branch_id)))
         })
         .collect())
+}
+
+/// Admission needs the live set and, at most, the proposed run. The total
+/// turn count is already maintained transactionally with the projection.
+/// Reading terminal heads here made each new turn decode every prior run.
+fn admission_run_states(
+    connection: &Connection,
+    session_id: &SessionId,
+    proposed_run_id: &RunId,
+) -> StoreResult<(HashMap<RunId, DurableRunHead>, u64)> {
+    let (heads, count) = checked_live_run_heads(connection, session_id, Some(proposed_run_id))?;
+    Ok((
+        heads
+            .into_iter()
+            .filter_map(|(run_id, head)| {
+                head.state_seq
+                    .map(|state_seq| (run_id, (head.state, state_seq, head.branch_id)))
+            })
+            .collect(),
+        count,
+    ))
+}
+
+fn checked_live_run_heads(
+    connection: &Connection,
+    session_id: &SessionId,
+    proposed_run_id: Option<&RunId>,
+) -> StoreResult<(HashMap<RunId, ProjectedRunHead>, u64)> {
+    for attempt in 0..2 {
+        let metadata = ensure_run_head_projection(connection, session_id)?;
+        let loaded = try_checked_live_run_heads(connection, session_id, proposed_run_id, &metadata);
+        match loaded {
+            Ok(Some(heads)) => return Ok((heads, metadata.run_count)),
+            Ok(None)
+            | Err(HaiderError {
+                code: ErrorCode::StoreCorrupt,
+                ..
+            }) if attempt == 0 => {
+                rebuild_run_head_projection(connection, session_id)?;
+            }
+            Ok(None) => return Err(corrupt("run-head live count is inconsistent")),
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("admission projection check retries at most once")
+}
+
+fn try_checked_live_run_heads(
+    connection: &Connection,
+    session_id: &SessionId,
+    proposed_run_id: Option<&RunId>,
+    metadata: &RunHeadProjectionMeta,
+) -> StoreResult<Option<HashMap<RunId, ProjectedRunHead>>> {
+    let mut statement = connection
+        .prepare_cached(
+            "SELECT run_id, state_json, state_seq, terminal, accepted_seq,
+                    branch_id, prompt_run_id, checksum
+             FROM run_heads
+             WHERE session_id = ?1 AND terminal = 0 AND state_seq IS NOT NULL
+             ORDER BY state_seq DESC",
+        )
+        .map_err(map_sqlite_error)?;
+    let rows = statement
+        .query_map([session_id.as_str()], stored_run_head)
+        .map_err(map_sqlite_error)?;
+    let mut states = HashMap::new();
+    for row in rows {
+        let (run_id, head) =
+            decode_stored_run_head(session_id, row.map_err(map_run_head_row_error)?)?;
+        if head.state_seq.is_none() {
+            return Err(corrupt("indexed live run lacks a state sequence"));
+        }
+        if head.state.is_terminal() {
+            return Err(corrupt("indexed live run has a terminal state"));
+        }
+        states.insert(run_id, head);
+    }
+    if u64::try_from(states.len()).ok() != Some(metadata.nonterminal_count) {
+        return Ok(None);
+    }
+    if let Some(proposed_run_id) = proposed_run_id
+        && !states.contains_key(proposed_run_id)
+        && let Some(head) = try_load_projected_run_head(connection, session_id, proposed_run_id)?
+    {
+        states.insert(proposed_run_id.clone(), head);
+    }
+    Ok(Some(states))
 }
 
 fn projected_turn_ordinal(
@@ -18621,6 +18775,8 @@ fn decode_stored_run_head(
     session_id: &SessionId,
     stored: StoredRunHead,
 ) -> StoreResult<(RunId, ProjectedRunHead)> {
+    #[cfg(test)]
+    RUN_HEAD_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
     let state = serde_json::from_str::<RunState>(&stored.state_json).map_err(|error| {
         corrupt(format!(
             "run-head projection for session {session_id}, run {} has invalid state: {error}",
@@ -18687,6 +18843,11 @@ fn decode_stored_run_head(
             prompt_run_id: stored.prompt_run_id.map(RunId::new),
         },
     ))
+}
+
+#[cfg(test)]
+thread_local! {
+    static RUN_HEAD_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn stored_run_head(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredRunHead> {
@@ -28404,6 +28565,66 @@ mod run_head_projection_tests {
                     ],
                 )
                 .expect("insert test event");
+        }
+    }
+
+    /// MUTATION CHECK: replacing the indexed admission read with the former
+    /// all-heads decode makes the 100-run case decode at least 100 rows.
+    #[test]
+    fn fresh_turn_admission_decodes_live_delta_not_terminal_history() {
+        for (terminal_runs, live) in [(10_u64, false), (100, false), (100, true)] {
+            let mut connection = Connection::open_in_memory().expect("open admission database");
+            migrations::migrate(&mut connection).expect("migrate admission database");
+            let mut journal = (1..=terminal_runs)
+                .map(|seq| state(seq, &format!("terminal-{seq}"), None, RunState::Done))
+                .collect::<Vec<_>>();
+            if live {
+                journal.push(state(
+                    terminal_runs + 1,
+                    "active-run",
+                    None,
+                    RunState::Thinking,
+                ));
+            }
+            insert_journal(&connection, &journal);
+            backfill_run_head_projections(&mut connection).expect("project durable run heads");
+            RUN_HEAD_DECODE_COUNT.with(|count| count.set(0));
+            let (states, run_count) = admission_run_states(
+                &connection,
+                &SessionId::new("run-head-session"),
+                &RunId::new("new-run"),
+            )
+            .expect("fresh admission view");
+            let decoded = RUN_HEAD_DECODE_COUNT.with(std::cell::Cell::get);
+            assert_eq!(run_count, terminal_runs + u64::from(live));
+            assert_eq!(states.len(), usize::from(live));
+            assert_eq!(states.contains_key(&RunId::new("active-run")), live);
+            assert!(
+                decoded <= usize::from(live),
+                "{terminal_runs} historical runs decoded {decoded} heads"
+            );
+            RUN_HEAD_DECODE_COUNT.with(|count| count.set(0));
+            let (collision, _) = admission_run_states(
+                &connection,
+                &SessionId::new("run-head-session"),
+                &RunId::new("terminal-1"),
+            )
+            .expect("point-check proposed id");
+            assert_eq!(
+                collision.get(&RunId::new("terminal-1")).map(|head| &head.0),
+                Some(&RunState::Done)
+            );
+            let point_decoded = RUN_HEAD_DECODE_COUNT.with(std::cell::Cell::get);
+            assert!(point_decoded <= 1 + usize::from(live));
+
+            RUN_HEAD_DECODE_COUNT.with(|count| count.set(0));
+            let (live_heads, checked_count) =
+                checked_live_run_heads(&connection, &SessionId::new("run-head-session"), None)
+                    .expect("supervisor live view");
+            let live_decoded = RUN_HEAD_DECODE_COUNT.with(std::cell::Cell::get);
+            assert_eq!(checked_count, terminal_runs + u64::from(live));
+            assert_eq!(live_heads.len(), usize::from(live));
+            assert!(live_decoded <= usize::from(live));
         }
     }
 

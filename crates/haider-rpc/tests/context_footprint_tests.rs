@@ -44,6 +44,7 @@ fn session_read_latest_context_footprint_is_additive_and_optional() {
     let decoded: SessionReadResult =
         serde_json::from_value(legacy).expect("legacy session.read payload decodes");
     assert_eq!(decoded.latest_context_footprint, None);
+    assert_eq!(decoded.running_tasks, None);
 
     let current = SessionReadResult {
         session_id: haider_protocol::ids::SessionId::new("session-a"),
@@ -54,9 +55,14 @@ fn session_read_latest_context_footprint_is_additive_and_optional() {
         head_seq: 9,
         metadata: None,
         latest_context_footprint: Some(exact_footprint()),
+        running_tasks: Some(vec![haider_rpc::SessionReadTaskWire {
+            task_id: haider_protocol::ids::TaskId::new("task-a"),
+            name: "long task".into(),
+        }]),
         envelopes: Vec::new(),
     };
     let wire = serde_json::to_value(&current).expect("current session.read payload serializes");
+    assert_eq!(wire["running_tasks"][0]["task_id"], "task-a");
     assert_eq!(wire["latest_context_footprint"]["truth"], "exact");
     assert_eq!(wire["latest_context_footprint"]["used_tokens"], 150);
     assert_eq!(

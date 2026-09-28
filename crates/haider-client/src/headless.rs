@@ -3162,7 +3162,12 @@ async fn run_headless_inner(
         let metadata = session
             .metadata
             .ok_or_else(|| protocol_error("session.read", "session metadata is unavailable"))?;
-        Some((session_id, metadata, session.head_seq))
+        Some((
+            session_id,
+            metadata,
+            session.head_seq,
+            session.running_tasks,
+        ))
     } else {
         None
     };
@@ -3213,6 +3218,7 @@ async fn run_headless_inner(
         }
     }
     submit_attachments.extend(request.durable_attachments.clone());
+    let mut attach_snapshot = None;
     let (session_id, created_generation, created_seq, submit_spec, provider, model) = if let Some(
         run_id,
     ) =
@@ -3247,10 +3253,11 @@ async fn run_headless_inner(
                 model,
             )
         }
-    } else if let Some((session_id, metadata, head_seq)) = existing_session {
-        // Replay the existing journal through the common reducer. Its run-id
-        // filter isolates the new response while retaining session task facts.
-        // The attach barrier supplies the current worker generation before submit.
+    } else if let Some((session_id, metadata, head_seq, running_tasks)) = existing_session {
+        // A current daemon supplies a durable task projection at this exact
+        // cursor. Older daemons omit it and retain full-replay semantics.
+        // The attach barrier supplies the worker generation before submit.
+        attach_snapshot = running_tasks;
         (
             session_id,
             0,
@@ -3393,6 +3400,13 @@ async fn run_headless_inner(
         )
     };
     let mut reducer = HeadlessReducer::new(session_id.clone(), output);
+    if let Some(running_tasks) = attach_snapshot {
+        reducer.last_applied = created_seq;
+        reducer.background_tasks = running_tasks
+            .into_iter()
+            .map(|task| (task.task_id.as_str().to_owned(), (task.name, true)))
+            .collect();
+    }
     // The announcement fires at session RESOLUTION — before the attach —
     // because replay envelopes legitimately race (and win against) the
     // turn.submit response: consumers need the session identity as the

@@ -34,7 +34,7 @@ use haider_store::{
     QueueConsumeCommand, QueueConsumeOutcome, QueuePromoteCommand, QueuePromoteOutcome,
     QueuePromotePreview, QueueRemoveCommand, QueueRemoveOutcome, QueueSnapshot, RunRetryCommand,
     RunRetryOutcome, SessionCreateCommand, SessionCreateOutcome, SessionForkCommand,
-    SessionForkOutcome, SessionLaunchOriginCommand, SessionLaunchOriginOutcome,
+    SessionForkOutcome, SessionLaunchOriginCommand, SessionLaunchOriginOutcome, SessionLiveRunHead,
     SessionProjectionCheckpoint, SessionPromptForkCommand, SessionRecencyKey, SessionRecencyRow,
     SessionRenameCommand, SessionRenameOutcome, SessionSeenCommand, SessionSeenOutcome,
     SessionSelectModelCommand, SessionSelectModelOutcome, ShellExecAcceptCommand,
@@ -363,6 +363,32 @@ impl SqliteStoreHandle {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
             owner.with_store(|store| store.persist_context_economy(&session_id, &economy))
+        })
+        .await
+    }
+
+    /// Loads only checked nonterminal run heads for a live supervisor.
+    pub async fn live_run_heads(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<SessionLiveRunHead>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.session_live_run_heads(&session_id)))
+            .await
+    }
+
+    /// Loads one named durable run state without decoding terminal history.
+    pub async fn run_state(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> Result<Option<haider_protocol::state::RunState>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.session_run_state(&session_id, &run_id))
         })
         .await
     }

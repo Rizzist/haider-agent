@@ -18,7 +18,7 @@ use haider_rpc::haider_protocol::envelope::{
 };
 use haider_rpc::haider_protocol::error::ErrorCode;
 use haider_rpc::haider_protocol::ids::{
-    ArtifactRef, DeviceId, EventId, ItemId, MenuId, RunId, SessionId,
+    ArtifactRef, DeviceId, EventId, ItemId, MenuId, RunId, SessionId, TaskId,
 };
 use haider_rpc::haider_protocol::item::{ItemEvent, TurnItem};
 use haider_rpc::haider_protocol::menu::{
@@ -370,6 +370,31 @@ fn request(timeout: Option<Duration>) -> HeadlessRunRequest {
         trust_hooks: false,
         timeout,
         terminal_grace: Duration::from_millis(250),
+    }
+}
+
+fn existing_metadata() -> SessionMetadataV1 {
+    SessionMetadataV1 {
+        launch_origin: None,
+        workspace_allocation: None,
+        provider_base_url: None,
+        provider_rebind_id: None,
+        cwd: "/tmp".into(),
+        provider: "fake".into(),
+        account_alias: None,
+        model: "fake-model".into(),
+        max_tokens: 4096,
+        max_tokens_source: None,
+        permission_overrides: None,
+        interaction_mode: SessionInteractionModeV1::Autonomous,
+        system_prompt_version: Some("test".into()),
+        title: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        context_economy: Default::default(),
+        created_at_ms: 1,
+        agent_type: None,
     }
 }
 
@@ -3339,6 +3364,7 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
                     head_seq: 2,
                     metadata: None,
                     latest_context_footprint: None,
+                    running_tasks: None,
                     envelopes: source_events.clone(),
                 },
             },
@@ -3456,6 +3482,208 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
     assert_eq!(result.outcome, HeadlessOutcome::Done);
     assert_eq!(result.provider, "fake");
     assert_eq!(result.model, "original-model");
+}
+
+#[tokio::test]
+async fn ordinary_submit_uses_durable_task_snapshot_and_bounded_attach_cursor() {
+    let (_root, profile) = profile();
+    let peer = spawn_peer(&profile, |mut peer| async move {
+        let session_id = SessionId::new("deep-session");
+        let (read_id, read) = peer.request().await;
+        let RequestBody::SessionRead { range, .. } = read else {
+            panic!("ordinary submit must resolve the session");
+        };
+        peer.respond(
+            read_id,
+            ResponseBody::SessionRead {
+                result: haider_rpc::SessionReadResult {
+                    session_id: session_id.clone(),
+                    range,
+                    head_seq: 10_000,
+                    metadata: Some(existing_metadata()),
+                    latest_context_footprint: None,
+                    running_tasks: Some(vec![haider_rpc::SessionReadTaskWire {
+                        task_id: TaskId::new("still-running"),
+                        name: "long task".into(),
+                    }]),
+                    envelopes: Vec::new(),
+                },
+            },
+        )
+        .await;
+        let (attach_id, attach) = peer.request().await;
+        assert!(matches!(
+            attach,
+            RequestBody::SessionAttachWithOrigin {
+                session_id: attached,
+                after_seq: 10_000,
+                mode: AttachMode::Control,
+                ..
+            } if attached == session_id
+        ));
+        let attachment_id = AttachmentId::new("bounded-attach");
+        peer.respond(
+            attach_id,
+            ResponseBody::SessionAttach {
+                launch_origin: None,
+                attachment_id: attachment_id.clone(),
+                attach_state: AttachState {
+                    session_id: session_id.clone(),
+                    requested_after_seq: 10_000,
+                    replay_through_seq: 10_002,
+                    worker_generation: 7,
+                    authority_epoch: 1,
+                },
+            },
+        )
+        .await;
+        let mut completed = envelope(
+            &session_id,
+            &RunId::new("prior-run"),
+            10_001,
+            EventPayload::RunState(RunState::Done),
+        );
+        completed.run_id = None;
+        completed.payload = serde_json::json!({
+            "type": "task_completed", "task": "still-running", "name": "long task",
+            "state": {"state": "completed", "exit_code": 0},
+            "elapsed_ms": 2, "output_bytes": 0, "tail": "",
+            "truncated": false, "delivery": "delivered_queued"
+        })
+        .into();
+        send_event(&mut peer, &attachment_id, completed).await;
+        let mut started = envelope(
+            &session_id,
+            &RunId::new("prior-run"),
+            10_002,
+            EventPayload::RunState(RunState::Done),
+        );
+        started.run_id = None;
+        started.payload = serde_json::json!({
+            "type": "task_started", "task": "newly-running", "name": "new task",
+            "command": "sleep 2", "pid": 42, "started_at_ms": 1
+        })
+        .into();
+        send_event(&mut peer, &attachment_id, started).await;
+        peer.write(&WireFrame::AttachCaughtUp {
+            attachment_id: attachment_id.clone(),
+            high_water_seq: 10_002,
+        })
+        .await;
+        let (submit_id, run_id) = accept_submit(&mut peer, &session_id).await;
+        peer.respond(
+            submit_id,
+            ResponseBody::TurnSubmit {
+                session_id: session_id.clone(),
+                run_id: run_id.clone(),
+                accepted_seq: 10_003,
+                worker_generation: 7,
+                disposition: SubmitDisposition::Started,
+            },
+        )
+        .await;
+        send_event(
+            &mut peer,
+            &attachment_id,
+            envelope(
+                &session_id,
+                &run_id,
+                10_003,
+                EventPayload::RunState(RunState::Done),
+            ),
+        )
+        .await;
+    });
+    let (sender, mut receiver) = mpsc::channel(8);
+    let collector = tokio::spawn(async move { while receiver.recv().await.is_some() {} });
+    let mut run = request(None);
+    run.provider = None;
+    run.model = None;
+    let result = tokio::time::timeout(
+        BOUND,
+        haider_client::submit_headless_with_event_mode_and_interrupts(
+            &profile,
+            EnsureOptions::default(),
+            run,
+            SessionId::new("deep-session"),
+            sender,
+            haider_client::HeadlessEventMode::FullRecordSet,
+            None,
+        ),
+    )
+    .await
+    .expect("bounded submit")
+    .expect("ordinary submit");
+    peer.await.expect("peer");
+    collector.await.expect("collector");
+    assert_eq!(result.outcome, HeadlessOutcome::Done);
+    assert_eq!(result.background_tasks_running.len(), 1);
+    assert_eq!(result.background_tasks_running[0].task_id, "newly-running");
+}
+
+#[tokio::test]
+async fn ordinary_submit_replays_from_zero_for_legacy_daemon_without_task_snapshot() {
+    let (_root, profile) = profile();
+    let peer = spawn_peer(&profile, |mut peer| async move {
+        let session_id = SessionId::new("legacy-session");
+        let (read_id, read) = peer.request().await;
+        let RequestBody::SessionRead { range, .. } = read else {
+            panic!("legacy session read");
+        };
+        peer.respond(
+            read_id,
+            ResponseBody::SessionRead {
+                result: haider_rpc::SessionReadResult {
+                    session_id: session_id.clone(),
+                    range,
+                    head_seq: 10_000,
+                    metadata: Some(existing_metadata()),
+                    latest_context_footprint: None,
+                    running_tasks: None,
+                    envelopes: Vec::new(),
+                },
+            },
+        )
+        .await;
+        let (attach_id, attach) = peer.request().await;
+        assert!(matches!(
+            attach,
+            RequestBody::SessionAttachWithOrigin {
+                session_id: attached,
+                after_seq: 0,
+                mode: AttachMode::Control,
+                ..
+            } if attached == session_id
+        ));
+        peer.respond(
+            attach_id,
+            ResponseBody::Error {
+                code: "session_closed".into(),
+                message: "test ends at attach".into(),
+                retryable: false,
+                data: None,
+            },
+        )
+        .await;
+    });
+    let (sender, _receiver) = mpsc::channel(4);
+    let mut run = request(None);
+    run.provider = None;
+    run.model = None;
+    let result = haider_client::submit_headless_with_event_mode_and_interrupts(
+        &profile,
+        EnsureOptions::default(),
+        run,
+        SessionId::new("legacy-session"),
+        sender,
+        haider_client::HeadlessEventMode::FullRecordSet,
+        None,
+    )
+    .await;
+    peer.await.expect("legacy peer");
+    assert!(
+        matches!(result, Err(HeadlessRunError::Rpc { ref code, .. }) if code == "session_closed")
+    );
 }
 
 #[tokio::test]

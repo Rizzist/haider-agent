@@ -4841,7 +4841,7 @@ async fn run_supervisor(
             let durably_quiescent = queue.is_empty()
                 && deferred_shell.is_empty()
                 && !rescan_needed
-                && durable_runs(&lease).await.is_ok_and(|runs| {
+                && durable_live_runs(&lease).await.is_ok_and(|runs| {
                     runs.iter()
                         .all(|(_, state, _, _, _)| run_state_allows_supervisor_retirement(state))
                 });
@@ -4895,7 +4895,7 @@ async fn run_supervisor(
             if queue.is_empty() && rescan_needed {
                 rescan_needed = refill_queued_turns(&lease, &mut queue, None).await;
             }
-            let direct_shell_owns_session = durable_runs(&lease).await.is_ok_and(|runs| {
+            let direct_shell_owns_session = durable_live_runs(&lease).await.is_ok_and(|runs| {
                 runs.into_iter()
                     .any(|(_, state, _, _, _)| state == RunState::RunningTool)
             });
@@ -5118,7 +5118,7 @@ async fn run_supervisor(
             && !stopping
             && idle_deadline.is_none()
             && !idle_expired
-            && durable_runs(&lease).await.is_ok_and(|runs| {
+            && durable_live_runs(&lease).await.is_ok_and(|runs| {
                 runs.iter()
                     .all(|(_, state, _, _, _)| run_state_allows_supervisor_retirement(state))
             })
@@ -5894,13 +5894,16 @@ async fn admit_pending(
     }
     let run_id = pending.accepted.run_id.clone();
     let branch_id = pending.accepted.branch_id.clone();
-    let (state, scan_failed) = match durable_runs(store).await {
-        Ok(runs) => (
-            runs.into_iter()
-                .find_map(|(candidate, state, _, _, _)| (candidate == run_id).then_some(state)),
-            false,
-        ),
-        Err(_) => (None, true),
+    let (state, scan_failed) = match store.run_state(&run_id).await {
+        Ok(state) => (state, false),
+        Err(_) => match durable_runs(store).await {
+            Ok(runs) => (
+                runs.into_iter()
+                    .find_map(|(candidate, state, _, _, _)| (candidate == run_id).then_some(state)),
+                false,
+            ),
+            Err(_) => (None, true),
+        },
     };
     match state {
         Some(RunState::Queued) => {
@@ -6007,7 +6010,7 @@ async fn refill_queued_turns(
     queue: &mut VecDeque<PendingTurn>,
     active_run: Option<&RunId>,
 ) -> bool {
-    let Ok(runs) = durable_runs(store).await else {
+    let Ok(runs) = durable_live_runs(store).await else {
         return true;
     };
     let mut more = false;
@@ -6061,7 +6064,7 @@ async fn reconcile_durable_cancellations(
     event_ids: &EventIdGenerator,
     active: Option<(&RunId, &CancelToken)>,
 ) -> bool {
-    let Ok(runs) = durable_runs(store).await else {
+    let Ok(runs) = durable_live_runs(store).await else {
         // The watch version proves durable state changed even when the read
         // failed. Re-arm so the next select entry repairs from the journal.
         return true;
@@ -6680,7 +6683,45 @@ async fn append_unknown_effect_scan(
     Ok(durable_state)
 }
 
+/// Ordinary supervisor decisions need only the live set. A projection error
+/// retains the journal-derived recovery path used before the indexed query.
+async fn durable_live_runs(
+    store: &HubStoreHandle,
+) -> Result<
+    Vec<(
+        RunId,
+        RunState,
+        Option<u64>,
+        Option<BranchId>,
+        Option<RunId>,
+    )>,
+    HaiderError,
+> {
+    match store.live_run_heads().await {
+        Ok(heads) => Ok(heads
+            .into_iter()
+            .map(|head| {
+                (
+                    head.run_id,
+                    head.state,
+                    head.accepted_seq,
+                    head.branch_id,
+                    head.prompt_run_id,
+                )
+            })
+            .collect()),
+        Err(_) => Ok(durable_runs(store)
+            .await?
+            .into_iter()
+            .filter(|(_, state, _, _, _)| !state.is_terminal())
+            .collect()),
+    }
+}
+
 async fn durable_run_state(store: &HubStoreHandle, run_id: &RunId) -> Option<RunState> {
+    if let Ok(state) = store.run_state(run_id).await {
+        return state;
+    }
     durable_runs(store).await.ok().and_then(|runs| {
         runs.into_iter()
             .find_map(|(candidate, state, _, _, _)| (candidate == *run_id).then_some(state))
@@ -6886,7 +6927,7 @@ async fn cancel_durable_queued_turns(
     active_run: Option<&RunId>,
 ) -> Option<RunId> {
     let mut last = None;
-    for (run_id, state, _, branch_id, _) in durable_runs(store).await.unwrap_or_default() {
+    for (run_id, state, _, branch_id, _) in durable_live_runs(store).await.unwrap_or_default() {
         if active_run == Some(&run_id) || state != RunState::Queued {
             continue;
         }
@@ -7291,7 +7332,7 @@ async fn perform_manual_compaction(
     } else {
         None
     };
-    let durable_run_heads = durable_runs(lease).await?;
+    let durable_run_heads = durable_live_runs(lease).await?;
     if existing.is_none()
         && durable_run_heads
             .iter()
@@ -11911,7 +11952,7 @@ async fn wait_for_queued_headless_budget(
 ) -> Result<HeadlessBudgetExpiry, HaiderError> {
     loop {
         let mut earliest = None;
-        for (run_id, state, _, branch_id, _) in durable_runs(&store).await? {
+        for (run_id, state, _, branch_id, _) in durable_live_runs(&store).await? {
             if run_id == active_run || state != RunState::Queued {
                 continue;
             }

@@ -1397,12 +1397,16 @@ struct ObserveFold {
     projection: ObserveProjection,
     turns: u64,
     metrics: crate::usage_report::SessionFolder,
+    /// Only currently running task facts are retained. Completed task ids
+    /// leave this projection, so snapshot cost follows live work, not age.
+    running_tasks: BTreeMap<String, String>,
 }
 
 #[derive(Clone)]
 struct ObserveFoldSnapshot {
     pending_follow_ups: Vec<haider_protocol::completion::CompletionObligation>,
     head_seq: u64,
+    running_tasks: Vec<haider_rpc::SessionReadTaskWire>,
     title: Option<String>,
     run_state: haider_rpc::ObserveRunStateWire,
     /// Identity of the run `run_state` describes; `None` when idle.
@@ -1468,11 +1472,32 @@ impl ObserveFold {
             projection: ObserveProjection::new(100),
             turns: 0,
             metrics: crate::usage_report::SessionFolder::new(initial_model),
+            running_tasks: BTreeMap::new(),
         }
     }
 
     fn apply(&mut self, envelope: RawEnvelope) {
         self.head_seq = self.head_seq.max(envelope.seq);
+        if matches!(
+            envelope
+                .payload
+                .get("type")
+                .and_then(serde_json::Value::as_str),
+            Some("task_started" | "task_completed")
+        ) && let Some(fact) =
+            haider_protocol::task::TaskEventPayload::from_payload_value(&envelope.payload)
+        {
+            match fact {
+                haider_protocol::task::TaskEventPayload::TaskStarted(started) => {
+                    self.running_tasks
+                        .entry(started.task.as_str().to_owned())
+                        .or_insert(started.name);
+                }
+                haider_protocol::task::TaskEventPayload::TaskCompleted(completed) => {
+                    self.running_tasks.remove(completed.task.as_str());
+                }
+            }
+        }
         if envelope.agent_id.is_none()
             && envelope.payload.decode_event().is_ok_and(|payload| {
                 matches!(
@@ -1513,6 +1538,14 @@ impl ObserveFold {
                 .cloned()
                 .collect(),
             head_seq: self.head_seq,
+            running_tasks: self
+                .running_tasks
+                .iter()
+                .map(|(task_id, name)| haider_rpc::SessionReadTaskWire {
+                    task_id: haider_protocol::ids::TaskId::new(task_id.clone()),
+                    name: name.clone(),
+                })
+                .collect(),
             title: self.projection.title.clone(),
             run_state,
             run_id,
@@ -1553,6 +1586,12 @@ impl ObserveFold {
             .saturating_add(std::mem::size_of::<Self>())
             .saturating_add(observe_projection_allocation_charge(&self.projection))
             .saturating_add(self.metrics.deep_owned_bytes())
+            .saturating_add(serialized_owned_charge(&self.running_tasks))
+            .saturating_add(
+                self.running_tasks
+                    .len()
+                    .saturating_mul(std::mem::size_of::<(String, String)>()),
+            )
     }
 }
 
@@ -2122,6 +2161,55 @@ mod observe_cache_retention_tests {
             payload: serde_json::json!({"type":"observe_retention_probe"}).into(),
         });
         fold
+    }
+
+    #[test]
+    fn durable_running_task_snapshot_tracks_only_live_facts() {
+        let session_id = SessionId::new("observe-task-snapshot");
+        let mut fold = fold(&session_id, 1, 0);
+        for (seq, payload) in [
+            (
+                2,
+                serde_json::json!({
+                    "type": "task_started", "task": "task-a", "name": "long task",
+                    "command": "sleep 2", "pid": 42, "started_at_ms": 1
+                }),
+            ),
+            (
+                3,
+                serde_json::json!({
+                    "type": "task_completed", "task": "task-a", "name": "long task",
+                    "state": {"state": "completed", "exit_code": 0},
+                    "elapsed_ms": 2, "output_bytes": 0, "tail": "",
+                    "truncated": false, "delivery": "delivered_queued"
+                }),
+            ),
+        ] {
+            fold.apply(EventEnvelope {
+                schema_version: SCHEMA_VERSION,
+                event_id: EventId::new(format!("task-snapshot-{seq}")),
+                seq,
+                session_id: session_id.clone(),
+                branch_id: None,
+                run_id: None,
+                agent_id: None,
+                device_id: DeviceId::new("observe-retain-test"),
+                authority_epoch: 0,
+                worker_generation: 1,
+                causation_id: None,
+                correlation_id: None,
+                committed_at_ms: seq,
+                render: RenderTargets {
+                    ui: true,
+                    durable: true,
+                    prompt: PromptRender::Omit,
+                },
+                payload: payload.into(),
+            });
+            let snapshot = fold.snapshot(&session_id);
+            assert_eq!(snapshot.head_seq, seq);
+            assert_eq!(snapshot.running_tasks.len(), usize::from(seq == 2));
+        }
     }
 
     #[tokio::test]
@@ -17849,10 +17937,12 @@ impl HubConnection {
         let initial_model = metadata
             .as_ref()
             .map_or("", |metadata| metadata.model.as_str());
-        let latest_context_footprint =
-            cached_observe_snapshot(&self.hub, &session_id, initial_model)
-                .await?
-                .footprint;
+        let snapshot = cached_observe_snapshot(&self.hub, &session_id, initial_model).await?;
+        // The fold may have advanced after the journal page was read. Its
+        // task state and cursor must travel together so an attach replays
+        // exactly the suffix following this durable snapshot.
+        debug_assert!(snapshot.head_seq >= head);
+        let head = snapshot.head_seq;
         self.send(WireFrame::Response {
             request_id,
             body: ResponseBody::SessionRead {
@@ -17861,7 +17951,8 @@ impl HubConnection {
                     session_id,
                     range,
                     head_seq: head,
-                    latest_context_footprint,
+                    latest_context_footprint: snapshot.footprint,
+                    running_tasks: Some(snapshot.running_tasks),
                     envelopes,
                 },
             },

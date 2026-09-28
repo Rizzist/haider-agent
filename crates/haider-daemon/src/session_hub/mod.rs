@@ -8197,6 +8197,20 @@ fn inject_test_done_append_failure(envelopes: &[RawEnvelope]) -> bool {
 }
 
 impl HubStoreHandle {
+    pub(crate) async fn live_run_heads(
+        &self,
+    ) -> Result<Vec<haider_store::SessionLiveRunHead>, HaiderError> {
+        self.hub.inner.store.live_run_heads(&self.session_id).await
+    }
+
+    pub(crate) async fn run_state(&self, run_id: &RunId) -> Result<Option<RunState>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_state(&self.session_id, run_id)
+            .await
+    }
+
     async fn append_owned_inner(
         &self,
         expected_head: Option<u64>,

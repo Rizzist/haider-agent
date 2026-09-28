@@ -2260,8 +2260,18 @@ pub struct SessionReadResult {
     /// independent of the requested envelope range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_context_footprint: Option<ContextFootprint>,
+    /// Bounded durable task projection at `head_seq`. Absence means an older
+    /// daemon, for which clients must retain journal replay semantics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_tasks: Option<Vec<SessionReadTaskWire>>,
     #[serde(default)]
     pub envelopes: Vec<RawEnvelope>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionReadTaskWire {
+    pub task_id: haider_protocol::ids::TaskId,
+    pub name: String,
 }
 
 /// Stable coarse state used by non-interactive observation clients.

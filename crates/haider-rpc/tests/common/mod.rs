@@ -284,6 +284,7 @@ pub fn transcript() -> Vec<WireFrame> {
                     head_seq: 9,
                     metadata: None,
                     latest_context_footprint: None,
+                    running_tasks: None,
                     envelopes: vec![raw_envelope(9)],
                 },
             },
