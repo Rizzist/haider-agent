@@ -149,6 +149,34 @@ fn spoken_mailboxes_require_evidence_and_preserve_at_diagnostics() {
 }
 
 #[test]
+fn spoken_mailboxes_preserve_leading_diagnostic_words() {
+    for (raw, expected) in [
+        (
+            "Contact robin qe8 at synthetic.example today",
+            "Contact [email redacted] today",
+        ),
+        (
+            "Seat owner robin qe8 at synthetic dot ca has no access",
+            "Seat owner [email redacted] has no access",
+        ),
+        (
+            "Denied for robin qe8 at synthetic.example today",
+            "Denied for [email redacted] today",
+        ),
+        (
+            "Contact robin a qe2 at synthetic dot example today",
+            "Contact [email redacted] today",
+        ),
+        (
+            "Please contact robin qe8 at synthetic.example today",
+            "Please contact [email redacted] today",
+        ),
+    ] {
+        assert_eq!(local_raw_detail(raw), expected, "{raw}");
+    }
+}
+
+#[test]
 fn request_echo_keys_cover_js_and_case_variants() {
     for secret in [
         "{ model: 'x', messages: [ { role: 'user', content: 'qs1 private prompt' } ] }",

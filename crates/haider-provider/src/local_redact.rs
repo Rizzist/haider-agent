@@ -655,6 +655,17 @@ const SPOKEN_STOPWORDS: &[&str] = &[
     "server",
     "client",
     "file",
+    // Instructions and field labels commonly precede a person's spoken
+    // address. They belong to the diagnostic, not the mailbox.
+    "contact",
+    "owner",
+    "seat",
+    "user",
+    "account",
+    "customer",
+    "person",
+    "admin",
+    "please",
 ];
 
 const SOURCE_EXTENSIONS: &[&str] = &[
@@ -704,44 +715,17 @@ const SOURCE_EXTENSIONS: &[&str] = &[
     "proto",
 ];
 
-fn spoken_mailbox_match(text: &str, caps: &regex::Captures<'_>) -> bool {
-    let Some(found) = caps.get(0) else {
-        return false;
-    };
-    let Some(local) = caps.name("local") else {
-        return false;
-    };
-    let Some(domain) = caps.name("domain") else {
-        return false;
-    };
-    let words: Vec<_> = local.as_str().split_whitespace().collect();
-    let lower: Vec<_> = words.iter().map(|word| word.to_ascii_lowercase()).collect();
-    if lower
-        .first()
-        .is_some_and(|word| SPOKEN_STOPWORDS.contains(&word.as_str()))
-        || lower
-            .last()
-            .is_some_and(|word| SPOKEN_STOPWORDS.contains(&word.as_str()))
-    {
-        return false;
-    }
+fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize> {
+    let found = caps.get(0)?;
+    let local = caps.name("local")?;
+    let domain = caps.name("domain")?;
     let spelled = domain.as_str().to_ascii_lowercase().contains(" dot ");
-    let local_evidence = local.as_str().contains(['.', '+'])
-        || local.as_str().chars().any(|c| c.is_ascii_digit())
-        || (words.len() >= 2
-            && words
-                .iter()
-                .all(|word| word.chars().all(char::is_alphabetic)))
-        || (spelled && local.as_str().chars().all(char::is_uppercase));
-    if !local_evidence {
-        return false;
-    }
     let tail = &text[found.end()..];
     if tail.trim_start().starts_with('(')
         || tail.starts_with(':') && tail.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
         || tail.starts_with('.') && tail.contains('(')
     {
-        return false;
+        return None;
     }
     let tld = domain
         .as_str()
@@ -750,11 +734,37 @@ fn spoken_mailbox_match(text: &str, caps: &regex::Captures<'_>) -> bool {
         .unwrap_or_default()
         .to_ascii_lowercase();
     if SOURCE_EXTENSIONS.contains(&tld.as_str()) {
-        return false;
+        return None;
     }
-    // The local and `at` are on one line by construction. A stack frame
-    // begins with `at` after indentation and has no local part to match.
-    true
+    // The regex can capture context plus a two-word mailbox (e.g. "Contact
+    // robin qe8"). Try the longest valid suffix first, then drop leading
+    // grammar words. This preserves the prose while still removing the mail.
+    // Spaces in this capture are ASCII by the regex, so these byte offsets
+    // are valid UTF-8 boundaries even when a name contains Unicode letters.
+    let local_text = local.as_str();
+    let mut starts = vec![0];
+    for (index, pair) in local_text.as_bytes().windows(2).enumerate() {
+        if matches!(pair[0], b' ' | b'\t') && !matches!(pair[1], b' ' | b'\t') {
+            starts.push(index + 1);
+        }
+    }
+    starts.into_iter().find_map(|offset| {
+        let candidate = &local_text[offset..];
+        let words: Vec<_> = candidate.split_whitespace().collect();
+        let first = words.first()?.to_ascii_lowercase();
+        let last = words.last()?.to_ascii_lowercase();
+        if SPOKEN_STOPWORDS.contains(&first.as_str()) || SPOKEN_STOPWORDS.contains(&last.as_str()) {
+            return None;
+        }
+        let local_evidence = candidate.contains(['.', '+'])
+            || candidate.chars().any(|c| c.is_ascii_digit())
+            || (words.len() >= 2
+                && words
+                    .iter()
+                    .all(|word| word.chars().all(char::is_alphabetic)))
+            || (spelled && candidate.chars().all(char::is_uppercase));
+        local_evidence.then_some(local.start() + offset)
+    })
 }
 
 fn replace_spoken_matches(text: &str) -> String {
@@ -764,10 +774,10 @@ fn replace_spoken_matches(text: &str) -> String {
         let Some(found) = caps.get(0) else {
             continue;
         };
-        if !spoken_mailbox_match(text, &caps) {
+        let Some(start) = spoken_mailbox_start(text, &caps) else {
             continue;
-        }
-        output.push_str(&text[last..found.start()]);
+        };
+        output.push_str(&text[last..start]);
         output.push_str(EMAIL_REDACTED);
         last = found.end();
     }

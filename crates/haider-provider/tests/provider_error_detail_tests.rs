@@ -173,6 +173,33 @@ fn r3_public_error_boundary_rejects_url_and_request_echo_leaks() {
 
 #[test]
 fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
+    for (prose, expected) in [
+        (
+            "Contact robin qe8 at synthetic.example today",
+            "Contact [email redacted] today",
+        ),
+        (
+            "Seat owner robin qe8 at synthetic dot ca has no access",
+            "Seat owner [email redacted] has no access",
+        ),
+        (
+            "Denied for robin qe8 at synthetic.example today",
+            "Denied for [email redacted] today",
+        ),
+        (
+            "Contact robin a qe2 at synthetic dot example today",
+            "Contact [email redacted] today",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(
+                error.provider_raw_detail.as_deref(),
+                Some(expected),
+                "{prose}"
+            );
+        }
+    }
     for prose in [
         "Error raised at main.py line 3",
         "Request timed out at api.example.com after 30s",
