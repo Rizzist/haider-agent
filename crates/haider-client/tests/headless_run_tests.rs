@@ -31,7 +31,7 @@ use haider_rpc::haider_protocol::state::{RunState, WaitReason};
 use haider_rpc::{
     AttachMode, AttachState, AttachmentId, CancelStatus, Capability, CapabilitySet,
     DEFAULT_FRAME_LIMIT, LifecyclePhase, ProviderApiFamilyWire, ProviderAvailabilityWire,
-    ProviderSummaryWire, RequestBody, RequestId, ResponseBody, SubmitDisposition,
+    ProviderSummaryWire, RequestBody, RequestId, ResponseBody, SeqRange, SubmitDisposition,
     WIRE_PROTOCOL_VERSION, Welcome, WireFrame, uds_codec,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -3301,7 +3301,13 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
             envelope(
                 &session_id,
                 &source_id,
-                1,
+                9_998,
+                EventPayload::RunState(RunState::Thinking),
+            ),
+            envelope(
+                &session_id,
+                &source_id,
+                9_999,
                 EventPayload::Item(ItemEvent::Completed {
                     item_id: ItemId::new("budget-checkpoint"),
                     item: checkpoint.to_extension_item().expect("typed checkpoint"),
@@ -3310,7 +3316,7 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
             envelope(
                 &session_id,
                 &source_id,
-                2,
+                10_000,
                 EventPayload::RunState(RunState::Errored),
             ),
         ];
@@ -3321,8 +3327,9 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
                 run_id: source_id.clone(),
                 worker_generation: 7,
                 state: RunState::Errored,
-                head_seq: 2,
-                terminal_seq: Some(2),
+                head_seq: 10_000,
+                first_seq: Some(9_998),
+                terminal_seq: Some(10_000),
                 budget_exhausted: None,
                 spec: HeadlessRunSpecV1 {
                     agent_spawn: None,
@@ -3355,13 +3362,20 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
             panic!("read durable checkpoint");
         };
         assert_eq!(read_session, session_id);
+        assert_eq!(
+            range,
+            SeqRange {
+                start_seq: 9_998,
+                end_seq: 10_000
+            }
+        );
         peer.respond(
             read_request,
             ResponseBody::SessionRead {
                 result: haider_rpc::SessionReadResult {
                     session_id: session_id.clone(),
                     range,
-                    head_seq: 2,
+                    head_seq: 10_000,
                     metadata: None,
                     latest_context_footprint: None,
                     running_tasks: None,
@@ -3370,9 +3384,39 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
             },
         )
         .await;
+        let (snapshot_request, snapshot_read) = peer.request().await;
+        let RequestBody::SessionRead {
+            range: snapshot_range,
+            ..
+        } = snapshot_read
+        else {
+            panic!("resume reads a durable attach snapshot");
+        };
+        assert_eq!(
+            snapshot_range,
+            SeqRange {
+                start_seq: 1,
+                end_seq: 1
+            }
+        );
+        peer.respond(
+            snapshot_request,
+            ResponseBody::SessionRead {
+                result: haider_rpc::SessionReadResult {
+                    session_id: session_id.clone(),
+                    range: snapshot_range,
+                    head_seq: 10_000,
+                    metadata: None,
+                    latest_context_footprint: None,
+                    running_tasks: Some(Vec::new()),
+                    envelopes: Vec::new(),
+                },
+            },
+        )
+        .await;
         let (attach_request, attach) = peer.request().await;
         assert!(
-            matches!(attach, RequestBody::SessionAttachWithOrigin { session_id: attached, after_seq: 0, mode: AttachMode::Control, .. } if attached == session_id)
+            matches!(attach, RequestBody::SessionAttachWithOrigin { session_id: attached, after_seq: 10_000, mode: AttachMode::Control, .. } if attached == session_id)
         );
         let attachment_id = AttachmentId::new("resume-attachment");
         peer.respond(
@@ -3382,20 +3426,17 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
                 attachment_id: attachment_id.clone(),
                 attach_state: AttachState {
                     session_id: session_id.clone(),
-                    requested_after_seq: 0,
-                    replay_through_seq: 2,
+                    requested_after_seq: 10_000,
+                    replay_through_seq: 10_000,
                     worker_generation: 7,
                     authority_epoch: 1,
                 },
             },
         )
         .await;
-        for event in source_events {
-            send_event(&mut peer, &attachment_id, event).await;
-        }
         peer.write(&WireFrame::AttachCaughtUp {
             attachment_id: attachment_id.clone(),
-            high_water_seq: 2,
+            high_water_seq: 10_000,
         })
         .await;
         let (submit_request, submit) = peer.request().await;
@@ -3434,7 +3475,7 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
             ResponseBody::HeadlessRunStart {
                 session_id: session_id.clone(),
                 run_id: resumed.clone(),
-                accepted_seq: 3,
+                accepted_seq: 10_001,
                 worker_generation: 7,
                 disposition: SubmitDisposition::Started,
             },
@@ -3446,7 +3487,7 @@ async fn resume_budget_checkpoint_submits_new_turn_in_original_session() {
             envelope(
                 &session_id,
                 &resumed,
-                3,
+                10_001,
                 EventPayload::RunState(RunState::Done),
             ),
         )

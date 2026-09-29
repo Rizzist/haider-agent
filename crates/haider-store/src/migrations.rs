@@ -19,8 +19,8 @@ use crate::{StoreResult, now_ms, store_error, to_sqlite_integer};
 use haider_protocol::error::{ErrorCode, HaiderError};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 33;
-const LATEST_SCHEMA_VERSION: u32 = 33;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 34;
+const LATEST_SCHEMA_VERSION: u32 = 34;
 
 struct Migration {
     version: u32,
@@ -978,6 +978,56 @@ const MIGRATIONS: &[Migration] = &[
             END;
         ",
     },
+    Migration {
+        version: 34,
+        sql: "
+            CREATE TABLE run_turns (
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                first_seq INTEGER NOT NULL CHECK (first_seq > 0),
+                ordinal INTEGER NOT NULL CHECK (ordinal > 0),
+                PRIMARY KEY (session_id, run_id),
+                UNIQUE (session_id, ordinal),
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            );
+            CREATE INDEX run_heads_branch_state
+            ON run_heads(session_id, branch_id, state_seq DESC)
+            WHERE state_seq IS NOT NULL;
+            CREATE TABLE event_scopes (
+                session_id TEXT NOT NULL,
+                seq INTEGER NOT NULL CHECK (seq > 0),
+                run_id TEXT,
+                branch_id TEXT,
+                agent_id TEXT,
+                payload_kind TEXT NOT NULL,
+                queue_revision INTEGER,
+                PRIMARY KEY (session_id, seq),
+                FOREIGN KEY (session_id, seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
+            ) WITHOUT ROWID;
+            CREATE INDEX event_scopes_run
+            ON event_scopes(run_id, session_id, seq) WHERE run_id IS NOT NULL;
+            CREATE INDEX event_scopes_tree
+            ON event_scopes(session_id, branch_id, agent_id, seq DESC)
+            WHERE payload_kind = 'node_committed';
+            CREATE INDEX event_scopes_kind
+            ON event_scopes(payload_kind, session_id, seq DESC);
+            CREATE INDEX event_scopes_main_kind
+            ON event_scopes(payload_kind, session_id, branch_id, agent_id, seq DESC);
+            CREATE INDEX event_scopes_queue_revision
+            ON event_scopes(session_id, queue_revision DESC) WHERE queue_revision IS NOT NULL;
+            CREATE TABLE event_scopes_ready (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
+            );
+            CREATE TRIGGER event_scopes_authority_updated
+            AFTER UPDATE OF session_id, seq, envelope_json
+            ON events BEGIN DELETE FROM event_scopes_ready; END;
+            CREATE TRIGGER event_scopes_authority_inserted
+            AFTER INSERT ON events BEGIN DELETE FROM event_scopes_ready; END;
+            CREATE TRIGGER event_scopes_authority_deleted
+            AFTER DELETE ON events BEGIN DELETE FROM event_scopes_ready; END;
+            UPDATE run_head_sessions SET through_seq = 0 WHERE through_seq > 0;
+        ",
+    },
 ];
 
 // The direct schema for an empty profile. The equivalence pin in
@@ -1094,6 +1144,22 @@ CREATE TABLE events (
                 committed_at_ms INTEGER NOT NULL, payload_kind TEXT,
                 PRIMARY KEY (session_id, seq),
                 FOREIGN KEY (session_id) REFERENCES sessions(id)
+            );
+
+CREATE TABLE event_scopes (
+                session_id TEXT NOT NULL,
+                seq INTEGER NOT NULL CHECK (seq > 0),
+                run_id TEXT,
+                branch_id TEXT,
+                agent_id TEXT,
+                payload_kind TEXT NOT NULL,
+                queue_revision INTEGER,
+                PRIMARY KEY (session_id, seq),
+                FOREIGN KEY (session_id, seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
+            ) WITHOUT ROWID;
+
+CREATE TABLE event_scopes_ready (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
             );
 
 CREATE TABLE graph_telemetry_dirty (
@@ -1389,6 +1455,16 @@ CREATE TABLE run_heads (
                 FOREIGN KEY (session_id) REFERENCES sessions(id)
             );
 
+CREATE TABLE run_turns (
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                first_seq INTEGER NOT NULL CHECK (first_seq > 0),
+                ordinal INTEGER NOT NULL CHECK (ordinal > 0),
+                PRIMARY KEY (session_id, run_id),
+                UNIQUE (session_id, ordinal),
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            );
+
 CREATE TABLE schema_migrations (
                 version         INTEGER PRIMARY KEY,
                 applied_at_ms   INTEGER NOT NULL
@@ -1486,6 +1562,26 @@ CREATE INDEX run_heads_nonterminal
             ON run_heads(session_id, state_seq DESC)
             WHERE terminal = 0 AND state_seq IS NOT NULL;
 
+CREATE INDEX run_heads_branch_state
+            ON run_heads(session_id, branch_id, state_seq DESC)
+            WHERE state_seq IS NOT NULL;
+
+CREATE INDEX event_scopes_run
+            ON event_scopes(run_id, session_id, seq) WHERE run_id IS NOT NULL;
+
+CREATE INDEX event_scopes_tree
+            ON event_scopes(session_id, branch_id, agent_id, seq DESC)
+            WHERE payload_kind = 'node_committed';
+
+CREATE INDEX event_scopes_kind
+            ON event_scopes(payload_kind, session_id, seq DESC);
+
+CREATE INDEX event_scopes_main_kind
+            ON event_scopes(payload_kind, session_id, branch_id, agent_id, seq DESC);
+
+CREATE INDEX event_scopes_queue_revision
+            ON event_scopes(session_id, queue_revision DESC) WHERE queue_revision IS NOT NULL;
+
 CREATE INDEX workflow_graph_instances_session_head
             ON workflow_graph_instances(session_id, through_seq DESC, graph_id ASC);
 
@@ -1496,6 +1592,16 @@ CREATE INDEX workflow_graph_instances_session_input
 
 CREATE INDEX workflow_node_states_session_phase
             ON workflow_node_states(session_id, phase, updated_seq DESC);
+
+CREATE TRIGGER event_scopes_authority_updated
+            AFTER UPDATE OF session_id, seq, envelope_json
+            ON events BEGIN DELETE FROM event_scopes_ready; END;
+
+CREATE TRIGGER event_scopes_authority_inserted
+            AFTER INSERT ON events BEGIN DELETE FROM event_scopes_ready; END;
+
+CREATE TRIGGER event_scopes_authority_deleted
+            AFTER DELETE ON events BEGIN DELETE FROM event_scopes_ready; END;
 
 CREATE TRIGGER events_authority_deleted
             AFTER DELETE ON events

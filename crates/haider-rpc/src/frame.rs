@@ -5712,6 +5712,8 @@ pub enum ResponseBody {
         state: haider_protocol::state::RunState,
         head_seq: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        first_seq: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal_seq: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         budget_exhausted: Option<haider_protocol::headless::RunBudgetExhaustedV1>,

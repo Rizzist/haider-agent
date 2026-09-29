@@ -843,6 +843,7 @@ struct HeadlessRunLookup {
     state: RunState,
     state_seq: u64,
     head_seq: u64,
+    first_seq: u64,
     budget_exhausted: Option<haider_protocol::headless::RunBudgetExhaustedV1>,
     spec: haider_protocol::headless::HeadlessRunSpecV1,
 }
@@ -16117,67 +16118,55 @@ impl HubConnection {
         &self,
         run_id: &haider_protocol::ids::RunId,
     ) -> Result<Option<HeadlessRunLookup>, SessionHubError> {
-        for session_id in self.hub.inner.store.session_ids().await? {
-            let mut cursor = 0_u64;
+        let events = self.hub.inner.store.headless_run_events(run_id).await?;
+        let mut by_session = events.into_iter().peekable();
+        while let Some(first) = by_session.peek() {
+            let session_id = first.session_id.clone();
             let mut state = None;
             let mut spec = None;
             let mut budget_exhausted = None;
-            loop {
-                let page = self
-                    .hub
-                    .inner
-                    .store
-                    .read_for(
-                        haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
-                        &session_id,
-                        cursor,
-                        256,
+            let mut first_seq = None;
+            while by_session
+                .peek()
+                .is_some_and(|event| event.session_id == session_id)
+            {
+                let Some(envelope) = by_session.next() else {
+                    break;
+                };
+                first_seq.get_or_insert(envelope.seq);
+                match haider_protocol::headless::HeadlessRunEventPayload::from_payload_value(
+                    &envelope.payload,
+                ) {
+                    Some(
+                        haider_protocol::headless::HeadlessRunEventPayload::HeadlessRunConfigured(
+                            configured,
+                        ),
+                    ) => spec = Some(configured),
+                    Some(
+                        haider_protocol::headless::HeadlessRunEventPayload::RunBudgetExhausted(
+                            exhausted,
+                        ),
+                    ) => budget_exhausted = Some(exhausted),
+                    Some(
+                        haider_protocol::headless::HeadlessRunEventPayload::RunDeadlineExceeded(_),
                     )
-                    .await?;
-                if page.is_empty() {
-                    break;
+                    | None => {}
                 }
-                let page_len = page.len();
-                for envelope in page {
-                    cursor = envelope.seq;
-                    if envelope.run_id.as_ref() != Some(run_id) {
-                        continue;
-                    }
-                    match haider_protocol::headless::HeadlessRunEventPayload::from_payload_value(
-                        &envelope.payload,
-                    ) {
-                        Some(
-                            haider_protocol::headless::HeadlessRunEventPayload::HeadlessRunConfigured(
-                                configured,
-                            ),
-                        ) => spec = Some(configured),
-                        Some(
-                            haider_protocol::headless::HeadlessRunEventPayload::RunBudgetExhausted(
-                                exhausted,
-                            ),
-                        ) => budget_exhausted = Some(exhausted),
-                        Some(
-                            haider_protocol::headless::HeadlessRunEventPayload::RunDeadlineExceeded(
-                                _,
-                            ),
-                        ) => {}
-                        None => {}
-                    }
-                    if let Ok(EventPayload::RunState(run_state)) = envelope.payload.decode_event() {
-                        state = Some((run_state, envelope.seq));
-                    }
-                }
-                if page_len < 256 {
-                    break;
+                if let Ok(EventPayload::RunState(run_state)) = envelope.payload.decode_event() {
+                    state = Some((run_state, envelope.seq));
                 }
             }
             if let (Some((state, state_seq)), Some(spec)) = (state, spec) {
+                let head_seq = self.hub.inner.store.latest_seq(&session_id).await?;
                 return Ok(Some(HeadlessRunLookup {
                     session_id,
                     run_id: run_id.clone(),
                     state,
                     state_seq,
-                    head_seq: cursor,
+                    head_seq,
+                    first_seq: first_seq.ok_or_else(|| {
+                        SessionHubError::Task("matched run has no first envelope".into())
+                    })?,
                     budget_exhausted,
                     spec,
                 }));
@@ -16209,6 +16198,7 @@ impl HubConnection {
                 worker_generation: self.hub.worker_generation(),
                 state: found.state,
                 head_seq: found.head_seq,
+                first_seq: Some(found.first_seq),
                 terminal_seq,
                 budget_exhausted: found.budget_exhausted,
                 spec: found.spec,

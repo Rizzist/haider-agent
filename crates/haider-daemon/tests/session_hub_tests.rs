@@ -4611,6 +4611,95 @@ async fn session_read_exposes_latest_footprint_independent_of_requested_range() 
     store.close().await.expect("store closes");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn session_read_running_task_snapshot_replays_exact_append_suffix() {
+    let mut task = tokio::process::Command::new("sleep")
+        .arg("30")
+        .kill_on_drop(true)
+        .spawn()
+        .expect("start real task during session.read");
+    let task_pid = i32::try_from(task.id().expect("running task pid")).expect("task pid fits i32");
+    let (_root, store, hub) = open_hub(None, 8).await;
+    let session_id = SessionId::new("read-running-task-race");
+    let generation = store.worker_generation();
+    append_one(&hub, &session_id, generation, "seed").await;
+    let mut started = envelope(&session_id, "running-task-started", generation);
+    *started.payload = serde_json::json!({
+        "type": "task_started", "task": "task-race", "name": "long task",
+        "command": "sleep 30", "pid": task_pid, "started_at_ms": 1
+    });
+    hub.append(&mut [started]).await.expect("task started");
+
+    let sink = Arc::new(CollectSink::default());
+    let connection = hub
+        .open_connection(
+            capabilities(),
+            sink.clone(),
+            ConnectionTransport::LocalSameUid,
+        )
+        .expect("connection");
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let mut racing = vec![envelope(&session_id, "racing-append", generation)];
+    let read = async {
+        barrier.wait().await;
+        connection
+            .request(
+                RequestId::new("running-task-race-read"),
+                RequestBody::SessionRead {
+                    session_id: session_id.clone(),
+                    range: SeqRange {
+                        start_seq: 1,
+                        end_seq: 1,
+                    },
+                },
+            )
+            .await
+            .expect("session.read routes");
+    };
+    let append = async {
+        barrier.wait().await;
+        hub.append(&mut racing).await.expect("racing append");
+    };
+    tokio::join!(read, append);
+    let WireFrame::Response {
+        body: ResponseBody::SessionRead { result },
+        ..
+    } = sink.next().await
+    else {
+        panic!("expected session.read response");
+    };
+    assert!((2..=3).contains(&result.head_seq));
+    assert!(
+        task.try_wait().expect("inspect task").is_none(),
+        "task remains running during read"
+    );
+    let tasks = result.running_tasks.expect("task snapshot");
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].task_id.as_str(), "task-race");
+    assert_eq!(tasks[0].name, "long task");
+    let suffix = store
+        .read(&session_id, result.head_seq, 8)
+        .await
+        .expect("suffix");
+    let suffix_seqs = suffix.iter().map(|event| event.seq).collect::<Vec<_>>();
+    assert_eq!(suffix_seqs, ((result.head_seq + 1)..=3).collect::<Vec<_>>());
+    assert_eq!(
+        result
+            .envelopes
+            .iter()
+            .map(|event| event.seq)
+            .collect::<Vec<_>>(),
+        vec![1]
+    );
+
+    connection.close().await.expect("connection closes");
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
+    task.kill().await.expect("stop owned task");
+    task.wait().await.expect("reap owned task");
+}
+
 /// One committed main-timeline user turn. `agent_scoped` marks a prompt
 /// steered INTO a subagent (the delegation projection shape), which is not
 /// a roster turn.

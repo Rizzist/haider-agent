@@ -308,6 +308,15 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(Store::session_ids)).await
     }
 
+    pub async fn headless_run_events(
+        &self,
+        run_id: &haider_protocol::ids::RunId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let run_id = run_id.clone();
+        run_blocking(move || owner.with_store(|store| store.headless_run_events(&run_id))).await
+    }
+
     /// Returns one durable most-recent-first page using the store's indexed
     /// head lookup. Summary hydration happens only for these bounded rows.
     pub async fn session_recency_page(

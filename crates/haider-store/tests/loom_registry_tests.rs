@@ -848,6 +848,13 @@ fn migration_backfill_and_legacy_heal_preserve_the_pinned_digest() {
          DROP TABLE run_head_sessions;
          DROP TABLE loom_cli_install_events;
          DROP TABLE loom_workflow_revisions;
+         DROP TABLE run_turns;
+         DROP INDEX IF EXISTS run_heads_branch_state;
+         DROP TRIGGER event_scopes_authority_updated;
+         DROP TRIGGER event_scopes_authority_inserted;
+         DROP TRIGGER event_scopes_authority_deleted;
+         DROP TABLE event_scopes_ready;
+         DROP TABLE event_scopes;
          DELETE FROM schema_migrations WHERE version >= 21;
          PRAGMA user_version = 20;",
     )
@@ -855,7 +862,7 @@ fn migration_backfill_and_legacy_heal_preserve_the_pinned_digest() {
     drop(raw);
 
     let store = Store::open(root.path()).expect("migrate legacy database");
-    assert_eq!(store.schema_version().expect("schema version"), 33);
+    assert_eq!(store.schema_version().expect("schema version"), 34);
     let legacy = store
         .loom_workflow("legacy-retained")
         .expect("read migrated current")
