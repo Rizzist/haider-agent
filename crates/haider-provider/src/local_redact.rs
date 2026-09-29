@@ -136,17 +136,18 @@ static BENIGN_STACK_PATH: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// A URL component is word-like when its letter runs have ordinary English
-/// bigrams, while digits occur only as a version/numeric atom or a single
-/// trailing ID. Alternating digit/letter transitions, random mixed case and
-/// improbable short acronyms are rejected; this intentionally errs toward
-/// the ordinary secret scanner. File names, semantic version atoms and model
-/// names have their own explicit shapes.
+/// bigrams, including when followed by a numeric ID. A short lowercase stem
+/// with one trailing digit also covers documentation atoms such as `qadv7`
+/// and wheel platform atoms such as `py3`. Longer numeric tails, alternating
+/// digit/letter transitions, random mixed case and improbable short acronyms
+/// are rejected; this intentionally errs toward the ordinary secret scanner.
+/// File names, semantic version atoms and model names have explicit shapes.
 fn word_like_component(value: &str) -> bool {
     if value.is_empty() || matches!(value, "." | "..") || value.len() > 80 {
         return false;
     }
     if value.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
+        return value.len() <= 12;
     }
     if value.starts_with('v') && version_atom(&value[1..]) {
         return true;
@@ -166,7 +167,10 @@ fn word_like_component(value: &str) -> bool {
     // Model releases and wheel names deliberately combine version atoms with
     // ordinary words, e.g. Llama-3.1-8B-Instruct and requests-2.32.3.
     parts.iter().all(|part| {
-        if part.bytes().all(|b| b.is_ascii_digit()) || version_atom(part) {
+        if part.bytes().all(|b| b.is_ascii_digit()) {
+            return part.len() <= 12;
+        }
+        if version_atom(part) {
             return true;
         }
         let bytes = part.as_bytes();
@@ -191,10 +195,19 @@ fn word_like_component(value: &str) -> bool {
         if mixed_case && !matches!(*part, "serviceAccounts") {
             return false;
         }
-        if transitions == 1 && bytes.last().is_some_and(u8::is_ascii_digit) {
-            return true;
+        if transitions == 1
+            && bytes.last().is_some_and(u8::is_ascii_digit)
+            && bytes.iter().filter(|b| b.is_ascii_digit()).count() > 4
+        {
+            return false;
         }
         plausible_letters(&letters)
+            || (transitions == 1
+                && bytes.last().is_some_and(u8::is_ascii_digit)
+                && bytes.iter().filter(|b| b.is_ascii_digit()).count() == 1
+                && (2..=4).contains(&letters.len())
+                && letters.bytes().all(|b| b.is_ascii_lowercase())
+                && letters.bytes().any(|b| b"aeiouy".contains(&b)))
     })
 }
 
@@ -236,9 +249,11 @@ const FILE_EXTENSIONS: &[&str] = &[
 
 fn version_atom(value: &str) -> bool {
     !value.is_empty()
+        && value.len() <= 24
         && value.bytes().next().is_some_and(|b| b.is_ascii_digit())
         && value.split('.').all(|part| {
             !part.is_empty()
+                && part.len() <= 10
                 && part.bytes().all(|b| b.is_ascii_alphanumeric())
                 && part.bytes().filter(|b| b.is_ascii_alphabetic()).count() <= 1
         })

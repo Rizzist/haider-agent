@@ -54,6 +54,11 @@ fn url_shield_rejects_segmented_random_material() {
             "q7x2m9p4z8w3r6t1",
         ),
         (
+            "random-letters-with-numeric-tail",
+            "https://share.example.com/s/Xzqmn123456789/report.pdf",
+            "Xzqmn123456789",
+        ),
+        (
             "hex",
             "https://api.example.com/v2/0f3a9c7e1b5d8f2a/4c6e8a0b2d4f6a8c",
             "0f3a9c7e1b5d8f2a",
@@ -78,6 +83,11 @@ fn url_shield_rejects_segmented_random_material() {
         let output = local_raw_detail(&raw);
         assert!(!output.contains(secret), "{name}: {output}");
     }
+    let (shielded, values) =
+        shield_benign_uris("See https://docs.example.com/issues/123456789012345678901234567890");
+    assert!(values.is_empty(), "{shielded}");
+    let (shielded, values) = shield_benign_uris("See https://docs.example.com/errors/api123456789");
+    assert!(values.is_empty(), "{shielded}");
 }
 
 #[test]
@@ -128,8 +138,10 @@ fn spoken_mailboxes_require_evidence_and_preserve_at_diagnostics() {
     for keep in [
         "Error raised at main.py line 3",
         "Request timed out at api.example.com after 30s",
+        "Request qadv6 timed out at api.example.com after 30s",
         "Connection refused at generativelanguage.googleapis.com",
         "TypeError: x is not a function\n    at Object.run (/app/x.js:1:2)\n    at Module._compile (node:internal/modules/cjs/loader:1105:14)",
+        "TypeError qadv5: x is not a function\n    at Object.run (/app/x.js:1:2)",
         "java.lang.NullPointerException\n\tat com.example.Foo.bar(Foo.java:10)",
         "Parse failed at config.yaml: missing key",
         "Model deployed at us-east-1.amazonaws.com is unavailable",

@@ -103,6 +103,11 @@ fn r3_public_error_boundary_rejects_url_and_request_echo_leaks() {
             "q7x2m9p4z8w3r6t1",
         ),
         (
+            "random-letters-with-numeric-tail",
+            "Open https://share.example.com/s/Xzqmn123456789/report.pdf failed",
+            "Xzqmn123456789",
+        ),
+        (
             "hex",
             "Fetch https://api.example.com/v2/0f3a9c7e1b5d8f2a/4c6e8a0b2d4f6a8c failed",
             "0f3a9c7e1b5d8f2a",
@@ -203,8 +208,10 @@ fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
     for prose in [
         "Error raised at main.py line 3",
         "Request timed out at api.example.com after 30s",
+        "Request qadv6 timed out at api.example.com after 30s",
         "Connection refused at generativelanguage.googleapis.com",
         "TypeError: x is not a function\n    at Object.run (/app/x.js:1:2)\n    at Module._compile (node:internal/modules/cjs/loader:1105:14)",
+        "TypeError qadv5: x is not a function\n    at Object.run (/app/x.js:1:2)",
         "java.lang.NullPointerException\n\tat com.example.Foo.bar(Foo.java:10)",
         "Parse failed at config.yaml: missing key",
         "Model deployed at us-east-1.amazonaws.com is unavailable",
@@ -219,6 +226,7 @@ fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
         "Retry at 10.30 or later",
         "Failed at step 3.2 of 5",
         "See https://docs.example.com/errors/rate-limits for details.",
+        "See https://docs.example.com/errors/qadv7-limits for details.",
         "Known issue https://github.com/org/repo/issues/123 (see thread)",
         "Visit https://platform.openai.com/account/api-keys to create a key.",
         "pip install pkg@git+https://github.com/org/repo.git@v1.0 failed",
