@@ -138,6 +138,7 @@ def materialize(raw: Path) -> dict:
     for version in versions:
         r1 = load(raw / f"r1-{version}-n5/report.json")
         sha = r1["binary_hashes_after"]["haiderd"]
+        client_sha = r1["binary_hashes_after"]["haider"]
         runs = r1["runs"]
         peaks = [max(run["samples"], key=lambda sample: sample["rss_bytes"]) for run in runs]
         cell = base("daemon", "R1", version, "rss_peak_bytes",
@@ -157,7 +158,10 @@ def materialize(raw: Path) -> dict:
             values = [int(sample[key]) * 1024 for sample in r2["samples"]]
             extra = {"peak_source": "sampled", "processes": 2,
                      "combined_method": "simultaneous_sample"} if name == "combined" else {"peak_source": "sampled"}
-            cell = base(name, "R2", version, "rss_peak_bytes", values, sha, "one_shot", **extra)
+            cell = base(name, "R2", version, "rss_peak_bytes", values,
+                        client_sha if name == "client" else sha, "one_shot", **extra)
+            if name == "combined":
+                cell["binary_identities"] = {"daemon": sha, "client": client_sha}
             cells.append(unresolved(cell, "harness v2 samples RSS only; no synchronous footprint or regions",
                                     "Run short-lived daemon/client region snapshots while the turn is active"))
 
@@ -202,6 +206,16 @@ def materialize(raw: Path) -> dict:
                         "persistent", peak_source="sampled")
             cells.append(unresolved(peak, "turn sampler has no same-time footprint or regions",
                                     "Repeat warm turn with synchronous peak region and footprint sample"))
+            for name, field in (("client", "client_peak_rss_kib"),
+                                ("combined", "combined_simultaneous_peak_rss_kib")):
+                values = [max(int(turn[field]) for turn in run["turns"]) * 1024 for run in wrows]
+                extra = {"processes": 2, "combined_method": "simultaneous_sample",
+                         "binary_identities": {"daemon": sha, "client": client_sha}} if name == "combined" else {}
+                cell = base(name, "R4", version, "rss_peak_bytes", values,
+                            client_sha if name == "client" else sha, "persistent",
+                            peak_source="sampled", **extra)
+                cells.append(unresolved(cell, "warm turn sampler has no same-time footprint or regions",
+                                        "capture both process footprints in the warm sampler iteration"))
             for row, offset in (("R4", "0"), ("R5", "5"), ("R6", "15"), ("R7", "60")):
                 snaps = [run["snapshots"][offset] for run in wrows]
                 extra = {"sample_offset_s": float(offset)} if row != "R4" else {}

@@ -99,6 +99,9 @@ def main() -> None:
                     wall = timing([r["large_reply"]["evidence"]["harness_wall_ms"] for r in rounds], "ms")
             elif row == "R4":
                 peak = value(f"R4-{version}-daemon-rss_peak_bytes")
+                if f"R4-{version}-combined-rss_peak_bytes" in cells:
+                    peak += "; client: " + value(f"R4-{version}-client-rss_peak_bytes")
+                    peak += "; combined: " + value(f"R4-{version}-combined-rss_peak_bytes")
                 settled = value(f"R4-{version}-daemon-0s-rss_settled_bytes")
                 footprint = value(f"R4-{version}-daemon-0s-footprint_bytes")
                 path = raw / f"warm-{version}-n5/report.json"
