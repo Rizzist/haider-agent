@@ -772,6 +772,16 @@ const SOURCE_EXTENSIONS: &[&str] = &[
     "proto",
 ];
 
+const MAILBOX_CONTEXT: &[&str] = &["contact", "owner", "email", "mail", "for"];
+
+fn mailbox_context_before(text: &str) -> bool {
+    text.split_whitespace().next_back().is_some_and(|word| {
+        MAILBOX_CONTEXT
+            .iter()
+            .any(|context| word.trim_end_matches(':').eq_ignore_ascii_case(context))
+    })
+}
+
 fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize> {
     let found = caps.get(0)?;
     let local = caps.name("local")?;
@@ -785,6 +795,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     // frame even in the flattened diagnostic scan. Ordinary mailbox locals
     // followed by parenthetical prose do not satisfy this frame shape.
     if tail.starts_with('(')
+        && !mailbox_context_before(&text[..local.start()])
         && domain.as_str().matches('.').count() >= 3
         && local.as_str().contains('.')
         && local
@@ -824,6 +835,12 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         if SPOKEN_STOPWORDS.contains(&first.as_str()) || SPOKEN_STOPWORDS.contains(&last.as_str()) {
             return None;
         }
+        let lead = text[..local.start() + offset]
+            .split_whitespace()
+            .next_back()
+            .unwrap_or_default()
+            .trim_end_matches(':')
+            .to_ascii_lowercase();
         let lower_candidate = candidate.to_ascii_lowercase();
         let model_or_status = [
             "gpt", "claude", "gemini", "llama", "qwen", "mistral", "http", "error", "status",
@@ -832,6 +849,10 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .any(|prefix| lower_candidate.starts_with(prefix))
             && candidate.chars().any(|c| c.is_ascii_digit());
         let numeric_identifier = model_or_status
+            || matches!(
+                lead.as_str(),
+                "model" | "models" | "version" | "release" | "http" | "status" | "code"
+            )
             || candidate.bytes().all(|b| b.is_ascii_digit())
             || candidate.bytes().next().is_some_and(|b| b.is_ascii_digit())
             || version_atom(candidate)
@@ -840,16 +861,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 .split('-')
                 .skip(1)
                 .any(|part| part.bytes().next().is_some_and(|b| b.is_ascii_digit()));
-        let lead = text[..local.start() + offset]
-            .split_whitespace()
-            .next_back()
-            .unwrap_or_default()
-            .trim_end_matches(':')
-            .to_ascii_lowercase();
-        let mailbox_context = matches!(
-            lead.as_str(),
-            "contact" | "owner" | "email" | "mail" | "for"
-        );
+        let mailbox_context = mailbox_context_before(&text[..local.start() + offset]);
         let name_with_code = words.len() > 1
             && mailbox_context
             && !URL_WORDS.contains(first.as_str())

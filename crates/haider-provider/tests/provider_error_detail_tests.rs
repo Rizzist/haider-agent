@@ -320,6 +320,8 @@ fn r4_default_deny_boundary_covers_mail_urls_and_request_representations() {
         "Got HTTP 503 at api.example.com",
         "Error 429 at api.openai.com",
         "gpt-4o at api.openai.com returned 500",
+        "Model roberta2 at api.example.com is unavailable",
+        "Model Text-Encoder at api.example.com is unavailable",
         "Deployed 1.2.3 at registry.example.com",
         "See status at status.openai.com",
         "Contact qe5 at utils.py",
@@ -361,6 +363,10 @@ fn r4_default_deny_boundary_covers_mail_urls_and_request_representations() {
             "robin.qo9a",
         ),
         ("Contact alex qe8 at synthetic.example", "alex qe8"),
+        (
+            "Contact alex.Exception at mail.sub.synthetic.example(primary)",
+            "alex.Exception",
+        ),
         (
             "Contact Taylor Qoriver at synthetic.example. Retry later (see docs)",
             "Taylor Qoriver",
