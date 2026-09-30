@@ -118,6 +118,7 @@ fn public_urls_and_small_url_credentials_keep_their_diagnostics() {
         "See https://docs.example.com/releases/2024-01/v1/1.2.3/issues/123 for details",
         "See https://platform.openai.com:443/docs/models/gpt-4o for limits",
         "Endpoint http://[::1]:8080/v1/messages refused",
+        "Endpoint http://[::1] refused",
     ] {
         assert_eq!(local_raw_detail(raw), raw, "{raw}");
     }
@@ -328,6 +329,24 @@ fn url_components_require_positive_dictionary_evidence() {
         "{public_secret}"
     );
     assert!(!public_secret.contains("abc123"), "{public_secret}");
+    for (raw, atom) in [
+        ("See https://platform.openai.com/account/4o", "4o"),
+        (
+            "See https://platform.openai.com/docs-private/models/4o",
+            "4o",
+        ),
+        (
+            "See https://docs.evilgoogleapis.com/models/v1beta",
+            "v1beta",
+        ),
+    ] {
+        let output = local_raw_detail(raw);
+        assert!(!output.contains(atom), "{raw}: {output}");
+        assert!(
+            output.contains("[REDACTED:high_entropy]"),
+            "{raw}: {output}"
+        );
+    }
     let fake_region = local_raw_detail(
         "POST https://generativelanguage.googleapis.com/v1/projects/demo/locations/us-quzamoti1 failed",
     );

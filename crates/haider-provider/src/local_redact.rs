@@ -207,7 +207,7 @@ fn url_atom(value: &str, public: bool, host: &str) -> bool {
     if public && host == "platform.openai.com" && lower == "4o" {
         return true;
     }
-    if public && host.ends_with("googleapis.com") && matches!(lower.as_str(), "1beta" | "v1beta") {
+    if public && host.ends_with(".googleapis.com") && matches!(lower.as_str(), "1beta" | "v1beta") {
         return true;
     }
     if public && host == "files.pythonhosted.org" && lower == "py3" {
@@ -253,7 +253,6 @@ fn public_host(host: &str) -> bool {
             | "huggingface.co"
             | "platform.openai.com"
             | "docs.anthropic.com"
-            | "ai.google.dev"
     ) || host.starts_with("status.")
         || host.starts_with("docs.")
         || host.ends_with(".googleapis.com")
@@ -277,7 +276,7 @@ fn url_segment(segment: &str, public: bool, host: &str) -> bool {
     {
         return true;
     }
-    if public && host.ends_with("googleapis.com") && public_region(segment) {
+    if public && host.ends_with(".googleapis.com") && public_region(segment) {
         return true;
     }
     if segment
@@ -363,7 +362,11 @@ fn sanitize_url(url: &str) -> String {
             .map_or((host, None), |(name, port)| (name, Some(port)))
     };
     let host_lower = name.to_ascii_lowercase();
-    let public = public_host(&host_lower);
+    let public = public_host(&host_lower)
+        && (host_lower != "platform.openai.com"
+            || suffix
+                .strip_prefix("/docs")
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#'])));
     let mut result = format!("{scheme}://");
     if userinfo.is_some() {
         result.push_str(MASKED_URL_ATOM);
@@ -498,7 +501,16 @@ pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
     let mut spans = Vec::new();
     for found in NETWORK_URL.find_iter(text) {
         let url = found.as_str();
-        let trimmed = url.trim_end_matches(['.', ',', ';', ')', ']']);
+        let trimmed = url.trim_end_matches(['.', ',', ';', ')']);
+        let bare_ipv6 = trimmed
+            .split_once("://")
+            .and_then(|(_, rest)| rest.strip_prefix('[')?.strip_suffix(']'))
+            .is_some_and(|address| address.parse::<std::net::Ipv6Addr>().is_ok());
+        let trimmed = if bare_ipv6 {
+            trimmed
+        } else {
+            trimmed.trim_end_matches(']')
+        };
         if !trimmed.is_empty() {
             spans.push((
                 found.start(),
@@ -848,7 +860,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .iter()
         .any(|prefix| lower_candidate.starts_with(prefix))
             && candidate.chars().any(|c| c.is_ascii_digit());
-        let numeric_identifier = model_or_status
+        let diagnostic_identifier = model_or_status
             // A diagnostic identifier between a qualified JVM exception
             // header and a qualified method frame is not a mailbox local.
             || (lead.contains('.')
@@ -894,7 +906,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 || (candidate.bytes().all(|b| b.is_ascii_alphabetic())
                     && !URL_WORDS.contains(lower_candidate.as_str())));
         let local_evidence =
-            !numeric_identifier && (strong_local || personal_name || single_spelled);
+            !diagnostic_identifier && (strong_local || personal_name || single_spelled);
         local_evidence.then_some(local.start() + offset)
     })
 }
