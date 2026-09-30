@@ -53,6 +53,17 @@ def main() -> None:
 
     def live_tui_timing(version: str, row: str) -> tuple[str, str] | None:
         path = raw / f"{row.lower()}-{version}-n5/report.json"
+        paired = raw / f"{row.lower()}-{version}-paired-n5/report.json"
+        full_timing_pair = raw / f"{row.lower()}-{version}-paired-v2-n5/report.json"
+        if full_timing_pair.exists():
+            paired = full_timing_pair
+        if paired.exists():
+            paired_runs = json.loads(paired.read_text())["rows"]
+            if all("workload_timing" in run for run in paired_runs):
+                return (timing([run["workload_timing"]["product_cpu_ms"] for run in paired_runs],
+                               "ms turn CLIs/reaped children + TUI/daemon through settle"),
+                        timing([run["workload_timing"]["wall_ms"] for run in paired_runs],
+                               "ms first turn through TUI settle"))
         if not path.exists() or not timebase:
             return None
         runs = json.loads(path.read_text())["rows"]

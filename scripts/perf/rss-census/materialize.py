@@ -266,10 +266,19 @@ def materialize(raw: Path) -> dict:
         tui_sha = r1["binary_hashes_after"]["haider-tui"]
         for pair_row in ("R9", "R11"):
             pair_path = raw / f"{pair_row.lower()}-{version}-paired-n5/report.json"
+            full_timing_pair = raw / f"{pair_row.lower()}-{version}-paired-v2-n5/report.json"
+            if full_timing_pair.exists():
+                pair_path = full_timing_pair
             if pair_path.exists():
                 report = load(pair_path)
                 extra = {"image_bytes": report["rows"][0]["png"]["bytes"]} if pair_row == "R11" else {}
-                add_tui_pair(cells, report, pair_row, version, tui_sha, sha, **extra)
+                expected_daemon = str(Path(report["binary"]).parent / "haiderd")
+                if (not report["hashes_unchanged"] or any(
+                        run["tui"]["daemon_settled"]["binary"] != expected_daemon
+                        for run in report["rows"])):
+                    raise ValueError("paired TUI binary identity changed")
+                add_tui_pair(cells, report, pair_row, version,
+                             report["sha256_after"], report.get("daemon_sha256_after", sha), **extra)
         live_tui_path = raw / f"r9-{version}-n5/report.json"
         if live_tui_path.exists():
             live = load(live_tui_path)

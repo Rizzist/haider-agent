@@ -26,7 +26,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "scripts/qa-gate"))
 from turnperf_support import (  # noqa: E402
     FakeProvider, ThrowawayProfile, assert_provider_ledger, validate_jsonl,
-    wait_session_idle, run_arguments,
+    wait_session_idle, run_arguments, process_cpu_times,
 )
 sys.path.insert(0, str(HERE))
 from measure import Sampler, snapshot, slot_state  # noqa: E402
@@ -64,6 +64,17 @@ def median_mad(values: list[int]) -> dict:
     median = int(statistics.median(values))
     return {"median": median, "mad": int(statistics.median(abs(value - median) for value in values)),
             "min": min(values), "max": max(values)}
+
+
+def workload_timing(turns: list[dict], tui: dict, started_ns: int) -> dict:
+    """B-style product CPU through settle; helper/provider CPU is excluded."""
+    cli_cpu_ms = sum(turn["client_tree_cpu_ms"] for turn in turns)
+    return {"cli_turn_tree_cpu_ms": cli_cpu_ms,
+            "tui_tree_cpu_ms": tui["checkpoint_cpu"]["tui_tree_cpu_ms"],
+            "daemon_lifetime_tree_cpu_ms": tui["checkpoint_cpu"]["daemon_lifetime_tree_cpu_ms"],
+            "product_cpu_ms": cli_cpu_ms + sum(tui["checkpoint_cpu"].values()),
+            "wall_ms": (tui["checkpoint_monotonic_ns"] - started_ns) / 1e6,
+            "scope": "turn CLIs including reaped children + TUI and daemon lifetime CPU through paint/settle; wall starts before the first turn; profile-bootstrap/status CLIs and helper/provider CPU excluded"}
 
 
 def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespace,
@@ -126,6 +137,13 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                     if not chunk:
                         raise RuntimeError("TUI exited during settle")
                     output.extend(chunk)
+            checkpoint_ns = time.monotonic_ns()
+            tui_cpu = process_cpu_times(child)
+            daemon_cpu = process_cpu_times(companion_pid)
+            checkpoint_cpu = {
+                "tui_tree_cpu_ms": tui_cpu.self_ms + tui_cpu.reaped_children_ms,
+                "daemon_lifetime_tree_cpu_ms": daemon_cpu.self_ms + daemon_cpu.reaped_children_ms,
+            }
             settled = snapshot(args.helper, child, args.tui_binary,
                                args.output / f"tui-{index}-settled.json", False)
             daemon_settled = snapshot(args.helper, companion_pid,
@@ -144,6 +162,8 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                 "samples": sampler.samples, "sampled_peak_rss_bytes": max(
                     sample["rss_bytes"] for sample in sampler.samples),
                 "settled": settled, "daemon_settled": daemon_settled,
+                "checkpoint_monotonic_ns": checkpoint_ns,
+                "checkpoint_cpu": checkpoint_cpu,
                 "companion_pid": companion_pid,
                 "combined_method": "simultaneous_sample",
                 "combined_sample_note": "two sequential libproc reads in one 2 ms sampler iteration; pair_read_span_ns is recorded"}
@@ -194,6 +214,7 @@ def one(args: argparse.Namespace, index: int) -> dict:
             daemon_pid, _, _ = profile.status()
             row["daemon_pid"] = daemon_pid
             session_id = None
+            workload_started_ns = time.monotonic_ns()
             for turn_index in range(3):
                 provider.state.begin_case("single")
                 argv = (run_arguments("single")
@@ -223,10 +244,13 @@ def one(args: argparse.Namespace, index: int) -> dict:
                 assert_provider_ledger(ledger, "single")
                 row["turns"].append({"index": turn_index, "argv": argv,
                                      "session_id": session_id, "exit_code": result.returncode,
+                                     "client_tree_cpu_ms": result.cpu_ms,
+                                     "wall_ms": result.wall_ms,
                                      "provider_requests": len(ledger)})
             row["session_id"] = session_id
             image = write_png(root / "rss-census.png") if args.image else None
             row["tui"] = pty_probe(profile, session_id, args, index, image)
+            row["workload_timing"] = workload_timing(row["turns"], row["tui"], workload_started_ns)
             row["load_1m_end"] = os.getloadavg()[0]
             row["slot_state_end"] = slot_state()
             row["outcome"] = "PASS"
@@ -253,6 +277,7 @@ def main() -> None:
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     before = digest(args.tui_binary)
+    daemon_before = digest(args.tui_binary.parent / "haiderd")
     rows = []
     for index in range(1, args.repeats + 1):
         row = one(args, index)
@@ -260,9 +285,12 @@ def main() -> None:
         (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
         print(f"R9 repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
     after = digest(args.tui_binary)
+    daemon_after = digest(args.tui_binary.parent / "haiderd")
     report = {"schema": "rss-census-tui-live-v1", "binary": str(args.tui_binary),
               "image_draft_mode": args.image,
-              "sha256_before": before, "sha256_after": after, "hashes_unchanged": before == after,
+              "sha256_before": before, "sha256_after": after,
+              "daemon_sha256_before": daemon_before, "daemon_sha256_after": daemon_after,
+              "hashes_unchanged": before == after and daemon_before == daemon_after,
               "repeats": args.repeats, "turns_per_session": 3, "rows": rows,
               "rss_peak_bytes": median_mad([row["tui"]["sampled_peak_rss_bytes"] for row in rows]),
               "rss_settled_bytes": median_mad([row["tui"]["settled"]["rusage_v6"]["rss_bytes"] for row in rows]),

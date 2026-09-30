@@ -15,13 +15,14 @@ import statistics
 import sys
 import tempfile
 import threading
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts/qa-gate"))
 from turnperf_support import (  # noqa: E402
     PROVIDER_ID, MODEL_ID, ThrowawayProfile, validate_jsonl, wait_session_idle,
 )
-from tui_live_short import digest, pty_probe, write_png  # noqa: E402
+from tui_live_short import digest, pty_probe, write_png, workload_timing  # noqa: E402
 from measure import slot_state  # noqa: E402
 
 
@@ -140,11 +141,14 @@ def one(args: argparse.Namespace, index: int) -> dict:
             argv = ["run", "-p", "describe this local image", "--provider", PROVIDER_ID,
                     "--model", MODEL_ID, "--output", "jsonl", "--timeout", "20s",
                     "--attach", png["path"]]
+            workload_started_ns = time.monotonic_ns()
             result = profile.command(argv, timeout=45, observe_pid=daemon_pid)
             (args.output / f"turn-{index}.jsonl").write_text(result.stdout)
             row["turn"] = {"argv": list(result.argv),
                            "launcher_script": profile.haider.read_text(),
                            "exit_code": result.returncode,
+                           "client_tree_cpu_ms": result.cpu_ms,
+                           "wall_ms": result.wall_ms,
                            "stderr_tail": result.stderr[-500:]}
             if result.returncode or result.timed_out:
                 raise RuntimeError(f"image turn failed {result.returncode}: {result.stderr[-500:]}")
@@ -156,6 +160,7 @@ def one(args: argparse.Namespace, index: int) -> dict:
             if len(image_blocks) != 1 or image_blocks[0]["decoded_sha256"] != png["sha256"]:
                 raise RuntimeError("fake Anthropic provider did not receive the exact PNG block")
             row["tui"] = pty_probe(profile, parsed["session_id"], args, index)
+            row["workload_timing"] = workload_timing([row["turn"]], row["tui"], workload_started_ns)
             painted = (args.output / f"tui-{index}-pty.txt").read_text()
             # Ratatui may place cursor moves inside the word "attachment".
             # The marker and the submitted prompt together identify the
@@ -186,6 +191,7 @@ def main() -> None:
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     before = digest(args.tui_binary)
+    daemon_before = digest(args.tui_binary.parent / "haiderd")
     rows = []
     for index in range(1, args.repeats + 1):
         row = one(args, index)
@@ -193,8 +199,11 @@ def main() -> None:
         (args.output / "runs.json").write_text(json.dumps(rows, indent=2) + "\n")
         print(f"R11 repeat={index} TUI peak={row['tui']['sampled_peak_rss_bytes']}", flush=True)
     after = digest(args.tui_binary)
+    daemon_after = digest(args.tui_binary.parent / "haiderd")
     report = {"schema": "rss-census-tui-image-v1", "binary": str(args.tui_binary),
-              "sha256_before": before, "sha256_after": after, "hashes_unchanged": before == after,
+              "sha256_before": before, "sha256_after": after,
+              "daemon_sha256_before": daemon_before, "daemon_sha256_after": daemon_after,
+              "hashes_unchanged": before == after and daemon_before == daemon_after,
               "repeats": args.repeats, "rows": rows,
               "rss_peak_bytes": median_mad([row["tui"]["sampled_peak_rss_bytes"] for row in rows]),
               "rss_settled_bytes": median_mad([row["tui"]["settled"]["rusage_v6"]["rss_bytes"] for row in rows]),
