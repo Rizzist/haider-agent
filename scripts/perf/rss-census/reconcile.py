@@ -16,7 +16,7 @@ from pathlib import Path
 
 MIB = 1 << 20
 BASES = {"rss_regions", "footprint_bridge", "footprint_components", "private_plus_shared_envelope",
-         "malloc_zone_rss", "malloc_zone_footprint", "subsystem_delta"}
+         "malloc_zone_rss", "malloc_zone_footprint", "subsystem_delta", "two_process_sum"}
 REGION_NAMES = {
     "image_text", "other_images", "malloc", "stacks", "sqlite_shm", "other_regions"
 }
@@ -71,6 +71,9 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
         other = "other_rss" if basis == "malloc_zone_rss" else "other_footprint"
         if seen != {"zone_live_allocated", "zone_free_but_resident", other}:
             raise ReconciliationError(f"{name}: malloc zone basis must have disjoint live/free/other terms")
+    if basis == "two_process_sum" and (seen != {"tui_process", "daemon_process"}
+            or entry.get("processes") != 2 or entry.get("combined_method") != "simultaneous_sample"):
+        raise ReconciliationError(f"{name}: process sum requires two simultaneous process contributions")
     if sum_bytes + residual != total:
         raise ReconciliationError(
             f"{name}: {sum_bytes} components + {residual} residual != {total} total"

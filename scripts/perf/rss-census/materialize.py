@@ -90,6 +90,46 @@ def load(path: Path) -> dict:
     return json.loads(path.read_text())
 
 
+def add_tui_pair(cells: list[dict], report: dict, row: str, version: str,
+                 tui_sha: str, daemon_sha: str, **extra: object) -> None:
+    """Keep the two process contributions from the same sampler iteration."""
+    runs = report["rows"]
+    for run in runs:
+        for sample in run["tui"]["samples"]:
+            for metric in ("rss", "footprint"):
+                if sample[f"combined_{metric}_bytes"] != (
+                        sample[f"{metric}_bytes"] + sample[f"companion_{metric}_bytes"]):
+                    raise ValueError("combined TUI value disagrees with same-iteration process counters")
+    peaks = [max(run["tui"]["samples"], key=lambda sample: sample["combined_rss_bytes"])
+             for run in runs]
+    settled = [run["tui"]["samples"][-1] for run in runs]
+    for metric, samples, field, tui_field, daemon_field in (
+        ("rss_peak_bytes", peaks, "combined_rss_bytes", "rss_bytes", "companion_rss_bytes"),
+        ("rss_settled_bytes", settled, "combined_rss_bytes", "rss_bytes", "companion_rss_bytes"),
+        ("footprint_bytes", settled, "combined_footprint_bytes", "footprint_bytes", "companion_footprint_bytes"),
+    ):
+        cell = base("tui-daemon-combined", row, version, metric,
+                    [sample[field] for sample in samples], tui_sha, "tui_attached",
+                    processes=2, combined_method="simultaneous_sample", **extra)
+        if metric == "rss_peak_bytes":
+            cell["peak_source"] = "sampled"
+        chosen = min(samples, key=lambda sample: abs(sample[field] - cell["total_bytes"]))
+        cell.update(basis="two_process_sum", components=[
+            {"name": "tui_process", "bytes": chosen[tui_field]},
+            {"name": "daemon_process", "bytes": chosen[daemon_field]},
+        ], residual_bytes=0, status="UNRESOLVED",
+            reason="process contributions are synchronous; subsystem ownership at this pair peak is not captured",
+            next_measurement="capture both processes' region/allocator counters at the combined peak",
+            non_additive={"daemon_binary_sha256": daemon_sha,
+                          "pair_read_span_ns": chosen["pair_read_span_ns"]})
+        # For even n the median can lie between observations; keep the signed bridge explicit.
+        cell["residual_bytes"] = cell["total_bytes"] - sum(p["bytes"] for p in cell["components"])
+        cells.append(cell)
+    add_snapshot(cells, "daemon-tui-attached", row, version,
+                 [run["tui"]["daemon_settled"] for run in runs], daemon_sha,
+                 "tui_attached", **extra)
+
+
 def materialize(raw: Path) -> dict:
     cells: list[dict] = []
     deltas: list[dict] = []
@@ -191,6 +231,12 @@ def materialize(raw: Path) -> dict:
                                  close_mode="native_rpc", width=width)
 
         tui_sha = r1["binary_hashes_after"]["haider-tui"]
+        for pair_row in ("R9", "R11"):
+            pair_path = raw / f"{pair_row.lower()}-{version}-paired-n5/report.json"
+            if pair_path.exists():
+                report = load(pair_path)
+                extra = {"image_bytes": report["rows"][0]["png"]["bytes"]} if pair_row == "R11" else {}
+                add_tui_pair(cells, report, pair_row, version, tui_sha, sha, **extra)
         live_tui_path = raw / f"r9-{version}-n5/report.json"
         if live_tui_path.exists():
             live = load(live_tui_path)

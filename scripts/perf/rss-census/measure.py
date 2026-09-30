@@ -67,8 +67,9 @@ def slot_state() -> dict:
 
 
 class Sampler:
-    def __init__(self, pid: int) -> None:
+    def __init__(self, pid: int, companion_pid: int | None = None) -> None:
         self.pid = pid
+        self.companion_pid = companion_pid
         self.done = threading.Event()
         self.samples: list[dict] = []
         self.lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
@@ -83,10 +84,27 @@ class Sampler:
             usage = ctypes.create_string_buffer(1024)
             if self.lib.proc_pid_rusage(self.pid, RUSAGE_INFO_V6, usage) == 0:
                 fields = (ctypes.c_uint64 * 10).from_buffer(usage, 16)
-                self.samples.append({"monotonic_ns": time.monotonic_ns(),
-                                     "rss_bytes": int(fields[6]),
-                                     "footprint_bytes": int(fields[7]),
-                                     "cpu_mach_ticks": int(fields[0] + fields[1])})
+                sample = {"monotonic_ns": time.monotonic_ns(),
+                          "rss_bytes": int(fields[6]),
+                          "footprint_bytes": int(fields[7]),
+                          "cpu_mach_ticks": int(fields[0] + fields[1])}
+                if self.companion_pid is not None:
+                    companion = ctypes.create_string_buffer(1024)
+                    if self.lib.proc_pid_rusage(self.companion_pid, RUSAGE_INFO_V6, companion) != 0:
+                        # A missing process must not become a zero-valued combined sample.
+                        self.done.wait(SAMPLE_SECONDS)
+                        continue
+                    companion_fields = (ctypes.c_uint64 * 10).from_buffer(companion, 16)
+                    sample.update(
+                        companion_pid=self.companion_pid,
+                        companion_rss_bytes=int(companion_fields[6]),
+                        companion_footprint_bytes=int(companion_fields[7]),
+                        companion_cpu_mach_ticks=int(companion_fields[0] + companion_fields[1]),
+                        combined_rss_bytes=int(fields[6] + companion_fields[6]),
+                        combined_footprint_bytes=int(fields[7] + companion_fields[7]),
+                        pair_read_span_ns=time.monotonic_ns() - sample["monotonic_ns"],
+                    )
+                self.samples.append(sample)
             self.done.wait(SAMPLE_SECONDS)
 
     def __enter__(self) -> "Sampler":

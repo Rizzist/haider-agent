@@ -79,7 +79,8 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
     output = bytearray()
     status = None
     try:
-        with Sampler(child) as sampler:
+        companion_pid, _, _ = profile.status()
+        with Sampler(child, companion_pid) as sampler:
             deadline = time.monotonic() + 35
             while time.monotonic() < deadline:
                 readable, _, _ = select.select([fd], [], [], .05)
@@ -127,6 +128,9 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                     output.extend(chunk)
             settled = snapshot(args.helper, child, args.tui_binary,
                                args.output / f"tui-{index}-settled.json", False)
+            daemon_settled = snapshot(args.helper, companion_pid,
+                                      args.tui_binary.parent / "haiderd",
+                                      args.output / f"daemon-{index}-settled.json", False)
         if not sampler.samples:
             raise RuntimeError("TUI sampler got no samples")
         (args.output / f"tui-{index}-pty.txt").write_text(output.decode("utf-8", "replace"))
@@ -139,7 +143,10 @@ def pty_probe(profile: ThrowawayProfile, session_id: str, args: argparse.Namespa
                 "pty_output_bytes": len(output), "pty_output_sha256": hashlib.sha256(output).hexdigest(),
                 "samples": sampler.samples, "sampled_peak_rss_bytes": max(
                     sample["rss_bytes"] for sample in sampler.samples),
-                "settled": settled}
+                "settled": settled, "daemon_settled": daemon_settled,
+                "companion_pid": companion_pid,
+                "combined_method": "simultaneous_sample",
+                "combined_sample_note": "two sequential libproc reads in one 2 ms sampler iteration; pair_read_span_ns is recorded"}
     finally:
         (args.output / f"tui-{index}-pty.txt").write_text(output.decode("utf-8", "replace"))
         (args.output / f"tui-{index}-pty-meta.json").write_text(json.dumps({

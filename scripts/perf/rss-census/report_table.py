@@ -11,15 +11,32 @@ import statistics
 MIB = 1 << 20
 
 
+def snapshot_cpu_ms(snapshot: dict, tick_factor: float) -> float:
+    return sum(snapshot["rusage_v6"][key] for key in ("user_cpu_ns", "system_cpu_ns")) * tick_factor / 1e6
+
+
+def replay_wall_ms(summary: dict) -> list[float]:
+    result = []
+    for sample in summary["samples"]:
+        stream = json.loads(Path(sample["rss_census_samples_path"]).read_text())
+        result.append((stream[-1]["monotonic_ns"] - stream[0]["monotonic_ns"]) / 1e6)
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cells", type=Path)
+    parser.add_argument("--legacy-helper-ticks", action="store_true",
+                        help="round-1 snapshot CPU headers predate the Mach-timebase fix")
     args = parser.parse_args()
     document = json.loads(args.cells.read_text())
     cells = {cell["id"]: cell for cell in document["cells"]}
     raw = args.cells.parent
     timebase_path = raw / "helper-timebase-correction.json"
     timebase = json.loads(timebase_path.read_text()) if timebase_path.exists() else None
+    if args.legacy_helper_ticks and not timebase:
+        parser.error("legacy CPU conversion requires helper-timebase-correction.json")
+    tick_factor = timebase["mach_timebase_numer"] / timebase["mach_timebase_denom"] if args.legacy_helper_ticks else 1
 
     def timing(values: list[float], unit: str) -> str:
         median = statistics.median(values)
@@ -58,6 +75,14 @@ def main() -> None:
                 peak = value(f"R1-{version}-daemon-rss_peak_bytes")
                 settled = value(f"R1-{version}-daemon-10s-rss_settled_bytes")
                 footprint = value(f"R1-{version}-daemon-10s-footprint_bytes")
+                path = raw / f"r1-{version}-n5/report.json"
+                if path.exists() and timebase:
+                    runs = json.loads(path.read_text())["runs"]
+                    cpu = timing([snapshot_cpu_ms(run["snapshots"]["10s"], tick_factor)
+                                  for run in runs], "ms daemon lifetime at +10s")
+                    wall = timing([(run["samples"][-1]["monotonic_ns"]
+                                    - run["samples"][0]["monotonic_ns"]) / 1e6
+                                   for run in runs], "ms idle sampling window")
             elif row == "R2":
                 peak = value(f"R2-{version}-combined-rss_peak_bytes", " simultaneous client+daemon")
                 path = raw / f"r2-{version}.json"
@@ -81,12 +106,23 @@ def main() -> None:
                     report = json.loads(path.read_text())
                     wall = timing([run["burst_duration_s"] * 1000 for run in report["rows"]],
                                   "ms burst")
-                    cpu = timing([sum(turn["client_cpu_ms"] for turn in run["turns"])
-                                  for run in report["rows"]], "ms CLI/reaped children only")
+                    if timebase:
+                        cpu = timing([sum(turn["client_cpu_ms"] for turn in run["turns"])
+                                      + snapshot_cpu_ms(run["snapshots"]["0"], tick_factor)
+                                      for run in report["rows"]], "ms CLI/reaped children + daemon lifetime")
             elif row in {"R5", "R6", "R7"}:
                 offset = {"R5": "5", "R6": "15", "R7": "60"}[row]
                 settled = value(f"{row}-{version}-daemon-{offset}s-rss_settled_bytes")
                 footprint = value(f"{row}-{version}-daemon-{offset}s-footprint_bytes")
+                path = raw / f"warm-{version}-n5/report.json"
+                if path.exists() and timebase:
+                    runs = json.loads(path.read_text())["rows"]
+                    cpu = timing([snapshot_cpu_ms(run["snapshots"][offset], tick_factor)
+                                  - snapshot_cpu_ms(run["snapshots"]["0"], tick_factor)
+                                  for run in runs], "ms daemon idle interval")
+                    wall = timing([(run["snapshots"][offset]["rusage_v6"]["capture_wall_ns"]
+                                    - run["snapshots"]["0"]["rusage_v6"]["capture_wall_ns"]) / 1e6
+                                   for run in runs], "ms idle interval")
             elif row == "R8":
                 peak = "; ".join(f"w{w}: {value(f'R8-{version}-daemon-w{w}-rss_peak_bytes')}"
                                  for w in (1, 2, 4, 8))
@@ -111,6 +147,10 @@ def main() -> None:
                 tui_timing = live_tui_timing(version, row)
                 if tui_timing:
                     cpu, wall = tui_timing
+                if f"R9-{version}-tui-daemon-combined-rss_peak_bytes" in cells:
+                    peak += "; combined: " + value(f"R9-{version}-tui-daemon-combined-rss_peak_bytes")
+                    settled += "; combined: " + value(f"R9-{version}-tui-daemon-combined-rss_settled_bytes")
+                    footprint += "; combined: " + value(f"R9-{version}-tui-daemon-combined-footprint_bytes")
             elif row == "R10":
                 peak = "; ".join(f"{n} rows: {value(f'R10-{version}-tui-{n}-rows-rss_peak_bytes')}"
                                  for n in (1000, 50000))
@@ -123,6 +163,9 @@ def main() -> None:
                     cpu = "; ".join(
                         f"{n} rows: {timing([sample['cpu_total_us']/1000 for sample in json.loads(summaries[n].read_text())['samples']], 'ms TUI process')}"
                         for n in (1000, 50000))
+                    wall = "; ".join(
+                        f"{n} rows: {timing(replay_wall_ms(json.loads(summaries[n].read_text())), 'ms replay sampling window')}"
+                        for n in (1000, 50000))
             elif row == "R11":
                 peak = value(f"R11-{version}-tui-image-rss_peak_bytes")
                 settled = value(f"R11-{version}-tui-image-rss_settled_bytes")
@@ -130,6 +173,10 @@ def main() -> None:
                 tui_timing = live_tui_timing(version, row)
                 if tui_timing:
                     cpu, wall = tui_timing
+                if f"R11-{version}-tui-daemon-combined-rss_peak_bytes" in cells:
+                    peak += "; combined: " + value(f"R11-{version}-tui-daemon-combined-rss_peak_bytes")
+                    settled += "; combined: " + value(f"R11-{version}-tui-daemon-combined-rss_settled_bytes")
+                    footprint += "; combined: " + value(f"R11-{version}-tui-daemon-combined-footprint_bytes")
             print(f"| {row} | {version} | {peak} | {settled} | {footprint} | {cpu} | {wall} |")
 
 

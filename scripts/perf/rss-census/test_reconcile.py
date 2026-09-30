@@ -40,6 +40,15 @@ class ReconcileVariants(unittest.TestCase):
     def test_v3_combined_requires_simultaneous_sample(self):
         self.bad(lambda e: e.update(processes=2, combined_method="sum_of_maxima"))
 
+    def test_v3_process_contributions_require_pair_authority(self):
+        self.entry.update(basis="two_process_sum", processes=2,
+                          combined_method="simultaneous_sample", components=[
+                              {"name": "tui_process", "bytes": 10 * reconcile.MIB},
+                              {"name": "daemon_process", "bytes": 20 * reconcile.MIB}])
+        reconcile.check_entry(self.entry)
+        self.bad(lambda e: e.update(combined_method="sum_of_maxima"))
+        self.bad(lambda e: e["components"].append({"name": "physical_footprint", "bytes": 0}))
+
     def test_v4_shared_page_counter_cannot_enter_footprint_sum(self):
         self.bad(lambda e: e["components"].append({"name": "image_text", "bytes": 0}))
 
