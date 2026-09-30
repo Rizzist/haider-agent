@@ -188,16 +188,21 @@ def materialize(raw: Path) -> dict:
                 no_tool = base(f"client-conformance-{case_name}", "R2", version,
                                "rss_peak_bytes", values, conf["original_sha256_after"],
                                "one_shot", peak_source="wait4_high_water",
+                               peak_scope="reaped_launch_tree_max_hwm",
+                               peak_owner="UNRESOLVED",
+                               binary_identities={"launch_root": client_sha, "daemon": sha},
                                diagnostic_only=True,
                                conformance_statuses=[case["status"] for case in cases])
                 cells.append(unresolved(no_tool,
-                                        "conformance CLI wait4 peak has no synchronous footprint or regions",
+                                        "Darwin wait4 can include reaped descendants; process owner and synchronous footprint/regions are unknown",
                                         "Capture a live region/footprint snapshot of this exact no-tool case"))
             peaks = [int(r["large_reply"]["evidence"]["peak_rss_bytes"]) for r in conf["rounds"]]
             cell = base("client", "R3", version, "rss_peak_bytes", peaks,
                         conf["original_sha256_after"], "one_shot", peak_source="wait4_high_water",
+                        peak_scope="reaped_launch_tree_max_hwm", peak_owner="UNRESOLVED",
+                        binary_identities={"launch_root": client_sha, "daemon": sha},
                         reply_bytes=1_114_112)
-            cells.append(unresolved(cell, "exact wait4 high water has no synchronous heap or region snapshot",
+            cells.append(unresolved(cell, "Darwin wait4 launch-tree high water has no identified process owner or synchronous heap/region snapshot",
                                     "Arm a 10 ms region sampler on a repeated large-reply case"))
 
         diagnostic = raw / f"m1-{version}-retained/attribution.json"

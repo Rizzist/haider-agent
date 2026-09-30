@@ -35,7 +35,10 @@ class ReconcileVariants(unittest.TestCase):
     def test_v2_peak_authority_is_explicit(self):
         self.bad(lambda e: e.pop("peak_source"))
         self.entry["peak_source"] = "wait4_high_water"
+        self.bad(lambda e: None)
+        self.entry["peak_scope"] = "reaped_launch_tree_max_hwm"
         reconcile.check_entry(self.entry)
+        self.bad(lambda e: e.update(peak_scope="CLI_only_without_self_measurement"))
 
     def test_v3_combined_requires_simultaneous_sample(self):
         self.bad(lambda e: e.update(processes=2, combined_method="sum_of_maxima"))

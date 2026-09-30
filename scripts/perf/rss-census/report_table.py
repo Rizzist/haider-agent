@@ -91,7 +91,7 @@ def main() -> None:
                     cpu = timing([sample["process_tree_cpu_ms"] for sample in report["samples"]], "ms")
                     wall = timing([sample["wall_ms"] for sample in report["samples"]], "ms")
             elif row == "R3":
-                peak = value(f"R3-{version}-client-rss_peak_bytes", " CLI only")
+                peak = value(f"R3-{version}-client-rss_peak_bytes", " reaped launch tree; owner unresolved")
                 path = raw / f"conformance-{version}-good/report.json"
                 if path.exists():
                     rounds = json.loads(path.read_text())["rounds"]

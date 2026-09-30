@@ -99,6 +99,10 @@ def check_entry(entry: dict, *, delta: bool = False) -> None:
             "sampled", "wait4_high_water"
         }:
             raise ReconciliationError(f"{name}: sampled/kernel peak source unspecified")
+        if entry.get("peak_source") == "wait4_high_water" and entry.get("peak_scope") not in {
+            "reaped_launch_tree_max_hwm", "process_self_hwm"
+        }:
+            raise ReconciliationError(f"{name}: kernel high-water process/descendant scope unspecified")
         if entry.get("launch_mode") not in {"exec_idle", "one_shot", "persistent", "tui_attached"}:
             raise ReconciliationError(f"{name}: launch mode unspecified")
         if entry.get("processes") == 2 and entry.get("combined_method") != "simultaneous_sample":

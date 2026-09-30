@@ -84,7 +84,7 @@ def main() -> None:
               "original_sha256_before": original_before, "original_sha256_after": original_after,
               "hashes_unchanged": original_before == original_after,
               "adapter_source_sha256": digest(ADAPTER), "adapter_copy_sha256": digest(adapter_copy),
-              "peak_source": "wait4_high_water_per_cli_process",
+              "peak_source": "wait4_high_water_reaped_launch_tree",
               "large_reply_peak_bytes": median_mad(peaks) if peaks else None,
               "rounds": rounds}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
