@@ -128,6 +128,20 @@ def add_tui_pair(cells: list[dict], report: dict, row: str, version: str,
     add_snapshot(cells, "daemon-tui-attached", row, version,
                  [run["tui"]["daemon_settled"] for run in runs], daemon_sha,
                  "tui_attached", **extra)
+    for process_name, field, footprint_field, binary_sha in (
+        ("tui-paired", "rss_bytes", "footprint_bytes", tui_sha),
+        ("daemon-tui-attached", "companion_rss_bytes", "companion_footprint_bytes", daemon_sha),
+    ):
+        samples = [max(run["tui"]["samples"], key=lambda sample: sample[field]) for run in runs]
+        cell = base(process_name, row, version, "rss_peak_bytes",
+                    [sample[field] for sample in samples], binary_sha, "tui_attached",
+                    peak_source="sampled", **extra)
+        chosen = min(samples, key=lambda sample: abs(sample[field] - cell["total_bytes"]))
+        cells.append(bridge(cell, chosen[footprint_field],
+                            caveat="paired TUI run peak lacks same-time subsystem capture"))
+    add_snapshot(cells, "tui-paired", row, version,
+                 [run["tui"]["settled"] for run in runs], tui_sha,
+                 "tui_attached", **extra)
 
 
 def materialize(raw: Path) -> dict:
