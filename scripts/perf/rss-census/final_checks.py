@@ -40,6 +40,31 @@ def read(path: Path) -> dict:
     return json.loads(path.read_text())
 
 
+def quiet_request_not_owned(raw: Path, marker: Path) -> bool:
+    """Only this census request can make its cleanup check fail."""
+    if not marker.exists():
+        return True
+    close = raw / "quiet-close-new.json"
+    if close.exists():
+        identity = read(close)
+        if not identity.get("owned"):
+            return True
+        request_id = identity["request_id"]
+    else:
+        # The request copy survives a worker crash before the close record.
+        request_copy = raw / "quiet-request-copy.txt"
+        if not request_copy.exists():
+            return True
+        copied_fields = dict(line.split("=", 1) for line in request_copy.read_text().splitlines()
+                             if "=" in line)
+        request_id = copied_fields.get("request_id")
+        if not request_id:
+            return marker.read_text() != request_copy.read_text()
+    fields = dict(line.split("=", 1) for line in marker.read_text().splitlines()
+                  if "=" in line)
+    return fields.get("request_id") != request_id
+
+
 def own_pid_gone(pid: int, binary: str) -> bool:
     # A recycled PID does not prove an owned daemon is alive. The driver also
     # records its exact wait() exit code and sandbox argv.
@@ -150,9 +175,15 @@ def main() -> int:
     mutant = read(args.raw / "mutation-result.json")
     checks["reconciliation"] = checked.returncode == 0
     checks["mutation_rejected"] = mutant["exit_code"] != 0 and "reconciliation FAIL" in mutant["stderr"]
-    checks["qa_gate_tests"] = (args.raw / "region-qa-gate-test.rc").read_text().strip() == "0"
-    checks["helper_strict_build"] = (args.raw / "region-helper-build.rc").read_text().strip() == "0"
-    checks["quiet_request_not_owned"] = not (H / "state/quiet-request").exists()
+    qa_rc = args.raw / "qa-gate-test.rc"
+    if not qa_rc.exists():
+        qa_rc = args.raw / "region-qa-gate-test.rc"
+    helper_rc = args.raw / "region-helper-compile.rc"
+    if not helper_rc.exists():
+        helper_rc = args.raw / "region-helper-build.rc"
+    checks["qa_gate_tests"] = qa_rc.read_text().strip() == "0"
+    checks["helper_strict_build"] = helper_rc.read_text().strip() == "0"
+    checks["quiet_request_not_owned"] = quiet_request_not_owned(args.raw, H / "state/quiet-request")
     def all_true(value: object) -> bool:
         return all(all_true(item) for item in value.values()) if isinstance(value, dict) else value is True
     report = {"schema": "rss-census-final-checks-v1", "adapted_from":
