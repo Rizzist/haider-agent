@@ -494,9 +494,7 @@ fn benign_stack_path(text: &str, start: usize, end: usize) -> bool {
 pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
     const OPEN: char = '\u{e000}';
     const CLOSE: char = '\u{e001}';
-    let cleaned = text
-        .replace(OPEN, "[REDACTED]")
-        .replace(CLOSE, "[REDACTED]");
+    let cleaned = text.replace([OPEN, CLOSE], "[REDACTED]");
     let text = cleaned.as_str();
     let mut spans = Vec::new();
     for found in NETWORK_URL.find_iter(text) {
