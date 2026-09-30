@@ -73,7 +73,9 @@ const SPOKEN_LABEL: &str = r"[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?";
 const SPOKEN_TLD: &str = r"\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}]";
 
 fn dot_separator() -> String {
-    format!(r"(?:[ \t]*[.．。][ \t]*|[ \t]*{OPEN}[ \t]*(?i:dot)[ \t]*{CLOSE}[ \t]*)")
+    // Whitespace before a real dot establishes obfuscation. Letting a plain
+    // trailing period consume following spaces would eat the next sentence.
+    format!(r"(?:[.．。]|[ \t]+[.．。][ \t]*|[ \t]*{OPEN}[ \t]*(?i:dot)[ \t]*{CLOSE}[ \t]*)")
 }
 
 #[allow(clippy::expect_used)]
@@ -93,7 +95,7 @@ static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     // two-word arm excludes punctuation so `for robin.quill at ...` starts at
     // `robin.quill`, rather than swallowing the preceding diagnostic word.
     let local_at = r"(?P<local>(?:[\p{L}\p{N}]+[ \t]+){1,2}[\p{L}\p{N}]+|[\p{L}\p{N}._%+-]+)(?:[ \t]+(?i:at)[ \t]+|[ \t]*-(?i:at)-[ \t]*)";
-    let real_dot = format!(r"(?:{SPOKEN_LABEL}[ \t]*[.．。][ \t]*)+{SPOKEN_TLD}\b");
+    let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|[ \t]+[.．。][ \t]*))+{SPOKEN_TLD}\b");
     // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
     // such as "at position dot notation" and "at line dot py".
     let spoken_dot = format!(
@@ -180,11 +182,11 @@ fn url_atom(value: &str, public: bool, host: &str) -> bool {
     if value.bytes().all(|b| b.is_ascii_digit()) {
         return value.len() <= 3;
     }
-    if let Some(rest) = lower.strip_prefix('v') {
-        if rest.len() <= 24 && rest.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
-            return url_version(rest)
-                || (rest.len() <= 3 && rest.bytes().all(|b| b.is_ascii_digit()));
-        }
+    if let Some(rest) = lower.strip_prefix('v')
+        && (url_version(rest)
+            || (!rest.is_empty() && rest.len() <= 3 && rest.bytes().all(|b| b.is_ascii_digit())))
+    {
+        return true;
     }
     if url_version(value) {
         return true;
@@ -777,6 +779,20 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     let spelled = domain.as_str().to_ascii_lowercase().contains(" dot ");
     let tail = &text[found.end()..];
     if tail.starts_with(':') && tail.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    // A qualified JVM exception followed by a qualified method call is a
+    // frame even in the flattened diagnostic scan. Ordinary mailbox locals
+    // followed by parenthetical prose do not satisfy this frame shape.
+    if tail.starts_with('(')
+        && domain.as_str().matches('.').count() >= 3
+        && local.as_str().contains('.')
+        && local
+            .as_str()
+            .rsplit('.')
+            .next()
+            .is_some_and(|name| name.ends_with("Exception") || name.ends_with("Error"))
+    {
         return None;
     }
     let tld = domain

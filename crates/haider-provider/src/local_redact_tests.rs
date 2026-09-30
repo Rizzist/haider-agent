@@ -696,9 +696,11 @@ fn diagnostic_structures_are_kept_and_request_echoes_omitted() {
         "Error code: 400 - {{'error': {{'message': '{}'}}}}",
         "x".repeat(256)
     );
+    assert_eq!(omit_structured_echo(&padded), padded);
+    let padded_request = format!("{{'metadata': '{}'}}", "x".repeat(256));
     for omitted in [
         "Error code: 400 - {'error': {'message': 'Unsupported parameter', 'messages': []}}",
-        padded.as_str(),
+        padded_request.as_str(),
         r#"Upstream error: {"type":"invalid_request_error","messages":[]}"#,
         r#"[{"role":"user","content":"private"}]"#,
         "[{'type': 'missing', 'input': {'messages': []}}]",
