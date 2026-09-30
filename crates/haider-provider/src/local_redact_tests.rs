@@ -85,9 +85,12 @@ fn url_shield_rejects_segmented_random_material() {
     }
     let (shielded, values) =
         shield_benign_uris("See https://docs.example.com/issues/123456789012345678901234567890");
-    assert!(values.is_empty(), "{shielded}");
+    assert!(
+        !values.join("").contains("123456789012345678901234567890"),
+        "{shielded}"
+    );
     let (shielded, values) = shield_benign_uris("See https://docs.example.com/errors/api123456789");
-    assert!(values.is_empty(), "{shielded}");
+    assert!(!values.join("").contains("api123456789"), "{shielded}");
 }
 
 #[test]
@@ -99,11 +102,22 @@ fn public_urls_and_small_url_credentials_keep_their_diagnostics() {
         "pip install pkg@git+https://github.com/org/repo.git@v1.0 failed",
         "Service account https://iam.example.com/projects/demo/serviceAccounts/bot lacks permission",
         "POST https://api.anthropic.com/v1/messages returned 529",
-        "See https://docs.example.com/errors/qadv7-limits for details.",
-        "Fetch https://qgv3deploy@registry.example.com/simple failed",
         "Download https://files.pythonhosted.org/packages/py3/r/requests/requests-2.32.3-py3-none-any.whl failed",
         "Endpoint https://us-central1-aiplatform.googleapis.com/v1/projects/demo/locations/us-central1 not found",
         "Model https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct is gated",
+        "See https://pypi.org/project/openai/1.2.3/ for the release",
+        "See https://www.npmjs.com/package/@anthropic-ai/sdk for the client",
+        "Fetch https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-0.39.0.tgz failed",
+        "See https://platform.openai.com/docs/models/gpt-4o for limits",
+        "Model https://huggingface.co/google/gemma-2-9b-it is gated",
+        "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent returned 500",
+        "Check https://status.anthropic.com for incidents",
+        "See https://crates.io/crates/serde/1.0.0 for Rust",
+        "See https://docs.rs/serde/latest/serde/ for API docs",
+        "Known issue https://gitlab.com/org/repo/issues/123 (see thread)",
+        "See https://docs.example.com/releases/2024-01/v1/1.2.3/issues/123 for details",
+        "See https://platform.openai.com:443/docs/models/gpt-4o for limits",
+        "Endpoint http://[::1]:8080/v1/messages refused",
     ] {
         assert_eq!(local_raw_detail(raw), raw, "{raw}");
     }
@@ -189,6 +203,205 @@ fn spoken_mailboxes_preserve_leading_diagnostic_words() {
 }
 
 #[test]
+fn diagnostic_at_host_corpus_stays_verbatim() {
+    for raw in [
+        "Upstream unreachable at api.example.com after 3 retries",
+        "Rate limited at api.openai.com; retry after 20s",
+        "Rate Limited at api.openai.com; retry after 20s",
+        "Quota exceeded at generativelanguage.googleapis.com",
+        "Quota Exceeded at generativelanguage.googleapis.com",
+        "Certificate expired at api.example.com",
+        "Certificate Expired at api.example.com",
+        "Got HTTP 503 at api.example.com",
+        "Error 429 at api.openai.com",
+        "gpt-4o at api.openai.com returned 500",
+        "gpt4o at api.openai.com returned 500",
+        "HTTP503 at api.example.com",
+        "Qwen2.5 at api.example.com is unavailable",
+        "claude-3-5-sonnet at us-east5-aiplatform.googleapis.com is overloaded",
+        "Deployed 1.2.3 at registry.example.com",
+        "Node v20.11.0 at registry.npmjs.org rejected the tarball",
+        "See status at status.openai.com",
+        "See Status at status.openai.com",
+        "Read docs at docs.anthropic.com",
+        "Retrying in 5s at api.example.com",
+        "Proxy blocked at proxy.corp.example",
+        "Contact qe5 at utils.py",
+        "Rate limited at api dot com",
+        "quota at api dot com",
+        "HTTP 503 at api dot com",
+        "HTTP AT api DOT com",
+        "Resource Exhausted at api.example.com",
+        "TLS Handshake at api.example.com",
+        "Handshake aborted at api dot com",
+    ] {
+        assert_eq!(local_raw_detail(raw), raw, "{raw}");
+    }
+}
+
+#[test]
+fn mailbox_evidence_survives_parentheses_and_spelled_forms() {
+    for secret in [
+        "alex qe8 at synthetic.example",
+        "sam a qe2 at synthetic dot example",
+        "Taylor Qoriver at synthetic.example. Retry later (see docs)",
+        "jo at synthetic dot com",
+        "robin.qo9a at synthetic.example (primary)",
+        "robin.qo9a at synthetic.example(primary)",
+        "robin.qo9b at synthetic.example. Request failed (code 403)",
+        "Robin Qoquill at synthetic.example. Retry later (see docs)",
+        "qorobin at synthetic dot com",
+        "qorobin AT synthetic DOT com",
+        "robin-qoquill at synthetic.example",
+        "robin.qo9d -at- synthetic.example",
+        "robin.qo9e @ synthetic . example",
+    ] {
+        let raw = format!("Contact {secret} today");
+        let output = local_raw_detail(&raw);
+        assert!(!output.contains(secret), "{output}");
+        assert!(output.contains(EMAIL_REDACTED), "{output}");
+    }
+    assert_eq!(
+        local_raw_detail("qorobin at synthetic dot com"),
+        EMAIL_REDACTED
+    );
+    assert_eq!(
+        local_raw_detail("Qorobin AT synthetic DOT com"),
+        EMAIL_REDACTED
+    );
+}
+
+#[test]
+fn url_components_require_positive_dictionary_evidence() {
+    for token in [
+        "QkReTaMoPlIsWeNaDoBu",
+        "qkretamoplisweanodbuxenarotipalm",
+        "QKRETAMOPLISWEANODBUXENAROTIPALM",
+        "482913750264",
+    ] {
+        let output = local_raw_detail(&format!("Token {token} rejected"));
+        assert!(!output.contains(token), "{output}");
+    }
+    assert_eq!(local_raw_detail("Token expired"), "Token expired");
+    for secret in [
+        "QkReTaMoPlIsWeNaDoBu",
+        "qkretamoplisweanodbuxenarotipalm",
+        "QKRETAMOPLISWEANODBUXENAROTIPALM",
+        "Qretonalupe-Xamoriteluna-Vekaposimura",
+        "482913750264/918273645501/736451829037",
+        "4333/1851/7837/3794",
+        "12/34/56/78",
+        "12-34-56-78",
+        "12_34_56_78",
+        "482913750264.918273645501",
+        "482913750264.918273645501.736451829037",
+    ] {
+        let raw = format!("Open https://share.example.com/s/{secret}/report.pdf failed");
+        let output = local_raw_detail(&raw);
+        assert!(!output.contains(secret), "{output}");
+        assert!(output.contains("https://share.example.com/"), "{output}");
+    }
+    for secret in ["qwmzkxtrplvbnfdci", "xq7vmzkwplrtbot", "git", "deploy"] {
+        let output = local_raw_detail(&format!("Clone https://{secret}@git.example.com/org/repo"));
+        assert!(!output.contains(&format!("{secret}@")), "{output}");
+        assert!(
+            output.contains("https://[REDACTED:high_entropy]@"),
+            "{output}"
+        );
+    }
+    let output = local_raw_detail(
+        "Fetch https://api.example.com/v1/files?sig=Qe4rT7yU0iO3#code=Qg7hK0lP3oI6uY9t",
+    );
+    assert!(!output.contains("Qe4rT7yU0iO3"), "{output}");
+    assert!(!output.contains("Qg7hK0lP3oI6uY9t"), "{output}");
+    let bare_query = local_raw_detail("See https://api.example.com/v1/files?public");
+    assert!(!bare_query.contains("?public"), "{bare_query}");
+    let public_secret = local_raw_detail(
+        "See https://github.com/org/repo/issues/QkReTaMoPlIsWeNaDoBu?token=abc123",
+    );
+    assert!(
+        !public_secret.contains("QkReTaMoPlIsWeNaDoBu"),
+        "{public_secret}"
+    );
+    assert!(!public_secret.contains("abc123"), "{public_secret}");
+    let fake_region = local_raw_detail(
+        "POST https://generativelanguage.googleapis.com/v1/projects/demo/locations/us-quzamoti1 failed",
+    );
+    assert!(!fake_region.contains("us-quzamoti1"), "{fake_region}");
+    let ftp =
+        local_raw_detail("Fetch ftp://deploy:secret@files.example.com/482913750264/report.pdf");
+    assert!(!ftp.contains("deploy:secret"), "{ftp}");
+    assert!(!ftp.contains("482913750264"), "{ftp}");
+    let sentinel =
+        local_raw_detail("\u{e000} Open https://share.example.com/s/QkReTaMoPlIsWeNaDoBu");
+    assert!(!sentinel.contains("QkReTaMoPlIsWeNaDoBu"), "{sentinel}");
+}
+
+#[test]
+fn seeded_token_alphabets_cannot_bypass_url_default_deny() {
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    for alphabet in [
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+        "abcdefghijklmnopqrstuvwxyz0123456789",
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+        "abcdefghijklmnopqrstuvwxyz",
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "0123456789abcdef",
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
+        "0123456789",
+    ] {
+        for len in [8, 12, 16, 20, 24, 32, 40] {
+            for _ in 0..3 {
+                let token: String = (0..len)
+                    .map(|_| {
+                        state ^= state << 13;
+                        state ^= state >> 7;
+                        state ^= state << 17;
+                        alphabet.as_bytes()[(state % alphabet.len() as u64) as usize] as char
+                    })
+                    .collect();
+                let split = token
+                    .as_bytes()
+                    .chunks(4)
+                    .map(|chunk| String::from_utf8_lossy(chunk))
+                    .collect::<Vec<_>>()
+                    .join("/");
+                for (raw, secret) in [
+                    (format!("Token {token} rejected"), token.as_str()),
+                    (
+                        format!("Open https://share.example.com/s/{token}/report.pdf"),
+                        token.as_str(),
+                    ),
+                    (
+                        format!("Fetch https://{token}.tunnel.example.com/hook"),
+                        token.as_str(),
+                    ),
+                    (
+                        format!("Clone https://{token}@git.example.com/org/repo"),
+                        token.as_str(),
+                    ),
+                    (
+                        format!("Fetch https://api.example.com/v1/files?token={token}"),
+                        token.as_str(),
+                    ),
+                    (
+                        format!("pip install pkg@git+https://github.com/org/repo.git@{token}"),
+                        token.as_str(),
+                    ),
+                    (
+                        format!("Fetch https://api.example.com/{split}/x"),
+                        split.as_str(),
+                    ),
+                ] {
+                    let output = local_raw_detail(&raw);
+                    assert!(!output.contains(secret), "{raw}: {output}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn request_echo_keys_cover_js_and_case_variants() {
     for secret in [
         "{ model: 'x', messages: [ { role: 'user', content: 'qs1 private prompt' } ] }",
@@ -201,8 +414,20 @@ fn request_echo_keys_cover_js_and_case_variants() {
         "{contents: ['qs4 private']}",
         "{parts: ['qs4 private']}",
         "{providerRawDetail: 'qs4 private'}",
+        "{\"inputs\":\"qs4 private\"}",
+        "map[content:qs4 private role:user]",
+        "{Model:m Messages:[{Role:user Content:qs4 private}]}",
+        "{\"content\"=>\"qs4 private\"}",
+        "{:content => 'qs4 private'}",
+        "{Model:m\tContent:qs4 private}",
+        "Message(role='user', content='qs4 private')",
+        "Message(content='qs4 private')",
+        "Message(content='qs4 private",
+        r#"\"{\\\"content\\\":\\\"qs4 private\\\"}\""#,
     ] {
-        assert_eq!(local_raw_detail(secret), JSON_OMITTED, "{secret}");
+        let output = local_raw_detail(secret);
+        assert!(output.contains(JSON_OMITTED), "{secret}: {output}");
+        assert!(!output.contains("qs4 private"), "{secret}: {output}");
     }
     for keep in [
         "{ code: 'ECONNRESET', errno: -54 }",
@@ -414,10 +639,17 @@ fn extended_mail_forms_and_remote_exemptions() {
         "https://deploy@registry.example.com/simple",
     ] {
         assert_eq!(redact_email_addresses(raw), raw);
-        assert_eq!(local_raw_detail(raw), raw);
+        if raw.starts_with("https://") {
+            assert!(!local_raw_detail(raw).contains("deploy@"));
+        } else {
+            assert_eq!(local_raw_detail(raw), raw);
+        }
     }
     let secret_url = local_raw_detail("https://user:hunter2@registry.example.com/simple");
-    assert!(secret_url.contains("[REDACTED:password]"), "{secret_url}");
+    assert!(
+        secret_url.contains("[REDACTED:high_entropy]"),
+        "{secret_url}"
+    );
     assert!(!secret_url.contains("hunter2"), "{secret_url}");
 }
 
@@ -502,6 +734,26 @@ fn diagnostic_structures_are_kept_and_request_echoes_omitted() {
     let long_enum = format!("[{}]", ["'identifier'"; 30].join(", "));
     assert!(long_enum.chars().count() > 256);
     assert_eq!(omit_structured_echo(&long_enum), long_enum);
+}
+
+#[test]
+fn long_provider_error_messages_remain_visible_with_secrets_masked() {
+    let message = "messages.0.content.1.image.source.base64.data: Image does not match the provided media type image/png";
+    let raw = format!(
+        r#"{{"type":"error","error":{{"type":"invalid_request_error","message":"{message}"}}}}"#
+    );
+    assert_eq!(local_raw_detail(&raw), raw);
+    let spaced = format!(r#"{{ "error" : {{ "message" : "{message}" }} }}"#);
+    assert_eq!(local_raw_detail(&spaced), spaced);
+    let boundary = format!("{}end", "diagnostic ".repeat(7));
+    assert_eq!(boundary.len(), 80);
+    let at_limit = format!(r#"{{"error":{{"message":"{boundary}"}}}}"#);
+    assert_eq!(local_raw_detail(&at_limit), at_limit);
+    let secret = "robin.qo9z@synthetic.example";
+    let with_secret = raw.replace("Image does", &format!("{secret}: Image does"));
+    let output = local_raw_detail(&with_secret);
+    assert!(!output.contains(secret), "{output}");
+    assert!(output.contains("Image does not match"), "{output}");
 }
 
 #[test]

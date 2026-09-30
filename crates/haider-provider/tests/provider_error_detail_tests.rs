@@ -163,6 +163,31 @@ fn r3_public_error_boundary_rejects_url_and_request_echo_leaks() {
             "Request failed: {parts: ['qs4 private']}",
             "qs4 private",
         ),
+        (
+            "inputs",
+            "Request failed: {\"inputs\":\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "go-map",
+            "Request failed: map[content:qs4 private role:user]",
+            "qs4 private",
+        ),
+        (
+            "go-struct",
+            "Request failed: {Model:m Messages:[{Role:user Content:qs4 private}]}",
+            "qs4 private",
+        ),
+        (
+            "ruby",
+            "Request failed: {\"content\"=>\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "python-repr",
+            "Request failed: Message(role='user', content='qs4 private')",
+            "qs4 private",
+        ),
     ] {
         for classify in classifiers() {
             let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
@@ -226,7 +251,6 @@ fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
         "Retry at 10.30 or later",
         "Failed at step 3.2 of 5",
         "See https://docs.example.com/errors/rate-limits for details.",
-        "See https://docs.example.com/errors/qadv7-limits for details.",
         "Known issue https://github.com/org/repo/issues/123 (see thread)",
         "Visit https://platform.openai.com/account/api-keys to create a key.",
         "pip install pkg@git+https://github.com/org/repo.git@v1.0 failed",
@@ -286,6 +310,93 @@ fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
 // ---------------------------------------------------------------------------
 // Templates: must-show list (positive) and near misses (negative)
 // ---------------------------------------------------------------------------
+
+#[test]
+fn r4_default_deny_boundary_covers_mail_urls_and_request_representations() {
+    for prose in [
+        "Rate Limited at api.openai.com; retry after 20s",
+        "Quota Exceeded at generativelanguage.googleapis.com",
+        "Certificate expired at api.example.com",
+        "Got HTTP 503 at api.example.com",
+        "Error 429 at api.openai.com",
+        "gpt-4o at api.openai.com returned 500",
+        "Deployed 1.2.3 at registry.example.com",
+        "See status at status.openai.com",
+        "Contact qe5 at utils.py",
+        "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent returned 500",
+        "Endpoint https://us-central1-aiplatform.googleapis.com/v1/projects/demo/locations/us-central1 not found",
+        "Model https://huggingface.co/Qwen/Qwen2.5-72B-Instruct is gated",
+        "Model https://huggingface.co/google/gemma-2-9b-it is gated",
+        "See https://pypi.org/project/openai/1.2.3/ for the release",
+        "See https://www.npmjs.com/package/@anthropic-ai/sdk for the client",
+        "Fetch https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-0.39.0.tgz failed",
+        "See https://platform.openai.com/docs/models/gpt-4o for limits",
+        "Check https://status.anthropic.com for incidents",
+        r#"{"error":{"message":"messages.0.content.1.image.source.base64.data: Image does not match the provided media type image/png"}}"#,
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(error.provider_raw_detail.as_deref(), Some(prose), "{prose}");
+        }
+    }
+    for (prose, secret) in [
+        (
+            "Open https://share.example.com/s/QkReTaMoPlIsWeNaDoBu/report.pdf failed",
+            "QkReTaMoPlIsWeNaDoBu",
+        ),
+        (
+            "Fetch https://api.example.com/12/34/56/78 failed",
+            "12/34/56/78",
+        ),
+        (
+            "Clone https://qwmzkxtrplvbnfdci@git.example.com/org/repo failed",
+            "qwmzkxtrplvbnfdci",
+        ),
+        (
+            "Clone https://deploy@git.example.com/org/repo failed",
+            "deploy@",
+        ),
+        (
+            "Contact robin.qo9a at synthetic.example (primary)",
+            "robin.qo9a",
+        ),
+        ("Contact alex qe8 at synthetic.example", "alex qe8"),
+        (
+            "Contact Taylor Qoriver at synthetic.example. Retry later (see docs)",
+            "Taylor Qoriver",
+        ),
+        ("qorobin AT synthetic DOT com", "qorobin"),
+        ("Bad request: Message(content='qs4 private')", "qs4 private"),
+        (
+            r#"Bad request: "{\\\"content\\\":\\\"qs4 private\\\"}""#,
+            "qs4 private",
+        ),
+        (
+            "Request failed: {\"SystemInstruction\":\"qs4 private\"}",
+            "qs4 private",
+        ),
+        (
+            "Fetch https://github.com/org/repo/issues/QkReTaMoPlIsWeNaDoBu?token=qs4private",
+            "qs4private",
+        ),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error
+                .provider_raw_detail
+                .as_deref()
+                .expect("owner-local detail");
+            assert!(!local.contains(secret), "{prose}: {local}");
+            if prose.starts_with("Clone https://") {
+                assert!(
+                    local.contains("https://[REDACTED:high_entropy]@"),
+                    "{local}"
+                );
+            }
+            assert!(!shareable_text(&error).contains(secret), "{prose}");
+        }
+    }
+}
 
 /// Every must-show message from ruling 2 and the earlier lane rulings/tests.
 const MUST_SHOW: &[&str] = &[

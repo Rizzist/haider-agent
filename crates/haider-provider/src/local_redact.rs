@@ -9,12 +9,18 @@
 //! - **Email addresses** ([`redact_email_addresses`]). Ordinary and common
 //!   obfuscated mailboxes are removed; remote targets and version/model IDs
 //!   are exempt only under the narrow rules next to [`remote_target`].
+//! - **URL capabilities** are masked per segment before the shared scanner.
+//!   Only bundled dictionary words, bounded versions/IDs and documented public
+//!   model/package atoms survive. Userinfo, query values and fragments never do.
 //! - **Echoed request data** ([`omit_structured_echo`]). A JSON-like span is
 //!   omitted when a quoted or unquoted key names request content (or a Haider error-wire
 //!   field), or its length reaches 256 characters. Short diagnostic objects
 //!   and enum lists survive, with email and long quoted values still redacted.
+//!   Provider error envelopes retain their diagnostic `message` values, with
+//!   secret spans masked; request keys still take precedence over that exception.
 
 use regex::Regex;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 /// Replacement for an email address.
@@ -27,9 +33,16 @@ pub(crate) const QUOTED_OMITTED: &str = "\"[long quoted value omitted]\"";
 /// values are scanned only inside kept structures, avoiding prose apostrophes.
 const LONG_QUOTED_CHARS: usize = 80;
 const LARGE_STRUCTURE_CHARS: usize = 256;
+#[allow(clippy::expect_used)]
+static ERROR_OBJECT_KEY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:"error"|'error')\s*:"#).expect("error object key"));
+#[allow(clippy::expect_used)]
+static MESSAGE_VALUE_KEY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:"message"|'message')\s*:\s*$"#).expect("message value key"));
 const REQUEST_KEYS: &[&str] = &[
     "messages",
     "input",
+    "inputs",
     "contents",
     "prompt",
     "system",
@@ -60,7 +73,7 @@ const SPOKEN_LABEL: &str = r"[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?";
 const SPOKEN_TLD: &str = r"\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}]";
 
 fn dot_separator() -> String {
-    format!(r"(?:[.．。]|[ \t]*{OPEN}[ \t]*(?i:dot)[ \t]*{CLOSE}[ \t]*)")
+    format!(r"(?:[ \t]*[.．。][ \t]*|[ \t]*{OPEN}[ \t]*(?i:dot)[ \t]*{CLOSE}[ \t]*)")
 }
 
 #[allow(clippy::expect_used)]
@@ -79,8 +92,8 @@ static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     // A spaced personal name is also a common spoken local part. The
     // two-word arm excludes punctuation so `for robin.quill at ...` starts at
     // `robin.quill`, rather than swallowing the preceding diagnostic word.
-    let local_at = r"(?P<local>(?:[\p{L}\p{N}]+[ \t]+){1,2}[\p{L}\p{N}]+|[\p{L}\p{N}._%+-]+)[ \t]+(?i:at)[ \t]+";
-    let real_dot = format!(r"(?:{SPOKEN_LABEL}[.．。])+{SPOKEN_TLD}\b");
+    let local_at = r"(?P<local>(?:[\p{L}\p{N}]+[ \t]+){1,2}[\p{L}\p{N}]+|[\p{L}\p{N}._%+-]+)(?:[ \t]+(?i:at)[ \t]+|[ \t]*-(?i:at)-[ \t]*)";
+    let real_dot = format!(r"(?:{SPOKEN_LABEL}[ \t]*[.．。][ \t]*)+{SPOKEN_TLD}\b");
     // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
     // such as "at position dot notation" and "at line dot py".
     let spoken_dot = format!(
@@ -122,12 +135,30 @@ fn personal_remote_address(found: &str) -> bool {
 }
 
 #[allow(clippy::expect_used)]
-static BENIGN_URI: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i:https?)://(?:[A-Za-z][A-Za-z0-9_-]{0,15}@)?(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/[A-Za-z0-9._/-]+(?:@[A-Za-z0-9._-]+)?",
-    )
-    .expect("static benign URI pattern")
+static NETWORK_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i:https?|ftps?|sftp|git|wss?)://[^\s<>"']+"#).expect("network URL")
 });
+
+static URL_WORDS: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| include_str!("url_words.txt").lines().collect());
+
+const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
+
+#[allow(clippy::expect_used)]
+static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(token\s+)([A-Za-z0-9_-]{8,})(\s+rejected\b)")
+        .expect("explicitly labeled token")
+});
+
+/// A provider that explicitly names a rejected token has supplied stronger
+/// evidence than the token's spelling, including for letters-only values.
+pub(crate) fn redact_labeled_tokens(text: &str) -> String {
+    LABELED_TOKEN
+        .replace_all(text, |caps: &regex::Captures<'_>| {
+            format!("{}{}{}", &caps[1], MASKED_URL_ATOM, &caps[3])
+        })
+        .into_owned()
+}
 
 #[allow(clippy::expect_used)]
 static BENIGN_STACK_PATH: LazyLock<Regex> = LazyLock::new(|| {
@@ -135,117 +166,53 @@ static BENIGN_STACK_PATH: LazyLock<Regex> = LazyLock::new(|| {
         .expect("static Node internal stack path")
 });
 
-/// A URL component is word-like when its letter runs have ordinary English
-/// bigrams, including when followed by a numeric ID. A short lowercase stem
-/// with one trailing digit also covers documentation atoms such as `qadv7`
-/// and wheel platform atoms such as `py3`. Longer numeric tails, alternating
-/// digit/letter transitions, random mixed case and improbable short acronyms
-/// are rejected; this intentionally errs toward the ordinary secret scanner.
-/// File names, semantic version atoms and model names have explicit shapes.
-fn word_like_component(value: &str) -> bool {
-    if value.is_empty() || matches!(value, "." | "..") || value.len() > 80 {
+/// Only dictionary words and narrowly specified public identifiers can be
+/// restored after the generic scanner. Unknown URL atoms are masked even when
+/// their letter frequency resembles English.
+fn url_atom(value: &str, public: bool, host: &str) -> bool {
+    if value.is_empty() || value.len() > 80 || !value.is_ascii() {
         return false;
+    }
+    let lower = value.to_ascii_lowercase();
+    if URL_WORDS.contains(lower.as_str()) {
+        return true;
     }
     if value.bytes().all(|b| b.is_ascii_digit()) {
-        return value.len() <= 12;
+        return value.len() <= 3;
     }
-    if value.starts_with('v') && version_atom(&value[1..]) {
-        return true;
-    }
-    if version_atom(value) {
-        return true;
-    }
-    let (stem, extension) = value.rsplit_once('.').unwrap_or((value, ""));
-    if !extension.is_empty() && !FILE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-    {
-        return false;
-    }
-    let parts: Vec<_> = stem.split(['-', '_']).collect();
-    if parts.is_empty() || parts.iter().any(|part| part.is_empty()) {
-        return false;
-    }
-    // Model releases and wheel names deliberately combine version atoms with
-    // ordinary words, e.g. Llama-3.1-8B-Instruct and requests-2.32.3.
-    parts.iter().all(|part| {
-        if part.bytes().all(|b| b.is_ascii_digit()) {
-            return part.len() <= 12;
+    if let Some(rest) = lower.strip_prefix('v') {
+        if rest.len() <= 24 && rest.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
+            return url_version(rest)
+                || (rest.len() <= 3 && rest.bytes().all(|b| b.is_ascii_digit()));
         }
-        if version_atom(part) {
+    }
+    if url_version(value) {
+        return true;
+    }
+    // Model sizes and model-family release suffixes are only public metadata
+    // on documented model registries, never on arbitrary provider URLs.
+    if public && host == "huggingface.co" {
+        if lower.len() <= 4
+            && lower.ends_with('b')
+            && lower[..lower.len() - 1].bytes().all(|b| b.is_ascii_digit())
+        {
             return true;
         }
-        let bytes = part.as_bytes();
-        if bytes.iter().any(|b| !b.is_ascii_alphanumeric()) {
-            return false;
+        if let Some(rest) = lower.strip_prefix("qwen") {
+            return url_version(rest);
         }
-        let transitions = bytes
-            .windows(2)
-            .filter(|w| w[0].is_ascii_digit() != w[1].is_ascii_digit())
-            .count();
-        if transitions > 1
-            || (transitions == 1
-                && !bytes.last().is_some_and(u8::is_ascii_digit)
-                && !bytes.first().is_some_and(u8::is_ascii_digit))
-        {
-            return false;
-        }
-        let letters: String = part.chars().filter(char::is_ascii_alphabetic).collect();
-        let mixed_case = letters.chars().skip(1).any(char::is_uppercase)
-            && !letters.chars().all(char::is_uppercase)
-            && !letters.chars().next().is_some_and(char::is_uppercase);
-        if mixed_case && !matches!(*part, "serviceAccounts") {
-            return false;
-        }
-        if transitions == 1
-            && bytes.last().is_some_and(u8::is_ascii_digit)
-            && bytes.iter().filter(|b| b.is_ascii_digit()).count() > 4
-        {
-            return false;
-        }
-        plausible_letters(&letters)
-            || (transitions == 1
-                && bytes.last().is_some_and(u8::is_ascii_digit)
-                && bytes.iter().filter(|b| b.is_ascii_digit()).count() == 1
-                && (2..=4).contains(&letters.len())
-                && letters.bytes().all(|b| b.is_ascii_lowercase())
-                && letters.bytes().any(|b| b"aeiouy".contains(&b)))
-    })
-}
-
-fn plausible_letters(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    if lower.len() == 1 {
+    }
+    if public && host == "platform.openai.com" && lower == "4o" {
         return true;
     }
-    if lower.len() <= 3 {
-        return [
-            "api", "iam", "org", "git", "bot", "dev", "app", "docs", "com", "net", "www", "py",
-            "js", "ts", "rs", "sh", "us", "en", "co", "io", "ai", "pdf", "whl", "xml", "sql", "md",
-            "txt", "any", "key", "all", "new", "old", "get", "set", "pkg", "cjs", "mjs", "esm",
-        ]
-        .contains(&lower.as_str());
+    if public && host.ends_with("googleapis.com") && matches!(lower.as_str(), "1beta" | "v1beta") {
+        return true;
     }
-    if !lower.bytes().any(|b| b"aeiouy".contains(&b)) {
-        return false;
+    if public && host == "files.pythonhosted.org" && lower == "py3" {
+        return true;
     }
-    let common = [
-        "th", "he", "in", "er", "an", "re", "on", "at", "en", "nd", "ti", "es", "or", "te", "of",
-        "ed", "is", "it", "al", "ar", "st", "to", "nt", "ng", "se", "ha", "as", "ou", "io", "le",
-        "ve", "co", "me", "de", "ro", "li", "ra", "ce", "la", "ri", "ma", "ic", "ne", "ea", "ll",
-        "el", "lo", "ta", "ac", "do", "pa", "mo", "pl", "pu", "ge", "gu", "hu", "ub", "be", "ba",
-        "po", "pe", "fo", "fi", "pr", "ct", "ke", "ey",
-    ];
-    let hits = lower
-        .as_bytes()
-        .windows(2)
-        .filter(|pair| common.iter().any(|bigram| *pair == bigram.as_bytes()))
-        .count();
-    hits >= if lower.len() >= 7 { 2 } else { 1 }
+    false
 }
-
-const FILE_EXTENSIONS: &[&str] = &[
-    "git", "whl", "pdf", "json", "yaml", "yml", "toml", "py", "js", "ts", "rs", "log", "md", "txt",
-    "html", "css", "xml", "sh", "sql", "proto",
-];
 
 fn version_atom(value: &str) -> bool {
     !value.is_empty()
@@ -259,139 +226,238 @@ fn version_atom(value: &str) -> bool {
         })
 }
 
-fn public_region(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    [
-        "us-",
-        "europe-",
-        "asia-",
-        "australia-",
-        "me-",
-        "africa-",
-        "southamerica-",
-        "northamerica-",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(*prefix))
-        && lower.bytes().filter(u8::is_ascii_digit).count() == 1
-        && lower
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+/// URL version exceptions must not turn long numeric capability atoms into
+/// versions merely because a provider inserted dots between their chunks.
+fn url_version(value: &str) -> bool {
+    let parts: Vec<_> = value.split('.').collect();
+    (2..=3).contains(&parts.len())
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.len() <= 3 && part.bytes().all(|b| b.is_ascii_digit())
+        })
 }
 
-fn wheel_filename(value: &str) -> bool {
-    let Some(stem) = value.strip_suffix(".whl") else {
+fn public_host(host: &str) -> bool {
+    matches!(
+        host,
+        "github.com"
+            | "gitlab.com"
+            | "pypi.org"
+            | "files.pythonhosted.org"
+            | "npmjs.com"
+            | "www.npmjs.com"
+            | "registry.npmjs.org"
+            | "crates.io"
+            | "docs.rs"
+            | "huggingface.co"
+            | "platform.openai.com"
+            | "docs.anthropic.com"
+            | "ai.google.dev"
+    ) || host.starts_with("status.")
+        || host.starts_with("docs.")
+        || host.ends_with(".googleapis.com")
+}
+
+fn url_segment(segment: &str, public: bool, host: &str) -> bool {
+    if segment.is_empty() {
+        return true;
+    }
+    if host == "files.pythonhosted.org"
+        && segment.len() == 1
+        && segment.bytes().all(|b| b.is_ascii_lowercase())
+    {
+        return true;
+    }
+    if segment.len() == 7
+        && segment.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+        && segment.as_bytes()[4] == b'-'
+        && segment.as_bytes()[5..].iter().all(u8::is_ascii_digit)
+        && (1..=12).contains(&segment[5..].parse::<u8>().unwrap_or(0))
+    {
+        return true;
+    }
+    if public && host.ends_with("googleapis.com") && public_region(segment) {
+        return true;
+    }
+    if segment
+        .bytes()
+        .all(|b| b.is_ascii_digit() || b"-_".contains(&b))
+        && segment.bytes().filter(u8::is_ascii_digit).count() > 3
+    {
         return false;
-    };
-    let fields: Vec<_> = stem.split('-').collect();
-    fields.len() >= 5
-        && version_atom(fields[1])
-        && fields.last() == Some(&"any")
-        && fields.iter().all(|field| !field.is_empty())
-}
-
-fn service_local(value: &str) -> bool {
-    [
-        "git",
-        "deploy",
-        "ci",
-        "bot",
-        "build",
-        "runner",
-        "automation",
-    ]
-    .iter()
-    .any(|name| {
-        value.eq_ignore_ascii_case(name)
-            || value.to_ascii_lowercase().ends_with(*name)
-                && value.bytes().filter(u8::is_ascii_digit).count() <= 1
-                && value
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    }
+    // Preserve only the ordinary separators used by public package, model,
+    // documentation and version paths. A revision after .git@ is checked too.
+    let segment = segment.strip_prefix('@').unwrap_or(segment);
+    if segment.is_empty()
+        || segment
+            .bytes()
+            .any(|b| !b.is_ascii_alphanumeric() && !b"-_.:@".contains(&b))
+    {
+        return false;
+    }
+    segment.split(['-', '_', ':', '@']).all(|part| {
+        if part.is_empty() {
+            return public && segment == "-";
+        }
+        if url_atom(part, public, host) {
+            return true;
+        }
+        // A dotted file or model atom needs positive proof for every part.
+        part.split('.').all(|atom| url_atom(atom, public, host))
     })
 }
 
-/// A public URL or package artifact reference can look high-entropy as
-/// one token even when every component is ordinary. Shield only URLs with a
-/// plain host, positively word-like components, no password, port, query,
-/// or fragment, and nonpersonal service userinfo. The ordinary scanners still
-/// see everything else, including `https://user:password@host`.
-fn benign_uri(text: &str, start: usize, end: usize) -> bool {
-    let before = text[..start].chars().next_back();
-    let after = text[end..].chars().next();
-    if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '/'))
-        || after.is_some_and(|c| {
-            c.is_alphanumeric() || matches!(c, '_' | '-' | '/' | '?' | '#' | ':' | '@' | '%')
-        })
-    {
-        return false;
-    }
-    let found = &text[start..end];
-    if found.len() > 256 {
-        return false;
-    }
-    let Some((_, rest)) = found.split_once("://") else {
+fn public_region(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    let Some((continent, location)) = lower.split_once('-') else {
         return false;
     };
-    let Some((authority, path)) = rest.split_once('/') else {
+    let direction = location.trim_end_matches(|c: char| c.is_ascii_digit());
+    matches!(
+        continent,
+        "us" | "europe" | "asia" | "australia" | "africa" | "me" | "southamerica" | "northamerica"
+    ) && matches!(
+        direction,
+        "central"
+            | "east"
+            | "west"
+            | "north"
+            | "south"
+            | "northeast"
+            | "northwest"
+            | "southeast"
+            | "southwest"
+    ) && (1..=2).contains(&(location.len() - direction.len()))
+}
+
+fn safe_host_label(label: &str) -> bool {
+    if label.is_empty() {
         return false;
+    }
+    label.split('-').all(|word| {
+        let lower = word.to_ascii_lowercase();
+        URL_WORDS.contains(lower.as_str())
+            || (!word.is_empty() && word.len() <= 3 && word.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+fn sanitize_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return MASKED_URL_ATOM.to_owned();
     };
-    let (user, host) = authority
-        .split_once('@')
-        .map_or((None, authority), |(user, host)| (Some(user), host));
-    if user.is_some_and(|user| {
-        !service_local(user) || personal_remote_address(&format!("{user}@{host}"))
-    }) {
-        return false;
-    }
-    let Some((prefix, tld)) = host.rsplit_once('.') else {
-        return false;
-    };
-    if tld.len() < 2 || !tld.bytes().all(|byte| byte.is_ascii_alphabetic()) {
-        return false;
-    }
-    if !prefix.split('.').all(word_like_component) {
-        return false;
-    }
-    let (path, revision) = path
+    let boundary = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..boundary];
+    let suffix = &rest[boundary..];
+    let (userinfo, host) = authority
         .rsplit_once('@')
-        .map_or((path, None), |(path, revision)| (path, Some(revision)));
-    let components: Vec<_> = path
-        .split('/')
-        .flat_map(|part| part.split('.'))
-        .filter(|part| !part.is_empty())
-        .collect();
-    if !components.iter().all(|part| word_like_component(part))
-        || components.iter().filter(|part| part.len() == 1).count() >= 3
-        || revision.is_some_and(|r| !version_atom(r.trim_start_matches('v')))
-    {
-        return false;
+        .map_or((None, authority), |(user, host)| (Some(user), host));
+    let (name, port) = if host.starts_with('[') {
+        host.split_once(']')
+            .map_or((host, None), |(address, rest)| {
+                (&host[..address.len() + 1], rest.strip_prefix(':'))
+            })
+    } else {
+        host.split_once(':')
+            .map_or((host, None), |(name, port)| (name, Some(port)))
+    };
+    let host_lower = name.to_ascii_lowercase();
+    let public = public_host(&host_lower);
+    let mut result = format!("{scheme}://");
+    if userinfo.is_some() {
+        result.push_str(MASKED_URL_ATOM);
+        result.push('@');
     }
-    // Judge the host and path together as well as each run of ambiguous
-    // alphanumeric atoms. The shared scanner also flags long public URLs
-    // composed of words, so an aggregate score needs corroboration from
-    // mixed letter/digit atoms before it can veto that positive word proof.
-    let atoms: Vec<_> = prefix
-        .split('.')
-        .chain(components.iter().copied())
-        .collect();
-    let joined: String = atoms.iter().copied().collect();
-    let ambiguous: String = prefix
-        .split('.')
-        .chain(
-            path.split('/')
-                .filter(|segment| !wheel_filename(segment))
-                .flat_map(|segment| segment.split('.')),
-        )
-        .filter(|part| {
-            part.bytes().any(|b| b.is_ascii_digit())
-                && !version_atom(part.trim_start_matches('v'))
-                && !part.bytes().all(|b| b.is_ascii_digit())
-                && !public_region(part)
-        })
-        .collect();
-    let whole_flagged = haider_tools::redact_output_text(&joined) != joined;
-    !whole_flagged || haider_tools::redact_output_text(&ambiguous) == ambiguous
+    let ipv6 = name
+        .strip_prefix('[')
+        .and_then(|name| name.strip_suffix(']'))
+        .is_some_and(|name| name.parse::<std::net::Ipv6Addr>().is_ok());
+    let labels: Vec<&str> = name.split('.').collect();
+    for (index, label) in labels.iter().enumerate() {
+        if index > 0 {
+            result.push('.');
+        }
+        let tld = labels.len() > 1
+            && index == labels.len() - 1
+            && (2..=24).contains(&label.len())
+            && label.bytes().all(|b| b.is_ascii_alphabetic());
+        if ipv6 || public || tld || safe_host_label(label) {
+            result.push_str(label);
+        } else {
+            result.push_str(MASKED_URL_ATOM);
+        }
+    }
+    if let Some(port) = port {
+        result.push(':');
+        if port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit()) {
+            result.push_str(port);
+        } else {
+            result.push_str(MASKED_URL_ATOM);
+        }
+    }
+    let path_end = suffix.find(['?', '#']).unwrap_or(suffix.len());
+    let path = &suffix[..path_end];
+    let path_segments: Vec<_> = path.split('/').collect();
+    let mut numeric_chain = vec![false; path_segments.len()];
+    let mut run = 0;
+    while run < path_segments.len() {
+        if !path_segments[run].bytes().all(|b| b.is_ascii_digit()) || path_segments[run].is_empty()
+        {
+            run += 1;
+            continue;
+        }
+        let mut end = run;
+        let mut digits = 0;
+        while end < path_segments.len()
+            && !path_segments[end].is_empty()
+            && path_segments[end].bytes().all(|b| b.is_ascii_digit())
+        {
+            digits += path_segments[end].len();
+            end += 1;
+        }
+        if end - run > 1 && digits > 3 {
+            numeric_chain[run..end].fill(true);
+        }
+        run = end;
+    }
+    for (index, segment) in path_segments.into_iter().enumerate() {
+        if index > 0 {
+            result.push('/');
+        }
+        if !numeric_chain[index] && url_segment(segment, public, &host_lower) {
+            result.push_str(segment);
+        } else {
+            result.push_str(MASKED_URL_ATOM);
+        }
+    }
+    let tail = &suffix[path_end..];
+    if let Some(query) = tail.strip_prefix('?') {
+        let end = query.find('#').unwrap_or(query.len());
+        result.push('?');
+        for (index, pair) in query[..end].split('&').enumerate() {
+            if index > 0 {
+                result.push('&');
+            }
+            let Some((key, _value)) = pair.split_once('=') else {
+                result.push_str(MASKED_URL_ATOM);
+                continue;
+            };
+            if url_segment(key, public, &host_lower) {
+                result.push_str(key);
+            } else {
+                result.push_str(MASKED_URL_ATOM);
+            }
+            result.push('=');
+            result.push_str(MASKED_URL_ATOM);
+        }
+        if end < query.len() {
+            result.push('#');
+            result.push_str(MASKED_URL_ATOM);
+        }
+    } else if tail.starts_with('#') {
+        result.push('#');
+        result.push_str(MASKED_URL_ATOM);
+    }
+    result
 }
 
 fn benign_stack_path(text: &str, start: usize, end: usize) -> bool {
@@ -414,67 +480,41 @@ fn benign_stack_path(text: &str, start: usize, end: usize) -> bool {
         }
         path = rest;
     }
-    !path.is_empty() && path.split('/').all(word_like_component)
+    !path.is_empty() && path.split('/').all(|part| url_segment(part, false, ""))
 }
 
-#[allow(clippy::expect_used)]
-static URL_USERINFO: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i:https?)://(?P<user>[A-Za-z0-9_-]+)@").expect("URL userinfo"));
-#[allow(clippy::expect_used)]
-static URL_REVISION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i:\.git)@(?P<revision>[A-Za-z0-9._-]+)").expect("URL revision")
-});
-
-/// Small URL credentials can fall below the generic entropy scanner's token
-/// floor. Scrub only non-service userinfo and non-version revisions that the
-/// URL shield refused; ordinary service accounts and Git versions survive.
-pub(crate) fn redact_url_atoms(text: &str) -> String {
-    let user = URL_USERINFO.replace_all(text, |caps: &regex::Captures<'_>| {
-        let value = caps.name("user").map_or("", |m| m.as_str());
-        if service_local(value) {
-            caps[0].to_owned()
-        } else {
-            caps[0].replace(value, "[REDACTED:high_entropy]")
-        }
-    });
-    URL_REVISION
-        .replace_all(&user, |caps: &regex::Captures<'_>| {
-            let value = caps.name("revision").map_or("", |m| m.as_str());
-            if version_atom(value.trim_start_matches('v')) || word_like_component(value) {
-                caps[0].to_owned()
-            } else {
-                caps[0].replace(value, "[REDACTED:high_entropy]")
-            }
-        })
-        .into_owned()
-}
-
-/// Hide narrowly validated public URI identifiers and Node stack paths from the generic entropy
-/// scanner; a private-use sentinel cannot collide with input because the
-/// shielding pass is disabled when either sentinel already appears in it.
+/// Sanitize each network URL before the generic scanner sees it. The sentinel
+/// protects only the sanitized rendering; input copies of either sentinel
+/// are removed before placeholders are generated.
 pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
     const OPEN: char = '\u{e000}';
     const CLOSE: char = '\u{e001}';
-    if text.contains(OPEN) || text.contains(CLOSE) {
-        return (text.to_owned(), Vec::new());
-    }
+    let cleaned = text
+        .replace(OPEN, "[REDACTED]")
+        .replace(CLOSE, "[REDACTED]");
+    let text = cleaned.as_str();
     let mut spans = Vec::new();
-    for found in BENIGN_URI.find_iter(text) {
-        if !benign_uri(text, found.start(), found.end()) {
-            continue;
+    for found in NETWORK_URL.find_iter(text) {
+        let url = found.as_str();
+        let trimmed = url.trim_end_matches(['.', ',', ';', ')', ']']);
+        if !trimmed.is_empty() {
+            spans.push((
+                found.start(),
+                found.start() + trimmed.len(),
+                sanitize_url(trimmed),
+            ));
         }
-        spans.push((found.start(), found.end()));
     }
     for found in BENIGN_STACK_PATH.find_iter(text) {
         if benign_stack_path(text, found.start(), found.end()) {
-            spans.push((found.start(), found.end()));
+            spans.push((found.start(), found.end(), found.as_str().to_owned()));
         }
     }
     spans.sort_unstable();
     let mut output = String::with_capacity(text.len());
     let mut values = Vec::new();
     let mut cursor = 0;
-    for (start, end) in spans {
+    for (start, end, sanitized) in spans {
         if start < cursor {
             continue;
         }
@@ -482,7 +522,7 @@ pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
         output.push(OPEN);
         output.push_str(&values.len().to_string());
         output.push(CLOSE);
-        values.push(text[start..end].to_owned());
+        values.push(sanitized);
         cursor = end;
     }
     output.push_str(&text[cursor..]);
@@ -607,8 +647,8 @@ fn replace_matches(text: &str, regex: &Regex) -> String {
 }
 
 /// Grammar words and diagnostic verbs cannot be a spoken local part. A
-/// personal name may be two or three words; a single word needs a dot, plus,
-/// digit, or an all-caps spelled-domain form to distinguish it from prose.
+/// personal name may be two or three words; a single word needs a mailbox
+/// character or a spelled-domain form with mailbox context.
 const SPOKEN_STOPWORDS: &[&str] = &[
     "a",
     "an",
@@ -736,10 +776,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     let domain = caps.name("domain")?;
     let spelled = domain.as_str().to_ascii_lowercase().contains(" dot ");
     let tail = &text[found.end()..];
-    if tail.trim_start().starts_with('(')
-        || tail.starts_with(':') && tail.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
-        || tail.starts_with('.') && tail.contains('(')
-    {
+    if tail.starts_with(':') && tail.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
         return None;
     }
     let tld = domain
@@ -771,13 +808,57 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         if SPOKEN_STOPWORDS.contains(&first.as_str()) || SPOKEN_STOPWORDS.contains(&last.as_str()) {
             return None;
         }
-        let local_evidence = candidate.contains(['.', '+'])
-            || candidate.chars().any(|c| c.is_ascii_digit())
-            || (words.len() >= 2
-                && words
-                    .iter()
-                    .all(|word| word.chars().all(char::is_alphabetic)))
-            || (spelled && candidate.chars().all(char::is_uppercase));
+        let lower_candidate = candidate.to_ascii_lowercase();
+        let model_or_status = [
+            "gpt", "claude", "gemini", "llama", "qwen", "mistral", "http", "error", "status",
+        ]
+        .iter()
+        .any(|prefix| lower_candidate.starts_with(prefix))
+            && candidate.chars().any(|c| c.is_ascii_digit());
+        let numeric_identifier = model_or_status
+            || candidate.bytes().all(|b| b.is_ascii_digit())
+            || candidate.bytes().next().is_some_and(|b| b.is_ascii_digit())
+            || version_atom(candidate)
+            || lower_candidate.starts_with('v') && candidate.contains('.')
+            || candidate
+                .split('-')
+                .skip(1)
+                .any(|part| part.bytes().next().is_some_and(|b| b.is_ascii_digit()));
+        let lead = text[..local.start() + offset]
+            .split_whitespace()
+            .next_back()
+            .unwrap_or_default()
+            .trim_end_matches(':')
+            .to_ascii_lowercase();
+        let mailbox_context = matches!(
+            lead.as_str(),
+            "contact" | "owner" | "email" | "mail" | "for"
+        );
+        let name_with_code = words.len() > 1
+            && mailbox_context
+            && !URL_WORDS.contains(first.as_str())
+            && candidate.chars().any(|c| c.is_ascii_digit());
+        let strong_local = (words.len() == 1 && candidate.contains(['.', '+', '_', '-']))
+            || (words.len() == 1 && candidate.chars().any(|c| c.is_ascii_digit()))
+            || name_with_code;
+        let personal_name = words.len() >= 2
+            && words
+                .iter()
+                .all(|word| word.chars().all(char::is_alphabetic))
+            && (words
+                .iter()
+                .all(|word| word.chars().next().is_some_and(char::is_uppercase))
+                && !URL_WORDS.contains(last.as_str())
+                || (mailbox_context || spelled) && !URL_WORDS.contains(first.as_str()));
+        let single_spelled = spelled
+            && words.len() == 1
+            && (mailbox_context
+                || (candidate.chars().all(char::is_uppercase)
+                    && !URL_WORDS.contains(lower_candidate.as_str()))
+                || (candidate.bytes().all(|b| b.is_ascii_alphabetic())
+                    && !URL_WORDS.contains(lower_candidate.as_str())));
+        let local_evidence =
+            !numeric_identifier && (strong_local || personal_name || single_spelled);
         local_evidence.then_some(local.start() + offset)
     })
 }
@@ -810,8 +891,9 @@ pub(crate) fn redact_email_addresses(text: &str) -> String {
 /// Whether the bracket at `open` starts a JSON-like structure.
 fn opens_structure(text: &str, open: usize) -> bool {
     let rest = text[open + 1..].trim_start();
-    let rest = rest.strip_prefix('\\').unwrap_or(rest);
+    let rest = rest.trim_start_matches('\\');
     rest.starts_with(['"', '\'', '{', '['])
+        || rest.starts_with(':') && contains_request_key(&text[open..])
         || rest.split_once(':').is_some_and(|(key, _)| {
             let key = key.trim();
             !key.is_empty()
@@ -858,12 +940,19 @@ fn structure_end(text: &str, open: usize) -> usize {
 }
 
 /// A request key is a quoted or JS identifier key immediately followed by a
-/// colon. Inspect keys at every nesting level, never values such as
+/// colon or assignment operator. Inspect keys at every nesting level, never values such as
 /// Pydantic's `loc` tuple.
 fn contains_request_key(span: &str) -> bool {
     // Some providers quote their rendered JSON a second time. Unescape just
     // the quotes for this key scan; the original span is retained or omitted.
-    let scan = span.replace("\\\"", "\"");
+    let mut scan = span.to_owned();
+    for _ in 0..4 {
+        let next = scan.replace("\\\"", "\"");
+        if next == scan {
+            break;
+        }
+        scan = next;
+    }
     let mut chars = scan.char_indices().peekable();
     while let Some((_, ch)) = chars.next() {
         if ch != '\'' && ch != '"' {
@@ -891,7 +980,7 @@ fn contains_request_key(span: &str) -> bool {
         while chars.peek().is_some_and(|(_, c)| c.is_whitespace()) {
             chars.next();
         }
-        if chars.peek().is_some_and(|(_, c)| *c == ':') && request_key(&value) {
+        if chars.peek().is_some_and(|(_, c)| *c == ':' || *c == '=') && request_key(&value) {
             return true;
         }
     }
@@ -920,11 +1009,15 @@ fn contains_request_key(span: &str) -> bool {
             quote = Some(ch);
             continue;
         }
-        if ch == '{' || ch == ',' {
+        if matches!(ch, '{' | '[' | '(' | ',') || ch.is_whitespace() {
             after_delimiter = true;
             continue;
         }
-        if !after_delimiter || ch.is_whitespace() {
+        // Ruby symbol keys use `:content => value`.
+        if ch == ':' && after_delimiter {
+            continue;
+        }
+        if !after_delimiter {
             continue;
         }
         after_delimiter = false;
@@ -933,7 +1026,11 @@ fn contains_request_key(span: &str) -> bool {
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
             .unwrap_or(tail.len());
         let key = &tail[..end];
-        if !key.is_empty() && tail[end..].trim_start().starts_with(':') && request_key(key) {
+        if !key.is_empty()
+            && (tail[end..].trim_start().starts_with(':')
+                || tail[end..].trim_start().starts_with('='))
+            && request_key(key)
+        {
             return true;
         }
     }
@@ -991,8 +1088,12 @@ fn omit_json_spans(text: &str) -> String {
             output.push_str(&text[cursor..open]);
             let end = structure_end(text, open);
             let span = &text[open..end];
+            let provider_error = ERROR_OBJECT_KEY.is_match(span)
+                && (span.contains("\"message\"") || span.contains("'message'"));
             if contains_request_key(span)
-                || (span.chars().count() >= LARGE_STRUCTURE_CHARS && !short_identifier_list(span))
+                || (span.chars().count() >= LARGE_STRUCTURE_CHARS
+                    && !short_identifier_list(span)
+                    && !provider_error)
             {
                 output.push_str(JSON_OMITTED);
             } else {
@@ -1002,6 +1103,63 @@ fn omit_json_spans(text: &str) -> String {
         } else {
             output.push_str(&text[cursor..=open]);
             cursor = open + 1;
+        }
+    }
+    output.push_str(&text[cursor..]);
+    output
+}
+
+#[allow(clippy::expect_used)]
+static REQUEST_REPR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[A-Za-z_][A-Za-z0-9_.]*\(").expect("request repr"));
+
+fn omit_request_repr(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for found in REQUEST_REPR.find_iter(text) {
+        if found.start() < cursor {
+            continue;
+        }
+        let mut depth = 1usize;
+        let mut quote = None;
+        let mut escaped = false;
+        let mut end = None;
+        for (offset, ch) in text[found.end()..].char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+                continue;
+            }
+            if let Some(q) = quote {
+                if ch == q {
+                    quote = None;
+                }
+                continue;
+            }
+            if ch == '\'' || ch == '"' {
+                quote = Some(ch);
+                continue;
+            }
+            if ch == '(' {
+                depth += 1;
+            }
+            if ch == ')' {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(found.end() + offset + 1);
+                    break;
+                }
+            }
+        }
+        let end = end.unwrap_or(text.len());
+        let span = &text[found.start()..end];
+        if contains_request_key(span) {
+            output.push_str(&text[cursor..found.start()]);
+            output.push_str(JSON_OMITTED);
+            cursor = end;
         }
     }
     output.push_str(&text[cursor..]);
@@ -1043,7 +1201,10 @@ fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
         };
         let end = open + 1 + close + 1;
         output.push_str(&text[cursor..open]);
-        if body[..close].chars().count() >= LONG_QUOTED_CHARS {
+        let preceding = text[..open].trim_end();
+        let error_message =
+            ERROR_OBJECT_KEY.is_match(text) && MESSAGE_VALUE_KEY.is_match(preceding);
+        if body[..close].chars().count() >= LONG_QUOTED_CHARS && !error_message {
             if delimiter == '"' {
                 output.push_str(QUOTED_OMITTED);
             } else {
@@ -1061,7 +1222,7 @@ fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
 /// Removes echoed request data (JSON structures and long quoted values)
 /// from provider prose. See the module documentation for the rule.
 pub(crate) fn omit_structured_echo(text: &str) -> String {
-    omit_long_quoted_values(&omit_json_spans(text), false)
+    omit_long_quoted_values(&omit_request_repr(&omit_json_spans(text)), false)
 }
 
 /// The personal-data pass of the owner-local boundary: omits echoed request
