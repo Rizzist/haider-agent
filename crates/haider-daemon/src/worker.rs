@@ -25834,9 +25834,9 @@ fn process_result_with_signal(
     let redacted_capture_bytes = raw_output.len();
     let failed = result.status != haider_protocol::item::ToolStatus::Completed;
     let reduced = haider_tools::reduce_tool_output("process_exec", &raw_output, failed);
-    let mut truncated = result.limit_reached.is_some()
-        || output_elided_bytes_at_least > 0
-        || reduced.text != raw_output;
+    let displays_complete = reduced.text == raw_output || reduced.text.ends_with(&raw_output);
+    let mut truncated =
+        result.limit_reached.is_some() || output_elided_bytes_at_least > 0 || !displays_complete;
     let reason = process_failure_reason(&result);
     let hard_limit_elision = (result.limit_reached.is_some() || output_elided_bytes_at_least > 0)
         .then(|| {
@@ -25881,7 +25881,9 @@ fn process_result_with_signal(
     // volatile bytes into otherwise deterministic provider content for no
     // capability gain (AHRB row 63).
     let displayed_complete = |output: &str| {
-        output == raw_output && output_elided_bytes_at_least == 0 && result.limit_reached.is_none()
+        (output == raw_output || output.ends_with(&raw_output))
+            && output_elided_bytes_at_least == 0
+            && result.limit_reached.is_none()
     };
     let mut presented_output = model_output.clone();
     let mut preview = if truncated {
@@ -25899,6 +25901,20 @@ fn process_result_with_signal(
             omitted_bytes_exact,
         )
         .0
+    } else if reduced.text != raw_output {
+        // A count header plus the complete small capture adds text, not an
+        // omission; it needs no savings fact and earns no paging pointer.
+        process_result_preview_json(
+            &result,
+            signal,
+            reduced.adapter,
+            PresentedProcessOutput {
+                text: &presented_output,
+                displayed_complete: true,
+                capture_bytes: redacted_capture_bytes,
+            },
+            None,
+        )
     } else {
         baseline_preview
     };

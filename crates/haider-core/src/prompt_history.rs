@@ -4063,11 +4063,16 @@ impl UserCommandOutput {
         // Deterministic output adapters apply only while constructing the
         // provider-facing record from those raw bytes.
         let reduced = haider_tools::reduce_tool_output("shell_exec", &preview, failed);
-        truncated |= reduced.text != preview;
+        truncated |= reduced.text != preview && !reduced.text.ends_with(&preview);
         lossy_utf8 |= full_output_lossy_utf8;
         let retained_elided_bytes = self
             .total_bytes
             .saturating_sub(u64::try_from(retained_bytes).unwrap_or(u64::MAX));
+        let omitted_bytes_exact = source_complete
+            && reduced
+                .savings
+                .as_ref()
+                .is_none_or(|savings| savings.omitted_bytes_exact);
         let model_preview = if retained_elided_bytes > 0 || source_omitted_bytes_at_least > 0 {
             let omitted_bytes = retained_elided_bytes.saturating_add(source_omitted_bytes_at_least);
             truncated = true;
@@ -4099,7 +4104,7 @@ impl UserCommandOutput {
                         .saturating_sub(u64::try_from(model_preview.len()).unwrap_or(u64::MAX)),
                 )
                 .unwrap_or(usize::MAX),
-                source_complete,
+                omitted_bytes_exact,
             );
             savings.retained_head_bytes = Some(u64::try_from(self.head_bytes).unwrap_or(u64::MAX));
             savings.retained_tail_bytes = Some(u64::try_from(self.tail_bytes).unwrap_or(u64::MAX));

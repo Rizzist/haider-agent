@@ -107,9 +107,9 @@ impl TestRunSummary {
     }
 }
 
-struct ParsedTestOutput {
-    counts: Option<TestCounts>,
-    failures: Vec<TestFailure>,
+pub(crate) struct ParsedTestOutput {
+    pub(crate) counts: Option<TestCounts>,
+    pub(crate) failures: Vec<TestFailure>,
 }
 
 struct TestOutputParserSpec {
@@ -171,45 +171,77 @@ fn detect_cargo(output: &str) -> bool {
     })
 }
 
-fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
+pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut counts = TestCounts::default();
     let mut any_summary = false;
+    let mut counts_overflow = false;
     for line in output.lines() {
         let Some(rest) = line.trim_start().strip_prefix("test result: ") else {
             continue;
         };
-        // "FAILED. 2 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; …"
         let Some((_verdict, tallies)) = rest.split_once(". ") else {
             continue;
         };
+        let mut suite = TestCounts::default();
+        let mut fields = 0;
         for part in tallies.split(';') {
             let mut words = part.split_whitespace();
             let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
                 continue;
             };
             match words.next() {
-                Some("passed") => counts.passed = counts.passed.saturating_add(count),
-                Some("failed") => counts.failed = counts.failed.saturating_add(count),
-                Some("ignored") => counts.ignored = counts.ignored.saturating_add(count),
+                Some("passed") => {
+                    suite.passed = count;
+                    fields |= 1;
+                }
+                Some("failed") => {
+                    suite.failed = count;
+                    fields |= 2;
+                }
+                Some("ignored") => {
+                    suite.ignored = count;
+                    fields |= 4;
+                }
                 _ => {}
             }
         }
-        any_summary = true;
-    }
-    if !any_summary {
-        return None;
+        if fields == 7 {
+            match (
+                counts.passed.checked_add(suite.passed),
+                counts.failed.checked_add(suite.failed),
+                counts.ignored.checked_add(suite.ignored),
+            ) {
+                (Some(passed), Some(failed), Some(ignored)) => {
+                    counts = TestCounts {
+                        passed,
+                        failed,
+                        ignored,
+                    };
+                }
+                _ => counts_overflow = true,
+            }
+            any_summary = true;
+        }
     }
     // Per-test verbatim blocks: `---- <name> stdout ----` up to the next
     // block header, the final `failures:` name list, or a suite summary.
-    let mut details: Vec<(String, String)> = Vec::new();
+    let mut details: Vec<(String, String, Option<String>)> = Vec::new();
+    let mut binary = None;
     let mut current: Option<(String, Vec<&str>)> = None;
     for line in output.lines() {
+        if line.trim_start().starts_with("Running ") || line.trim_start().starts_with("Doc-tests ")
+        {
+            if let Some((name, block)) = current.take() {
+                details.push((name, join_block(&block), binary.clone()));
+            }
+            binary = Some(line.to_owned());
+        }
         if let Some(inner) = line
             .strip_prefix("---- ")
             .and_then(|rest| rest.strip_suffix(" ----"))
         {
             if let Some((name, block)) = current.take() {
-                details.push((name, join_block(&block)));
+                details.push((name, join_block(&block), binary.clone()));
             }
             let name = match inner.rsplit_once(' ') {
                 Some((name, "stdout" | "stderr")) => name,
@@ -220,7 +252,7 @@ fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         }
         if line == "failures:" || line.starts_with("test result: ") {
             if let Some((name, block)) = current.take() {
-                details.push((name, join_block(&block)));
+                details.push((name, join_block(&block), binary.clone()));
             }
             continue;
         }
@@ -229,29 +261,57 @@ fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         }
     }
     if let Some((name, block)) = current.take() {
-        details.push((name, join_block(&block)));
+        details.push((name, join_block(&block), binary.clone()));
     }
     let mut failures = Vec::new();
-    for line in output.lines() {
-        if let Some(name) = line
-            .strip_prefix("test ")
-            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-        {
-            let detail = details
+    let has_failed_names = output
+        .lines()
+        .any(|line| line.starts_with("test ") && line.ends_with(" ... FAILED"));
+    let names = output
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("test ")
+                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+        })
+        .chain(
+            details
                 .iter()
-                .find(|(candidate, _)| candidate == name)
-                .map(|(_, detail)| detail.clone())
-                .unwrap_or_default();
-            push_unique_failure(&mut failures, name.to_owned(), detail);
+                .filter(|_| !has_failed_names)
+                .map(|(name, _, _)| name.as_str()),
+        );
+    for name in names {
+        if failures
+            .iter()
+            .any(|failure: &TestFailure| failure.name == name)
+        {
+            continue;
         }
+        let matching = details
+            .iter()
+            .filter(|(candidate, _, _)| candidate == name)
+            .collect::<Vec<_>>();
+        let repeated = matching.len() > 1;
+        let detail = matching
+            .into_iter()
+            .map(|(_, detail, binary)| {
+                if repeated && let Some(binary) = binary {
+                    format!("{binary}\n{detail}")
+                } else {
+                    detail.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        failures.push(TestFailure {
+            name: name.to_owned(),
+            detail,
+        });
     }
-    if failures.is_empty() {
-        for (name, detail) in details {
-            push_unique_failure(&mut failures, name, detail);
-        }
+    if !any_summary && failures.is_empty() {
+        return None;
     }
     Some(ParsedTestOutput {
-        counts: Some(counts),
+        counts: (any_summary && !counts_overflow).then_some(counts),
         failures,
     })
 }

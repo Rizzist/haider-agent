@@ -368,11 +368,12 @@ impl EffectBroker {
     }
 }
 
-/// Deterministic completion digest for one background task: the SAME
-/// reduced inline view a foreground `process_exec` result would show for
-/// these secret-redacted retained bytes ([`crate::reduce_tool_output`] is
-/// the single reduction path — no second reducer), then byte-capped to the
-/// notice tail budget with the shared head/tail elision. The boolean reports
+/// Deterministic completion digest for one background task, using the same
+/// adapter as foreground `process_exec` for secret-redacted retained bytes
+/// ([`crate::reduce_tool_output`] is the shared reduction path). Rust uses
+/// the smaller notice budget while
+/// selecting whole diagnostics and failure details; other adapters keep the
+/// shared head/tail cap after reduction. The boolean reports
 /// whether the digest displays the complete retained output; only an
 /// incomplete display earns a paging pointer (row-63 policy). Reapplying to
 /// the same bytes always produces byte-identical output.
@@ -383,13 +384,35 @@ pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, 
     }
     let output = String::from_utf8_lossy(retained).into_owned();
     let reduced = crate::reduce_tool_output("process_exec", &output, failed);
+    // Rust content must fit the smaller notice before a generic cap can cut
+    // a diagnostic block or a failure body. Both budgets use the same parser.
+    let text = if reduced.text.len() > haider_protocol::task::TASK_TAIL_BYTES
+        && ((reduced.adapter == crate::OutputAdapter::RustCompiler
+            && reduced.text.starts_with("rust:"))
+            || (reduced.adapter == crate::OutputAdapter::Test
+                && reduced.text.starts_with("cargo test:")))
+        && reduced
+            .savings
+            .as_ref()
+            .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"))
+    {
+        crate::shell::reduce_tool_output_with_budget(
+            "process_exec",
+            &output,
+            failed,
+            haider_protocol::task::TASK_TAIL_BYTES,
+        )
+        .text
+    } else {
+        reduced.text
+    };
     let digest = haider_protocol::context::elide_text_head_tail(
-        &reduced.text,
+        &text,
         haider_protocol::task::TASK_TAIL_BYTES,
         "background_task_digest_byte_cap",
     )
-    .map_or(reduced.text, |elided| elided.text);
-    let complete = digest == output;
+    .map_or(text, |elided| elided.text);
+    let complete = digest == output || digest.ends_with(&output);
     Some((digest, complete))
 }
 

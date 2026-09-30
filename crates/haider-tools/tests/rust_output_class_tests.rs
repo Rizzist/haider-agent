@@ -1,0 +1,513 @@
+#![allow(clippy::expect_used)]
+
+use haider_tools::{
+    OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes,
+    reduce_tool_output, task_completion_digest,
+};
+
+fn padded(body: &str) -> String {
+    format!("{}{body}", "   Checking dependency v0.1.0\n".repeat(100))
+}
+
+#[test]
+fn compiler_keeps_secondary_spans_macro_notes_and_multiline_suggestions() {
+    let block = concat!(
+        "error[E0382]: borrow of moved value: `value`\n",
+        "  --> src/main.rs:9:5\n",
+        "   |\n",
+        "3  | let value = String::new();\n",
+        "   |     ----- move occurs here\n",
+        "5  | consume(value);\n",
+        "   |         ----- value moved here\n",
+        "   ::: src/macros.rs:4:1\n",
+        "   |\n",
+        "   = note: this error originates in the macro `show`\n",
+        "help: consider cloning the value\n",
+        "   |\n",
+        "\n",
+        "5 - consume(value);\n",
+        "5 + consume(value.clone());\n",
+        "\n",
+        "note: the trait bound comes from this declaration\n",
+        "  --> src/lib.rs:3:8\n",
+    );
+    let output = padded(&format!(
+        "{block}\nerror: could not compile `fixture` due to 1 previous error\n"
+    ));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.contains(block.trim_end()));
+    assert!(reduced.text.starts_with("rust: 1 error, 0 warnings"));
+}
+
+#[test]
+fn compiler_deduplication_preserves_distinct_line_endings_and_unicode() {
+    let block = "error[E0308]: mismatch\n  --> src/main.rs:2:3\n   |\n2  | let value = \"猫\";\n   |             ^^^\nhelp: choose a string type\n";
+    let output = padded(&(block.replace('\n', "\r\n") + block));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert_eq!(reduced.text.matches("error[E0308]: mismatch").count(), 2);
+    assert!(reduced.text.contains("let value = \"猫\";\r\n"));
+    assert!(reduced.text.contains("let value = \"猫\";\n"));
+    assert!(!reduced.text.contains("identical duplicate blocks removed"));
+}
+
+#[test]
+fn diagnostic_messages_with_cargo_control_words_remain_whole_blocks() {
+    for block in [
+        "warning: this generated item is unused\n  --> src/lib.rs:2:3\nhelp: remove the generated item\n",
+        "warning: build failed during macro expansion\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
+        "error: aborting transaction in the macro\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
+        "warning: `fixture` generated 2 warnings\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
+        "warning: build failed, waiting for other jobs to finish...\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
+        "error: aborting due to 2 previous errors\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
+        "error: could not compile `fixture` due to 2 previous errors\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
+        "error: test failed, to rerun pass `--lib`\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
+    ] {
+        let reduced = reduce_tool_output("process_exec", &padded(block), true);
+        assert!(reduced.text.contains(block.trim_end()));
+        assert!(reduced.text.starts_with("rust:"));
+    }
+}
+
+#[test]
+fn compiler_reports_parsed_and_reported_totals_for_each_crate() {
+    let output = padded(concat!(
+        "error[E0308]: mismatched types\n  --> src/a.rs:2:3\n",
+        "error: could not compile `a` due to 2 previous errors; 3 warnings emitted\n",
+        "error[E0308]: mismatched types\n  --> src/b.rs:5:6\n",
+        "error: could not compile `b` due to 1 previous error; 1 warning emitted\n",
+    ));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(
+        reduced
+            .text
+            .contains("parsed 2 errors; rustc reported 3 errors")
+    );
+    assert!(
+        reduced
+            .text
+            .contains("parsed 0 warnings; rustc reported 4 warnings")
+    );
+    assert!(reduced.text.contains("could not compile `a`"));
+    assert!(reduced.text.contains("could not compile `b`"));
+    assert!(!reduced.text.contains("all shown"));
+}
+
+#[test]
+fn reported_count_overflow_is_unknown_and_never_panics() {
+    let maximum = usize::MAX;
+    let output = padded(&format!(
+        "error[E0308]: mismatch\n  --> src/lib.rs:2:3\nerror: could not compile `a` due to {maximum} previous errors; {maximum} warnings emitted\nerror: could not compile `b` due to 2 previous errors; 2 warnings emitted\n"
+    ));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert_eq!(
+        reduced
+            .text
+            .matches("total unknown (count overflow)")
+            .count(),
+        2
+    );
+    assert!(reduced.text.contains("could not compile `a`"));
+    assert!(reduced.text.contains("could not compile `b`"));
+    assert!(!reduced.text.contains("all shown"));
+    let test_output = padded(&format!(
+        "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\nthread 'broken' panicked at src/lib.rs:2:3:\nrepair it\n\ntest result: FAILED. {maximum} passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
+    ));
+    let reduced = reduce_tool_output("process_exec", &test_output, true);
+    assert!(reduced.text.contains("totals unknown"));
+    assert!(reduced.text.contains("src/lib.rs:2:3"));
+}
+
+#[test]
+fn cargo_process_failure_keeps_its_cause_and_unknown_total() {
+    let output = padded(concat!(
+        "error: could not compile `fixture`\n\n",
+        "Caused by:\n",
+        "  process didn't exit successfully: `rustc src/lib.rs` (signal: 9, SIGKILL: kill)\n",
+    ));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.contains("cargo total unknown"));
+    assert!(reduced.text.contains("Caused by:"));
+    assert!(reduced.text.contains("signal: 9, SIGKILL: kill"));
+}
+
+#[test]
+fn errors_precede_exactly_ten_warning_locations() {
+    let mut output = padded("");
+    for index in 0..13 {
+        output.push_str(&format!(
+            "warning: unused value {index}\n  --> src/w{index}.rs:2:3\n   |\n2  | let value = 1;\n   |     ^^^^^\n\n"
+        ));
+    }
+    output.push_str("error[E0308]: mismatch\n  --> src/main.rs:8:9\nhelp: change the type\n");
+    output.push_str(
+        "error: could not compile `fixture` due to 1 previous error; 13 warnings emitted\n",
+    );
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(
+        reduced
+            .text
+            .contains("warning cap 10: 10 listed by location, 3 counted")
+    );
+    let error = reduced.text.find("error[E0308]").expect("error");
+    let warning = reduced.text.find("warning: unused").expect("warning");
+    assert!(error < warning);
+    assert_eq!(reduced.text.matches("warning: unused").count(), 10);
+    assert!(
+        reduced
+            .text
+            .contains("warning: unused value 9 --> src/w9.rs:2:3")
+    );
+    assert!(!reduced.text.contains("src/w10.rs"));
+}
+
+#[test]
+fn clippy_policy_boilerplate_is_deduplicated_per_lint() {
+    let mut output = padded("");
+    for (index, lint) in ["lint_one", "lint_one", "lint_two"].iter().enumerate() {
+        output.push_str(&format!(
+            "error: {lint}\n  --> src/main.rs:{index}:1\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#{lint}\n   = note: `-D clippy::{lint}` implied by `-D warnings`\n   = help: to override `-D warnings` add `#[allow(clippy::{lint})]`\n"
+        ));
+    }
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert_eq!(reduced.text.matches("index.html#lint_one").count(), 1);
+    assert_eq!(reduced.text.matches("index.html#lint_two").count(), 1);
+    assert_eq!(reduced.text.matches("src/main.rs:").count(), 3);
+}
+
+#[test]
+fn compiler_budget_drops_whole_blocks_even_with_json_escaping() {
+    let mut output = String::new();
+    for index in 0..180 {
+        output.push_str(&format!(
+            "error[E0308]: mismatch {index}\n  --> src/main.rs:{index}:1\n   |\n{index} | {}\n   | ^^^^^ expected `u64`\nhelp: repair type {index}\n\n",
+            "\\\"".repeat(600)
+        ));
+    }
+    output.push_str("error: could not compile `fixture` due to 180 previous errors\n");
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+    assert!(provider_request_text_projection_bytes(&reduced.text) < REDUCED_TOOL_OUTPUT_MAX_BYTES);
+    assert!(reduced.text.contains("of 180 errors"));
+    assert!(!reduced.text.contains("shown 180 of 180 errors"));
+    for index in 0..180 {
+        let headline = format!("error[E0308]: mismatch {index}\n");
+        if reduced.text.contains(&headline) {
+            assert!(
+                reduced
+                    .text
+                    .contains(&format!("help: repair type {index}\n"))
+            );
+        }
+    }
+}
+
+fn failures(count: usize, body_bytes: usize, totals: bool) -> String {
+    let mut output =
+        "     Running unittests src/lib.rs (target/debug/deps/fixture)\nrunning 250 tests\n"
+            .to_owned();
+    for index in 0..200 {
+        output.push_str(&format!("test pass_{index} ... ok\n"));
+    }
+    for index in 0..count {
+        output.push_str(&format!("test fail_{index} ... FAILED\n"));
+    }
+    output.push_str("\nfailures:\n\n");
+    for index in 0..count {
+        output.push_str(&format!(
+            "---- fail_{index} stdout ----\n{}\nthread 'fail_{index}' panicked at src/lib.rs:{}:7:\nrepair message {index}\n  left: {index}\n right: {}\n\n",
+            "x".repeat(body_bytes), index + 10, index + 1
+        ));
+    }
+    output.push_str("failures:\n");
+    for index in 0..count {
+        output.push_str(&format!("    fail_{index}\n"));
+    }
+    if totals {
+        output.push_str(&format!("\ntest result: FAILED. 200 passed; {count} failed; 2 ignored; 0 measured; 0 filtered out\nerror: test failed, to rerun pass `--lib`\n"));
+    }
+    output
+}
+
+#[test]
+fn large_libtest_preserves_each_name_location_message_assertion_and_rerun() {
+    let output = failures(30, 3500, true);
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert_eq!(reduced.adapter, OutputAdapter::Test);
+    assert!(
+        reduced
+            .text
+            .starts_with("cargo test: 30 failed, 200 passed, 2 ignored")
+    );
+    assert!(reduced.text.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
+    for index in 0..30 {
+        assert!(
+            reduced
+                .text
+                .contains(&format!("test fail_{index} ... FAILED"))
+        );
+        assert!(
+            reduced
+                .text
+                .contains(&format!("src/lib.rs:{}:7:", index + 10))
+        );
+        assert!(reduced.text.contains(&format!("repair message {index}\n")));
+        assert!(reduced.text.contains(&format!("  left: {index}\n")));
+    }
+    assert!(reduced.text.contains("Running unittests"));
+    assert!(reduced.text.contains("test result: FAILED."));
+    assert!(reduced.text.contains("to rerun pass `--lib`"));
+    assert!(!reduced.text.contains("test pass_"));
+}
+
+#[test]
+fn libtest_without_terminal_counts_reports_unknown_and_keeps_every_failure() {
+    let output = failures(25, 8000, false);
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.contains("totals unknown"));
+    for index in 0..25 {
+        assert!(
+            reduced
+                .text
+                .contains(&format!("test fail_{index} ... FAILED"))
+        );
+        assert!(reduced.text.contains(&format!("repair message {index}\n")));
+    }
+}
+
+#[test]
+fn oversized_panic_messages_shorten_bodies_before_any_name() {
+    let mut output = failures(30, 0, true);
+    for index in 0..30 {
+        output = output.replace(
+            &format!("repair message {index}\n"),
+            &format!("repair message {index}: {}\n", "x".repeat(6000)),
+        );
+    }
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
+    assert!(reduced.text.contains("failure body shortened"));
+    for index in 0..30 {
+        assert!(
+            reduced
+                .text
+                .contains(&format!("test fail_{index} ... FAILED"))
+        );
+        assert!(
+            reduced
+                .text
+                .contains(&format!("src/lib.rs:{}:7:", index + 10))
+        );
+        assert!(reduced.text.contains(&format!("repair message {index}:")));
+    }
+}
+
+#[test]
+fn repeated_test_names_keep_both_binary_contexts_and_panic_messages() {
+    let suite = |binary, line| {
+        format!(
+            "     Running tests/{binary}.rs (target/debug/deps/{binary})\nrunning 1 tests\ntest same_name ... FAILED\n\nfailures:\n\n---- same_name stdout ----\nthread 'same_name' panicked at src/lib.rs:{line}:4:\nrepair {binary}\n\nfailures:\n    same_name\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
+        )
+    };
+    let output = padded(&(suite("first", 3) + &suite("second", 9)));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.starts_with("cargo test: 2 failed"));
+    for clue in [
+        "Running tests/first.rs",
+        "Running tests/second.rs",
+        "src/lib.rs:3:4",
+        "src/lib.rs:9:4",
+        "repair first",
+        "repair second",
+    ] {
+        assert!(reduced.text.contains(clue), "missing {clue}");
+    }
+}
+
+#[test]
+fn compiler_errors_after_a_passing_binary_survive_test_routing() {
+    let output = padded(concat!(
+        "     Running tests/first.rs (target/debug/deps/first)\n",
+        "running 1 test\ntest pass ... ok\n",
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n",
+        "error[E0308]: mismatch\n  --> src/second.rs:9:7\n",
+        "   |\n9  | let a: u32 = false;\n   |              ^^^^^\n",
+        "help: use an integer\n",
+        "error: could not compile `second` due to 1 previous error\n",
+    ));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    for clue in [
+        "error[E0308]: mismatch",
+        "src/second.rs:9:7",
+        "help: use an integer",
+        "could not compile `second`",
+    ] {
+        assert!(reduced.text.contains(clue), "missing {clue}");
+    }
+}
+
+#[test]
+fn doctest_compiler_diagnostics_survive_a_large_failure_body() {
+    let diagnostic = "error[E0308]: mismatch\n  --> src/lib.rs:17:7\n   |\n17 | let a: u32 = false;\n   |              ^^^^^\nhelp: use an integer\n";
+    let output = format!(
+        "   Doc-tests fixture\nrunning 1 test\ntest src/lib.rs - example (line 12) ... FAILED\n\nfailures:\n\n---- src/lib.rs - example (line 12) stdout ----\n{}\n{diagnostic}error: aborting due to 1 previous error\nCouldn't compile the test.\n\nfailures:\n    src/lib.rs - example (line 12)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\nerror: doctest failed, to rerun pass `--doc`\n",
+        "ordinary test context\n".repeat(400)
+    );
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.contains(diagnostic.trim_end()));
+    assert!(
+        reduced
+            .text
+            .contains("src/lib.rs - example (line 12) ... FAILED")
+    );
+    assert!(reduced.text.contains("Couldn't compile the test."));
+    assert!(reduced.text.contains("to rerun pass `--doc`"));
+    assert!(!reduced.text.contains("ordinary test context"));
+}
+
+#[test]
+fn quiet_partial_libtest_keeps_multiline_assertion_and_unknown_counts() {
+    let output = padded(concat!(
+        "running 1 test\nF\nfailures:\n\n---- broken stdout ----\n",
+        "thread 'broken' panicked at src/lib.rs:3:4:\n",
+        "assertion `left == right` failed\n  left: [\n    1,\n    2,\n  ]\n right: [3]\n\n",
+        "failures:\n    broken\n",
+        "test result: FAILED. 0 passed; 1 failed;\n",
+    ));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.contains("totals unknown"));
+    assert!(reduced.text.contains("src/lib.rs:3:4"));
+    assert!(
+        reduced
+            .text
+            .contains("  left: [\n    1,\n    2,\n  ]\n right: [3]")
+    );
+}
+
+#[test]
+fn summary_only_failed_capture_reports_missing_names_honestly() {
+    let output = padded(concat!(
+        "test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out\n",
+        "error: test failed, to rerun pass `--test integration`\n",
+    ));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(
+        reduced
+            .text
+            .contains("parsed 0 failing names; test result reported 2 failed")
+    );
+    assert!(!reduced.text.contains("all 2 failures shown"));
+    assert!(reduced.text.contains("to rerun pass `--test integration`"));
+}
+
+#[test]
+fn short_rust_adds_counts_without_omissions_and_background_matches() {
+    let output = "error[E0308]: mismatch\n  --> src/main.rs:2:3\nhelp: change the type\n";
+    let reduced = reduce_tool_output("process_exec", output, true);
+    assert!(reduced.text.starts_with("rust: 1 error"));
+    assert!(reduced.text.contains("rustc total unknown"));
+    assert!(reduced.text.ends_with(output));
+    assert!(reduced.savings.is_none());
+    let (digest, complete) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    assert_eq!(digest, reduced.text);
+    assert!(complete);
+    let (digest, complete) =
+        task_completion_digest(failures(25, 500, true).as_bytes(), true).expect("digest");
+    assert!(!complete);
+    assert!(digest.contains("cargo test:"));
+}
+
+#[test]
+fn small_ansi_rust_accounts_for_transformation_and_keeps_source_lines() {
+    let output = "\x1b[31merror[E0308]: mismatch\x1b[0m\n  --> src/main.rs:2:3\n";
+    let reduced = reduce_tool_output("process_exec", output, true);
+    assert!(
+        reduced
+            .text
+            .contains("error[E0308]: mismatch\n  --> src/main.rs:2:3")
+    );
+    let savings = reduced.savings.expect("ANSI transformation");
+    assert!(!savings.omitted_bytes_exact);
+    assert_eq!(
+        savings.input_bytes as usize,
+        provider_request_text_projection_bytes(output)
+    );
+    assert_eq!(
+        savings.output_bytes as usize,
+        provider_request_text_projection_bytes(&reduced.text)
+    );
+}
+
+#[test]
+fn non_rust_and_unparsed_output_keep_existing_routes() {
+    for (input, adapter) in [
+        ("command completed\n", OutputAdapter::Generic),
+        ("npm WARN deprecated thing\n", OutputAdapter::PackageManager),
+        (
+            "Traceback\nCaused by: bad input\n",
+            OutputAdapter::StackTrace,
+        ),
+        ("running 3 tests\n", OutputAdapter::Generic),
+    ] {
+        let reduced = reduce_tool_output("process_exec", input, false);
+        assert_eq!(reduced.adapter, adapter);
+        assert_eq!(reduced.text, input);
+    }
+    for line in [
+        "external application could not compile its settings\n",
+        "rust: external application could not compile its settings\n",
+    ] {
+        let output = line.repeat(180);
+        let inline = reduce_tool_output("process_exec", &output, true);
+        let expected = haider_tools::elide_text_head_tail(
+            &inline.text,
+            haider_protocol::task::TASK_TAIL_BYTES,
+            "background_task_digest_byte_cap",
+        )
+        .map_or(inline.text, |elided| elided.text);
+        let (digest, _) = task_completion_digest(output.as_bytes(), true).expect("digest");
+        assert_eq!(digest, expected);
+    }
+}
+
+#[test]
+fn background_compiler_budget_preserves_whole_blocks_and_exact_shown_counts() {
+    let blocks = (0..12).map(|index| format!(
+        "error[E0308]: mismatch {index}\n  --> src/main.rs:{index}:1\n   |\n{index} | {}\nhelp: repair type {index}\n",
+        "x".repeat(700)
+    )).collect::<Vec<_>>();
+    let output = padded(
+        &(blocks.join("\n") + "\nerror: could not compile `fixture` due to 12 previous errors\n"),
+    );
+    let (digest, complete) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    assert!(!complete);
+    assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
+    let mut shown = 0;
+    for (index, block) in blocks.iter().enumerate() {
+        if digest.contains(&format!("error[E0308]: mismatch {index}\n")) {
+            shown += 1;
+            assert!(digest.contains(block.trim_end()));
+        }
+    }
+    assert!(shown > 0 && shown < blocks.len());
+    assert!(digest.contains(&format!("shown {shown} of 12 errors")));
+    let (again, _) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    assert_eq!(digest, again);
+}
+
+#[test]
+fn background_libtest_budget_shortens_bodies_before_losing_failure_context() {
+    let output = failures(8, 800, true);
+    let (digest, complete) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    assert!(!complete);
+    assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
+    for index in 0..8 {
+        assert!(digest.contains(&format!("test fail_{index} ... FAILED")));
+        assert!(digest.contains(&format!("src/lib.rs:{}:7:", index + 10)));
+        assert!(digest.contains(&format!("repair message {index}\n")));
+        assert!(digest.contains(&format!("  left: {index}\n")));
+        assert!(digest.contains(&format!(" right: {}\n", index + 1)));
+    }
+    assert!(digest.contains("Running unittests"));
+    assert!(digest.contains("test result: FAILED."));
+    assert!(digest.contains("to rerun pass `--lib`"));
+}
