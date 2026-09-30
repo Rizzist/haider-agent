@@ -235,6 +235,7 @@ fn diagnostic_at_host_corpus_stays_verbatim() {
         "HTTP AT api DOT com",
         "Resource Exhausted at api.example.com",
         "TLS Handshake at api.example.com",
+        "java.lang.IllegalStateException: qo9k3\n\tat com.example.net.Client.send(Client.java:88)",
         "Handshake aborted at api dot com",
     ] {
         assert_eq!(local_raw_detail(raw), raw, "{raw}");

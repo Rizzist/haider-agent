@@ -849,6 +849,14 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .any(|prefix| lower_candidate.starts_with(prefix))
             && candidate.chars().any(|c| c.is_ascii_digit());
         let numeric_identifier = model_or_status
+            // A diagnostic identifier between a qualified JVM exception
+            // header and a qualified method frame is not a mailbox local.
+            || (lead.contains('.')
+                && (lead.ends_with("exception") || lead.ends_with("error"))
+                && words.len() == 1
+                && !candidate.contains(['.', '+', '_', '-'])
+                && tail.starts_with('(')
+                && domain.as_str().matches('.').count() >= 3)
             || matches!(
                 lead.as_str(),
                 "model" | "models" | "version" | "release" | "http" | "status" | "code"

@@ -322,6 +322,7 @@ fn r4_default_deny_boundary_covers_mail_urls_and_request_representations() {
         "gpt-4o at api.openai.com returned 500",
         "Model roberta2 at api.example.com is unavailable",
         "Model Text-Encoder at api.example.com is unavailable",
+        "java.lang.IllegalStateException: qo9k3\n\tat com.example.net.Client.send(Client.java:88)",
         "Deployed 1.2.3 at registry.example.com",
         "See status at status.openai.com",
         "Contact qe5 at utils.py",
