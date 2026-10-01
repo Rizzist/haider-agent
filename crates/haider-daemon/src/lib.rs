@@ -149,6 +149,8 @@ mod usage_report;
 mod wb_web_runtime_tests;
 mod web_search;
 mod worker;
+#[cfg(test)]
+mod worker_scope_tests;
 mod workspace;
 
 #[cfg(test)]

@@ -6305,14 +6305,9 @@ async fn durable_user_command_scope(
     let mut marker = None::<(UserCommandOriginV1, Option<BranchId>, Option<AgentId>)>;
     let mut command_items = HashMap::<ItemId, (String, Option<BranchId>, Option<AgentId>)>::new();
     loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerUserCommand,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
+        let page = store.run_user_command_events(run_id, cursor, 256).await?;
+        #[cfg(test)]
+        WORKER_USER_COMMAND_ROWS.with(|rows| rows.set(rows.get().saturating_add(page.len())));
         if page.is_empty() {
             break;
         }
@@ -6495,6 +6490,33 @@ async fn reconcile_unknown_effects(
 thread_local! {
     static WORKER_BUDGET_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WORKER_EFFECT_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_USER_COMMAND_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_QUEUE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_queue_consumed_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> (usize, Result<bool, HaiderError>) {
+    WORKER_QUEUE_ROWS.with(|rows| rows.set(0));
+    let consumed = durable_queue_consumed(store, run_id).await;
+    (WORKER_QUEUE_ROWS.with(std::cell::Cell::get), consumed)
+}
+
+#[cfg(test)]
+pub(crate) type WorkerUserCommandScope = Option<(Option<BranchId>, Option<AgentId>)>;
+
+#[cfg(test)]
+pub(crate) async fn worker_user_command_scope_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> (usize, Result<WorkerUserCommandScope, HaiderError>) {
+    WORKER_USER_COMMAND_ROWS.with(|rows| rows.set(0));
+    let scope = durable_user_command_scope(store, run_id)
+        .await
+        .map(|scope| scope.map(|scope| (scope.branch_id, scope.agent_id)));
+    (WORKER_USER_COMMAND_ROWS.with(std::cell::Cell::get), scope)
 }
 
 #[cfg(test)]
@@ -6769,14 +6791,9 @@ async fn durable_queue_consumed(
     let mut cursor = 0;
     let mut consumed = false;
     loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerQueue,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
+        let page = store.run_queue_events(run_id, cursor, 256).await?;
+        #[cfg(test)]
+        WORKER_QUEUE_ROWS.with(|rows| rows.set(rows.get().saturating_add(page.len())));
         if page.is_empty() {
             return Ok(consumed);
         }

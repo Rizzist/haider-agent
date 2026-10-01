@@ -19,8 +19,8 @@ use crate::{StoreResult, now_ms, store_error, to_sqlite_integer};
 use haider_protocol::error::{ErrorCode, HaiderError};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 35;
-const LATEST_SCHEMA_VERSION: u32 = 35;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 36;
+const LATEST_SCHEMA_VERSION: u32 = 36;
 
 struct Migration {
     version: u32,
@@ -1038,6 +1038,13 @@ const MIGRATIONS: &[Migration] = &[
             DELETE FROM event_scopes_ready;
         ",
     },
+    Migration {
+        version: 36,
+        sql: "
+            ALTER TABLE event_scopes ADD COLUMN user_command INTEGER NOT NULL DEFAULT 0;
+            DELETE FROM event_scopes_ready;
+        ",
+    },
 ];
 
 // The direct schema for an empty profile. The equivalence pin in
@@ -1163,7 +1170,7 @@ CREATE TABLE event_scopes (
                 branch_id TEXT,
                 agent_id TEXT,
                 payload_kind TEXT NOT NULL,
-                queue_revision INTEGER, usage_run_id TEXT, budget_attempt INTEGER NOT NULL DEFAULT 0,
+                queue_revision INTEGER, usage_run_id TEXT, budget_attempt INTEGER NOT NULL DEFAULT 0, user_command INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (session_id, seq),
                 FOREIGN KEY (session_id, seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
             ) WITHOUT ROWID;

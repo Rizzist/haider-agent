@@ -4951,6 +4951,41 @@ impl Store {
         )
     }
 
+    /// Reads only command starts and origin markers for one run. Ordinary
+    /// model output and provider-view records are not command provenance.
+    pub fn run_user_command_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerUserCommand,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
+    /// Reads queue delivery transitions of one run for stale-hint recovery.
+    pub fn run_queue_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerQueue,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
     fn read_worker_run_events(
         &self,
         caller: haider_platform::phase_trace::StoreReadCaller,
@@ -4983,7 +5018,21 @@ impl Store {
                    AND scope.payload_kind IN ('user_message', 'run_state', 'effect',
                         'menu_opened', 'menu_answered', 'menu_closed')
                  ORDER BY scope.seq LIMIT ?4",
-            _ => unreachable!("worker run reads have only budget and effect callers"),
+            haider_platform::phase_trace::StoreReadCaller::WorkerUserCommand =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM event_scopes AS scope INDEXED BY event_scopes_run
+                 JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+                 WHERE scope.session_id = ?1 AND scope.run_id = ?2 AND scope.seq > ?3
+                   AND scope.user_command = 1
+                 ORDER BY scope.seq LIMIT ?4",
+            haider_platform::phase_trace::StoreReadCaller::WorkerQueue =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM event_scopes AS scope INDEXED BY event_scopes_run
+                 JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+                 WHERE scope.session_id = ?1 AND scope.run_id = ?2 AND scope.seq > ?3
+                   AND scope.payload_kind = 'queue_changed'
+                 ORDER BY scope.seq LIMIT ?4",
+            _ => unreachable!("worker run reads require a run-fact caller"),
         };
         let mut query_phase = haider_platform::phase_trace::store_scope_for(
             haider_platform::phase_trace::Phase::StoreQueryReducer,
@@ -26501,6 +26550,19 @@ fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreRe
                 && item.get("kind").and_then(serde_json::Value::as_str)
                     == Some(haider_protocol::cache::CACHE_REQUEST_ATTEMPT_EXTENSION_KIND)
         });
+    let user_command = payload_kind(envelope) == "item"
+        && envelope.payload.get("item").is_some_and(|item| {
+            let event = envelope
+                .payload
+                .get("event")
+                .and_then(serde_json::Value::as_str);
+            let item_kind = item.get("item").and_then(serde_json::Value::as_str);
+            (event == Some("started") && item_kind == Some("command_execution"))
+                || (event == Some("completed")
+                    && item_kind == Some("extension")
+                    && item.get("kind").and_then(serde_json::Value::as_str)
+                        == Some(haider_protocol::item::USER_COMMAND_ORIGIN_EXTENSION_KIND))
+        });
     let queue_revision = if payload_kind(envelope) == "queue_changed" {
         match envelope.payload.decode_event() {
             Ok(EventPayload::QueueChanged(delta)) => {
@@ -26515,8 +26577,8 @@ fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreRe
         .execute(
             "INSERT OR REPLACE INTO event_scopes(
             session_id, seq, run_id, branch_id, agent_id, payload_kind, queue_revision,
-                usage_run_id, budget_attempt
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                usage_run_id, budget_attempt, user_command
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 envelope.session_id.as_str(),
                 to_sqlite_integer(envelope.seq)?,
@@ -26527,6 +26589,7 @@ fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreRe
                 queue_revision,
                 usage_run_id,
                 budget_attempt,
+                user_command,
             ],
         )
         .map_err(map_sqlite_error)?;
@@ -29618,6 +29681,163 @@ mod run_head_projection_tests {
     }
 
     #[test]
+    fn worker_command_reads_decode_only_target_provenance_items() {
+        for terminal_runs in [10_u64, 100, 1000] {
+            let root = tempfile::tempdir().expect("command index root");
+            let store = Store::open(root.path()).expect("command index store");
+            let session = SessionId::new("run-head-session");
+            let run = RunId::new("current-run");
+            let mut journal = (1..=terminal_runs)
+                .map(|seq| state(seq, &format!("old-{seq}"), None, RunState::Done))
+                .collect::<Vec<_>>();
+            for (index, (event, item)) in [
+                ("started", serde_json::json!({"item":"command_execution"})),
+                ("completed", serde_json::json!({"item":"extension","kind":"user_command_origin_v1","data":{}})),
+                ("started", serde_json::json!({"item":"extension","kind":"user_command_origin_v1"})),
+                ("completed", serde_json::json!({"item":"command_execution"})),
+                ("delta", serde_json::json!({"item":"command_execution"})),
+                ("completed", serde_json::json!({"item":"extension","kind":"provider_view_attempt_v1"})),
+            ].into_iter().enumerate() {
+                journal.push(raw_event(terminal_runs + index as u64 + 1, Some("current-run"), None,
+                    serde_json::json!({"type":"item","event":event,"item":item})));
+            }
+            journal.push(raw_event(terminal_runs + 7, Some("another-run"), None,
+                serde_json::json!({"type":"item","event":"started","item":{"item":"command_execution"}})));
+            journal.push(raw_event(terminal_runs + 8, None, None,
+                serde_json::json!({"type":"item","event":"started","item":{"item":"command_execution"}})));
+            let connection = Connection::open(store.database_path()).expect("raw command store");
+            insert_journal(&connection, &journal);
+            drop(connection);
+            store
+                .run_user_command_events(&session, &run, 0, 256)
+                .expect("warm scope backfill");
+            WORKER_RUN_DECODE_COUNT.with(|count| count.set(0));
+            let rows = store
+                .run_user_command_events(&session, &run, 0, 256)
+                .expect("command facts");
+            assert_eq!(
+                rows.iter().map(|row| row.seq).collect::<Vec<_>>(),
+                vec![terminal_runs + 1, terminal_runs + 2]
+            );
+            assert_eq!(WORKER_RUN_DECODE_COUNT.with(std::cell::Cell::get), 2);
+            assert_eq!(
+                store
+                    .run_user_command_events(&session, &run, terminal_runs + 1, 1)
+                    .expect("command cursor page")[0]
+                    .seq,
+                terminal_runs + 2
+            );
+            assert!(
+                store
+                    .run_user_command_events(&session, &RunId::new("absent"), 0, 256)
+                    .expect("absent command run")
+                    .is_empty()
+            );
+            assert!(
+                store
+                    .run_user_command_events(&session, &run, 0, 0)
+                    .expect("zero command limit")
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn worker_queue_reads_decode_only_target_delivery_changes() {
+        for terminal_runs in [10_u64, 100, 1000] {
+            let root = tempfile::tempdir().expect("queue fact root");
+            let store = Store::open(root.path()).expect("queue fact store");
+            let session = SessionId::new("run-head-session");
+            let run = RunId::new("queued-run");
+            let mut journal = (1..=terminal_runs)
+                .map(|seq| state(seq, &format!("old-{seq}"), None, RunState::Done))
+                .collect::<Vec<_>>();
+            for (index, (run, kind)) in [
+                (Some("queued-run"), "queue_changed"),
+                (Some("queued-run"), "user_message"),
+                (Some("queued-run"), "queue_changed"),
+                (Some("another-run"), "queue_changed"),
+                (None, "queue_changed"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                journal.push(raw_event(
+                    terminal_runs + index as u64 + 1,
+                    run,
+                    None,
+                    serde_json::json!({"type":kind}),
+                ));
+            }
+            let connection = Connection::open(store.database_path()).expect("raw queue facts");
+            insert_journal(&connection, &journal);
+            drop(connection);
+            store
+                .run_queue_events(&session, &run, 0, 256)
+                .expect("warm queue scope");
+            WORKER_RUN_DECODE_COUNT.with(|count| count.set(0));
+            let rows = store
+                .run_queue_events(&session, &run, 0, 256)
+                .expect("queue delivery facts");
+            assert_eq!(
+                rows.iter().map(|row| row.seq).collect::<Vec<_>>(),
+                vec![terminal_runs + 1, terminal_runs + 3]
+            );
+            assert_eq!(WORKER_RUN_DECODE_COUNT.with(std::cell::Cell::get), 2);
+            assert_eq!(
+                store
+                    .run_queue_events(&session, &run, terminal_runs + 1, 1)
+                    .expect("queue cursor page")[0]
+                    .seq,
+                terminal_runs + 3
+            );
+            assert!(
+                store
+                    .run_queue_events(&session, &RunId::new("absent"), 0, 256)
+                    .expect("absent queue run")
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn v35_scope_upgrade_backfills_command_item_markers() {
+        let root = tempfile::tempdir().expect("old command profile");
+        let store = Store::open(root.path()).expect("current command profile");
+        let mut marker = raw_event(
+            1,
+            Some("command-run"),
+            None,
+            serde_json::json!({"type":"item","event":"completed",
+                "item":{"item":"extension","kind":"user_command_origin_v1","data":{}}}),
+        );
+        marker.worker_generation = store.worker_generation();
+        store.append(&mut [marker]).expect("append command marker");
+        let path = store.database_path().to_path_buf();
+        drop(store);
+        let connection = Connection::open(path).expect("previous command schema");
+        connection
+            .execute_batch(
+                "ALTER TABLE event_scopes DROP COLUMN user_command;
+            DELETE FROM schema_migrations WHERE version = 36; PRAGMA user_version = 35;",
+            )
+            .expect("restore v35 schema");
+        drop(connection);
+        let upgraded = Store::open(root.path()).expect("upgrade command scope");
+        assert_eq!(upgraded.schema_version().expect("command schema"), 36);
+        let rows = upgraded
+            .run_user_command_events(
+                &SessionId::new("run-head-session"),
+                &RunId::new("command-run"),
+                0,
+                256,
+            )
+            .expect("backfilled command marker");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].seq, 1);
+    }
+
+    #[test]
     fn v34_scope_upgrade_backfills_legacy_usage_run_correlations() {
         let root = tempfile::tempdir().expect("old scope profile");
         let store = Store::open(root.path()).expect("current scope profile");
@@ -29640,13 +29860,14 @@ mod run_head_projection_tests {
                 "DROP INDEX event_scopes_usage_run;
             ALTER TABLE event_scopes DROP COLUMN usage_run_id;
             ALTER TABLE event_scopes DROP COLUMN budget_attempt;
-            DELETE FROM schema_migrations WHERE version = 35;
+            ALTER TABLE event_scopes DROP COLUMN user_command;
+            DELETE FROM schema_migrations WHERE version >= 35;
             PRAGMA user_version = 34;",
             )
             .expect("restore previous candidate schema");
         drop(connection);
         let upgraded = Store::open(root.path()).expect("upgrade v34 scope profile");
-        assert_eq!(upgraded.schema_version().expect("upgraded version"), 35);
+        assert_eq!(upgraded.schema_version().expect("upgraded version"), 36);
         let facts = upgraded
             .run_budget_events(&session, &RunId::new("legacy-run"), 0, 256)
             .expect("backfilled legacy usage correlation");
@@ -30349,7 +30570,7 @@ mod run_head_projection_tests {
 
         for pass in 0..2 {
             let store = Store::open(root.path()).expect("migrate v22 store");
-            assert_eq!(store.schema_version().expect("schema version"), 35);
+            assert_eq!(store.schema_version().expect("schema version"), 36);
             let connection = store.connection().expect("migrated journal connection");
             assert_eq!(
                 load_projected_run_heads(&connection, &SessionId::new("run-head-session"))

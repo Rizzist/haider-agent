@@ -8223,6 +8223,32 @@ impl HubStoreHandle {
             .await
     }
 
+    pub(crate) async fn run_user_command_events(
+        &self,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_user_command_events(&self.session_id, run_id, since_seq, limit)
+            .await
+    }
+
+    pub(crate) async fn run_queue_events(
+        &self,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_queue_events(&self.session_id, run_id, since_seq, limit)
+            .await
+    }
+
     pub(crate) async fn live_run_heads(
         &self,
     ) -> Result<Vec<haider_store::SessionLiveRunHead>, HaiderError> {
