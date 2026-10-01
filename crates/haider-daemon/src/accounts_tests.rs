@@ -20,6 +20,51 @@ use crate::oauth::{
     oauth_import_read_count, reset_oauth_import_read_count,
 };
 
+#[test]
+fn separate_usage_windows_on_one_alias_merge_durably_without_overwriting_models() {
+    let opus = merged_limited_status(None, 10_000, Some("weekly_opus".into()), false, 1_000);
+    let both = merged_limited_status(
+        Some(&opus),
+        9_000,
+        Some("weekly_sonnet".into()),
+        false,
+        1_000,
+    );
+    let restored: CredentialStatus =
+        serde_json::from_value(serde_json::to_value(&both).expect("status wire"))
+            .expect("restore status");
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&restored, Some("claude-opus-4"), 1_000),
+        Some((10_000, Some("weekly_opus"), false))
+    );
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&restored, Some("claude-sonnet-4"), 1_000),
+        Some((9_000, Some("weekly_sonnet"), false))
+    );
+    assert!(
+        haider_accounts::limited_status_for_model(&restored, Some("claude-haiku-4"), 1_000)
+            .is_none()
+    );
+    let refreshed = merged_limited_status(
+        Some(&restored),
+        11_000,
+        Some("weekly_opus".into()),
+        false,
+        1_000,
+    );
+    let CredentialStatus::Limited {
+        additional_windows, ..
+    } = refreshed
+    else {
+        panic!("limited status");
+    };
+    assert_eq!(additional_windows.len(), 1, "one saved Sonnet window");
+    assert_eq!(
+        additional_windows[0].window.as_deref(),
+        Some("weekly_sonnet")
+    );
+}
+
 pub(super) fn test_store_dir() -> tempfile::TempDir {
     #[cfg(unix)]
     {
@@ -217,7 +262,15 @@ fn subscription_availability_tracks_active_credential_health() {
         ANTHROPIC_OAUTH_PROVIDER_NAME
     ));
     accounts
-        .set_status(&alias, CredentialStatus::Limited { until_ms: u64::MAX })
+        .set_status(
+            &alias,
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
+        )
         .expect("rate-limit credential");
     assert!(
         provider_credential_ready_for_summary(&accounts)(ANTHROPIC_OAUTH_PROVIDER_NAME),
@@ -2901,6 +2954,136 @@ async fn fallback_chain_refuses_non_health_provider_failures() {
     }
 }
 
+#[tokio::test]
+async fn limited_primary_without_alternate_reaches_turn_preflight_without_upstream_request() {
+    let alias = CredentialAlias::new("limited-preflight-primary");
+    let until_ms = unix_ms_after(Duration::from_secs(600));
+    let descriptor = CredentialDescriptor {
+        alias: alias.clone(),
+        provider: OPENAI_PROVIDER_NAME.into(),
+        base_url: None,
+        auth_method: AuthMethod::ApiKey,
+        identity: "preflight fixture".into(),
+        status: CredentialStatus::Limited {
+            until_ms,
+            window: Some("weekly".into()),
+            reset_unknown: false,
+            additional_windows: Vec::new(),
+        },
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    let snapshot = Arc::new(StdMutex::new(vec![descriptor]));
+    let vault = Arc::new(MemoryVault::new());
+    vault
+        .put(&alias, b"local-fixture-only")
+        .expect("local secret");
+    let factory = AccountsProviderFactory::new(
+        Arc::clone(&snapshot),
+        VaultProvision::Available(vault.clone() as Arc<dyn Vault>),
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    let metadata = haider_protocol::session::SessionMetadataV1 {
+        launch_origin: None,
+        workspace_allocation: None,
+        provider_base_url: None,
+        provider_rebind_id: None,
+        cwd: "/tmp/limit-preflight".into(),
+        provider: OPENAI_PROVIDER_NAME.into(),
+        account_alias: None,
+        model: "gpt-5-test".into(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        interaction_mode: Default::default(),
+        system_prompt_version: None,
+        title: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        context_economy: Default::default(),
+        created_at_ms: 1,
+        agent_type: None,
+    };
+    let resolved = factory
+        .resolve_for_turn(&metadata)
+        .await
+        .expect("a limited alias reaches the core park preflight");
+    assert_eq!(resolved.account_alias.as_deref(), Some(alias.as_str()));
+    assert!(resolved.initial_rotation.is_none());
+    let preflight = factory
+        .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+        .expect("typed preflight reset from the local descriptor");
+    assert_eq!(preflight.window, "weekly");
+    assert_eq!(preflight.resets_at_ms, Some(until_ms));
+    let alternate = CredentialAlias::new("ready-active-alternate");
+    vault
+        .put(&alternate, b"local-backup-fixture")
+        .expect("backup secret");
+    {
+        let mut descriptors = snapshot.lock().expect("descriptor snapshot");
+        descriptors[0].active = false;
+        let mut backup = descriptors[0].clone();
+        backup.alias = alternate;
+        backup.active = true;
+        backup.status = CredentialStatus::Ok;
+        descriptors.push(backup);
+    }
+    let mut pinned = metadata.clone();
+    pinned.account_alias = Some(alias.as_str().to_owned());
+    let selected = factory
+        .resolve_for_turn(&pinned)
+        .await
+        .expect("pinned limited alias");
+    assert_eq!(selected.account_alias.as_deref(), Some(alias.as_str()));
+    assert!(
+        selected.initial_rotation.is_none(),
+        "an explicit pin never rotates to the active alternate"
+    );
+    assert_eq!(
+        factory
+            .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+            .expect("pinned preflight")
+            .resets_at_ms,
+        Some(until_ms)
+    );
+    {
+        let mut descriptors = snapshot.lock().expect("descriptor snapshot");
+        let _ = descriptors.pop().expect("remove active alternate");
+        descriptors[0].active = true;
+    }
+    snapshot.lock().expect("descriptor snapshot")[0].status = CredentialStatus::Limited {
+        until_ms: u64::MAX,
+        window: Some("weekly".into()),
+        reset_unknown: false,
+        additional_windows: Vec::new(),
+    };
+    let absurd = factory
+        .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+        .expect("local status still parks");
+    assert_eq!(absurd.resets_at_ms, None, "bad local deadlines re-probe");
+    snapshot.lock().expect("descriptor snapshot")[0].status = CredentialStatus::Limited {
+        until_ms,
+        window: None,
+        reset_unknown: false,
+        additional_windows: Vec::new(),
+    };
+    assert!(
+        factory
+            .limited_usage_limit(OPENAI_PROVIDER_NAME, alias.as_str(), "gpt-5-test")
+            .is_none(),
+        "plain transient cooldowns do not invent a usage park on the next run"
+    );
+    let error = factory
+        .resolve_for_turn(&metadata)
+        .await
+        .err()
+        .expect("ordinary credential cooldown retains its typed failure");
+    assert_eq!(error.code, ErrorCode::CredentialLimited);
+}
+
 /// MUTATION CHECK (W5c.1 resolver-backed factory): bypass
 /// `CredentialBroker::resolve_account` and restore direct active-snapshot
 /// resolution. Expected failure: the limited active alias is rejected or
@@ -2924,7 +3107,12 @@ async fn factory_uses_checked_resolver_and_durably_selects_one_limited_alternate
             base_url: None,
             auth_method: AuthMethod::ApiKey,
             identity: "limited fixture".into(),
-            status: CredentialStatus::Limited { until_ms: u64::MAX },
+            status: CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
             active: true,
             label: None,
             account_identity: None,
@@ -3051,6 +3239,7 @@ async fn factory_uses_checked_resolver_and_durably_selects_one_limited_alternate
     let refresh_rotation = broker
         .resolve_account(
             ANTHROPIC_PROVIDER_NAME,
+            None,
             Some((refresh_failed_alias.clone(), RotationTrigger::RefreshFailed)),
         )
         .await
@@ -3185,6 +3374,7 @@ async fn auth_aware_factory_routes_sanctioned_oauth_descriptors_to_subscription_
         while let Some(command) = status_receiver.recv().await {
             if let AccountCommand::ResolveCredential {
                 provider,
+                model: _,
                 failure: None,
                 completed,
             } = command
@@ -5719,7 +5909,15 @@ async fn refresh_cas_ignores_benign_status_and_selection_changes() {
         })
         .expect("add other descriptor");
     accounts
-        .set_status(&alias, CredentialStatus::Limited { until_ms: 123_456 })
+        .set_status(
+            &alias,
+            CredentialStatus::Limited {
+                until_ms: 123_456,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
+        )
         .expect("limit captured descriptor");
     accounts
         .select(&other_alias)
@@ -5768,8 +5966,13 @@ async fn refresh_cas_ignores_benign_status_and_selection_changes() {
     let current = accounts.get(&alias).expect("descriptor remains");
     assert!(!current.active);
     assert!(matches!(
-        current.status,
-        CredentialStatus::Limited { until_ms: 123_456 }
+        &current.status,
+        CredentialStatus::Limited {
+            until_ms: 123_456,
+            window: None,
+            reset_unknown: false,
+            additional_windows,
+        } if additional_windows.is_empty()
     ));
     let stored = vault.resolve(&alias).expect("rotated vault");
     assert_eq!(
@@ -9082,6 +9285,7 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         .commands()
         .send(AccountCommand::ResolveCredential {
             provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+            model: None,
             failure: None,
             completed,
         })
@@ -16114,4 +16318,63 @@ async fn public_catalog_refresh_bypasses_credentials_and_keeps_provider_failures
     }
     while tasks.join_next().await.is_some() {}
     store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn keyless_typed_usage_limit_and_transient_429_do_not_require_a_stored_credential() {
+    let provider = "ollama";
+    let metadata = haider_protocol::session::SessionMetadataV1 {
+        launch_origin: None,
+        workspace_allocation: None,
+        provider_base_url: None,
+        provider_rebind_id: None,
+        cwd: "/tmp/keyless-dispatch".to_owned(),
+        provider: provider.to_owned(),
+        account_alias: None,
+        model: "llama3.1:8b".to_owned(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        interaction_mode: Default::default(),
+        system_prompt_version: None,
+        title: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        context_economy: Default::default(),
+        created_at_ms: 1,
+        agent_type: None,
+    };
+    let factory = AccountsProviderFactory::new_with_management(
+        Arc::new(StdMutex::new(Vec::new())),
+        ManagementSnapshot::new(
+            0,
+            Vec::new(),
+            vec![keyless_summary(provider, "http://127.0.0.1:11434/v1")],
+        ),
+        VaultProvision::Available(Arc::new(MemoryVault::default()) as Arc<dyn Vault>),
+        Arc::new(ProductionAccountBuilder::default()),
+    );
+    let resolver =
+        AccountsAttemptResolver::new(factory, metadata, ProviderTuning::default(), None, true);
+    for limit in [
+        None,
+        Some(haider_provider::UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: Some(unix_ms_after(Duration::from_secs(5))),
+            source: haider_provider::UsageLimitSource::BodyTyped,
+            credit_offer: false,
+        }),
+    ] {
+        let error =
+            haider_provider::ProviderError::new(ProviderErrorKind::RateLimited, "fake limit")
+                .with_usage_limit(limit);
+        assert!(matches!(
+            resolver
+                .resolve(&CredentialAlias::new(provider), &error)
+                .await
+                .expect("no credential bookkeeping"),
+            haider_core::ProviderAttemptDecision::Wait
+        ));
+    }
 }

@@ -28,6 +28,11 @@ class SessionNotificationObserverTest {
         observer.accept(RosterUpdate.Changes(listOf(row(head = 1))))
         assertEquals(listOf("complete:session-1"), events)
     }
+    @Test fun aRunThatFinishesAfterWaitingForResetStillEmitsCompletion() {
+        observer.accept(RosterUpdate.Baseline(listOf(row(state = "waiting_for_reset"))))
+        observer.accept(RosterUpdate.Changes(listOf(row(head = 2, state = "idle", run = null))))
+        assertEquals(listOf("complete:session-1"), events)
+    }
     @Test fun unknownOrReplacedRunAndGenerationAreNotCompletionEvidence() {
         observer.accept(RosterUpdate.Baseline(listOf(row(run = null))))
         observer.accept(RosterUpdate.Changes(listOf(row(head = 2, state = "idle", run = null))))

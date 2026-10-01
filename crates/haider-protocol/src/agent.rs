@@ -178,6 +178,7 @@ pub struct AgentMessageReceipt {
     pub agent: AgentId,
     pub delivery: AgentMessageDelivery,
     pub child_run_id: RunId,
+    #[serde(serialize_with = "crate::state::serialize_direct_run_state")]
     pub child_run_state: RunState,
 }
 

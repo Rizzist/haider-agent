@@ -3,6 +3,57 @@
 use super::*;
 use haider_core::ProviderRebindResolver as _;
 
+#[test]
+fn usage_reset_requires_the_frozen_provider_trust_even_after_restart() {
+    use crate::auto_hermetic::ProviderLockdownPolicy::{AutoHermetic, Configured, Full};
+
+    assert!(!limit_resume_lockdown_changed(
+        None,
+        "anthropic-oauth",
+        Full
+    ));
+    assert!(!limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), Configured)),
+        "anthropic-oauth",
+        Configured,
+    ));
+    assert!(limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), Full)),
+        "anthropic-oauth",
+        Configured,
+    ));
+    assert!(limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), AutoHermetic)),
+        "anthropic-oauth",
+        Configured,
+    ));
+    assert!(limit_resume_lockdown_changed(
+        Some(("anthropic-oauth".into(), Configured)),
+        "openai-oauth",
+        Configured,
+    ));
+}
+
+#[test]
+fn limited_account_scope_respects_per_model_weekly_window() {
+    assert!(limited_window_covers_model("weekly_opus", "claude-opus-4"));
+    assert!(!limited_window_covers_model(
+        "weekly_opus",
+        "claude-sonnet-4"
+    ));
+    assert!(limited_window_covers_model(
+        "weekly_sonnet",
+        "claude-sonnet-4"
+    ));
+    assert!(!limited_window_covers_model(
+        "weekly_sonnet",
+        "claude-opus-4"
+    ));
+    assert!(limited_window_covers_model("session_5h", "claude-sonnet-4"));
+    assert!(limited_window_covers_model("weekly", "claude-opus-4"));
+    assert!(limited_window_covers_model("unknown", "gpt-5"));
+}
+
 #[derive(Default)]
 struct RecordingRebindFactory {
     calls: std::sync::Mutex<Vec<SessionMetadataV1>>,
@@ -291,6 +342,73 @@ async fn provider_rebind_rejects_keyless_adapter_resolved_after_full_policy_rece
             .expect("restored credential")
             .is_some()
     );
+    drop(resolver);
+    drop(lease);
+    hub.shutdown().await.expect("shutdown");
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn parked_resume_rechecks_frozen_provider_lockdown() {
+    let root = tempfile::tempdir().expect("store root");
+    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+        .await
+        .expect("hub");
+    let session_id = SessionId::new("parked-lockdown-recheck");
+    create_rebind_test_session(&hub, &session_id).await;
+    let lease = hub
+        .acquire_worker_lease(session_id.clone())
+        .await
+        .expect("lease");
+    let metadata = lease
+        .session_metadata()
+        .await
+        .expect("metadata")
+        .expect("typed");
+    let resolver = DaemonProviderRebindResolver::new(
+        lease.clone(),
+        Arc::new(RecordingRebindFactory::default()),
+        metadata,
+        WebCapabilityDegrade::default(),
+    )
+    .with_active_no_auth(true);
+    let error = resolver
+        .revalidate_resume()
+        .await
+        .expect_err("keyless policy changed");
+    assert_eq!(error.code, ErrorCode::PermissionDenied);
+    // An explicitly selected replacement must be checked before run_resumed.
+    resolver
+        .parked_selection_pending
+        .store(true, std::sync::atomic::Ordering::Release);
+    resolver
+        .revalidate_resume()
+        .await
+        .expect("full replacement retains frozen permissions");
+    let denied_factory = Arc::new(RecordingRebindFactory::default());
+    denied_factory.active_no_auth.store(true, Ordering::Release);
+    let denied = DaemonProviderRebindResolver::new(
+        lease.clone(),
+        denied_factory,
+        lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed"),
+        WebCapabilityDegrade::default(),
+    );
+    denied
+        .parked_selection_pending
+        .store(true, Ordering::Release);
+    assert_eq!(
+        denied
+            .revalidate_resume()
+            .await
+            .expect_err("selected keyless policy changed")
+            .code,
+        ErrorCode::PermissionDenied,
+    );
+    drop(denied);
     drop(resolver);
     drop(lease);
     hub.shutdown().await.expect("shutdown");
@@ -602,4 +720,62 @@ async fn provider_rebind_recovery_rejects_changed_frozen_permissions_and_lockdow
     );
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn parked_model_selection_inside_same_window_waits_but_outside_window_resumes() {
+    for (model, window, can_resume) in [
+        ("claude-opus-4", "weekly_opus", false),
+        ("claude-sonnet-4", "weekly_opus", true),
+        ("claude-sonnet-4", "weekly", false),
+        ("claude-haiku-4", "session_5h", false),
+    ] {
+        let root = tempfile::tempdir().expect("store root");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session = SessionId::new("parked-model-selection");
+        create_rebind_test_session(&hub, &session).await;
+        let lease = hub
+            .acquire_worker_lease(session.clone())
+            .await
+            .expect("lease");
+        let initial = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed metadata");
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            Arc::new(RecordingRebindFactory::default()),
+            initial,
+            WebCapabilityDegrade::default(),
+        );
+        hub.select_session_model(haider_store::SessionSelectModelCommand {
+            command_id: "parked-select".into(),
+            request_digest: "parked-select-digest".into(),
+            request_json: "{}".into(),
+            session_id: session,
+            worker_generation: store.worker_generation(),
+            provider: "fake".into(),
+            model: model.into(),
+            expected_pair: None,
+            output_budget: None,
+            event_id: EventId::new("parked-selected"),
+            device_id: DeviceId::new("parked-device"),
+        })
+        .await
+        .expect("select model");
+        assert_eq!(
+            resolver
+                .parked_selection_changed("initial-model", None, window)
+                .await
+                .expect("observe selection"),
+            can_resume
+        );
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
 }

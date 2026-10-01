@@ -145,6 +145,18 @@ class SessionTreeTest {
     }
 
     @Test
+    fun `a parked child remains live in its parent family`() {
+        val node = SessionTree.nest(listOf(
+            row("p"),
+            row("c", parent = "p", state = SessionVisualState.WaitingForReset,
+                runId = "run-child"),
+        )).single()
+        val summary = SessionTree.summarise(node)!!
+        assertEquals(SessionVisualState.WaitingForReset, summary.aggregate)
+        assertEquals(1, summary.running)
+    }
+
+    @Test
     fun `the count covers every descendant, not just the direct children`() {
         val node = SessionTree.nest(
             listOf(

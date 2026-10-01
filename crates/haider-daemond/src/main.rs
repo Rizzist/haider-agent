@@ -407,6 +407,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<ParsedArgs, String> 
             let mut config = DaemonConfig::new(profile, store_dir, runtime_dir);
             config.default_model = default_model;
             config
+                .load_profile_limit_wait_settings()
+                .map_err(|error| format!("cannot resolve limit-wait settings: {error}"))?;
+            config
         }
         (None, None, None) => {
             let env = haider_client::ProfileEnv::capture();
@@ -418,6 +421,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<ParsedArgs, String> 
                 resolved.runtime_dir,
             );
             config.default_model = resolved.default_model;
+            config
+                .load_profile_limit_wait_settings()
+                .map_err(|error| format!("cannot resolve limit-wait settings: {error}"))?;
             config
         }
         _ => {

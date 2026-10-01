@@ -44,6 +44,7 @@ use haider_protocol::project_instructions::{
     ProjectInstructionFileFact, ProjectInstructionsEventPayload, ProjectInstructionsLoaded,
 };
 use haider_protocol::retry::RunRetryEventPayload;
+use haider_protocol::state::{LimitResetSource, RunParkedV1, RunResumeCauseV1, RunResumedV1};
 use haider_protocol::state::{RunState, SessionState, VerifyStep, WaitReason};
 use haider_protocol::tool::{
     BoundedResult, DispatchMode, FsSearchMatch, ImageBlockRef, RememberedGrantScope,
@@ -121,6 +122,44 @@ fn envelope(payload: EventPayload) -> EventEnvelope<EventPayload> {
         },
         payload,
     }
+}
+
+#[test]
+fn additive_usage_limit_park_and_resume_goldens() {
+    let parked = RunParkedV1 {
+        until_ms: Some(1_700_000_300_000),
+        window: "weekly_opus".to_owned(),
+        provider: "anthropic-oauth".to_owned(),
+        account: "work-alias".to_owned(),
+        model: Some("claude-opus-4-1".to_owned()),
+        source: LimitResetSource::Header,
+        credit_offer: true,
+    };
+    additive_golden(
+        "run_state_waiting_usage_limit",
+        &RunState::Waiting {
+            reason: WaitReason::UsageLimit {
+                until_ms: parked.until_ms,
+                window: parked.window.clone(),
+                provider: parked.provider.clone(),
+                account: parked.account.clone(),
+                source: parked.source,
+                credit_offer: parked.credit_offer,
+            },
+        },
+    );
+    additive_golden("event_run_parked", &EventPayload::RunParked(parked.clone()));
+    additive_golden(
+        "event_run_resumed",
+        &EventPayload::RunResumed(RunResumedV1 {
+            cause: RunResumeCauseV1::Reset,
+            until_ms: parked.until_ms,
+            window: parked.window,
+            source: parked.source,
+            provider: parked.provider,
+            account: parked.account,
+        }),
+    );
 }
 
 /// MUTATION CHECK: replace `PermissionRequired` with `InputRequired` in the

@@ -81,7 +81,7 @@ pub(crate) trait WebSearchCredentials: Send + Sync {
 impl WebSearchCredentials for CredentialBroker {
     async fn subscription_bearer(&self) -> Result<(Option<String>, SecretHandle), String> {
         let account = self
-            .resolve_account(OPENAI_OAUTH_PROVIDER_NAME, None)
+            .resolve_account(OPENAI_OAUTH_PROVIDER_NAME, None, None)
             .await
             .map_err(|error| error.message)?;
         let base_url = account.descriptor.base_url.clone();

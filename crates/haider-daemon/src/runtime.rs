@@ -1145,6 +1145,9 @@ async fn run_inner(
                     .recover_queued(recovered.accepted, recovered.provider_request_ordinal)
                     .await
             }
+            RecoveredWork::LimitWait(recovered) => {
+                worker_handle.recover_limit_wait(recovered).await
+            }
             RecoveredWork::Retry(recovered) => {
                 worker_handle
                     .recover_retry(recovered.accepted, recovered.provider_request_ordinal)
@@ -1882,6 +1885,11 @@ impl ConnectionRuntime {
                     if attached_clients == 0
                         && endpoint_degraded
                         && !recovery_policy.disable_degraded_idle_reap
+                        && !context
+                            .hub
+                            .daemon_has_live_limit_wait_runs()
+                            .await
+                            .is_ok_and(|parked| parked)
                     {
                         eprintln!(
                             "haiderd: ephemeral-lifecycle event=shutdown_decision reason=degraded_endpoint_idle_deadline attached_clients=0 decision=shutdown idle_linger_ms=0"
@@ -1963,6 +1971,17 @@ impl ConnectionRuntime {
                                     None
                                 }
                             };
+                            if context
+                                .hub
+                                .daemon_has_live_limit_wait_runs()
+                                .await
+                                .is_ok_and(|parked| parked)
+                            {
+                                // Usage parks retain their no-cap lifetime;
+                                // ordinary work keeps the absolute linger.
+                                idle_linger_deadline = None;
+                                continue;
+                            }
                             if endpoint_degraded && !recovery_policy.disable_degraded_idle_reap {
                                 eprintln!(
                                     "haiderd: ephemeral-lifecycle event=shutdown_decision reason=degraded_endpoint_idle_deadline attached_clients=0 durable_quiescent={} decision=shutdown idle_linger_ms={}",
@@ -2000,8 +2019,9 @@ impl ConnectionRuntime {
                             }
                             // The configured linger is the one grace period.
                             // Durable quiescence can authorize earlier idle
-                            // retirement elsewhere, but neither a live run nor
-                            // a failed quiescence read may extend this deadline.
+                            // retirement elsewhere; ordinary stalled runs and
+                            // failed quiescence reads retain this deadline.
+                            // Durable quota-wait ownership is handled above.
                             break RuntimeStop::Shutdown(ShutdownRequest::Graceful { reason });
                         }
                     } else {

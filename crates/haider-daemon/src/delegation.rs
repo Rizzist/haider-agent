@@ -56,9 +56,13 @@ use haider_tools::{MessageSubagent, SpawnSubagent};
 use rustix::fs::{Mode, OFlags};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering as AtomicOrdering},
+};
 #[cfg(all(test, unix))]
 use std::sync::{
-    Arc, Mutex,
+    Mutex,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -68,7 +72,8 @@ const CHILD_STALL_DEADLINE: Duration = Duration::from_secs(120);
 const CHILD_SETTLEMENT_TAIL_TIMEOUT: Duration = Duration::from_secs(1);
 // Registry #94 production arithmetic: 120s pre-nudge stall attribution +
 // 120s post-nudge grace + 1s cancellation/reap tail = 241s run wait bound.
-// Unlike the two blame clocks, this absolute run clock never pauses.
+// A provider usage-limit park suspends this implicit clock; explicit user
+// deadlines remain in force.
 const CHILD_RUN_WAIT_TIMEOUT: Duration = Duration::from_secs(241);
 pub(crate) const DELEGATED_MENU_ORIGIN: &str = "delegated-child";
 const DELEGATED_WAIT_TIMEOUT_KIND: &str = "delegated_child_wait_timeout";
@@ -1208,7 +1213,11 @@ impl DelegationHandle {
                     false,
                 )
             })?;
-        let budget = self.child_wait_budget(&initial, run_deadline).await?;
+        let mut budget = self.child_wait_budget(&initial, run_deadline).await?;
+        let child_parked = Arc::new(AtomicBool::new(false));
+        let child_saw_park = Arc::new(AtomicBool::new(false));
+        let saw_park_in_wait = Arc::clone(&child_saw_park);
+        let parked_in_wait = Arc::clone(&child_parked);
         let wait = async {
             loop {
                 let record = self
@@ -1282,7 +1291,9 @@ impl DelegationHandle {
                     }
                 }
                 let progress = self.delegation_progress(&record).await?;
-                if !progress.human_required {
+                parked_in_wait.store(progress.usage_limit_parked, AtomicOrdering::Relaxed);
+                saw_park_in_wait.store(progress.usage_limit_seen, AtomicOrdering::Relaxed);
+                if !progress.human_required && !progress.usage_limit_parked {
                     match progress.nudge {
                         None if self.stall_deadline_elapsed(progress.latest_at_ms) => {
                             self.nudge(&record).await?;
@@ -1308,12 +1319,103 @@ impl DelegationHandle {
         let active_limit = budget
             .active_deadline
             .saturating_duration_since(tokio::time::Instant::now());
-        match haider_platform::bounded_wait("delegated child active wait", active_limit, wait).await
-        {
-            haider_platform::BoundedWait::Completed(Ok(ChildWaitWake::Ready {
-                record,
-                completion,
-            })) => {
+        let mut wait = Box::pin(wait);
+        let mut park_extended = false;
+        let initial_wait =
+            haider_platform::bounded_wait("delegated child active wait", active_limit, &mut wait)
+                .await;
+        // The child can enter its durable usage park at the same instant as
+        // the implicit parent deadline. Re-read the journal at this boundary
+        // so a polling interval cannot turn that race into a cancellation.
+        let parked_at_deadline =
+            if matches!(&initial_wait, haider_platform::BoundedWait::TimedOut(_))
+                && !child_parked.load(AtomicOrdering::Relaxed)
+            {
+                match self.hub.delegation(ticket.manifest.agent.clone()).await? {
+                    Some(record) => self.delegation_progress(&record).await?.usage_limit_parked,
+                    None => false,
+                }
+            } else {
+                child_parked.load(AtomicOrdering::Relaxed)
+            };
+        let wake = match initial_wait {
+            haider_platform::BoundedWait::Completed(wake) => Ok(wake),
+            haider_platform::BoundedWait::TimedOut(_)
+                if parked_child_extends_wait(
+                    run_deadline,
+                    parked_at_deadline || child_saw_park.load(AtomicOrdering::Relaxed),
+                ) =>
+            {
+                park_extended = true;
+                // A provider reset is not bounded by the ordinary child stall
+                // clock. Continue the same future, preserving its journal
+                // cursor and cancellation listener.
+                match run_deadline {
+                    Some(explicit_deadline) => {
+                        let remaining = explicit_deadline
+                            .saturating_duration_since(tokio::time::Instant::now());
+                        let tail = self
+                            .settlement_tail_timeout
+                            .min(remaining.checked_div(4).unwrap_or_default());
+                        budget.deadline = explicit_deadline;
+                        budget.active_deadline = explicit_deadline
+                            .checked_sub(tail)
+                            .unwrap_or(explicit_deadline);
+                        let remaining_active = budget
+                            .active_deadline
+                            .saturating_duration_since(tokio::time::Instant::now());
+                        match haider_platform::bounded_wait(
+                            "delegated child explicit wait",
+                            remaining_active,
+                            &mut wait,
+                        )
+                        .await
+                        {
+                            haider_platform::BoundedWait::Completed(wake) => Ok(wake),
+                            haider_platform::BoundedWait::TimedOut(timeout) => Err(timeout),
+                        }
+                    }
+                    None => loop {
+                        if child_parked.load(AtomicOrdering::Relaxed) {
+                            // A parked child has no default deadline. Revisit
+                            // its durable state until it resumes or settles.
+                            tokio::select! {
+                                wake = &mut wait => break Ok(wake),
+                                () = tokio::time::sleep(CHILD_POLL_INTERVAL) => continue,
+                            }
+                        }
+                        // Once the provider wait ends, restore the existing
+                        // child stall protection. Another usage park suspends
+                        // it again without cancelling the child.
+                        let active_after_reset =
+                            CHILD_RUN_WAIT_TIMEOUT.saturating_sub(self.settlement_tail_timeout);
+                        match haider_platform::bounded_wait(
+                            "delegated child active wait after usage reset",
+                            active_after_reset,
+                            &mut wait,
+                        )
+                        .await
+                        {
+                            haider_platform::BoundedWait::Completed(wake) => break Ok(wake),
+                            haider_platform::BoundedWait::TimedOut(_)
+                                if child_parked.load(AtomicOrdering::Relaxed) =>
+                            {
+                                continue;
+                            }
+                            haider_platform::BoundedWait::TimedOut(timeout) => break Err(timeout),
+                        }
+                    },
+                }
+            }
+            haider_platform::BoundedWait::TimedOut(timeout) => Err(timeout),
+        };
+        drop(wait);
+        if park_extended && run_deadline.is_none() {
+            budget.deadline = tokio::time::Instant::now() + self.settlement_tail_timeout;
+            budget.active_deadline = budget.deadline;
+        }
+        match wake {
+            Ok(Ok(ChildWaitWake::Ready { record, completion })) => {
                 let settlement = self
                     .mirror_until_child_terminal(&record, &mut chip_mirror, budget.deadline)
                     .await?;
@@ -1322,7 +1424,14 @@ impl DelegationHandle {
                     .await?;
                 Ok(completion)
             }
-            haider_platform::BoundedWait::Completed(Ok(ChildWaitWake::ParentCancelled(record))) => {
+            Ok(Ok(ChildWaitWake::ParentCancelled(record))) => {
+                if self.delegation_progress(&record).await?.usage_limit_seen {
+                    return Err(HaiderError::new(
+                        ErrorCode::RunNotActive,
+                        "parent cancelled while child remains waiting for usage reset",
+                        false,
+                    ));
+                }
                 let handoff = self
                     .begin_terminal_mirror_handoff(
                         &record,
@@ -1349,8 +1458,8 @@ impl DelegationHandle {
                     false,
                 ))
             }
-            haider_platform::BoundedWait::Completed(Err(error)) => Err(error),
-            haider_platform::BoundedWait::TimedOut(timeout) => {
+            Ok(Err(error)) => Err(error),
+            Err(timeout) => {
                 let record = self
                     .hub
                     .delegation(ticket.manifest.agent.clone())
@@ -1401,7 +1510,8 @@ impl DelegationHandle {
         // while every child wait in every hop consumes this one parent-run
         // deadline and never increments that count. Interactive runs have no
         // explicit client deadline, so their durable delegation budget starts
-        // at the parent run's first committed fact:
+        // at the parent run's first committed fact. A provider-limit park
+        // suspends only this implicit budget:
         // one stall interval before the nudge + one grace interval after it +
         // the terminal/reap tail. Recovery re-derives the same absolute bound
         // from the journal instead of restarting a relative timer.
@@ -1688,6 +1798,9 @@ impl DelegationHandle {
         let Some(record) = self.hub.delegation(ticket.manifest.agent.clone()).await? else {
             return Ok(());
         };
+        if self.delegation_progress(&record).await?.usage_limit_seen {
+            return Ok(());
+        }
         let budget = self.child_wait_budget(&record, run_deadline).await?;
         let handoff = self
             .begin_terminal_mirror_handoff(
@@ -2574,12 +2687,19 @@ impl DelegationHandle {
             latest_at_ms: direct.latest_at_ms,
             nudge: direct.nudge,
             human_required: matches!(
-                direct.state,
+                &direct.state,
                 Some(RunState::InputRequired { .. } | RunState::PermissionRequired { .. })
+            ),
+            usage_limit_seen: direct.usage_limit_seen,
+            usage_limit_parked: matches!(
+                &direct.state,
+                Some(RunState::Waiting {
+                    reason: WaitReason::UsageLimit { .. }
+                })
             ),
         };
         if !matches!(
-            direct.state,
+            &direct.state,
             Some(RunState::Waiting {
                 reason: haider_protocol::state::WaitReason::LocalChild
             })
@@ -2599,11 +2719,18 @@ impl DelegationHandle {
             let child = self.session_progress(&descendant).await?;
             progress.latest_at_ms = progress.latest_at_ms.max(child.latest_at_ms);
             progress.human_required |= matches!(
-                child.state,
+                &child.state,
                 Some(RunState::InputRequired { .. } | RunState::PermissionRequired { .. })
             );
+            progress.usage_limit_seen |= child.usage_limit_seen;
+            progress.usage_limit_parked |= matches!(
+                &child.state,
+                Some(RunState::Waiting {
+                    reason: WaitReason::UsageLimit { .. }
+                })
+            );
             if matches!(
-                child.state,
+                &child.state,
                 Some(RunState::Waiting {
                     reason: haider_protocol::state::WaitReason::LocalChild
                 })
@@ -3008,6 +3135,7 @@ impl DelegationHandle {
         let mut latest_at_ms = 0;
         let mut state = None;
         let mut nudge = None;
+        let mut usage_limit_seen = false;
         loop {
             let page = self
                 .hub
@@ -3032,6 +3160,7 @@ impl DelegationHandle {
                 };
                 match payload {
                     haider_protocol::EventPayload::RunState(next) => state = Some(next),
+                    haider_protocol::EventPayload::RunParked(_) => usage_limit_seen = true,
                     haider_protocol::EventPayload::UserMessage { text, mode, .. }
                         if text == STALL_NUDGE_TEXT && mode == DeliveryMode::Steer =>
                     {
@@ -3045,6 +3174,7 @@ impl DelegationHandle {
             latest_at_ms,
             state,
             nudge,
+            usage_limit_seen,
         })
     }
 
@@ -3249,15 +3379,26 @@ fn grant_state_corrupt(message: &str) -> HaiderError {
 }
 
 struct SessionProgress {
+    usage_limit_seen: bool,
     latest_at_ms: u64,
     state: Option<RunState>,
     nudge: Option<(u64, u64)>,
 }
 
 struct DelegationProgress {
+    usage_limit_seen: bool,
     latest_at_ms: u64,
     nudge: Option<(u64, u64)>,
     human_required: bool,
+    usage_limit_parked: bool,
+}
+
+pub(crate) fn parked_child_extends_wait(
+    explicit_deadline: Option<tokio::time::Instant>,
+    parked_during_wait: bool,
+) -> bool {
+    parked_during_wait
+        && explicit_deadline.is_none_or(|deadline| deadline > tokio::time::Instant::now())
 }
 
 struct ChipMirror {
@@ -3579,7 +3720,7 @@ pub(crate) fn chip_for_run_state(state: &RunState) -> Option<ChipState> {
         // Waiting(LocalChild) run. Other waits describe parent/child workflow
         // coordination and retain the ordinary Thinking projection.
         RunState::Waiting {
-            reason: WaitReason::NetworkUnavailable,
+            reason: WaitReason::NetworkUnavailable | WaitReason::UsageLimit { .. },
         } => Some(ChipState::Waiting),
         RunState::Done | RunState::Errored | RunState::Cancelled => None,
         RunState::Queued

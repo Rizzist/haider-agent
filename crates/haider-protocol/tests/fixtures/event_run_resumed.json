@@ -1,0 +1,9 @@
+{
+  "type": "run_resumed",
+  "cause": "reset",
+  "until_ms": 1700000300000,
+  "window": "weekly_opus",
+  "source": "header",
+  "provider": "anthropic-oauth",
+  "account": "work-alias"
+}

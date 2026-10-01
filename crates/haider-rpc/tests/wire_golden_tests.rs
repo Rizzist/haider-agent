@@ -5145,6 +5145,57 @@ fn session_fleet_frames_are_additive_and_unknown_tolerant() {
     assert!(old_decoder.children.is_empty());
 }
 
+#[test]
+fn fleet_usage_wait_field_is_additive_and_old_node_bytes_stay_stable() {
+    let node = frozen_pre_subscription_transcript()
+        .into_iter()
+        .find_map(|frame| match frame {
+            WireFrame::Response {
+                body: ResponseBody::SessionFleet { snapshot },
+                ..
+            } => snapshot.roots.into_iter().next(),
+            _ => None,
+        })
+        .expect("fleet fixture node");
+    let old = serde_json::to_value(&node).expect("old fleet node");
+    assert!(old.get("limit_wait").is_none());
+    let mut parked = node;
+    parked.limit_wait = Some(haider_protocol::state::WaitReason::UsageLimit {
+        until_ms: Some(1_800_000_000_000),
+        window: "weekly_opus".into(),
+        provider: "anthropic-oauth".into(),
+        account: "work-alias".into(),
+        source: haider_protocol::state::LimitResetSource::Header,
+        credit_offer: false,
+    });
+    let mut value = serde_json::to_value(&parked).expect("parked fleet node");
+    assert_eq!(value["limit_wait"]["reason"], "usage_limit");
+    assert_eq!(value["limit_wait"]["account"], "work-alias");
+    assert_eq!(
+        serde_json::to_string_pretty(&value["limit_wait"]).expect("serialized wait field"),
+        include_str!("fixtures/fleet_usage_wait_field.json").trim_end()
+    );
+    let mut future = value.clone();
+    future["limit_wait"]["source"] = serde_json::json!("future_source");
+    let decoded: haider_rpc::FleetNodeWire = serde_json::from_value(future)
+        .expect("a future display source must not reject the fleet node");
+    assert!(matches!(
+        decoded.limit_wait,
+        Some(haider_protocol::state::WaitReason::UsageLimit {
+            source: haider_protocol::state::LimitResetSource::Unknown,
+            ..
+        })
+    ));
+    value
+        .as_object_mut()
+        .expect("node object")
+        .remove("limit_wait");
+    assert_eq!(
+        value, old,
+        "the only wire addition is the optional child wait"
+    );
+}
+
 /// DESCENDANT STREAM WIRE LAW: the method and top-level stream frame stay on
 /// protocol v1, carry distinct session/agent identities around the untouched
 /// raw envelope, and make the fan-out omission count explicit.
@@ -6361,4 +6412,75 @@ fn android_shell_capability_is_additive_and_round_trips_over_uds() {
     let batch = uds_codec::Decoder::new(TEST_FRAME_LIMIT).push(&bytes);
     assert!(batch.error.is_none());
     assert_eq!(batch.frames, vec![frame]);
+}
+
+#[test]
+fn headless_status_usage_wait_preserves_the_frozen_direct_state_vocabulary() {
+    use haider_protocol::ids::{RunId, SessionId};
+    use haider_protocol::state::{LimitResetSource, RunState, WaitReason};
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(tag = "state", rename_all = "snake_case")]
+    enum N1State {
+        Waiting { reason: N1Reason },
+    }
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(tag = "reason", rename_all = "snake_case")]
+    enum N1Reason {
+        RateLimit,
+    }
+    #[derive(Deserialize)]
+    struct N1Status {
+        state: N1State,
+    }
+    for until_ms in [None, Some(1_700_000_300_000)] {
+        let spec = serde_json::from_value(serde_json::json!({
+            "provider":"fake", "model":"fake-model", "max_output_tokens":4096,
+            "permission_overrides":{}
+        }))
+        .expect("spec");
+        let response = ResponseBody::HeadlessRunStatus {
+            session_id: SessionId::new("session"),
+            run_id: RunId::new("run"),
+            worker_generation: 1,
+            head_seq: 9,
+            terminal_seq: None,
+            budget_exhausted: None,
+            spec,
+            state: RunState::Waiting {
+                reason: WaitReason::UsageLimit {
+                    until_ms,
+                    window: "weekly".into(),
+                    provider: "fake".into(),
+                    account: "alias".into(),
+                    source: LimitResetSource::BodyTyped,
+                    credit_offer: true,
+                },
+            },
+        };
+        let wire = serde_json::to_value(response).expect("response");
+        let old: N1Status = serde_json::from_value(wire.clone()).expect("old direct decoder");
+        assert_eq!(
+            old.state,
+            N1State::Waiting {
+                reason: N1Reason::RateLimit
+            }
+        );
+        let new: ResponseBody = serde_json::from_value(wire).expect("new reads old response");
+        let ResponseBody::HeadlessRunStatus {
+            state,
+            terminal_seq,
+            ..
+        } = new
+        else {
+            panic!("status")
+        };
+        assert!(!state.is_terminal());
+        assert_eq!(terminal_seq, None);
+        assert_eq!(
+            state,
+            RunState::Waiting {
+                reason: WaitReason::RateLimit
+            }
+        );
+    }
 }

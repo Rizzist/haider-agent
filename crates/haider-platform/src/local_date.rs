@@ -54,7 +54,7 @@ impl std::error::Error for CivilDateError {}
 /// Samples the current civil date in the host's local timezone.
 pub fn sample_local_civil_date() -> Result<CivilDateSample, CivilDateError> {
     let utc_ms = unix_millis_now()?;
-    let offset_seconds = local_offset_seconds(utc_ms / 1000)?;
+    let offset_seconds = local_offset_at_seconds(utc_ms / 1000)?;
     Ok(sample_with_offset(utc_ms, offset_seconds))
 }
 
@@ -114,7 +114,7 @@ pub fn civil_from_unix_days(days: i64) -> (i32, u8, u8) {
 /// The OS local offset (seconds east of UTC) for the given Unix time.
 #[cfg(unix)]
 #[allow(unsafe_code)]
-fn local_offset_seconds(unix_seconds: u64) -> Result<i32, CivilDateError> {
+pub fn local_offset_at_seconds(unix_seconds: u64) -> Result<i32, CivilDateError> {
     let time =
         libc::time_t::try_from(unix_seconds).map_err(|_| CivilDateError::ClockBeforeEpoch)?;
     // SAFETY: `localtime_r` writes only into the provided `tm` out-pointer
@@ -127,27 +127,42 @@ fn local_offset_seconds(unix_seconds: u64) -> Result<i32, CivilDateError> {
     i32::try_from(tm.tm_gmtoff).map_err(|_| CivilDateError::OffsetUnavailable)
 }
 
-/// Windows derives the offset from the difference between the OS local and
-/// system (UTC) wall clocks, which reflects the active DST rule without
-/// interpreting timezone records here.
+/// Resolve the requested instant with Windows dynamic timezone rules. Using
+/// today's local/system clocks would display a future reset with the wrong
+/// offset when a daylight-saving transition falls between now and the reset.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn local_offset_seconds(_unix_seconds: u64) -> Result<i32, CivilDateError> {
-    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
-    // SAFETY: both calls only write into the provided SYSTEMTIME out
-    // structures on this stack frame and cannot fail.
-    let (local, system) = unsafe {
-        let mut local = std::mem::zeroed();
-        let mut system = std::mem::zeroed();
-        GetLocalTime(&mut local);
-        GetSystemTime(&mut system);
-        (local, system)
+pub fn local_offset_at_seconds(unix_seconds: u64) -> Result<i32, CivilDateError> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Time::{
+        FileTimeToSystemTime, GetDynamicTimeZoneInformation, SystemTimeToTzSpecificLocalTimeEx,
+        TIME_ZONE_ID_INVALID,
     };
-    let local_seconds = systemtime_to_epoch_seconds(&local)?;
-    let system_seconds = systemtime_to_epoch_seconds(&system)?;
-    let offset = local_seconds - system_seconds;
-    // Round to the nearest minute: the two clock reads are instants apart.
-    let offset = (offset + if offset >= 0 { 30 } else { -30 }) / 60 * 60;
+    let ticks = unix_seconds
+        .checked_add(11_644_473_600)
+        .and_then(|seconds| seconds.checked_mul(10_000_000))
+        .filter(|ticks| *ticks < (1u64 << 63))
+        .ok_or(CivilDateError::OffsetUnavailable)?;
+    let file_time = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    // SAFETY: every input/out-pointer refers to a live stack value of the
+    // exact Windows type. The OS initializes the UTC and timezone outputs
+    // before they are used by the conversion; failures return immediately.
+    let (local, utc) = unsafe {
+        let mut utc = std::mem::zeroed();
+        let mut local = std::mem::zeroed();
+        let mut zone = std::mem::zeroed();
+        if FileTimeToSystemTime(&file_time, &mut utc) == 0
+            || GetDynamicTimeZoneInformation(&mut zone) == TIME_ZONE_ID_INVALID
+            || SystemTimeToTzSpecificLocalTimeEx(&zone, &utc, &mut local) == 0
+        {
+            return Err(CivilDateError::OffsetUnavailable);
+        }
+        (local, utc)
+    };
+    let offset = systemtime_to_epoch_seconds(&local)? - systemtime_to_epoch_seconds(&utc)?;
     i32::try_from(offset).map_err(|_| CivilDateError::OffsetUnavailable)
 }
 

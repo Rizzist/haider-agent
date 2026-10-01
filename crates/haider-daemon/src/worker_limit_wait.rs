@@ -1,0 +1,241 @@
+//! Re-arm durable usage parks without blocking the supervisor command loop.
+use super::*;
+
+pub(super) struct RecoveredLimitWait {
+    pub(super) pending: PendingTurn,
+    pub(super) reset: Pin<Box<dyn std::future::Future<Output = Result<bool, HaiderError>> + Send>>,
+}
+
+pub(super) struct RecoveredLimitWaitContext<'a> {
+    pub store: &'a HubStoreHandle,
+    pub factory: &'a dyn ProviderFactory,
+    pub device_id: &'a DeviceId,
+    pub event_ids: &'a EventIdGenerator,
+    pub run_id: &'a RunId,
+    pub branch_id: Option<&'a BranchId>,
+}
+
+/// A recovered unknown-reset wake is itself permission to make one probe.
+/// Reapplying its identical preflight descriptor would park again before
+/// transport forever. A different selection/window or a newly known future
+/// deadline still needs its own preflight wait.
+pub(super) fn recovered_probe_preflight_limit(
+    selection: Option<&(String, String, Option<String>, String, bool)>,
+    resolved: &ResolvedTurnProvider,
+    limit: Option<haider_provider::UsageLimitInfo>,
+) -> Option<haider_provider::UsageLimitInfo> {
+    limit.filter(|limit| {
+        limit.resets_at_ms.is_some()
+            || !selection.is_some_and(|(provider, account, _, window, _)| {
+                provider == &resolved.provider_name
+                    && account == resolved.account_alias.as_deref().unwrap_or("unknown")
+                    && window == &limit.window
+                    && haider_accounts::limited_window_covers_model(
+                        Some(window),
+                        Some(&resolved.model),
+                    )
+            })
+    })
+}
+
+pub(super) async fn recovered_limit_reset(
+    wait: &mut Option<RecoveredLimitWait>,
+) -> Result<bool, HaiderError> {
+    match wait {
+        Some(wait) => wait.reset.as_mut().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Recovered parks stay under the session supervisor, which owns shutdown and
+/// cancellation. Re-reading wall time on every tick handles host sleep/wake;
+/// an unknown reset re-probes after one minute without a total retry cap.
+pub(super) async fn wait_for_recovered_limit_reset(
+    context: RecoveredLimitWaitContext<'_>,
+    until_ms: Option<u64>,
+    parked_selection: Option<&(String, String, Option<String>, String, bool)>,
+) -> Result<bool, HaiderError> {
+    let RecoveredLimitWaitContext {
+        store,
+        factory,
+        device_id,
+        event_ids,
+        run_id,
+        branch_id,
+    } = context;
+    if parked_selection.is_some_and(|(_, _, _, _, resumed)| *resumed) {
+        // The journal already contains `run_resumed` and `thinking`. A crash
+        // before the next durable provider attempt may replay the same turn,
+        // but must not emit a second resume event.
+        return Ok(matches!(
+            durable_run_state(store, run_id).await,
+            Some(RunState::Thinking)
+        ));
+    }
+    let (provider, account, window, source) = match durable_run_state(store, run_id).await {
+        Some(RunState::Waiting {
+            reason:
+                haider_protocol::state::WaitReason::UsageLimit {
+                    provider,
+                    account,
+                    window,
+                    source,
+                    ..
+                },
+        }) => (provider, account, window, source),
+        Some(RunState::Cancelling) => {
+            let mut payloads =
+                cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
+            payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+            append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
+            append_session_idle(store, device_id, event_ids, true).await?;
+            return Ok(false);
+        }
+        _ => return Ok(false),
+    };
+    let recovery_now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(0);
+    let wake_after_ms = until_ms.map(|until_ms| {
+        if until_ms <= recovery_now_ms {
+            until_ms
+        } else {
+            until_ms.saturating_add(haider_protocol::state::limit_wait_jitter_ms(run_id))
+        }
+    });
+    let reprobe_at_ms = recovery_now_ms
+        .saturating_add(60_000)
+        .saturating_add(haider_protocol::state::limit_wait_jitter_ms(run_id));
+    let mut resume_cause = if until_ms.is_some() {
+        haider_protocol::state::RunResumeCauseV1::Reset
+    } else {
+        haider_protocol::state::RunResumeCauseV1::Reprobe
+    };
+    loop {
+        if let Some((expected_provider, expected_account, expected_model, _window, _)) =
+            parked_selection
+        {
+            let fresh = fresh_turn_metadata(store).await?;
+            let selected_account = if let Some(alias) = fresh.account_alias.as_deref() {
+                Some(alias.to_owned())
+            } else {
+                store
+                    .hub()
+                    .accounts()
+                    .map_err(hub_error)?
+                    .and_then(|facade| facade.management.read())
+                    .and_then(|view| {
+                        view.descriptors.into_iter().find(|descriptor| {
+                            descriptor.provider == fresh.provider && descriptor.active
+                        })
+                    })
+                    .map(|descriptor| descriptor.alias.as_str().to_owned())
+            };
+            let account_changed = selected_account
+                .as_deref()
+                .is_some_and(|selected| selected != expected_account.as_str());
+            let provider_changed = fresh.provider.as_str() != expected_provider.as_str();
+            let model_changed = expected_model
+                .as_ref()
+                .is_some_and(|model| fresh.model.as_str() != model.as_str());
+            let outside_window =
+                !haider_accounts::limited_window_covers_model(Some(&window), Some(&fresh.model));
+            if account_changed || provider_changed || (model_changed && outside_window) {
+                resume_cause = haider_protocol::state::RunResumeCauseV1::Switch;
+                break;
+            }
+        }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+            .unwrap_or(0);
+        if wake_after_ms.is_some_and(|until_ms| now_ms >= until_ms)
+            || (until_ms.is_none() && now_ms >= reprobe_at_ms)
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        match durable_run_state(store, run_id).await {
+            Some(RunState::Cancelling) => {
+                let mut payloads =
+                    cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
+                payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+                append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
+                append_session_idle(store, device_id, event_ids, true).await?;
+                return Ok(false);
+            }
+            Some(RunState::Waiting {
+                reason: haider_protocol::state::WaitReason::UsageLimit { .. },
+            }) => {}
+            _ => return Ok(false),
+        }
+    }
+    // Recovery must perform the same frozen-trust check as a live parked
+    // actor before publishing RunResumed. Otherwise a daemon restart could
+    // announce a resume on a provider that became disallowed while down.
+    let fresh = fresh_turn_metadata(store).await?;
+    let resolved = factory.resolve_for_turn(&fresh).await?;
+    let policy = store
+        .hub()
+        .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
+        .map_err(hub_error)?;
+    if provider_rebind::limit_resume_lockdown_changed(
+        store
+            .hub()
+            .bound_session_lockdown(store.session_id())
+            .map_err(hub_error)?,
+        &resolved.provider_name,
+        policy,
+    ) {
+        let error = HaiderError::new(
+            ErrorCode::PermissionDenied,
+            "provider lockdown changed while the run waited for a usage reset",
+            false,
+        );
+        let mut payloads =
+            failed_resumption_payloads(store, store.session_id(), run_id, &error).await?;
+        payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+        append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
+        append_session_idle(store, device_id, event_ids, true).await?;
+        return Ok(false);
+    }
+    // Provider/policy resolution above can await while a cancellation commits.
+    // The reset deadline must not win over that durable cancellation.
+    match durable_run_state(store, run_id).await {
+        Some(RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::UsageLimit { .. },
+        }) => {}
+        Some(RunState::Cancelling) => {
+            let mut payloads =
+                cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
+            payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+            append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
+            append_session_idle(store, device_id, event_ids, true).await?;
+            return Ok(false);
+        }
+        _ => return Ok(false),
+    }
+    append_payloads(
+        store,
+        device_id,
+        run_id,
+        branch_id,
+        event_ids,
+        vec![
+            EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+                cause: resume_cause,
+                until_ms,
+                window,
+                source,
+                provider,
+                account,
+            }),
+            EventPayload::RunState(RunState::Thinking),
+        ],
+    )
+    .await?;
+    Ok(true)
+}

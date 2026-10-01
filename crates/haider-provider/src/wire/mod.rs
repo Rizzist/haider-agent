@@ -2010,12 +2010,17 @@ pub(crate) struct WireApiError {
 }
 
 pub(crate) fn api_error(error: WireApiError) -> ProviderError {
-    let kind = if crate::anthropic::anthropic_billing_exhausted(&error.kind, &error.message) {
+    let error_type = if error.kind.trim().eq_ignore_ascii_case("rate_limit_error") {
+        "rate_limit_error"
+    } else {
+        error.kind.as_str()
+    };
+    let kind = if crate::anthropic::anthropic_billing_exhausted(error_type, &error.message) {
         ProviderErrorKind::QuotaExhausted
     } else if is_anthropic_context_error(&error.kind, &error.message) {
         ProviderErrorKind::ContextExceeded
     } else {
-        match error.kind.as_str() {
+        match error_type {
             "authentication_error" => ProviderErrorKind::Authentication,
             "permission_error" => ProviderErrorKind::PermissionDenied,
             "rate_limit_error" => ProviderErrorKind::RateLimited,
@@ -2028,7 +2033,7 @@ pub(crate) fn api_error(error: WireApiError) -> ProviderError {
         kind,
         format!("Anthropic API returned {}", provider_kind_name(kind)),
     )
-    .with_provider_error_type(Some(&error.kind))
+    .with_provider_error_type(Some(error_type))
     .with_provider_detail(&error.message)
 }
 

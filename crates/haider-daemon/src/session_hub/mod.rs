@@ -105,6 +105,7 @@ mod actor;
 mod android_shell;
 mod close;
 mod descendant_stream;
+mod limit_wait;
 mod replay;
 pub(crate) mod rpc;
 #[cfg(test)]
@@ -282,6 +283,10 @@ fn profile_store_fault_frame(fault: &ProfileStoreFault) -> WireFrame {
 /// Bounds for session-actor, attachment-admission, and catch-up traffic.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionHubConfig {
+    /// Profile setting inherited by every session; a run may also opt out.
+    pub limit_wait_enabled: bool,
+    /// Optional profile-selected maximum for one usage-window wait.
+    pub limit_wait_max_ms: Option<u64>,
     /// Commands waiting at one live session actor.
     pub actor_command_capacity: usize,
     /// Commits after `H` retained while one attachment replays (frame count;
@@ -322,6 +327,8 @@ pub struct SessionHubConfig {
 impl Default for SessionHubConfig {
     fn default() -> Self {
         Self {
+            limit_wait_enabled: true,
+            limit_wait_max_ms: None,
             actor_command_capacity: 64,
             catch_up_capacity: 64,
             catch_up_byte_budget: 8 * 1024 * 1024,
@@ -334,6 +341,9 @@ impl Default for SessionHubConfig {
 
 impl SessionHubConfig {
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.limit_wait_max_ms == Some(0) {
+            return Err("limit_wait_max_ms must be greater than zero".into());
+        }
         if self.actor_command_capacity == 0
             || self.catch_up_capacity == 0
             || self.catch_up_byte_budget == 0
@@ -2247,6 +2257,13 @@ impl From<SessionHubError> for DaemonError {
 // ──────────── hub: append seam, attachment lifecycle, shutdown ──────────────
 
 impl SessionHub {
+    pub(crate) fn limit_wait_settings(&self) -> (bool, Option<u64>) {
+        (
+            self.inner.config.limit_wait_enabled,
+            self.inner.config.limit_wait_max_ms,
+        )
+    }
+
     pub(crate) async fn turn_ordinal(
         &self,
         session_id: &SessionId,
@@ -6639,8 +6656,17 @@ impl SessionHub {
         &self,
         session_id: &SessionId,
     ) -> Result<bool, HaiderError> {
+        self.session_has_run_state_matching(session_id, |state, _| !state.is_terminal())
+            .await
+    }
+
+    async fn session_has_run_state_matching(
+        &self,
+        session_id: &SessionId,
+        matches: fn(&RunState, bool) -> bool,
+    ) -> Result<bool, HaiderError> {
         let mut cursor = 0;
-        let mut states = HashMap::<RunId, RunState>::new();
+        let mut states = HashMap::<RunId, (RunState, bool)>::new();
         loop {
             let page = self
                 .inner
@@ -6653,15 +6679,31 @@ impl SessionHub {
                 )
                 .await?;
             if page.is_empty() {
-                return Ok(states.values().any(|state| !state.is_terminal()));
+                return Ok(states
+                    .values()
+                    .any(|(state, limit_wait_seen)| matches(state, *limit_wait_seen)));
             }
             cursor = page.last().map_or(cursor, |event| event.seq);
             for event in page {
                 let Some(run_id) = event.run_id else {
                     continue;
                 };
-                if let Ok(EventPayload::RunState(state)) = event.payload.decode_event() {
-                    states.insert(run_id, state);
+                match event.payload.decode_event() {
+                    Ok(EventPayload::RunState(state)) => {
+                        states
+                            .entry(run_id)
+                            .or_insert((RunState::Thinking, false))
+                            .0 = state;
+                    }
+                    Ok(EventPayload::RunParked(_)) => {
+                        // Retain quota ownership through resume/probe/offline
+                        // until this run reaches a terminal state.
+                        states
+                            .entry(run_id)
+                            .or_insert((RunState::Thinking, false))
+                            .1 = true;
+                    }
+                    _ => {}
                 }
             }
         }

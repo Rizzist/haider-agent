@@ -135,7 +135,10 @@ object SessionTree {
             needsInput = descendants.count {
                 it.row.needsInput != null || it.row.state == SessionVisualState.NeedsInput
             },
-            running = descendants.count { it.row.state == SessionVisualState.Running },
+            running = descendants.count {
+                it.row.state == SessionVisualState.Running ||
+                    it.row.state == SessionVisualState.WaitingForReset
+            },
         )
     }
 
@@ -144,6 +147,7 @@ object SessionTree {
         SessionVisualState.NeedsInput,
         SessionVisualState.Errored,
         SessionVisualState.Running,
+        SessionVisualState.WaitingForReset,
         SessionVisualState.WaitingForNetwork,
         SessionVisualState.Idle,
         SessionVisualState.Unknown,

@@ -1477,8 +1477,16 @@ pub(crate) enum AccountCommand {
     },
     ResolveCredential {
         provider: String,
+        model: Option<String>,
         failure: Option<(CredentialAlias, RotationTrigger)>,
         completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
+    },
+    MarkLimited {
+        alias: CredentialAlias,
+        until_ms: u64,
+        window: Option<String>,
+        reset_unknown: bool,
+        completed: tokio::sync::oneshot::Sender<Result<(), HaiderError>>,
     },
     Shutdown,
 }
@@ -2599,6 +2607,7 @@ async fn run_account_actor(
             }
             AccountCommand::ResolveCredential {
                 provider,
+                model,
                 failure,
                 completed,
             } => {
@@ -2611,9 +2620,41 @@ async fn run_account_actor(
                     &providers,
                     &mut pending_catalog_discoveries,
                     &provider,
+                    model.as_deref(),
                     failure,
                 )
                 .await;
+                let _ = completed.send(result);
+            }
+            AccountCommand::MarkLimited {
+                alias,
+                until_ms,
+                window,
+                reset_unknown,
+                completed,
+            } => {
+                let status = merged_limited_status(
+                    accounts.get(&alias).map(|descriptor| &descriptor.status),
+                    until_ms,
+                    window,
+                    reset_unknown,
+                    unix_ms_after(Duration::ZERO),
+                );
+                let result = accounts.set_status(&alias, status);
+                let result = match result {
+                    Ok(()) => {
+                        refresh_resolver_snapshot(&snapshot, &accounts);
+                        publish_next_management_revision(
+                            &store,
+                            &snapshot,
+                            management.as_ref(),
+                            &accounts,
+                        )
+                        .await
+                        .map(|_| ())
+                    }
+                    Err(error) => Err(error),
+                };
                 let _ = completed.send(result);
             }
         }
@@ -3702,9 +3743,52 @@ fn respond_model_refresh_error(
     });
 }
 
+fn merged_limited_status(
+    current: Option<&CredentialStatus>,
+    until_ms: u64,
+    window: Option<String>,
+    reset_unknown: bool,
+    now_ms: u64,
+) -> CredentialStatus {
+    let mut additional_windows = Vec::new();
+    if let Some(CredentialStatus::Limited {
+        until_ms: old_until,
+        window: old_window,
+        reset_unknown: old_unknown,
+        additional_windows: old_additional,
+    }) = current
+    {
+        let previous = std::iter::once(haider_protocol::credential::LimitedWindowV1 {
+            until_ms: *old_until,
+            window: old_window.clone(),
+            reset_unknown: *old_unknown,
+        })
+        .chain(old_additional.iter().cloned());
+        for previous in previous {
+            if previous.until_ms > now_ms
+                && previous.window != window
+                && !additional_windows.iter().any(
+                    |saved: &haider_protocol::credential::LimitedWindowV1| {
+                        saved.window == previous.window
+                    },
+                )
+            {
+                additional_windows.push(previous);
+            }
+        }
+    }
+    CredentialStatus::Limited {
+        until_ms,
+        window,
+        reset_unknown,
+        additional_windows,
+    }
+}
+
 struct AutomaticAlternate<'a> {
     descriptors: &'a [CredentialDescriptor],
     provider: &'a str,
+    model: Option<&'a str>,
 }
 
 impl AutomaticAlternate<'_> {
@@ -3713,9 +3797,14 @@ impl AutomaticAlternate<'_> {
         if let Some(alternate) = self.descriptors.iter().find(|descriptor| {
             descriptor.provider == self.provider
                 && descriptor.alias != *active
-                && match descriptor.status {
+                && match &descriptor.status {
                     CredentialStatus::Ok => true,
-                    CredentialStatus::Limited { until_ms } => now_ms >= until_ms,
+                    CredentialStatus::Limited { .. } => haider_accounts::limited_status_for_model(
+                        &descriptor.status,
+                        self.model,
+                        now_ms,
+                    )
+                    .is_none(),
                     CredentialStatus::Expired
                     | CredentialStatus::Revoked
                     | CredentialStatus::NeedsAttention { .. } => false,
@@ -3732,7 +3821,14 @@ impl AutomaticAlternate<'_> {
 
 impl RotationCallback for AutomaticAlternate<'_> {
     fn on_limited(&self, alias: &CredentialAlias, until_ms: u64) -> RotationDecision {
-        self.decide(alias, RotationTrigger::RateLimit { until_ms })
+        self.decide(
+            alias,
+            RotationTrigger::RateLimit {
+                until_ms,
+                window: None,
+                reset_unknown: false,
+            },
+        )
     }
 
     fn on_rotation(&self, alias: &CredentialAlias, trigger: RotationTrigger) -> RotationDecision {
@@ -3750,6 +3846,7 @@ async fn resolve_account(
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
     pending_catalog_discoveries: &mut AutomaticCatalogDiscoveryQueue,
     provider: &str,
+    model: Option<&str>,
     failure: Option<(CredentialAlias, RotationTrigger)>,
 ) -> Result<ResolvedAccount, HaiderError> {
     let (from, trigger, selected) = if let Some((from, trigger)) = failure {
@@ -3771,7 +3868,17 @@ async fn resolve_account(
             ));
         }
         let status = match trigger {
-            RotationTrigger::RateLimit { until_ms } => CredentialStatus::Limited { until_ms },
+            RotationTrigger::RateLimit {
+                until_ms,
+                ref window,
+                reset_unknown,
+            } => merged_limited_status(
+                Some(&current.status),
+                until_ms,
+                window.clone(),
+                reset_unknown,
+                unix_ms_after(Duration::ZERO),
+            ),
             RotationTrigger::AuthExpired | RotationTrigger::RefreshFailed => {
                 CredentialStatus::Expired
             }
@@ -3783,9 +3890,15 @@ async fn resolve_account(
         let policy = AutomaticAlternate {
             descriptors: accounts.list(),
             provider,
+            model,
         };
         let resolver = Resolver::new(accounts, vault, &policy);
-        let selected = match resolver.resolve_alternate_descriptor(provider, &from, trigger) {
+        let selected = match resolver.resolve_alternate_descriptor_for_model(
+            provider,
+            &from,
+            trigger.clone(),
+            model,
+        ) {
             Ok(selected) => selected,
             Err(error) => {
                 if status_changed {
@@ -3807,8 +3920,19 @@ async fn resolve_account(
                     false,
                 )
             })?;
-        let trigger = match active.status {
-            CredentialStatus::Limited { until_ms } => Some(RotationTrigger::RateLimit { until_ms }),
+        let trigger = match &active.status {
+            CredentialStatus::Limited { .. } => haider_accounts::limited_status_for_model(
+                &active.status,
+                model,
+                unix_ms_after(Duration::ZERO),
+            )
+            .map(
+                |(until_ms, window, reset_unknown)| RotationTrigger::RateLimit {
+                    until_ms,
+                    window: window.map(str::to_owned),
+                    reset_unknown,
+                },
+            ),
             CredentialStatus::Expired | CredentialStatus::NeedsAttention { .. } => {
                 Some(RotationTrigger::AuthExpired)
             }
@@ -3817,9 +3941,10 @@ async fn resolve_account(
         let policy = AutomaticAlternate {
             descriptors: accounts.list(),
             provider,
+            model,
         };
         let resolver = Resolver::new(accounts, vault, &policy);
-        let selected = resolver.resolve_descriptor_for_provider(provider)?;
+        let selected = resolver.resolve_descriptor_for_provider_model(provider, model)?;
         let Some(trigger) = trigger.filter(|_| selected.alias != active.alias) else {
             return Ok(ResolvedAccount {
                 descriptor: selected,
@@ -10182,7 +10307,10 @@ impl AccountsProviderFactory {
         if !has_signed_in_credential {
             return None;
         }
-        let resolved = self.resolve_account(&target.provider, None).await.ok()?;
+        let resolved = self
+            .resolve_account(&target.provider, Some(&model), None)
+            .await
+            .ok()?;
         let mut target_metadata = metadata.clone();
         target_metadata.model = model.clone();
         let tuning = provider_tuning_with_web_degrade(&target_metadata, web_degrade);
@@ -10351,10 +10479,11 @@ impl AccountsProviderFactory {
     async fn resolve_account(
         &self,
         provider: &str,
+        model: Option<&str>,
         failure: Option<(CredentialAlias, RotationTrigger)>,
     ) -> Result<ResolvedAccount, HaiderError> {
         if let Some(broker) = &self.broker {
-            return broker.resolve_account(provider, failure).await;
+            return broker.resolve_account(provider, model, failure).await;
         }
         if failure.is_some() {
             return Err(HaiderError::new(
@@ -10395,9 +10524,10 @@ impl AccountsProviderFactory {
         let policy = AutomaticAlternate {
             descriptors: accounts.list(),
             provider,
+            model,
         };
         let resolver = Resolver::new(&accounts, vault.as_ref(), &policy);
-        let descriptor = resolver.resolve_descriptor_for_provider(provider)?;
+        let descriptor = resolver.resolve_descriptor_for_provider_model(provider, model)?;
         let rotation = (descriptor.alias != active.alias).then(|| RotationEvent {
             provider: provider.to_owned(),
             from: active.alias,
@@ -10543,10 +10673,39 @@ impl AccountsProviderFactory {
         self.admit_persisted_model(metadata)?;
         let selected = match metadata.account_alias.as_deref() {
             Some(alias) => self.resolve_selected_account(&metadata.provider, alias),
-            None => self.resolve_account(&metadata.provider, None).await,
+            None => {
+                self.resolve_account(&metadata.provider, Some(&metadata.model), None)
+                    .await
+            }
         };
         let mut resolved = match selected {
             Ok(resolved) => resolved,
+            Err(error) if error.code == ErrorCode::CredentialLimited => {
+                let descriptor = self
+                    .snapshot
+                    .lock()
+                    .ok()
+                    .and_then(|snapshot| {
+                        snapshot
+                            .iter()
+                            .find(|descriptor| {
+                                descriptor.provider == metadata.provider
+                                    && descriptor.active
+                                    && haider_accounts::limited_usage_status_for_model(
+                                        &descriptor.status,
+                                        Some(&metadata.model),
+                                        unix_ms_after(Duration::ZERO),
+                                    )
+                                    .is_some()
+                            })
+                            .cloned()
+                    })
+                    .ok_or(error)?;
+                ResolvedAccount {
+                    descriptor,
+                    rotation: None,
+                }
+            }
             // G4a: no credential AT ALL for an auth-None custom profile is
             // the keyless case, not an error. Any other failure — including
             // CredentialMissing for a provider that DOES require auth —
@@ -10589,6 +10748,7 @@ impl AccountsProviderFactory {
                 resolved = self
                     .resolve_account(
                         &metadata.provider,
+                        Some(&metadata.model),
                         Some((resolved.descriptor.alias.clone(), trigger)),
                     )
                     .await?;
@@ -10738,6 +10898,7 @@ struct AccountsAttemptResolver {
     /// A cross-provider fallback cannot safely change this class mid-turn:
     /// core would otherwise retain the previous pair's capability pack.
     lockdown: bool,
+    active_no_auth: bool,
     /// The tuning the turn RESOLVED with (W-B: including whether this pair
     /// may declare its provider-native web tools). A mid-turn rotation or
     /// auth-refresh rebuild must not silently re-enable a degraded
@@ -10774,6 +10935,7 @@ impl AccountsAttemptResolver {
             factory,
             metadata,
             lockdown,
+            active_no_auth,
             tuning,
             auth_refresh_attempted: AtomicBool::new(false),
             web_fallback_attempted: AtomicBool::new(false),
@@ -10846,13 +11008,41 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                 account: current.alias,
             });
         }
+        // The no-auth endpoint alias is a construction scope, not a stored
+        // credential. Its quota/rate failure cannot enter credential rotation.
+        if self.active_no_auth
+            && (error.kind == ProviderErrorKind::RateLimited
+                || (error.kind == ProviderErrorKind::QuotaExhausted && error.usage_limit.is_some()))
+        {
+            return Ok(haider_core::ProviderAttemptDecision::Wait);
+        }
         let trigger = match error.kind {
-            ProviderErrorKind::RateLimited => {
-                let Some(delay_ms) = error.retry_after_ms else {
+            ProviderErrorKind::RateLimited | ProviderErrorKind::QuotaExhausted
+                if error.kind == ProviderErrorKind::RateLimited || error.usage_limit.is_some() =>
+            {
+                let until_ms = error
+                    .usage_limit
+                    .as_ref()
+                    .map(|limit| {
+                        limit
+                            .resets_at_ms
+                            .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60)))
+                    })
+                    .or_else(|| {
+                        error
+                            .retry_after_ms
+                            .map(|delay_ms| unix_ms_after(Duration::from_millis(delay_ms)))
+                    });
+                let Some(until_ms) = until_ms else {
                     return Ok(haider_core::ProviderAttemptDecision::Wait);
                 };
                 RotationTrigger::RateLimit {
-                    until_ms: unix_ms_after(Duration::from_millis(delay_ms)),
+                    until_ms,
+                    window: error.usage_limit.as_ref().map(|limit| limit.window.clone()),
+                    reset_unknown: error
+                        .usage_limit
+                        .as_ref()
+                        .is_some_and(|limit| limit.resets_at_ms.is_none()),
                 }
             }
             ProviderErrorKind::Authentication => {
@@ -10896,7 +11086,8 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                     RotationTrigger::AuthExpired
                 }
             }
-            ProviderErrorKind::PermissionDenied
+            ProviderErrorKind::RateLimited
+            | ProviderErrorKind::PermissionDenied
             | ProviderErrorKind::Overloaded
             | ProviderErrorKind::ContextExceeded
             | ProviderErrorKind::InvalidRequest
@@ -10912,12 +11103,25 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             }
         };
         if self.metadata.account_alias.is_some() || self.metadata.provider_base_url.is_some() {
+            if let RotationTrigger::RateLimit {
+                until_ms,
+                window,
+                reset_unknown,
+            } = &trigger
+                && error.usage_limit.is_some()
+                && let Some(broker) = &self.factory.broker
+            {
+                broker
+                    .mark_limited(current_account, *until_ms, window.clone(), *reset_unknown)
+                    .await?;
+            }
             return Ok(haider_core::ProviderAttemptDecision::Wait);
         }
         let resolved = match self
             .factory
             .resolve_account(
                 &self.metadata.provider,
+                Some(&self.metadata.model),
                 Some((current_account.clone(), trigger)),
             )
             .await
@@ -11022,7 +11226,11 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                 Some(model) if !model.trim().is_empty() => model,
                 _ => continue,
             };
-            let resolved = match self.factory.resolve_account(&entry.provider, None).await {
+            let resolved = match self
+                .factory
+                .resolve_account(&entry.provider, Some(&model), None)
+                .await
+            {
                 Ok(resolved) => resolved,
                 Err(_) => continue,
             };
@@ -11136,6 +11344,39 @@ impl AccountsProviderFactory {
 
 #[async_trait::async_trait]
 impl crate::worker::ProviderFactory for AccountsProviderFactory {
+    fn limited_usage_limit(
+        &self,
+        provider: &str,
+        alias: &str,
+        model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        self.snapshot
+            .lock()
+            .ok()?
+            .iter()
+            .find(|descriptor| {
+                descriptor.provider == provider && descriptor.alias.as_str() == alias
+            })
+            .and_then(|descriptor| {
+                let now_ms = unix_ms_after(Duration::ZERO);
+                let (until_ms, window, reset_unknown) =
+                    haider_accounts::limited_usage_status_for_model(
+                        &descriptor.status,
+                        Some(model),
+                        now_ms,
+                    )?;
+                let reset = (!reset_unknown
+                    && until_ms.saturating_sub(now_ms) <= 31 * 24 * 60 * 60 * 1_000)
+                    .then_some(until_ms);
+                Some(haider_provider::UsageLimitInfo {
+                    window: window.unwrap_or("unknown").to_owned(),
+                    resets_at_ms: reset,
+                    source: haider_provider::UsageLimitSource::Unknown,
+                    credit_offer: false,
+                })
+            })
+    }
+
     async fn resolve_for_turn(
         &self,
         metadata: &haider_protocol::session::SessionMetadataV1,

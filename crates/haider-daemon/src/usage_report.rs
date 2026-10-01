@@ -233,16 +233,28 @@ pub(crate) fn agent_owned_meter_state(status: &CredentialStatus) -> AccountMeter
         };
     }
     match status {
-        CredentialStatus::Limited { until_ms } => AccountMeterStateV1::Metered {
-            windows: vec![UsageWindowV1 {
-                window: ACP_AGENT_RETRY_WINDOW.to_owned(),
-                // The account is rate-limited right now: that is what the
-                // upstream error said, not an extrapolation from usage.
-                utilization: 1.0,
-                resets_at_ms: Some(*until_ms),
-                label: None,
-            }],
-        },
+        CredentialStatus::Limited {
+            until_ms,
+            window,
+            reset_unknown,
+            additional_windows,
+        } => {
+            let meter_window = |until_ms: u64, window: Option<&str>, reset_unknown: bool| {
+                UsageWindowV1 {
+                    window: window.unwrap_or(ACP_AGENT_RETRY_WINDOW).to_owned(),
+                    // This is an upstream-reported limit, never an inferred
+                    // plan cadence or an opt-in to extra usage.
+                    utilization: 1.0,
+                    resets_at_ms: (!reset_unknown).then_some(until_ms),
+                    label: None,
+                }
+            };
+            let mut windows = vec![meter_window(*until_ms, window.as_deref(), *reset_unknown)];
+            windows.extend(additional_windows.iter().map(|extra| {
+                meter_window(extra.until_ms, extra.window.as_deref(), extra.reset_unknown)
+            }));
+            AccountMeterStateV1::Metered { windows }
+        }
         CredentialStatus::Ok
         | CredentialStatus::Expired
         | CredentialStatus::Revoked
@@ -355,6 +367,84 @@ pub(crate) struct UsageReportService {
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
     cache: tokio::sync::Mutex<HashMap<(String, CredentialAlias), MeterCacheEntry>>,
     haider_code_plans: tokio::sync::Mutex<HashMap<CredentialAlias, HeldHaiderCodePlan>>,
+}
+
+impl std::fmt::Debug for UsageReportService {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("UsageReportService")
+            .finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl haider_core::UsageLimitMeter for UsageReportService {
+    async fn cached_limit(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        preferred_window: &str,
+        model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        let (windows, credit_offer) = if provider == haider_provider::HAIDER_CODE_PROVIDER_NAME {
+            let held = self.haider_code_plans.lock().await.get(account)?.clone();
+            let credit_offer = held
+                .snapshot
+                .usage_credits_usd
+                .is_some_and(|credits| credits > 0.0);
+            (haider_code_windows(&held.snapshot), credit_offer)
+        } else {
+            let cache = self.cache.lock().await;
+            let reading = cache
+                .get(&(provider.to_owned(), account.clone()))?
+                .outcome
+                .as_ref()
+                .ok()?;
+            (reading.windows.clone(), false)
+        };
+        let canonical = |window: &str| {
+            if provider == haider_provider::ANTHROPIC_OAUTH_PROVIDER_NAME {
+                haider_provider::canonical_anthropic_limit_window(window)
+            } else if provider == haider_provider::OPENAI_OAUTH_PROVIDER_NAME {
+                haider_provider::canonical_codex_limit_window(window)
+            } else {
+                haider_provider::canonical_limit_window(window)
+            }
+        };
+        let now_ms = (self.clock)();
+        let reset_for = |window: &UsageWindowV1| {
+            window
+                .resets_at_ms
+                .filter(|until| until.saturating_sub(now_ms) <= 31 * 24 * 60 * 60 * 1_000)
+                .map(|until| until.max(now_ms))
+        };
+        let preferred = |window: &UsageWindowV1| {
+            let name = canonical(&window.window);
+            if preferred_window == "unknown" {
+                haider_accounts::limited_meter_window_covers_model(Some(&name), model)
+            } else {
+                name == preferred_window
+            }
+        };
+        let window = windows
+            .iter()
+            .filter(|window| {
+                preferred(window) && window.utilization.is_finite() && window.utilization >= 1.0
+            })
+            .max_by_key(|window| reset_for(window).unwrap_or(0))?;
+        let reset = reset_for(window);
+        let name = canonical(&window.window);
+        Some(haider_provider::UsageLimitInfo {
+            window: name,
+            resets_at_ms: reset,
+            source: if reset.is_some() {
+                haider_provider::UsageLimitSource::UsageMeter
+            } else {
+                haider_provider::UsageLimitSource::Unknown
+            },
+            credit_offer,
+        })
+    }
 }
 
 fn system_now_ms() -> u64 {

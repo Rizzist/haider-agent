@@ -4,7 +4,25 @@
 mod tests;
 
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+#[cfg(test)]
+pub(crate) fn limited_window_covers_model(window: &str, model: &str) -> bool {
+    haider_accounts::limited_window_covers_model(Some(window), Some(model))
+}
+
+/// A parked run keeps the trust authority that was frozen when it began.
+/// Called by both the live actor and the restart path before `run_resumed`.
+pub(crate) fn limit_resume_lockdown_changed(
+    bound: Option<(String, crate::auto_hermetic::ProviderLockdownPolicy)>,
+    provider: &str,
+    current: crate::auto_hermetic::ProviderLockdownPolicy,
+) -> bool {
+    bound.is_some_and(|(bound_provider, frozen)| {
+        frozen.binding_bits() != current.binding_bits()
+            || (frozen.is_lockdown() && bound_provider != provider)
+    })
+}
 
 /// A headless spec pins run tuning, while an explicit durable rebind owns the
 /// provider route. Restoring only the spec provider would combine its adapter
@@ -145,6 +163,8 @@ pub(super) struct DaemonProviderRebindResolver {
     metadata: std::sync::Mutex<SessionMetadataV1>,
     web_degrade: WebCapabilityDegrade,
     seen_revision: AtomicU64,
+    active_no_auth: AtomicBool,
+    parked_selection_pending: AtomicBool,
 }
 
 impl std::fmt::Debug for DaemonProviderRebindResolver {
@@ -169,19 +189,151 @@ impl DaemonProviderRebindResolver {
             // Start at zero: a commit during turn setup must be picked up
             // even if it preceded construction of this resolver.
             seen_revision: AtomicU64::new(0),
+            active_no_auth: AtomicBool::new(false),
+            parked_selection_pending: AtomicBool::new(false),
         }
+    }
+
+    pub(super) fn with_active_no_auth(self, active_no_auth: bool) -> Self {
+        self.active_no_auth.store(active_no_auth, Ordering::Release);
+        self
     }
 }
 
 #[async_trait]
 impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
+    async fn parked_selection_changed(
+        &self,
+        current_model: &str,
+        current_account: Option<&haider_protocol::ids::CredentialAlias>,
+        limited_window: &str,
+    ) -> Result<bool, HaiderError> {
+        let fresh = fresh_turn_metadata(&self.store).await?;
+        let previous = self
+            .metadata
+            .lock()
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "session provider binding is unavailable",
+                    false,
+                )
+            })?
+            .clone();
+        let selected_account = if let Some(alias) = fresh.account_alias.as_deref() {
+            Some(alias.to_owned())
+        } else {
+            self.store
+                .hub()
+                .accounts()
+                .map_err(hub_error)?
+                .and_then(|facade| facade.management.read())
+                .and_then(|view| {
+                    view.descriptors.into_iter().find(|descriptor| {
+                        descriptor.provider == fresh.provider && descriptor.active
+                    })
+                })
+                .map(|descriptor| descriptor.alias.as_str().to_owned())
+        };
+        let account_changed = selected_account
+            .as_deref()
+            .is_some_and(|selected| Some(selected) != current_account.map(|alias| alias.as_str()));
+        let provider_changed = fresh.provider != previous.provider
+            || fresh.provider_rebind_id != previous.provider_rebind_id;
+        let model_changed = fresh.model != current_model;
+        if !account_changed && !provider_changed && !model_changed {
+            self.parked_selection_pending
+                .store(false, Ordering::Release);
+            return Ok(false);
+        }
+        self.parked_selection_pending.store(true, Ordering::Release);
+        // A selection inside the exhausted window takes effect at reset;
+        // it cannot bypass the account's durable quota restriction.
+        Ok(account_changed
+            || provider_changed
+            || (model_changed
+                && !haider_accounts::limited_window_covers_model(
+                    Some(limited_window),
+                    Some(&fresh.model),
+                )))
+    }
+
+    async fn revalidate_resume(&self) -> Result<(), HaiderError> {
+        if self.parked_selection_pending.load(Ordering::Acquire) {
+            let fresh = fresh_turn_metadata(&self.store).await?;
+            let resolved = self
+                .factory
+                .resolve_for_turn_with_web(&fresh, self.web_degrade)
+                .await?;
+            let policy = self
+                .store
+                .hub()
+                .provider_lockdown_policy_for_active(
+                    &resolved.provider_name,
+                    resolved.active_no_auth,
+                )
+                .map_err(hub_error)?;
+            if limit_resume_lockdown_changed(
+                self.store
+                    .hub()
+                    .bound_session_lockdown(self.store.session_id())
+                    .map_err(hub_error)?,
+                &resolved.provider_name,
+                policy,
+            ) {
+                return Err(HaiderError::new(
+                    ErrorCode::PermissionDenied,
+                    "selected provider changes frozen trust while waiting for usage reset",
+                    false,
+                ));
+            }
+            return Ok(());
+        }
+        let provider = self
+            .metadata
+            .lock()
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "session provider binding is unavailable",
+                    false,
+                )
+            })?
+            .provider
+            .clone();
+        let policy = self
+            .store
+            .hub()
+            .provider_lockdown_policy_for_active(
+                &provider,
+                self.active_no_auth.load(Ordering::Acquire),
+            )
+            .map_err(hub_error)?;
+        if limit_resume_lockdown_changed(
+            self.store
+                .hub()
+                .bound_session_lockdown(self.store.session_id())
+                .map_err(hub_error)?,
+            &provider,
+            policy,
+        ) {
+            return Err(HaiderError::new(
+                ErrorCode::PermissionDenied,
+                "provider lockdown changed while the run waited for a usage reset",
+                false,
+            ));
+        }
+        Ok(())
+    }
+
     async fn refresh(
         &self,
         current_model: &str,
         reasoning_settings: &str,
     ) -> Result<Option<haider_core::ProviderRebindTarget>, HaiderError> {
         let revision = self.store.hub().provider_rebind_revision();
-        if revision == self.seen_revision.load(Ordering::Acquire) {
+        let parked_selection = self.parked_selection_pending.load(Ordering::Acquire);
+        if !parked_selection && revision == self.seen_revision.load(Ordering::Acquire) {
             return Ok(None);
         }
         let mut metadata = fresh_turn_metadata(&self.store).await?;
@@ -198,19 +350,26 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .clone();
         // Model/effort selection retains its existing next-turn contract.
         // This lever changes only the explicitly bound route coordinates.
-        metadata.model = current_model.to_owned();
+        if !parked_selection {
+            metadata.model = current_model.to_owned();
+        }
         let reasoning: serde_json::Value =
             serde_json::from_str(reasoning_settings).unwrap_or(serde_json::Value::Null);
-        metadata.effort = reasoning
+        let prior_effort = reasoning
             .get("effort")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        metadata.fast = reasoning
+        let prior_fast = reasoning
             .get("fast")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        if metadata.provider_rebind_id.is_none()
-            || previous.provider_rebind_id == metadata.provider_rebind_id
+        if !parked_selection {
+            metadata.effort = prior_effort;
+            metadata.fast = prior_fast;
+        }
+        if !parked_selection
+            && (metadata.provider_rebind_id.is_none()
+                || previous.provider_rebind_id == metadata.provider_rebind_id)
         {
             self.seen_revision.store(revision, Ordering::Release);
             return Ok(None);
@@ -229,7 +388,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .validate_selection_with_status(
                 &previous.provider,
                 Some(&metadata.provider),
-                current_model,
+                &metadata.model,
             )
             .map_err(|refusal| {
                 HaiderError::new(
@@ -283,16 +442,24 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             self.web_degrade,
         );
         let auth_scope = credential_surface_name(resolved.provider.credential_surface()).to_owned();
-        let route_epoch = metadata.provider_rebind_id.clone().ok_or_else(|| {
-            HaiderError::new(
-                ErrorCode::StoreCorrupt,
-                "rebind identity disappeared",
-                false,
+        let route_epoch = metadata.provider_rebind_id.clone().unwrap_or_else(|| {
+            format!(
+                "parked-selection:{}:{}:{}",
+                metadata.provider,
+                metadata.model,
+                resolved.account_alias.as_deref().unwrap_or("none")
             )
-        })?;
+        });
+        let preflight_usage_limit = resolved.account_alias.as_deref().and_then(|alias| {
+            self.factory
+                .limited_usage_limit(&resolved.provider_name, alias, &metadata.model)
+        });
         let target = haider_core::ProviderRebindTarget {
+            preflight_usage_limit,
             provider: resolved.provider,
             provider_name: resolved.provider_name,
+            model: parked_selection.then(|| metadata.model.clone()),
+            max_tokens: parked_selection.then_some(metadata.max_tokens),
             account: resolved
                 .account_alias
                 .map(haider_protocol::ids::CredentialAlias::new),
@@ -308,6 +475,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             initial_rotation: resolved.initial_rotation,
             rotation_budget_consumed: resolved.rotation_budget_consumed,
         };
+        self.active_no_auth
+            .store(resolved.active_no_auth, Ordering::Release);
         *self.metadata.lock().map_err(|_| {
             HaiderError::new(
                 ErrorCode::Internal,
@@ -318,6 +487,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         // Store the revision captured BEFORE resolution. A concurrent newer
         // commit therefore remains visible to the following request.
         self.seen_revision.store(revision, Ordering::Release);
+        self.parked_selection_pending
+            .store(false, Ordering::Release);
         Ok(Some(target))
     }
 }

@@ -74,7 +74,7 @@ class TranscriptCache(private val directory: File) {
         // classified ordinary lifecycle/metric records as missing chat content,
         // v3 threw away the canonical run_failed cause; v4 dropped its
         // provider type, status and request ID.
-        return File(directory, "$hash.replay-v5.jsonl")
+        return File(directory, "$hash.replay-v6.jsonl")
     }
     private fun atomic(file: File, contents: String) {
         val temp = File.createTempFile("cache-", ".tmp", directory)
@@ -92,6 +92,14 @@ class TranscriptCache(private val directory: File) {
             return when (payload.optionalString("type")) {
                 "run_state" -> obj("type" to "shell_run_state", "run_id" to envelope.optionalString("run_id"),
                     "state" to payload.optionalString("state"))
+                "run_parked" -> obj("type" to "run_parked", "run_id" to envelope.optionalString("run_id"),
+                    "until_ms" to payload.optionalNumber("until_ms"),
+                    "window" to payload.optionalString("window"),
+                    "provider" to payload.optionalString("provider"),
+                    "account" to payload.optionalString("account"),
+                    "source" to payload.optionalString("source"),
+                    "credit_offer" to (payload["credit_offer"] == JsonPrimitive(true)))
+                "run_resumed" -> obj("type" to "run_resumed", "run_id" to envelope.optionalString("run_id"))
                 "user_message" -> obj("type" to "user_message", "text" to payload.optionalString("text"))
                 // These describe roster/lifecycle state, not transcript content.
                 // Do not persist their arbitrary additive fields in the display cache.

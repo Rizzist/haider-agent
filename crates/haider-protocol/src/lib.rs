@@ -77,6 +77,8 @@ pub enum EventPayload {
     HarnessStatus(state::HarnessStatus),
     SessionState(state::SessionState),
     RunState(state::RunState),
+    RunParked(state::RunParkedV1),
+    RunResumed(state::RunResumedV1),
     /// Durable, sanitized cause immediately preceding an errored run state.
     RunFailed {
         code: error::ErrorCode,

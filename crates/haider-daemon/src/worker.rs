@@ -24,6 +24,12 @@
 
 #[path = "worker_evidence.rs"]
 mod evidence_selection;
+#[path = "worker_limit_wait.rs"]
+mod usage_limit_wait;
+use usage_limit_wait::{
+    RecoveredLimitWait, RecoveredLimitWaitContext, recovered_limit_reset,
+    recovered_probe_preflight_limit, wait_for_recovered_limit_reset,
+};
 
 #[cfg(test)]
 #[path = "cu1_image_runtime_tests.rs"]
@@ -52,6 +58,9 @@ mod session_transcript_runtime_tests;
 #[cfg(test)]
 #[path = "wd_pdf_runtime_tests.rs"]
 mod wd_pdf_runtime_tests;
+#[cfg(test)]
+#[path = "worker_limit_wait_tests.rs"]
+mod worker_limit_wait_tests;
 #[cfg(test)]
 #[path = "worker_tool_catalog_tests.rs"]
 mod worker_tool_catalog_tests;
@@ -297,6 +306,17 @@ pub trait ProviderFactory: Send + Sync {
         &self,
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError>;
+
+    /// Existing account status, read without a provider request. A selected
+    /// limited alias enters a durable run wait before first transport.
+    fn limited_usage_limit(
+        &self,
+        _provider: &str,
+        _alias: &str,
+        _model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        None
+    }
 
     /// W-B: pair resolution with the session's web-capability degrades in
     /// hand, so a latched anthropic degrade clears the native web-tools
@@ -3119,6 +3139,11 @@ struct PendingTurn {
     checkpoint: Option<RequestInputCheckpoint>,
     partial_stream: Option<PartialStreamCheckpoint>,
     route_wait: Option<RouteWaitCheckpoint>,
+    /// Outer `Some` means startup recovered a provider usage-limit park;
+    /// inner `None` means the provider did not give a reset instant.
+    limit_wait_until_ms: Option<Option<u64>>,
+    limit_wait_selection: Option<(String, String, Option<String>, String, bool)>,
+    limit_wait_partial: Option<haider_protocol::reply::ReplyText>,
     child_wait: Option<ChildWaitCheckpoint>,
     committed_answer: Option<haider_protocol::envelope::RawEnvelope>,
     provider_requests_already_made: usize,
@@ -3193,6 +3218,9 @@ impl PendingTurn {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -3221,6 +3249,9 @@ impl PendingTurn {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -3571,6 +3602,9 @@ impl WorkerManagerHandle {
             checkpoint: Some(checkpoint),
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer,
             provider_requests_already_made: 0,
@@ -3597,6 +3631,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: Some(partial_stream),
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer,
             provider_requests_already_made: 0,
@@ -3621,6 +3658,46 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
+            child_wait: None,
+            committed_answer: None,
+            provider_requests_already_made: 0,
+            provider_request_ordinal_already_made,
+            workflow_continuation: false,
+            admission_retry: false,
+            recovery_ready: Some(completed),
+            recovering: true,
+        })?;
+        response.await.map_err(|_| manager_stopped())?
+    }
+
+    pub(crate) async fn recover_limit_wait(
+        &self,
+        wait: crate::turn_recovery::RecoveredLimitWait,
+    ) -> Result<(), HaiderError> {
+        let crate::turn_recovery::RecoveredLimitWait {
+            accepted,
+            until_ms,
+            provider,
+            account,
+            model,
+            window,
+            partial,
+            provider_request_ordinal: provider_request_ordinal_already_made,
+            resumed_already,
+        } = wait;
+        let (completed, response) = oneshot::channel();
+        self.send_recovery(PendingTurn {
+            accepted,
+            prompt_run_id: None,
+            checkpoint: None,
+            partial_stream: None,
+            route_wait: None,
+            limit_wait_until_ms: Some(until_ms),
+            limit_wait_selection: Some((provider, account, model, window, resumed_already)),
+            limit_wait_partial: partial,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -3647,6 +3724,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: Some(route_wait),
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made,
@@ -3672,6 +3752,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made,
@@ -3697,6 +3780,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: None,
             committed_answer: None,
             provider_requests_already_made,
@@ -3736,6 +3822,9 @@ impl WorkerManagerHandle {
             checkpoint: None,
             partial_stream: None,
             route_wait: None,
+            limit_wait_until_ms: None,
+            limit_wait_selection: None,
+            limit_wait_partial: None,
             child_wait: Some(child_wait),
             committed_answer: None,
             provider_requests_already_made: 0,
@@ -4294,6 +4383,7 @@ async fn drain_accepted_without_handoff(hub: &SessionHub) -> Result<(), HaiderEr
                             | RunState::PermissionRequired { .. }
                             | RunState::Waiting {
                                 reason: haider_protocol::state::WaitReason::LocalChild
+                                    | haider_protocol::state::WaitReason::UsageLimit { .. }
                             }
                     )
             })
@@ -4792,6 +4882,7 @@ async fn run_supervisor(
     } = retirement;
     let mut queue = VecDeque::<PendingTurn>::new();
     let mut active: Option<ActiveTurn> = None;
+    let mut recovered_limit_wait: Option<RecoveredLimitWait> = None;
     let device_id = DeviceId::new(format!(
         "worker-{}-{}-{}",
         lease.session_id(),
@@ -4868,7 +4959,7 @@ async fn run_supervisor(
         if active.is_none() {
             queued_budget_arm = None;
         }
-        if active.is_none() && !stopping {
+        if active.is_none() && recovered_limit_wait.is_none() && !stopping {
             if let Some(pending) = deferred_shell.pop_front() {
                 if let Err(error) = perform_shell_exec(
                     &metadata,
@@ -4905,6 +4996,32 @@ async fn run_supervisor(
                 let branch_id = pending.accepted.branch_id.clone();
                 let mut recovery_ready = pending.recovery_ready.take();
                 let recovering = pending.recovering;
+                if let Some(until_ms) = pending.limit_wait_until_ms.take() {
+                    let store = lease.clone();
+                    let device = device_id.clone();
+                    let ids = Arc::clone(&event_ids);
+                    let selection = pending.limit_wait_selection.clone();
+                    let factory = Arc::clone(&dependencies.provider_factory);
+                    recovered_limit_wait = Some(RecoveredLimitWait {
+                        pending,
+                        reset: Box::pin(async move {
+                            wait_for_recovered_limit_reset(
+                                RecoveredLimitWaitContext {
+                                    store: &store,
+                                    factory: factory.as_ref(),
+                                    device_id: &device,
+                                    event_ids: &ids,
+                                    run_id: &run_id,
+                                    branch_id: branch_id.as_ref(),
+                                },
+                                until_ms,
+                                selection.as_ref(),
+                            )
+                            .await
+                        }),
+                    });
+                    break;
+                }
                 if pending.accepted.disposition == haider_core::TurnAdmissionDisposition::Queued {
                     match lease
                         .consume_queued_turn(run_id.clone(), event_ids.next(), device_id.clone())
@@ -5112,6 +5229,7 @@ async fn run_supervisor(
         }
 
         if active.is_none()
+            && recovered_limit_wait.is_none()
             && queue.is_empty()
             && deferred_shell.is_empty()
             && !rescan_needed
@@ -5332,6 +5450,7 @@ async fn run_supervisor(
                                     })
                                     | Some(RunState::Waiting {
                                         reason: haider_protocol::state::WaitReason::NetworkUnavailable
+                                            | haider_protocol::state::WaitReason::UsageLimit { .. }
                                     })
                             ) {
                                 if let Some(parked) = active.take() {
@@ -5667,6 +5786,25 @@ async fn run_supervisor(
             }
         } else {
             tokio::select! {
+                reset = recovered_limit_reset(&mut recovered_limit_wait) => {
+                    if let Some(wait) = recovered_limit_wait.take() {
+                        match reset {
+                            Ok(true) => queue.push_front(wait.pending),
+                            Ok(false) => {},
+                            Err(error) => {
+                                let run_id = &wait.pending.accepted.run_id;
+                                tracing::error!(%run_id, ?error, "recovered limit wait failed");
+                                let failed = failed_resumption_payloads(&lease, lease.session_id(), run_id, &error).await;
+                                if let Ok(mut payloads) = failed {
+                                    payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+                                    if append_payloads(&lease, &device_id, run_id, wait.pending.accepted.branch_id.as_ref(), &event_ids, payloads).await.is_ok() {
+                                        let _ = append_session_idle(&lease, &device_id, &event_ids, true).await;
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
                 () = &mut adoption, if adoption_pending => {
                     adoption_pending = false;
                 }
@@ -5767,6 +5905,7 @@ async fn run_supervisor(
                     }
                     Some(SupervisorCommand::Shutdown) | None => {
                         stopping = true;
+                        parked_checkpoint |= recovered_limit_wait.take().is_some();
                         let last = cancel_durable_queued_turns(
                             &mut queue,
                             &lease,
@@ -5873,6 +6012,23 @@ async fn admit_pending(
     active_run: Option<&RunId>,
     mut pending: PendingTurn,
 ) -> bool {
+    if pending.limit_wait_until_ms.is_some() {
+        if queue.len() >= SUPERVISOR_CAPACITY {
+            if let Some(ready) = pending.recovery_ready.take() {
+                let _ = ready.send(Err(HaiderError::new(
+                    ErrorCode::Busy,
+                    "recovered usage-limit wait could not enter the supervisor queue",
+                    true,
+                )));
+            }
+            return false;
+        }
+        if let Some(ready) = pending.recovery_ready.take() {
+            let _ = ready.send(Ok(()));
+        }
+        queue.push_back(pending);
+        return true;
+    }
     if pending.checkpoint.is_some()
         || pending.partial_stream.is_some()
         || pending.route_wait.is_some()
@@ -8615,6 +8771,9 @@ async fn start_turn(
         checkpoint,
         partial_stream,
         route_wait,
+        limit_wait_until_ms: _,
+        limit_wait_selection,
+        limit_wait_partial,
         child_wait,
         mut committed_answer,
         provider_requests_already_made,
@@ -9209,6 +9368,17 @@ async fn start_turn(
     let compiled_current_user_start = compiled.current_user_start;
     let compiled_compaction_summary_end = compiled.latest_compaction_summary_end;
     let mut messages = compiled.messages;
+    if let Some(partial) = limit_wait_partial {
+        // The incomplete item is already journaled and shown to the user.
+        // Resume by asking for only the suffix, as the live mid-stream path
+        // does, rather than replaying the original response from its start.
+        messages.push(Message::assistant(vec![
+            haider_protocol::provider::Block::Text { text: partial },
+        ]));
+        messages.push(Message::user_text(
+            "The previous response was interrupted. Continue exactly where it stopped without repeating any completed text.",
+        ));
+    }
     let provider_capabilities = resolved.provider.capabilities().await;
     if let Some(prewarm) = prewarm {
         let _ = prewarm.await;
@@ -9462,6 +9632,31 @@ async fn start_turn(
         .and_then(|context| context.spec.agent_spawn.clone());
     config.provider_route_epoch = metadata.provider_rebind_id.clone();
     config.provider_deadline = provider_deadline;
+    let (profile_limit_wait_enabled, profile_limit_wait_max_ms) = lease.hub().limit_wait_settings();
+    config.limit_wait_enabled = profile_limit_wait_enabled
+        && !headless
+            .as_ref()
+            .is_some_and(|context| context.spec.budget.no_limit_wait);
+    config.limit_wait_max_ms = headless
+        .as_ref()
+        .and_then(|context| context.spec.budget.limit_wait_max_ms)
+        .or(profile_limit_wait_max_ms);
+    config.usage_limit_meter = lease
+        .hub()
+        .usage_report_service()
+        .map_err(hub_error)?
+        .map(|service| service as Arc<dyn haider_core::UsageLimitMeter>);
+    config.preflight_usage_limit = recovered_probe_preflight_limit(
+        limit_wait_selection.as_ref(),
+        &resolved,
+        resolved.account_alias.as_deref().and_then(|alias| {
+            dependencies.provider_factory.limited_usage_limit(
+                &resolved.provider_name,
+                alias,
+                &resolved.model,
+            )
+        }),
+    );
     let provider_request_state = provider_derived_request_state(
         &resolved.provider_name,
         &provider_capabilities,
@@ -9719,7 +9914,8 @@ async fn start_turn(
             Arc::clone(&dependencies.provider_factory),
             metadata.clone(),
             web_degrade,
-        ),
+        )
+        .with_active_no_auth(resolved.active_no_auth),
     ));
     config.provider_attempt_resolver = resolved.attempt_resolver;
     config.compaction_promotion = resolved.compaction_promotion;

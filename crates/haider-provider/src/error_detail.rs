@@ -90,6 +90,8 @@ const PUBLIC_PROVIDER_ERROR_TYPES: &[&str] = &[
     // Rate, capacity and transport.
     "rate_limit_error",
     "rate_limit_exceeded",
+    "usage_limit_reached",
+    "usage_not_included",
     "overloaded_error",
     "api_error",
     "server_error",

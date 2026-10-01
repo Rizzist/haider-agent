@@ -43,7 +43,11 @@ pub use haider_protocol::ids::CredentialAlias;
 #[cfg(target_os = "macos")]
 pub use keychain::{KEYCHAIN_SERVICE, KeychainVault};
 pub use oauth::{OAuthIdentityV1, OAuthTokenBundleV1};
-pub use resolver::{Resolver, RotationCallback, RotationDecision, RotationTrigger};
+pub use resolver::{
+    Resolver, RotationCallback, RotationDecision, RotationTrigger,
+    limited_meter_window_covers_model, limited_status_for_model, limited_usage_status_for_model,
+    limited_window_covers_model,
+};
 pub use source_registry::{
     CREDENTIAL_SOURCES_FILE_NAME, CredentialSourceHealth, CredentialSourceKind,
     CredentialSourceRecord, CredentialSourceRefreshOwner, CredentialSourceRegistry,

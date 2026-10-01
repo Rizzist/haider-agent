@@ -21,6 +21,22 @@ them and because the changelog pin needs a complete current kind set.
 
 `SCHEMA_VERSION` remains 1 (`crates/haider-protocol/src/envelope.rs:14-16`).
 
+### v0.0.973 — provider usage-window parking
+
+Additive `payload:run_parked` and `payload:run_resumed` kinds describe a live run
+waiting for a provider quota reset. `RunState::Waiting` gains the
+`usage_limit` reason with `until_ms`, `window`, `provider`, local `account`
+alias, `source`, and informational `credit_offer`. `run_resumed.cause` is
+`reset`, `reprobe`, `switch`, `account_rotated`, or `user_resume`.
+The resume event also repeats `until_ms`, `window`, `source`, `provider`, and
+the local account alias so event-only readers have typed reset coordinates.
+`haider.run.v1` gains `limit_waits`, and JSONL gains an optional final
+`haider.run.v1` trailer after its terminal envelope. Old readers preserve
+unknown raw payloads and ignore unknown summary fields; no RPC method or
+schema-version bump is needed.
+`run_parked` may carry the selected `model`; direct account snapshots may
+carry `limited.window` and `limited.reset_unknown` alongside `until_ms`.
+
 ### v0.0.973 — provider-request budgets become opt-in
 
 Omitting `RunBudgetV1.request_budget` or a delegated child's request policy now

@@ -508,6 +508,128 @@ fn openai_stream_errors_preserve_enveloped_and_raw_explanations() {
     );
 }
 
+#[test]
+fn codex_response_failed_usage_window_is_typed_and_entitlement_absence_is_not() {
+    let limited = replay_openai_responses_sse(
+        b"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"usage_limit_reached\",\"resets_in_seconds\":75}}}\n\n",
+    );
+    let error = limited
+        .into_iter()
+        .next()
+        .expect("one frame")
+        .expect_err("limit");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    let limit = error.usage_limit.expect("typed usage window");
+    assert_eq!(limit.source, crate::UsageLimitSource::BodyTyped);
+    assert!(limit.resets_at_ms.is_some());
+
+    let mixed = replay_openai_responses_sse(
+        b"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"type\":\"usage_limit_reached\",\"code\":\"rate_limit_exceeded\",\"resets_in_seconds\":75}}}\n\n",
+    );
+    let error = mixed
+        .into_iter()
+        .next()
+        .expect("mixed frame")
+        .expect_err("limit");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    assert!(error.usage_limit.is_some());
+
+    let mixed_case = replay_openai_responses_sse(
+        b"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\" USAGE_LIMIT_REACHED \",\"resets_in_seconds\":75}}}\n\n",
+    );
+    let error = mixed_case
+        .into_iter()
+        .next()
+        .expect("mixed-case frame")
+        .expect_err("usage limit");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    assert!(error.usage_limit.is_some());
+
+    let absent = replay_openai_responses_sse(
+        b"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"usage_not_included\"}}}\n\n",
+    );
+    let error = absent
+        .into_iter()
+        .next()
+        .expect("one frame")
+        .expect_err("entitlement");
+    assert_eq!(error.kind, ProviderErrorKind::QuotaExhausted);
+    assert!(error.usage_limit.is_none());
+    let mixed_case_entitlement =
+        replay_openai_http_error(429, None, br#"{"error":{"code":" USAGE_NOT_INCLUDED "}}"#);
+    assert_eq!(
+        mixed_case_entitlement.kind,
+        ProviderErrorKind::QuotaExhausted
+    );
+    let mixed_entitlement = replay_openai_http_error(
+        429,
+        None,
+        br#"{"error":{"type":"usage_not_included","code":"rate_limit_exceeded"}}"#,
+    );
+    assert_eq!(mixed_entitlement.kind, ProviderErrorKind::QuotaExhausted);
+}
+
+#[tokio::test]
+async fn offered_reset_credit_is_information_only_and_never_consumed() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind credit-offer fixture");
+    let origin = format!("http://{}", listener.local_addr().expect("fixture address"));
+    let requests = Arc::new(AtomicUsize::new(0));
+    let consumes = Arc::new(AtomicUsize::new(0));
+    let observed_requests = Arc::clone(&requests);
+    let observed_consumes = Arc::clone(&consumes);
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let fixture = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = tokio::select! {
+                accepted = listener.accept() => accepted.expect("accept provider request"),
+                _ = &mut stop_rx => break,
+            };
+            let mut bytes = [0_u8; 8192];
+            let read = socket
+                .read(&mut bytes)
+                .await
+                .expect("read provider request");
+            let request_line = String::from_utf8_lossy(&bytes[..read]);
+            let path = request_line.lines().next().unwrap_or_default();
+            observed_requests.fetch_add(1, Ordering::SeqCst);
+            if path.contains("credit") || path.contains("consume") || path.contains("purchase") {
+                observed_consumes.fetch_add(1, Ordering::SeqCst);
+            }
+            let body = br#"{"error":{"code":"usage_limit_reached","resets_in_seconds":3,"eligible_promo":{"kind":"credit"}}}"#;
+            let response = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket
+                .write_all(response.as_bytes())
+                .await
+                .expect("write headers");
+            socket.write_all(body).await.expect("write offer");
+        }
+    });
+    let vault = MemoryVault::new();
+    let alias = CredentialAlias::new("credit-offer-fake");
+    vault.put(&alias, b"fake-only").expect("store fake key");
+    let provider = OpenAiCompatibleProvider::new_custom(
+        vault.resolve(&alias).expect("resolve fake key"),
+        "fake-model",
+        &origin,
+    )
+    .expect("construct loopback provider");
+    let error = provider
+        .stream_turn(probe_request("fake-model"))
+        .await
+        .expect_err("fixture announces usage limit");
+    assert!(error.usage_limit.expect("typed limit").credit_offer);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let _ = stop_tx.send(());
+    fixture.await.expect("fixture exits");
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    assert_eq!(consumes.load(Ordering::SeqCst), 0);
+}
+
 #[tokio::test]
 async fn hanging_openai_fixture_times_out_only_the_idle_chunk_await() {
     tokio::time::pause();
@@ -5496,5 +5618,278 @@ fn astra_cache_key_support_is_exact_and_preserves_account_epoch_isolation() {
         let mut request = probe_request(model);
         request.cache_metadata = Some(cm2_cache_metadata(OPENAI_PROVIDER_NAME, 1));
         assert!(openai_prompt_cache_key(&request).is_none());
+    }
+}
+
+struct UsageHeaderStream {
+    headers: reqwest::header::HeaderMap,
+    body: Option<Vec<u8>>,
+}
+
+impl SseChunkSource for UsageHeaderStream {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        Some(&self.headers)
+    }
+    async fn next_chunk(
+        &mut self,
+        _: crate::RouteGating,
+    ) -> Result<Option<impl AsRef<[u8]> + Send + 'static>, ProviderError> {
+        Ok(self.body.take())
+    }
+}
+
+#[tokio::test]
+async fn response_failed_sse_keeps_header_window_and_prefers_typed_body_reset() {
+    for typed_body in [false, true] {
+        let mut headers = reqwest::header::HeaderMap::new();
+        for (name, value) in [
+            ("x-codex-secondary-used-percent", "100"),
+            ("x-codex-secondary-window-minutes", "10080"),
+            ("x-codex-secondary-reset-after-seconds", "20"),
+        ] {
+            headers.insert(name, value.parse().expect("header"));
+        }
+        let error = if typed_body {
+            serde_json::json!({"code":"usage_limit_reached","resets_in_seconds":2})
+        } else {
+            serde_json::json!({"code":"rate_limit_exceeded"})
+        };
+        let event = serde_json::json!({"type":"response.failed","response":{"error":error}});
+        let source = UsageHeaderStream {
+            headers,
+            body: Some(format!("event: response.failed\ndata: {event}\n\n").into_bytes()),
+        };
+        let (sender, mut receiver) = mpsc::channel(4);
+        stream_sse_source(
+            source,
+            None,
+            sender,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            DecoderKind::Responses(OpenAiComputerToolKind::Generic),
+            crate::SseRequestContext::capture(crate::RouteGating::Disabled),
+        )
+        .await;
+        let error = receiver
+            .recv()
+            .await
+            .expect("stream item")
+            .expect_err("limit");
+        let limit = error.usage_limit.expect("usage window");
+        assert_eq!(limit.window, "weekly");
+        assert_eq!(
+            limit.source,
+            if typed_body {
+                crate::UsageLimitSource::BodyTyped
+            } else {
+                crate::UsageLimitSource::Header
+            }
+        );
+        let remaining = limit
+            .resets_at_ms
+            .expect("reset")
+            .saturating_sub(crate::unix_time_ms());
+        assert!(remaining <= if typed_body { 2_000 } else { 20_000 });
+        assert!(remaining > if typed_body { 500 } else { 15_000 });
+    }
+}
+
+#[test]
+fn missing_entitlement_identity_overrides_generic_type_without_a_reset() {
+    let error = replay_openai_http_error(429, None,
+        br#"{"error":{"code":"usage_not_included","type":"rate_limit_error","resets_in_seconds":5}}"#);
+    assert_eq!(error.kind, ProviderErrorKind::QuotaExhausted);
+    assert!(error.usage_limit.is_none());
+    assert_eq!(
+        error.presentation.provider_error_type.as_deref(),
+        Some("usage_not_included")
+    );
+}
+
+#[tokio::test]
+async fn streaming_absolute_body_resets_use_response_date_in_chat_and_responses() {
+    for responses in [false, true] {
+        for skew_seconds in [-1_200_i64, 1_200] {
+            let local_seconds = crate::unix_time_ms() / 1_000;
+            let server_seconds = local_seconds
+                .checked_add_signed(skew_seconds)
+                .expect("fixture skew stays in range");
+            let date = httpdate::fmt_http_date(
+                std::time::UNIX_EPOCH + Duration::from_secs(server_seconds),
+            );
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::DATE,
+                date.parse().expect("valid fixture header"),
+            );
+            let error = serde_json::json!({
+                "code":"usage_limit_reached", "resets_at":server_seconds + 300
+            });
+            let event = if responses {
+                serde_json::json!({"type":"response.failed","response":{"error":error}})
+            } else {
+                serde_json::json!({"error":error})
+            };
+            let source = UsageHeaderStream {
+                headers,
+                body: Some(format!("data: {event}\n\n").into_bytes()),
+            };
+            let (sender, mut receiver) = mpsc::channel(4);
+            stream_sse_source(
+                source,
+                None,
+                sender,
+                Duration::from_secs(30),
+                Duration::from_secs(30),
+                if responses {
+                    DecoderKind::Responses(OpenAiComputerToolKind::Generic)
+                } else {
+                    DecoderKind::Chat(CompatibleDialect::Generic)
+                },
+                crate::SseRequestContext::capture(crate::RouteGating::Disabled),
+            )
+            .await;
+            let error = receiver
+                .recv()
+                .await
+                .expect("provider error stream item")
+                .expect_err("usage failure");
+            let limit = error.usage_limit.expect("usage limit");
+            assert_eq!(limit.source, crate::UsageLimitSource::BodyTyped);
+            let remaining = limit
+                .resets_at_ms
+                .expect("known usage reset")
+                .saturating_sub(crate::unix_time_ms());
+            assert!(
+                (295_000..=300_000).contains(&remaining),
+                "remaining={remaining}"
+            );
+            assert_eq!(error.presentation.reset_at_ms, limit.resets_at_ms);
+        }
+    }
+}
+
+#[tokio::test]
+async fn streaming_prose_reset_keeps_date_correction_in_chat_and_responses() {
+    for responses in [false, true] {
+        for (server_seconds, reset_message) in [
+            (1_700_000_000, "resets at 2023-11-14T22:18:20Z"),
+            (2_000_000_000, "resets at 2033-05-18T03:38:20Z"),
+        ] {
+            let date = httpdate::fmt_http_date(
+                std::time::UNIX_EPOCH + Duration::from_secs(server_seconds),
+            );
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::DATE,
+                date.parse().expect("valid fixture header"),
+            );
+            let error = serde_json::json!({"code":"usage_limit_reached","message":reset_message});
+            let event = if responses {
+                serde_json::json!({"type":"response.failed","response":{"error":error}})
+            } else {
+                serde_json::json!({"error":error})
+            };
+            let source = UsageHeaderStream {
+                headers,
+                body: Some(format!("data: {event}\n\n").into_bytes()),
+            };
+            let (sender, mut receiver) = mpsc::channel(4);
+            stream_sse_source(
+                source,
+                None,
+                sender,
+                Duration::from_secs(30),
+                Duration::from_secs(30),
+                if responses {
+                    DecoderKind::Responses(OpenAiComputerToolKind::Generic)
+                } else {
+                    DecoderKind::Chat(CompatibleDialect::Generic)
+                },
+                crate::SseRequestContext::capture(crate::RouteGating::Disabled),
+            )
+            .await;
+            let error = receiver
+                .recv()
+                .await
+                .expect("provider error stream item")
+                .expect_err("usage failure");
+            assert!(
+                error
+                    .usage_limit
+                    .as_ref()
+                    .expect("typed usage limit")
+                    .resets_at_ms
+                    .is_none(),
+                "meter still gets first fallback priority"
+            );
+            let now = crate::unix_time_ms();
+            let remaining = error
+                .usage_limit_message_reset_ms(now)
+                .expect("prose fallback")
+                .saturating_sub(now);
+            assert!(
+                (295_000..=300_000).contains(&remaining),
+                "remaining={remaining}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn http_prose_reset_keeps_response_date_correction_as_a_local_fallback() {
+    for (server_seconds, message) in [
+        (1_700_000_000, "resets at 2023-11-14T22:18:20Z"),
+        (2_000_000_000, "resets at 2033-05-18T03:38:20Z"),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("loopback");
+        let address = listener.local_addr().expect("fixture listener address");
+        let body = serde_json::json!({"error":{"code":"usage_limit_reached","message":message}})
+            .to_string();
+        let date =
+            httpdate::fmt_http_date(std::time::UNIX_EPOCH + Duration::from_secs(server_seconds));
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let mut request = Vec::new();
+            let mut bytes = [0u8; 1024];
+            while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                let read = socket.read(&mut bytes).await.expect("request");
+                assert!(read > 0);
+                request.extend_from_slice(&bytes[..read]);
+            }
+            let reply = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nDate: {date}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.expect("response");
+        });
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("fixture HTTP client")
+            .get(format!("http://{address}/limit"))
+            .send()
+            .await
+            .expect("loopback HTTP");
+        let error = http_error_from_response(response).await;
+        server.await.expect("server");
+        assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+        assert!(
+            error
+                .usage_limit
+                .as_ref()
+                .expect("typed usage limit")
+                .resets_at_ms
+                .is_none()
+        );
+        let now = crate::unix_time_ms();
+        let remaining = error
+            .usage_limit_message_reset_ms(now)
+            .expect("prose reset")
+            .saturating_sub(now);
+        assert!(
+            (295_000..=300_000).contains(&remaining),
+            "remaining={remaining}"
+        );
     }
 }

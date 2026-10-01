@@ -310,6 +310,71 @@ fn wham_window_label(window: &WhamWindow, fallback: &str) -> String {
     }
 }
 
+/// Shared name for an exhausted quota window, whether the signal came from a
+/// turn response or a cached usage meter. Unknown provider text is admitted
+/// only as a short safe tag; account identifiers and prose cannot become a
+/// displayable window name.
+#[must_use]
+pub fn canonical_limit_window(raw: &str) -> String {
+    let tag = raw.trim().to_ascii_lowercase().replace('-', "_");
+    match tag.as_str() {
+        "five_hour" | "5h" | "primary" | "session_5h" => "session_5h".to_owned(),
+        "seven_day" | "7d" | "secondary" | "weekly" => "weekly".to_owned(),
+        "seven_day_opus" | "weekly_opus" => "weekly_opus".to_owned(),
+        "seven_day_sonnet" | "weekly_sonnet" => "weekly_sonnet".to_owned(),
+        "seven_day_overage_included" | "weekly_overage_included" => {
+            "weekly_overage_included".to_owned()
+        }
+        tag if !tag.is_empty()
+            && tag.len() <= 48
+            && tag
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') =>
+        {
+            format!("other({tag})")
+        }
+        _ => "unknown".to_owned(),
+    }
+}
+
+/// Anthropic's unknown representative claims retain their provider namespace
+/// so an unrelated meter cannot accidentally satisfy the fallback lookup.
+#[must_use]
+pub fn canonical_anthropic_limit_window(raw: &str) -> String {
+    let canonical = canonical_limit_window(raw);
+    canonical
+        .strip_prefix("other(")
+        .and_then(|tag| tag.strip_suffix(')'))
+        .map_or(canonical.clone(), |tag| format!("other(anthropic_{tag})"))
+}
+
+/// Codex reports the same custom window as minutes in turn headers and as a
+/// compact duration in the WHAM meter. Normalize both before a cache lookup.
+#[must_use]
+pub fn canonical_codex_limit_window(raw: &str) -> String {
+    let canonical = canonical_limit_window(raw);
+    if canonical == "session_5h" || canonical == "weekly" {
+        return canonical;
+    }
+    let tag = raw.trim().to_ascii_lowercase();
+    let digits = tag.bytes().take_while(u8::is_ascii_digit).count();
+    let minutes = tag[..digits]
+        .parse::<u64>()
+        .ok()
+        .and_then(|amount| match &tag[digits..] {
+            "m" => Some(amount),
+            "h" => amount.checked_mul(60),
+            "d" => amount.checked_mul(1_440),
+            _ => None,
+        });
+    match minutes.filter(|minutes| *minutes > 0 && *minutes <= 31 * 24 * 60) {
+        Some(300) => "session_5h".to_owned(),
+        Some(10_080) => "weekly".to_owned(),
+        Some(minutes) => format!("other(codex_{minutes}m)"),
+        None => canonical,
+    }
+}
+
 fn wham_window(
     window: &WhamWindow,
     fallback: &str,

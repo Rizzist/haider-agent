@@ -31,6 +31,7 @@ use haider_protocol::agent::{
 use haider_protocol::credential::AuthMethod;
 use haider_protocol::ids::{AgentId, LeaseId, SessionId};
 use haider_protocol::provider::UsageRequestKind;
+use haider_protocol::state::{LimitResetSource, WaitReason};
 use haider_rpc::{
     FLEET_MAX_DEPTH, FLEET_MAX_NODES, FleetAgentStateWire, FleetMetricsTotalsWire, FleetNodeWire,
     FleetRollupWire, FleetStateCountsWire, SessionFleetSnapshot,
@@ -148,6 +149,7 @@ fn node(
         parent_session_id: sid(),
         parent_agent_id: None,
         state,
+        limit_wait: None,
         metrics: Some(metrics(agent, Some(oauth_usage(420_000)))),
         folded_children: 0,
         children,
@@ -635,6 +637,39 @@ fn plain_parity_carries_the_styled_information() {
         !plain.contains("beta"),
         "the sibling left the plain view too"
     );
+}
+
+#[test]
+fn parked_child_fleet_row_carries_typed_reset_and_countdown() {
+    let mut child = node(
+        "ag-limited",
+        "limited",
+        "inspect",
+        1,
+        FleetAgentStateWire::Waiting,
+        vec![],
+    );
+    assert!(fleet::node_limit_wait(&child, SPAWN_MS).is_none());
+    child.limit_wait = Some(WaitReason::UsageLimit {
+        until_ms: Some(SPAWN_MS + 120_000),
+        window: "weekly_opus".to_owned(),
+        provider: "anthropic-oauth".to_owned(),
+        account: "work-claude".to_owned(),
+        source: LimitResetSource::Header,
+        credit_offer: false,
+    });
+    assert_eq!(
+        fleet::node_limit_wait_short(&child, SPAWN_MS).as_deref(),
+        Some("wait work-claude weekly_opus resets in 2m 0s")
+    );
+    let mut model = fleet_model(snapshot(vec![child], false));
+    model.clock_ms = SPAWN_MS;
+    let plain = fleet::fleet_plain(&model);
+    assert!(
+        plain.contains("anthropic-oauth/work-claude weekly_opus"),
+        "{plain}"
+    );
+    assert!(plain.contains("2m 0s"), "{plain}");
 }
 
 #[test]

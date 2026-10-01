@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -62,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -177,6 +179,7 @@ private fun AgentTurn(
                 if (message.thinking.isNotEmpty()) ThinkingFold(message)
                 if (message.tools.isNotEmpty()) ToolCluster(message.id, message.tools, message.streaming)
                 if (message.text.isNotEmpty() || message.streaming) AssistantProse(message)
+                message.limitWait?.let { LimitWaitCard(it) }
                 AttachmentStrip(message.attachments, service)
                 message.error?.let { ErrorCard(it, message.errorRetryable, onRetry) }
                 // The turn's own tokens, when usage.report attributed any.
@@ -184,6 +187,29 @@ private fun AgentTurn(
             }
         }
     }
+}
+
+@Composable
+private fun LimitWaitCard(wait: LimitWaitInfo) {
+    var nowMs by remember(wait) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(wait) {
+        while (true) {
+            delay(1_000)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val reset = wait.untilMs?.let {
+        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))
+    } ?: "reset time unknown"
+    val estimate = if (wait.resetIsEstimated) " · estimated" else ""
+    val credit = if (wait.creditOffer) " · Credit offer: see /usage; approval required" else ""
+    Text(
+        "Waiting for ${wait.window} reset on ${wait.provider}/${wait.account}\n" +
+            "$reset · ${wait.countdown(nowMs)}$estimate$credit\n" +
+            "Use Stop to cancel, or select another model/account to switch.",
+        style = Forge.type.sessionMeta,
+        color = Forge.colors.amber,
+    )
 }
 
 @Composable
@@ -459,4 +485,3 @@ private fun toolGlyph(name: String): String {
         else -> "⚙"
     }
 }
-

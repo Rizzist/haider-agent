@@ -400,6 +400,7 @@
     <string name="state_needs_input">Needs input</string>
     <string name="state_errored">Errored</string>
     <string name="state_waiting_network">Waiting for network</string>
+    <string name="state_waiting_reset">Waiting for reset</string>
     <string name="state_idle">Idle</string>
     <!-- Subagents and the descendant fleet (lane 971-UI-fleet). -->
     <string name="fleet_title">Subagents</string>

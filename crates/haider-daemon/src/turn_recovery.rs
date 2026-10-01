@@ -97,6 +97,8 @@ pub(crate) const STARTUP_HYDRATION_PAYLOAD_KINDS: &[&str] = &[
     "node_committed",
     "run_budget_exhausted",
     "run_failed",
+    "run_parked",
+    "run_resumed",
     "run_retried",
     "run_state",
     "tool_result",
@@ -117,7 +119,7 @@ const CHECKPOINT_SHAPE_VERSION: u32 = 1;
 // ordinal 1 before the first model request.
 // v9 retains direct operator delegation pins, which must never resume a
 // parent provider request after a restart.
-const CHECKPOINT_REDUCER_VERSION: &str = "startup-turn-recovery-v9";
+const CHECKPOINT_REDUCER_VERSION: &str = "startup-turn-recovery-v10";
 
 pub(crate) enum RecoveredWork {
     Queued(RecoveredQueued),
@@ -125,6 +127,7 @@ pub(crate) enum RecoveredWork {
     Checkpoint(Box<RecoveredCheckpoint>),
     PartialStream(Box<RecoveredPartialStream>),
     RouteWait(Box<RecoveredRouteWait>),
+    LimitWait(RecoveredLimitWait),
     ChildWait(Box<RecoveredChildWait>),
     AdmissionRetry(Box<RecoveredAdmissionRetry>),
     WorkflowContinuation(Box<RecoveredWorkflowContinuation>),
@@ -139,6 +142,20 @@ pub(crate) struct RecoveredQueued {
 pub(crate) struct RecoveredRetry {
     pub(crate) accepted: AcceptedRunRetry,
     pub(crate) provider_request_ordinal: u64,
+}
+
+pub(crate) struct RecoveredLimitWait {
+    pub(crate) accepted: AcceptedTurn,
+    pub(crate) until_ms: Option<u64>,
+    pub(crate) provider: String,
+    pub(crate) account: String,
+    pub(crate) model: Option<String>,
+    pub(crate) window: String,
+    pub(crate) partial: Option<ReplyText>,
+    pub(crate) provider_request_ordinal: u64,
+    /// `run_resumed` was already committed, but no subsequent provider
+    /// request crossed its durable attempt boundary before the crash.
+    pub(crate) resumed_already: bool,
 }
 
 pub(crate) struct RecoveredAdmissionRetry {
@@ -196,6 +213,16 @@ struct RunReduction {
     retry_source: Option<(RunId, RunId, u64, u64)>,
     open_items: HashMap<ItemId, OpenItem>,
     incomplete_items: HashMap<ItemId, ReplyText>,
+    #[serde(default)]
+    current_partial_item: Option<ItemId>,
+    #[serde(default)]
+    parked_partial_item: Option<ItemId>,
+    #[serde(default)]
+    parked_model: Option<String>,
+    #[serde(default)]
+    parked_event: Option<haider_protocol::state::RunParkedV1>,
+    #[serde(default)]
+    resumed_limit_pending: bool,
     menu: Option<OpenMenu>,
     menu_answers: HashMap<MenuId, RawEnvelope>,
     tool_results: HashSet<String>,
@@ -841,6 +868,101 @@ pub(crate) async fn recover_interrupted_turns_report_with_visitor(
                 })));
                 continue;
             }
+            if let RunState::Waiting {
+                reason:
+                    WaitReason::UsageLimit {
+                        until_ms,
+                        provider,
+                        account,
+                        window,
+                        ..
+                    },
+            } = &state
+            {
+                let parked = reduction.parked_event.as_ref().ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        format!("usage-limit run {run_id} has no durable run_parked event"),
+                        false,
+                    )
+                })?;
+                if parked.until_ms != *until_ms
+                    || parked.window != *window
+                    || parked.provider != *provider
+                    || parked.account != *account
+                {
+                    return Err(HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        format!("usage-limit run {run_id} has mismatched park coordinates"),
+                        false,
+                    ));
+                }
+                let accepted_seq = reduction.user_seq.ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        format!("usage-limit run {run_id} has no user message"),
+                        false,
+                    )
+                })?;
+                recovered.push(RecoveredWork::LimitWait(RecoveredLimitWait {
+                    accepted: recovered_acceptance(
+                        &session_id,
+                        &run_id,
+                        turn_ordinal,
+                        accepted_seq,
+                        store.worker_generation(),
+                        reduction.branch_id.clone(),
+                    ),
+                    until_ms: *until_ms,
+                    provider: provider.clone(),
+                    account: account.clone(),
+                    model: reduction.parked_model.clone(),
+                    window: window.clone(),
+                    partial: reduction
+                        .parked_partial_item
+                        .as_ref()
+                        .and_then(|item_id| reduction.incomplete_items.get(item_id))
+                        .cloned(),
+                    provider_request_ordinal: recovered_provider_request_ordinal(&reduction),
+                    resumed_already: false,
+                }));
+                continue;
+            }
+            if state == RunState::Thinking
+                && reduction.resumed_limit_pending
+                && let Some(parked) = reduction.parked_event.as_ref()
+            {
+                let accepted_seq = reduction.user_seq.ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        format!("resuming usage-limit run {run_id} has no user message"),
+                        false,
+                    )
+                })?;
+                recovered.push(RecoveredWork::LimitWait(RecoveredLimitWait {
+                    accepted: recovered_acceptance(
+                        &session_id,
+                        &run_id,
+                        turn_ordinal,
+                        accepted_seq,
+                        store.worker_generation(),
+                        reduction.branch_id.clone(),
+                    ),
+                    until_ms: parked.until_ms,
+                    provider: parked.provider.clone(),
+                    account: parked.account.clone(),
+                    model: parked.model.clone(),
+                    window: parked.window.clone(),
+                    partial: reduction
+                        .parked_partial_item
+                        .as_ref()
+                        .and_then(|item_id| reduction.incomplete_items.get(item_id))
+                        .cloned(),
+                    provider_request_ordinal: recovered_provider_request_ordinal(&reduction),
+                    resumed_already: true,
+                }));
+                continue;
+            }
             if matches!(
                 state,
                 RunState::Waiting {
@@ -1332,6 +1454,8 @@ fn reduce(reductions: &mut HashMap<RunId, RunReduction>, envelope: &RawEnvelope)
             payload.as_ref(),
             Some(
                 EventPayload::RunState(_)
+                    | EventPayload::RunParked(_)
+                    | EventPayload::RunResumed(_)
                     | EventPayload::UserMessage { .. }
                     | EventPayload::PeerMessage(_)
                     | EventPayload::Item(_)
@@ -1540,6 +1664,7 @@ fn reduce(reductions: &mut HashMap<RunId, RunReduction>, envelope: &RawEnvelope)
             let item = match item {
                 TurnItem::IncompleteAgentMessage { text, .. } => {
                     reduction.open_items.remove(&item_id);
+                    reduction.current_partial_item = Some(item_id.clone());
                     reduction.incomplete_items.insert(item_id, text);
                     return;
                 }
@@ -1603,6 +1728,15 @@ fn reduce(reductions: &mut HashMap<RunId, RunReduction>, envelope: &RawEnvelope)
         EventPayload::AgentReport(report) => {
             reduction.agent_reports.insert(report.agent);
         }
+        EventPayload::RunParked(parked) => {
+            reduction.parked_partial_item = reduction.current_partial_item.clone();
+            reduction.parked_model = parked.model.clone();
+            reduction.parked_event = Some(parked);
+            reduction.resumed_limit_pending = false;
+        }
+        EventPayload::RunResumed(_) => {
+            reduction.resumed_limit_pending = true;
+        }
         _ => {}
     }
 }
@@ -1629,6 +1763,11 @@ fn reduce_provider_request_attempt(
         reduction.provider_request_attempt_corrupt = true;
         return;
     }
+    reduction.resumed_limit_pending = false;
+    reduction.parked_event = None;
+    reduction.parked_partial_item = None;
+    reduction.parked_model = None;
+    reduction.current_partial_item = None;
     reduction.provider_request_ordinal_max = reduction.provider_request_ordinal_max.max(ordinal);
     if model_boundary {
         reduction.provider_model_request_attempt_count = reduction
@@ -2393,7 +2532,7 @@ mod composite_recovery_tests {
             serde_json::from_value(serde_json::to_value(reduction).expect("encode"))
                 .expect("decode");
         assert!(restored.direct_agent_spawn);
-        assert_eq!(CHECKPOINT_REDUCER_VERSION, "startup-turn-recovery-v9");
+        assert_eq!(CHECKPOINT_REDUCER_VERSION, "startup-turn-recovery-v10");
     }
 
     #[test]
@@ -2609,7 +2748,7 @@ mod composite_recovery_tests {
         let encoded = rmp_serde::to_vec(&reduction).expect("encode composite checkpoint");
         let recovered: RunReduction =
             rmp_serde::from_slice(&encoded).expect("decode composite checkpoint");
-        assert_eq!(CHECKPOINT_REDUCER_VERSION, "startup-turn-recovery-v9");
+        assert_eq!(CHECKPOINT_REDUCER_VERSION, "startup-turn-recovery-v10");
         assert_eq!(
             recovered
                 .workflow_deferral

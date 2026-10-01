@@ -22,9 +22,9 @@ use crate::anthropic::{
     ANTHROPIC_COMPUTER_BETA_20250124, ANTHROPIC_COMPUTER_BETA_20251124, ANTHROPIC_FAST_BETA_VALUE,
     ANTHROPIC_OAUTH_BASE_URL, ANTHROPIC_OAUTH_BETA_HEADER, ANTHROPIC_OAUTH_BETA_VALUE,
     ANTHROPIC_OAUTH_SYSTEM_IDENTITY, AnthropicComputerToolVersion, AnthropicProvider,
-    AnthropicRetryPolicy, AnthropicTransportConfig, SseChunkSource,
+    AnthropicRetryPolicy, AnthropicTransportConfig, SseChunkSource, StreamFeatures,
     anthropic_computer_tool_version, read_error_body_bounded, replay_anthropic_native_computer_sse,
-    replay_anthropic_sse, stream_sse_source,
+    replay_anthropic_sse, send_items, stream_sse_source, stream_sse_source_with_native,
 };
 use crate::origin::FixedDnsResolver;
 use crate::{
@@ -35,6 +35,58 @@ use crate::{
 
 struct HangingFixture {
     first_chunk: Option<Vec<u8>>,
+}
+
+#[tokio::test]
+async fn oauth_in_stream_rate_limit_parks_but_api_key_stream_keeps_transient_classification() {
+    let event = br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"resets at 2023-11-14T22:18:20Z"}}
+
+"#;
+    let decoded = replay_anthropic_sse(event);
+    assert_eq!(decoded.len(), 1);
+    for (oauth, expected_limit) in [(true, true), (false, false)] {
+        let (sender, mut receiver) = mpsc::channel(1);
+        assert!(send_items(&sender, decoded.clone(), oauth).await);
+        let error = receiver
+            .recv()
+            .await
+            .expect("stream item")
+            .expect_err("error");
+        assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+        assert_eq!(
+            error.presentation.provider_error_type.as_deref(),
+            Some("rate_limit_error")
+        );
+        assert_eq!(error.usage_limit.is_some(), expected_limit);
+    }
+    let mixed_case = br#"event: error
+data: {"type":"error","error":{"type":" RATE_LIMIT_ERROR ","message":"try again in 2 hours"}}
+
+"#;
+    let (sender, mut receiver) = mpsc::channel(1);
+    assert!(send_items(&sender, replay_anthropic_sse(mixed_case), true).await);
+    let error = receiver
+        .recv()
+        .await
+        .expect("mixed-case stream item")
+        .expect_err("usage limit");
+    assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+    assert!(error.usage_limit.is_some());
+    assert_eq!(
+        error.presentation.provider_error_type.as_deref(),
+        Some("rate_limit_error")
+    );
+    let http = crate::replay_anthropic_http_error(
+        429,
+        None,
+        br#"{"error":{"type":" RATE_LIMIT_ERROR ","message":"try again in 2 hours"}}"#,
+    );
+    assert_eq!(http.kind, ProviderErrorKind::RateLimited);
+    assert_eq!(
+        http.presentation.provider_error_type.as_deref(),
+        Some("rate_limit_error")
+    );
 }
 
 struct StubFixedResolver {
@@ -3278,4 +3330,183 @@ async fn drop_policy_is_model_scoped_and_rides_prepared_oauth_wire() {
         .collect::<Vec<_>>();
     assert_eq!(betas.first(), Some(&"oauth-2025-04-20"));
     assert_eq!(betas.last(), Some(&THINKING_BINDING_BETA));
+}
+
+struct UsageHeaderStream {
+    headers: reqwest::header::HeaderMap,
+    body: Option<Vec<u8>>,
+}
+
+impl SseChunkSource for UsageHeaderStream {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        Some(&self.headers)
+    }
+    async fn next_chunk(
+        &mut self,
+        _: crate::RouteGating,
+    ) -> Result<Option<impl AsRef<[u8]> + Send + 'static>, ProviderError> {
+        Ok(self.body.take())
+    }
+}
+
+#[tokio::test]
+async fn subscription_sse_error_retains_unified_headers_and_api_key_control_stays_transient() {
+    for oauth in [true, false] {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "anthropic-ratelimit-unified-status",
+            "rejected".parse().expect("status"),
+        );
+        headers.insert(
+            "anthropic-ratelimit-unified-representative-claim",
+            "seven_day_opus".parse().expect("claim"),
+        );
+        headers.insert("retry-after", "5".parse().expect("reset"));
+        let source = UsageHeaderStream {
+            headers,
+            body: Some(
+                br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"subscription window exhausted"}}
+
+"#
+                .to_vec(),
+            ),
+        };
+        let (sender, mut receiver) = mpsc::channel(4);
+        stream_sse_source_with_native(
+            source,
+            None,
+            sender,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            StreamFeatures {
+                native_computer: false,
+                oauth,
+            },
+            crate::SseRequestContext::capture(crate::RouteGating::Disabled),
+        )
+        .await;
+        let error = receiver
+            .recv()
+            .await
+            .expect("stream item")
+            .expect_err("limit");
+        assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+        if oauth {
+            let limit = error.usage_limit.expect("typed headers");
+            assert_eq!(limit.window, "weekly_opus");
+            assert_eq!(limit.source, crate::UsageLimitSource::RetryAfter);
+            assert!(limit.resets_at_ms.is_some());
+        } else {
+            assert!(error.usage_limit.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn subscription_sse_available_quota_and_short_retry_after_stay_transient() {
+    for entries in [
+        vec![("retry-after", "10")],
+        vec![("retry-after", "60")],
+        vec![("anthropic-ratelimit-unified-status", "allowed")],
+        vec![
+            ("anthropic-ratelimit-unified-status", "allowed_warning"),
+            (
+                "anthropic-ratelimit-unified-representative-claim",
+                "seven_day",
+            ),
+            ("anthropic-ratelimit-unified-reset", "1900000000"),
+            ("retry-after", "10"),
+        ],
+    ] {
+        let mut headers = reqwest::header::HeaderMap::new();
+        let expected_retry = entries
+            .iter()
+            .find(|(key, _)| *key == "retry-after")
+            .map(|(_, value)| value.parse::<u64>().expect("fixture epoch seconds") * 1_000);
+        for (name, value) in entries {
+            headers.insert(name, value.parse().expect("valid fixture header"));
+        }
+        let source = UsageHeaderStream {
+            headers,
+            body: Some(
+                br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"request rate exceeded"}}
+
+"#
+                .to_vec(),
+            ),
+        };
+        let (sender, mut receiver) = mpsc::channel(4);
+        stream_sse_source_with_native(
+            source,
+            None,
+            sender,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            StreamFeatures {
+                native_computer: false,
+                oauth: true,
+            },
+            crate::SseRequestContext::capture(crate::RouteGating::Disabled),
+        )
+        .await;
+        let error = receiver
+            .recv()
+            .await
+            .expect("provider error stream item")
+            .expect_err("rate failure");
+        assert_eq!(error.kind, ProviderErrorKind::RateLimited);
+        assert!(
+            error.usage_limit.is_none(),
+            "available or short-delay quota must not park"
+        );
+        assert_eq!(error.retry_after_ms, expected_retry);
+    }
+}
+
+#[tokio::test]
+async fn subscription_stream_prose_reset_uses_response_date_and_api_key_stays_transient() {
+    for oauth in [true, false] {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::DATE,
+            "Tue, 14 Nov 2023 22:13:20 GMT"
+                .parse()
+                .expect("valid fixture header"),
+        );
+        let source=UsageHeaderStream { headers, body:Some(br#"event: error
+data: {"type":"error","error":{"type":"rate_limit_error","message":"resets at 2023-11-14T22:18:20Z"}}
+
+"#.to_vec()) };
+        let (sender, mut receiver) = mpsc::channel(4);
+        stream_sse_source_with_native(
+            source,
+            None,
+            sender,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            StreamFeatures {
+                native_computer: false,
+                oauth,
+            },
+            crate::SseRequestContext::capture(crate::RouteGating::Disabled),
+        )
+        .await;
+        let error = receiver
+            .recv()
+            .await
+            .expect("provider error stream item")
+            .expect_err("rate failure");
+        assert_eq!(error.usage_limit.is_some(), oauth);
+        let now = crate::unix_time_ms();
+        let remaining = error
+            .usage_limit_message_reset_ms(now)
+            .expect("prose reset")
+            .saturating_sub(now);
+        assert!(
+            (295_000..=300_000).contains(&remaining),
+            "remaining={remaining}"
+        );
+    }
 }

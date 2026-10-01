@@ -207,6 +207,7 @@ fn fleet_node(
         parent_session_id: SessionId::new("fleet-cli-session"),
         parent_agent_id: None,
         state,
+        limit_wait: None,
         metrics: Some(AgentMetricsSnapshot {
             agent: Some(AgentId::new(id)),
             session_id: SessionId::new(format!("session-{id}")),

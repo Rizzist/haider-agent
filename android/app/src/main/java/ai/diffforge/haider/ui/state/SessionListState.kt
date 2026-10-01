@@ -77,13 +77,16 @@ object SessionListState {
 
     fun counts(rows: List<SessionRow>): SessionListCounts = SessionListCounts(
         all = rows.size,
-        running = rows.count { it.state == SessionVisualState.Running },
+        running = rows.count {
+            it.state == SessionVisualState.Running || it.state == SessionVisualState.WaitingForReset
+        },
         needsInput = rows.count { it.needsInput != null || it.state == SessionVisualState.NeedsInput },
     )
 
     fun matches(row: SessionRow, filter: SessionFilter): Boolean = when (filter) {
         SessionFilter.All -> true
-        SessionFilter.Running -> row.state == SessionVisualState.Running
+        SessionFilter.Running ->
+            row.state == SessionVisualState.Running || row.state == SessionVisualState.WaitingForReset
         SessionFilter.NeedsInput ->
             row.needsInput != null || row.state == SessionVisualState.NeedsInput
     }

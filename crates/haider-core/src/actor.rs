@@ -45,6 +45,11 @@ pub use tool_exposure::ToolCapabilityProfile;
 
 #[path = "task_outcome.rs"]
 mod task_outcome;
+#[path = "actor_limit_wait.rs"]
+mod usage_limit_wait;
+#[cfg(test)]
+use usage_limit_wait::usage_limit_reprobe_delay_ms;
+
 use task_outcome::{CompletedTool, ToolSettlement};
 
 #[path = "actor_tool_repair.rs"]
@@ -121,8 +126,8 @@ use haider_provider::{
     Message, PROVIDER_DEADLINE_SAFETY_MARGIN, PromptCacheMetadata, Provider, ProviderError,
     ProviderErrorKind, ProviderRequestOrdinal, ProviderStream, ProviderStreamItem,
     ProviderTimeoutReason, ROUTE_STATE_POLL_INTERVAL, ResolvedAttachment, ToolDefinition,
-    ToolResultImageProjection, TurnRequest, TurnTraceContext, apply_tool_result_image_budget,
-    before_provider_request_deadline, canonical_tool_definitions,
+    ToolResultImageProjection, TurnRequest, TurnTraceContext, UsageLimitInfo, UsageLimitSource,
+    apply_tool_result_image_budget, before_provider_request_deadline, canonical_tool_definitions,
     canonical_tool_definitions_digest, deadline_exhausted_error,
     degrade_tool_result_images_to_placeholders, effective_request_budget,
     has_stale_computer_screenshots, validate_provider_view_prefix,
@@ -2103,9 +2108,9 @@ const MAX_API_RETRIES: usize = 10;
 const RETRY_BASE_MS: u64 = 1_000;
 /// Backoff cap: a single wait never exceeds ~30s of computed delay.
 const RETRY_CEILING_MS: u64 = 30_000;
-/// Provider instructions are respected beyond the computed-jitter ceiling,
-/// but a daemon must not park one request indefinitely on an untrusted value.
-/// Values above one minute terminalize as retryable exhaustion.
+/// Provider instructions are respected beyond the computed-jitter ceiling.
+/// A rate-limit Retry-After above one minute identifies a window wait and
+/// parks the run; other retryable classes retain bounded exhaustion.
 const MAX_PROVIDER_RETRY_AFTER_MS: u64 = 60_000;
 /// Minimum percentage of the pre-compaction provider input footprint that a
 /// compaction must free. Below this bound, another compaction in the same turn
@@ -2209,6 +2214,18 @@ pub struct HarnessConfig {
     /// daemon derives it from headless/client budgets; interactive sessions
     /// leave it absent and retain provider-local timeout defaults.
     pub provider_deadline: Option<tokio::time::Instant>,
+    /// Usage-window parking is on by default; explicit run policy may opt out.
+    pub limit_wait_enabled: bool,
+    pub limit_wait_max_ms: Option<u64>,
+    /// Cached meter only. A failed request must never trigger a new usage
+    /// endpoint call merely to choose its reset.
+    pub usage_limit_meter: Option<Arc<dyn UsageLimitMeter>>,
+    /// The selected credential is already limited for this model. The
+    /// descriptor was read locally, without an upstream request.
+    pub preflight_usage_limit: Option<UsageLimitInfo>,
+    /// A previously limited selected alias may wait before its first
+    /// provider request, preserving the same run and prompt context.
+    pub preflight_limit_until_ms: Option<u64>,
     /// Provider-declared active-model context window. `None` stays unknown;
     /// inferred adapter tables are not authoritative for compaction policy.
     pub context_window: Option<u64>,
@@ -2451,6 +2468,11 @@ impl HarnessConfig {
             model: "fake-model".into(),
             max_tokens: 4096,
             provider_deadline: None,
+            limit_wait_enabled: true,
+            limit_wait_max_ms: None,
+            usage_limit_meter: None,
+            preflight_usage_limit: None,
+            preflight_limit_until_ms: None,
             context_window: None,
             reserved_output_tokens: 4096,
             cached_input_is_subset: true,
@@ -3198,6 +3220,18 @@ pub enum ProviderAttemptDecision {
     Stop,
 }
 
+/// Read-only usage-meter fallback for provider-declared quota windows.
+#[async_trait]
+pub trait UsageLimitMeter: Send + Sync + std::fmt::Debug {
+    async fn cached_limit(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        window: &str,
+        model: &str,
+    ) -> Option<UsageLimitInfo>;
+}
+
 /// Provider-neutral live-credential seam. Core owns the event boundary and
 /// one-hop budget; daemon implementations own account status and refresh.
 #[async_trait]
@@ -3221,12 +3255,14 @@ pub trait ProviderAttemptResolver: Send + Sync + std::fmt::Debug {
     }
 }
 
-/// A route already durably committed by `session.provider.rebind`.
-/// The model is unchanged; all other provider-derived request state travels
-/// with the adapter so preparation and transport observe one snapshot.
+/// A route already durably committed by `session.provider.rebind` or by an
+/// explicit selection made while a run is parked.
 pub struct ProviderRebindTarget {
     pub provider: Arc<dyn Provider>,
     pub provider_name: String,
+    pub model: Option<String>,
+    pub max_tokens: Option<u64>,
+    pub preflight_usage_limit: Option<UsageLimitInfo>,
     pub account: Option<CredentialAlias>,
     pub account_incarnation: Option<u64>,
     pub context_window: Option<u64>,
@@ -3246,6 +3282,23 @@ pub trait ProviderRebindResolver: Send + Sync + std::fmt::Debug {
         current_model: &str,
         reasoning_settings: &str,
     ) -> Result<Option<ProviderRebindTarget>, HaiderError>;
+
+    /// A parked run must recheck its live provider trust boundary before it
+    /// emits `run_resumed` or opens another request.
+    async fn revalidate_resume(&self) -> Result<(), HaiderError> {
+        Ok(())
+    }
+
+    /// Observe explicit session/account selection while the run is parked.
+    /// A model still inside the same limited window remains parked.
+    async fn parked_selection_changed(
+        &self,
+        _current_model: &str,
+        _current_account: Option<&CredentialAlias>,
+        _limited_window: &str,
+    ) -> Result<bool, HaiderError> {
+        Ok(false)
+    }
 }
 
 /// Injectable backoff wait for the provider-retry seam (W-C M4). Production
@@ -4209,6 +4262,9 @@ pub struct HarnessActor {
     /// the only values a provider error template may echo in its
     /// `{model}` / `{tool_call_id}` slots.
     provider_slot_evidence: haider_provider::ProviderSlotEvidence,
+    /// Consecutive unknown-reset probes in the current turn. This is a
+    /// cadence counter, never a limit on the number of probes.
+    usage_limit_reprobe_attempt: u32,
 }
 
 /// See [`HarnessActor::plan`].
@@ -4295,6 +4351,7 @@ impl HarnessActor {
                 next_menu: 0,
                 tree_head_initialized: false,
                 provider_slot_evidence: haider_provider::ProviderSlotEvidence::default(),
+                usage_limit_reprobe_attempt: 0,
                 tree_head: None,
                 deferred_commands: VecDeque::new(),
                 pending_nudges: Vec::new(),
@@ -4583,6 +4640,7 @@ impl HarnessActor {
         self.pending_subturns.clear();
         self.narrative_request = None;
         self.provider_finish_reason = None;
+        self.usage_limit_reprobe_attempt = 0;
         self.provider_deadline_state.begin_provider_request();
         // Tool definitions are a provider cache ABI. Freeze their order and
         // recursively canonicalize schemas once at the conversation-store
@@ -5306,6 +5364,35 @@ impl HarnessActor {
             }
         }
         'requests: loop {
+            let preflight = self.config.preflight_usage_limit.take().or_else(|| {
+                self.config
+                    .preflight_limit_until_ms
+                    .take()
+                    .map(|until_ms| UsageLimitInfo {
+                        window: "unknown".to_owned(),
+                        resets_at_ms: Some(until_ms),
+                        source: UsageLimitSource::Unknown,
+                        credit_offer: false,
+                    })
+            });
+            if let Some(limit) = preflight.filter(|limit| {
+                limit
+                    .resets_at_ms
+                    .is_none_or(|until_ms| until_ms > unix_time_ms())
+            }) && let Err(error) = self
+                .wait_for_usage_reset(&run_id, &cancel, usage_account.as_ref(), &limit)
+                .await
+            {
+                return self
+                    .drive_error_outcome_with_items(
+                        &run_id,
+                        &mut message,
+                        &mut reasoning,
+                        &mut tools,
+                        error,
+                    )
+                    .await;
+            }
             continuation_progress.begin_response();
             if provider_attempt == 0
                 && let Some(budget) = self.config.provider_request_budget
@@ -5459,7 +5546,16 @@ impl HarnessActor {
                             &mut current_turn_start,
                             &mut latest_compaction_summary_end,
                         );
+                        let repark_before_transport = target.preflight_usage_limit.is_some();
+                        self.config.preflight_usage_limit = target.preflight_usage_limit;
                         self.config.context_window = target.context_window;
+                        if let Some(model) = target.model {
+                            self.config.model = model.clone();
+                            self.config.usage_scope.model = model;
+                        }
+                        if let Some(max_tokens) = target.max_tokens {
+                            self.config.max_tokens = max_tokens;
+                        }
                         self.config.cached_input_is_subset = target.cached_input_is_subset;
                         self.config
                             .install_provider_derived_request_state(&target.provider_request_state);
@@ -5484,6 +5580,9 @@ impl HarnessActor {
                         pending_previous_cache_request = None;
                         previous_cache_request_sent_at = None;
                         cache_rewarm_pending = Some(CacheRewarmReasonV1::ConfigurationChange);
+                        if repark_before_transport {
+                            continue 'requests;
+                        }
                     }
                     Ok(None) => {}
                     Err(error) => {
@@ -7180,7 +7279,7 @@ impl HarnessActor {
                         }
                         continue 'requests;
                     }
-                    Err(error) => {
+                    Err(mut error) => {
                         if let Err(budget_error) = release_provider_budget_request(
                             self.config.provider_budget_guard.as_ref(),
                             &run_id,
@@ -7217,6 +7316,52 @@ impl HarnessActor {
                                     error,
                                 )
                                 .await;
+                        }
+                        error = self
+                            .enrich_usage_limit_fallback(error, usage_account.as_ref())
+                            .await;
+                        if error.usage_limit.is_some()
+                            && message.is_none()
+                            && reasoning.is_none()
+                            && tools.is_empty()
+                        {
+                            // An SSE response.failed can arrive after protocol
+                            // frames without committing any assistant content.
+                            // It still has the full pre-content rotation,
+                            // configured pair fallback and park policy.
+                            if let Err(error) = self
+                                .prepare_pre_first_event_retry(
+                                    ProviderRetryContext {
+                                        run_id: &run_id,
+                                        cancel: &cancel,
+                                        idle: &operation_idle,
+                                    },
+                                    &mut provider_attempt,
+                                    &mut provider,
+                                    &mut usage_account,
+                                    &mut messages,
+                                    &mut stable_history_end,
+                                    &mut current_turn_start,
+                                    &mut latest_compaction_summary_end,
+                                    &mut rotation_budget_consumed,
+                                    &mut capability_fallback_consumed,
+                                    &mut provider_pair_switch_ordinal,
+                                    &mut thinking_pending,
+                                    error,
+                                )
+                                .await
+                            {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
+                            continue 'requests;
                         }
                         if message.as_ref().is_some_and(|partial| !partial.is_empty()) {
                             let mut presentation = stream_interruption_presentation(&error);
@@ -7271,6 +7416,70 @@ impl HarnessActor {
                                         error,
                                     )
                                     .await;
+                            }
+                            if error.usage_limit.is_some() {
+                                // The incomplete item is already durable. Keep its
+                                // continuation context for either an alternate route
+                                // or this route after its reset; neither may replay
+                                // the text that was committed before the failure.
+                                messages
+                                    .push(Message::assistant(vec![Block::Text { text: partial }]));
+                                messages.push(Message::user_text(
+                                    "The previous response was interrupted. Continue exactly where it stopped without repeating any completed text.",
+                                ));
+                                match self
+                                    .prepare_pre_first_event_retry(
+                                        ProviderRetryContext {
+                                            run_id: &run_id,
+                                            cancel: &cancel,
+                                            idle: &operation_idle,
+                                        },
+                                        &mut provider_attempt,
+                                        &mut provider,
+                                        &mut usage_account,
+                                        &mut messages,
+                                        &mut stable_history_end,
+                                        &mut current_turn_start,
+                                        &mut latest_compaction_summary_end,
+                                        &mut rotation_budget_consumed,
+                                        &mut capability_fallback_consumed,
+                                        &mut provider_pair_switch_ordinal,
+                                        &mut thinking_pending,
+                                        error,
+                                    )
+                                    .await
+                                {
+                                    Ok(()) => {
+                                        provider_attempt = 0;
+                                        thinking_pending = true;
+                                        replay.reset_for_next_request();
+                                        refusal_reason.clear();
+                                        assistant_blocks.clear();
+                                        tool_results.clear();
+                                        continue 'requests;
+                                    }
+                                    Err(DriveError::Cancelled) => {
+                                        return self
+                                            .cancelled_outcome_with_items(
+                                                &run_id,
+                                                &mut message,
+                                                &mut reasoning,
+                                                &mut tools,
+                                            )
+                                            .await;
+                                    }
+                                    Err(error) => {
+                                        return self
+                                            .drive_error_outcome_with_items(
+                                                &run_id,
+                                                &mut message,
+                                                &mut reasoning,
+                                                &mut tools,
+                                                error,
+                                            )
+                                            .await;
+                                    }
+                                }
                             }
                             let autonomous_partial = self
                                 .config
@@ -9225,8 +9434,13 @@ impl HarnessActor {
         thinking_pending: &mut bool,
         mut error: ProviderError,
     ) -> Result<(), DriveError> {
+        error = self
+            .enrich_usage_limit_fallback(error, account.as_ref())
+            .await;
         context.idle.record_error(&error);
-        if let Some(idle_error) = context.idle.expired() {
+        if error.usage_limit.is_none()
+            && let Some(idle_error) = context.idle.expired()
+        {
             return Err(DriveError::Provider(idle_error));
         }
         // A deadline that was already produced by an active request keeps its
@@ -9345,6 +9559,31 @@ impl HarnessActor {
                 }
                 ProviderAttemptDecision::Wait => {
                     *rotation_budget_consumed = true;
+                    if error.usage_limit.is_some() {
+                        let fallback = tokio::select! {
+                            biased;
+                            () = context.cancel.cancelled() => return Err(DriveError::Cancelled),
+                            error = context.idle.wait() => return Err(DriveError::Provider(error)),
+                            resolution = resolver.resolve_fallback(&current_account, &error) => resolution,
+                        }
+                        .map_err(DriveError::Account)?;
+                        if let ProviderAttemptDecision::Switch(target) = fallback {
+                            return self
+                                .commit_provider_pair_switch(
+                                    context.run_id,
+                                    target,
+                                    provider,
+                                    account,
+                                    messages,
+                                    stable_history_end,
+                                    current_turn_start,
+                                    latest_compaction_summary_end,
+                                    provider_pair_switch_ordinal,
+                                )
+                                .await
+                                .inspect(|()| *provider_attempt = 0);
+                        }
+                    }
                 }
                 ProviderAttemptDecision::Stop => {
                     *rotation_budget_consumed = true;
@@ -9373,9 +9612,35 @@ impl HarnessActor {
                                 .inspect(|()| *provider_attempt = 0);
                         }
                     }
-                    return Err(DriveError::Provider(error));
+                    if error.usage_limit.is_none() {
+                        return Err(DriveError::Provider(error));
+                    }
                 }
             }
+        }
+        if let Some(limit) = error.usage_limit.as_ref() {
+            if !self.config.limit_wait_enabled {
+                return Err(DriveError::Provider(error));
+            }
+            if let Some(max_ms) = self.config.limit_wait_max_ms
+                && limit
+                    .resets_at_ms
+                    .is_none_or(|until_ms| until_ms.saturating_sub(unix_time_ms()) > max_ms)
+            {
+                error.retryable = false;
+                error.presentation.subcode =
+                    haider_protocol::error::ErrorSubcode::new("limit-wait-exceeded");
+                return Err(DriveError::Provider(error));
+            }
+            self.wait_for_usage_reset(context.run_id, context.cancel, account.as_ref(), limit)
+                .await?;
+            context.idle.reset_after_usage_wait();
+            // A fresh provider window starts a fresh transient retry ladder.
+            // Repeated limit responses return here without a total re-arm cap.
+            *provider_attempt = 0;
+            *rotation_budget_consumed = false;
+            *thinking_pending = true;
+            return Ok(());
         }
         if provider_error_allows_retry(
             &mut error,
@@ -15611,10 +15876,16 @@ fn provider_error_waits_for_route(
 }
 
 fn provider_error_allows_rotation(error: &ProviderError) -> bool {
+    if error.kind == ProviderErrorKind::QuotaExhausted && error.usage_limit.is_some() {
+        return true;
+    }
     match error.kind {
-        ProviderErrorKind::RateLimited => error
-            .retry_after_ms
-            .is_some_and(|delay| delay <= MAX_PROVIDER_RETRY_AFTER_MS),
+        ProviderErrorKind::RateLimited => {
+            error.usage_limit.is_some()
+                || error
+                    .retry_after_ms
+                    .is_some_and(|delay| delay <= MAX_PROVIDER_RETRY_AFTER_MS)
+        }
         ProviderErrorKind::Authentication => true,
         ProviderErrorKind::PermissionDenied
         | ProviderErrorKind::Overloaded

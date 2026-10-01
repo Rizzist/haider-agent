@@ -84,7 +84,7 @@ internal class SessionNotificationObserver(private val sink: SessionNotification
     }
     private fun validCoordinate(value: String) = value.length in 1..128 && value.all { it.isLetterOrDigit() || it in "-_:" }
     private companion object {
-        val ACTIVE_STATES = setOf("running", "waiting_for_route", "effect_unknown", "parked_permission", "parked_input")
+        val ACTIVE_STATES = setOf("running", "waiting_for_route", "waiting_for_reset", "effect_unknown", "parked_permission", "parked_input")
         val TERMINAL_STATES = setOf("idle", "errored", "cancelled")
     }
 }

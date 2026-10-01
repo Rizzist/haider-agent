@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use haider_accounts::{MemoryVault, SecretHandle, Vault};
+use haider_core::UsageLimitMeter;
 use haider_protocol::EventPayload;
 use haider_protocol::agent::AgentUsageMetrics;
 use haider_protocol::credential::{
@@ -32,14 +33,14 @@ use haider_protocol::provider::{
 use haider_protocol::session::ModelSelected;
 use haider_protocol::usage::{
     AccountMeterStateV1, HaiderCodeAllowanceStateV1, HaiderCodePlanSnapshotV1,
-    HaiderCodeWeeklyAllowanceV1, UsageHistoryModelTotalV1, UsageHistoryRangeDayV1,
+    HaiderCodeWeeklyAllowanceV1, UsageHistoryModelTotalV1, UsageHistoryRangeDayV1, UsageWindowV1,
 };
-use haider_provider::MeterUnavailable;
+use haider_provider::{MeterReading, MeterUnavailable};
 
 use super::{
-    MeterTokenSource, OpenAiTokenIdentity, SessionFolder, UsageMeterHttp, UsageReportService,
-    attribute_session, credential_meter_unavailable_reason, enrich_usage_history_costs, meter_for,
-    openai_token_identity,
+    MeterCacheEntry, MeterTokenSource, OpenAiTokenIdentity, SessionFolder, UsageMeterHttp,
+    UsageReportService, attribute_session, credential_meter_unavailable_reason,
+    enrich_usage_history_costs, meter_for, openai_token_identity,
 };
 use crate::haider_code_plan::{PlanFetchOutcome, PlanMeterValues, classify_account_response};
 
@@ -254,6 +255,200 @@ async fn api_key_and_custom_accounts_are_local_only_and_never_probe_http() {
         }
     );
     assert_eq!(http.calls(), 0, "no meter endpoint may be probed");
+}
+
+#[tokio::test]
+async fn exhausted_haider_code_weekly_snapshot_supplies_reset_without_network_or_credit_use() {
+    let now_ms = 1_777_075_200_000;
+    let http = Arc::new(StubHttp::new([]));
+    let service = service_with_clock(
+        vec![descriptor("haider-code", "haider-main", AuthMethod::ApiKey)],
+        None,
+        Arc::clone(&http) as Arc<dyn UsageMeterHttp>,
+        Arc::new(AtomicU64::new(now_ms)),
+    );
+    let alias = CredentialAlias::new("haider-main");
+    assert!(
+        service
+            .cached_limit("haider-code", &alias, "weekly", "fake-model")
+            .await
+            .is_none()
+    );
+    let (_root, store) = empty_store().await;
+    service
+        .capture_haider_code_plan_status(
+            &store,
+            alias.clone(),
+            HaiderCodePlanSnapshotV1 {
+                plan: Some("go".into()),
+                plan_label: None,
+                weekly_allowance: Some(HaiderCodeWeeklyAllowanceV1 {
+                    percent_remaining: Some(0.0),
+                    state: None,
+                    resets_at_ms: Some(now_ms + 300_000),
+                    grace_until_ms: None,
+                }),
+                usage_credits_usd: Some(5.0),
+                auto_topup_enabled: Some(false),
+                hold: None,
+                models_live: None,
+                refresh_after_s: None,
+                cached: Some(false),
+            },
+            PlanMeterValues {
+                weekly_percent_remaining: Some(0),
+                credits: None,
+                hold: None,
+            },
+        )
+        .await
+        .expect("capture");
+    let limit = service
+        .cached_limit("haider-code", &alias, "unknown", "fake-model")
+        .await
+        .expect("cached limit");
+    assert_eq!(limit.window, "weekly");
+    assert_eq!(limit.resets_at_ms, Some(now_ms + 300_000));
+    assert_eq!(limit.source, haider_provider::UsageLimitSource::UsageMeter);
+    assert!(limit.credit_offer);
+    assert_eq!(
+        http.calls(),
+        0,
+        "reading the held meter never probes an endpoint"
+    );
+}
+
+#[tokio::test]
+async fn cached_meter_never_substitutes_another_models_weekly_reset() {
+    let now_ms = 1_777_075_200_000;
+    let http = Arc::new(StubHttp::new([]));
+    let service = service_with_clock(
+        vec![descriptor("anthropic-oauth", "shared", AuthMethod::OAuth)],
+        None,
+        Arc::clone(&http) as Arc<dyn UsageMeterHttp>,
+        Arc::new(AtomicU64::new(now_ms)),
+    );
+    let alias = CredentialAlias::new("shared");
+    service.cache.lock().await.insert(
+        ("anthropic-oauth".to_owned(), alias.clone()),
+        MeterCacheEntry {
+            fetched_at_ms: now_ms,
+            outcome: Ok(MeterReading {
+                windows: vec![UsageWindowV1 {
+                    window: "seven_day_sonnet".into(),
+                    utilization: 1.0,
+                    resets_at_ms: Some(now_ms + 600_000),
+                    label: None,
+                }],
+                basis_points: vec![10_000],
+                plan: None,
+            }),
+            fresh: false,
+            token_identity: OpenAiTokenIdentity::default(),
+        },
+    );
+    assert!(
+        service
+            .cached_limit("anthropic-oauth", &alias, "weekly_opus", "claude-opus-4-6")
+            .await
+            .is_none()
+    );
+    let unknown = service
+        .cached_limit("anthropic-oauth", &alias, "unknown", "claude-sonnet-4-6")
+        .await
+        .expect("an unknown window may use the exhausted meter");
+    assert_eq!(unknown.window, "weekly_sonnet");
+    for model in ["claude-opus-4-6", "claude-haiku-4-5", "unknown-model-alias"] {
+        assert!(
+            service
+                .cached_limit("anthropic-oauth", &alias, "unknown", model)
+                .await
+                .is_none(),
+            "{model} cannot borrow Sonnet's reset"
+        );
+    }
+
+    {
+        let mut cache = service.cache.lock().await;
+        let reading = cache
+            .get_mut(&("anthropic-oauth".to_owned(), alias.clone()))
+            .expect("cached account")
+            .outcome
+            .as_mut()
+            .expect("cached meter");
+        reading.windows.extend([
+            UsageWindowV1 {
+                window: "five_hour".into(),
+                utilization: 1.0,
+                resets_at_ms: Some(now_ms + 300_000),
+                label: None,
+            },
+            UsageWindowV1 {
+                window: "seven_day".into(),
+                utilization: 1.0,
+                resets_at_ms: Some(now_ms + 900_000),
+                label: None,
+            },
+            UsageWindowV1 {
+                window: "seven_day".into(),
+                utilization: f64::INFINITY,
+                resets_at_ms: Some(now_ms + 7_200_000),
+                label: None,
+            },
+        ]);
+        reading.basis_points.extend([10_000, 10_000, 10_000]);
+    }
+    let shared = service
+        .cached_limit("anthropic-oauth", &alias, "unknown", "claude-haiku-4-5")
+        .await
+        .expect("account-wide exhaustion applies to Haiku");
+    assert_eq!(shared.window, "weekly");
+    assert_eq!(shared.resets_at_ms, Some(now_ms + 900_000));
+    assert_eq!(http.calls(), 0, "cached fallback must not poll upstream");
+}
+
+#[tokio::test]
+async fn codex_custom_window_header_matches_cached_meter_duration_without_network() {
+    let now_ms = 1_777_075_200_000;
+    let http = Arc::new(StubHttp::new([]));
+    let service = service_with_clock(
+        vec![descriptor("openai-oauth", "codex-main", AuthMethod::OAuth)],
+        None,
+        Arc::clone(&http) as Arc<dyn UsageMeterHttp>,
+        Arc::new(AtomicU64::new(now_ms)),
+    );
+    let alias = CredentialAlias::new("codex-main");
+    service.cache.lock().await.insert(
+        ("openai-oauth".to_owned(), alias.clone()),
+        MeterCacheEntry {
+            fetched_at_ms: now_ms,
+            outcome: Ok(MeterReading {
+                windows: vec![UsageWindowV1 {
+                    window: "1h".into(),
+                    utilization: 1.0,
+                    resets_at_ms: Some(now_ms + 300_000),
+                    label: None,
+                }],
+                basis_points: vec![10_000],
+                plan: None,
+            }),
+            fresh: false,
+            token_identity: OpenAiTokenIdentity::default(),
+        },
+    );
+    let limit = service
+        .cached_limit("openai-oauth", &alias, "other(codex_60m)", "fake-model")
+        .await
+        .expect("the turn header and meter name the same window");
+    assert_eq!(limit.window, "other(codex_60m)");
+    assert_eq!(limit.resets_at_ms, Some(now_ms + 300_000));
+    assert!(
+        service
+            .cached_limit("openai-oauth", &alias, "weekly", "fake-model")
+            .await
+            .is_none()
+    );
+    assert_eq!(http.calls(), 0);
 }
 
 /// MUTATION CHECK: route Haider Code through the OAuth-only `meter_for`, use
@@ -2048,6 +2243,9 @@ async fn only_a_provider_supplied_retry_instant_becomes_a_published_window() {
     // week from the clock, so no cadence arithmetic could have produced it.
     limited.status = CredentialStatus::Limited {
         until_ms: 1_763_500_123_456,
+        window: None,
+        reset_unknown: false,
+        additional_windows: Vec::new(),
     };
     let http = Arc::new(StubHttp::new([]));
     let service = service_with_clock(

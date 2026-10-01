@@ -2,6 +2,223 @@
 
 use super::*;
 
+#[tokio::test]
+async fn usage_limit_checkpoint_keeps_only_the_current_partial_suffix() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let session = SessionId::new("parked-partial-session");
+    let run = RunId::new("parked-partial-run");
+    let item = ItemId::new("incomplete-before-park");
+    let partial = ReplyText::from("already committed");
+    let mut facts = vec![
+        fact(
+            &store,
+            &session,
+            &run,
+            "partial",
+            EventPayload::Item(ItemEvent::Completed {
+                item_id: item.clone(),
+                item: TurnItem::IncompleteAgentMessage {
+                    text: partial.clone(),
+                    interruption: ErrorPresentation::new(
+                        "rate-limited",
+                        "Interrupted",
+                        "Provider limit",
+                        ErrorScope::Turn,
+                        [ErrorAction::Wait],
+                    ),
+                },
+            }),
+        ),
+        fact(
+            &store,
+            &session,
+            &run,
+            "park",
+            EventPayload::RunParked(haider_protocol::state::RunParkedV1 {
+                until_ms: Some(1_700_000_001_000),
+                window: "session_5h".to_owned(),
+                provider: "anthropic".to_owned(),
+                account: "work".to_owned(),
+                model: None,
+                source: haider_protocol::state::LimitResetSource::Header,
+                credit_offer: false,
+            }),
+        ),
+    ];
+    StoreHandle::append(&store, &mut facts)
+        .await
+        .expect("append");
+    let mut reductions = HashMap::new();
+    for envelope in &facts {
+        reduce(&mut reductions, envelope);
+    }
+    let reduction = reductions.get(&run).expect("run reduction");
+    assert_eq!(reduction.parked_partial_item.as_ref(), Some(&item));
+    assert_eq!(reduction.incomplete_items.get(&item), Some(&partial));
+    let resumed = fact(
+        &store,
+        &session,
+        &run,
+        "resumed",
+        EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+            cause: haider_protocol::state::RunResumeCauseV1::Reset,
+            until_ms: Some(1_700_000_001_000),
+            window: "session_5h".to_owned(),
+            source: haider_protocol::state::LimitResetSource::Header,
+            provider: "anthropic".to_owned(),
+            account: "work".to_owned(),
+        }),
+    );
+    reduce(&mut reductions, &resumed);
+    let reduction = reductions.get(&run).expect("run");
+    assert!(reduction.resumed_limit_pending);
+    assert_eq!(reduction.parked_partial_item.as_ref(), Some(&item));
+    assert_eq!(
+        reduction
+            .parked_event
+            .as_ref()
+            .and_then(|parked| parked.until_ms),
+        Some(1_700_000_001_000)
+    );
+}
+
+#[tokio::test]
+async fn restart_rearms_park_and_replays_resume_before_next_request() {
+    let root = tempfile::tempdir().expect("profile");
+    let first = SqliteStoreHandle::open(root.path())
+        .await
+        .expect("first store");
+    let session = SessionId::new("limit-restart-session");
+    let run = RunId::new("limit-restart-run");
+    let device = DeviceId::new("limit-restart-device");
+    first
+        .create_session(haider_core::SessionCreateCommand {
+            command_id: "limit-restart-create".into(),
+            request_digest: "limit-restart-digest".into(),
+            request_json: r#"{"session":"limit-restart"}"#.into(),
+            session_id: session.clone(),
+            cwd: std::env::current_dir()
+                .expect("cwd")
+                .to_string_lossy()
+                .into_owned(),
+            provider: "fake".into(),
+            model: "fake-model".into(),
+            max_tokens: 4096,
+            max_tokens_source: None,
+            permission_overrides: None,
+            effort: None,
+            fast: false,
+            cache_policy: Default::default(),
+            system_prompt_version: crate::worker::SystemPromptBuilder::VERSION.into(),
+            event_id: EventId::new("limit-restart-create-event"),
+            device_id: device.clone(),
+        })
+        .await
+        .expect("create session");
+    let parked = haider_protocol::state::RunParkedV1 {
+        until_ms: Some(1_700_000_100_000),
+        window: "weekly_opus".to_owned(),
+        provider: "fake".to_owned(),
+        account: "local-alias".to_owned(),
+        model: Some("claude-opus-4".to_owned()),
+        source: haider_protocol::state::LimitResetSource::BodyTyped,
+        credit_offer: true,
+    };
+    let waiting = RunState::Waiting {
+        reason: WaitReason::UsageLimit {
+            until_ms: parked.until_ms,
+            window: parked.window.clone(),
+            provider: parked.provider.clone(),
+            account: parked.account.clone(),
+            source: parked.source,
+            credit_offer: parked.credit_offer,
+        },
+    };
+    let mut events = vec![
+        fact(
+            &first,
+            &session,
+            &run,
+            "limit-restart-user",
+            EventPayload::UserMessage {
+                text: "continue after reset".into(),
+                attachments: Vec::new(),
+                mode: haider_protocol::DeliveryMode::Steer,
+            },
+        ),
+        fact(
+            &first,
+            &session,
+            &run,
+            "limit-restart-park",
+            EventPayload::RunParked(parked.clone()),
+        ),
+        fact(
+            &first,
+            &session,
+            &run,
+            "limit-restart-wait",
+            EventPayload::RunState(waiting),
+        ),
+    ];
+    StoreHandle::append(&first, &mut events)
+        .await
+        .expect("append park");
+    first.close().await.expect("stop first daemon store");
+    let second = SqliteStoreHandle::open(root.path())
+        .await
+        .expect("second store");
+    let recovered = recover_interrupted_turns(&second, &device)
+        .await
+        .expect("recover park");
+    let [RecoveredWork::LimitWait(recovered)] = recovered.as_slice() else {
+        panic!("park must remain live across restart");
+    };
+    assert!(!recovered.resumed_already);
+    assert_eq!(recovered.until_ms, parked.until_ms);
+    assert_eq!(recovered.window, "weekly_opus");
+    let mut resumed = vec![
+        fact(
+            &second,
+            &session,
+            &run,
+            "limit-restart-resumed",
+            EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+                cause: haider_protocol::state::RunResumeCauseV1::Reset,
+                until_ms: parked.until_ms,
+                window: parked.window.clone(),
+                source: parked.source,
+                provider: parked.provider.clone(),
+                account: parked.account.clone(),
+            }),
+        ),
+        fact(
+            &second,
+            &session,
+            &run,
+            "limit-restart-thinking",
+            EventPayload::RunState(RunState::Thinking),
+        ),
+    ];
+    StoreHandle::append(&second, &mut resumed)
+        .await
+        .expect("append resume");
+    second.close().await.expect("stop second daemon store");
+    let third = SqliteStoreHandle::open(root.path())
+        .await
+        .expect("third store");
+    let recovered = recover_interrupted_turns(&third, &device)
+        .await
+        .expect("recover resume gap");
+    let [RecoveredWork::LimitWait(recovered)] = recovered.as_slice() else {
+        panic!("resume gap must replay the same accepted turn");
+    };
+    assert!(recovered.resumed_already);
+    assert_eq!(recovered.account, "local-alias");
+    assert_eq!(recovered.provider_request_ordinal, 0);
+}
+
 #[derive(Default)]
 struct RecordingVisitor {
     active_session: Option<SessionId>,

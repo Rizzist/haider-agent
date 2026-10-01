@@ -2275,6 +2275,7 @@ pub enum ObserveRunStateWire {
     Idle,
     Running,
     WaitingForRoute,
+    WaitingForReset,
     EffectUnknown,
     ParkedPermission,
     ParkedInput,
@@ -2580,6 +2581,10 @@ pub struct FleetNodeWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_agent_id: Option<AgentId>,
     pub state: FleetAgentStateWire,
+    /// Typed provider usage wait for a live child. Absent for ordinary waits
+    /// and legacy snapshots; older fleet clients ignore this additive field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_wait: Option<haider_protocol::state::WaitReason>,
     /// The v0.0.902 direct-agent snapshot. Elapsed time is
     /// `(terminal_at_ms | snapshot.generated_at_ms) - started_at_ms`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5699,6 +5704,7 @@ pub enum ResponseBody {
         session_id: SessionId,
         run_id: RunId,
         worker_generation: u64,
+        #[serde(serialize_with = "haider_protocol::state::serialize_direct_run_state")]
         state: haider_protocol::state::RunState,
         head_seq: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -99,6 +99,7 @@ fn node(
         parent_session_id: sid(),
         parent_agent_id: None,
         state: FleetAgentStateWire::Done,
+        limit_wait: None,
         metrics: None,
         folded_children: 0,
         children,

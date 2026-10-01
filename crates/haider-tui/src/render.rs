@@ -4687,7 +4687,7 @@ fn calendar_days_in_month(year: i64, month: u32) -> u32 {
     u32::try_from(next.saturating_sub(first)).unwrap_or(31)
 }
 
-fn calendar_instant(timestamp_ms: u64) -> (i64, String) {
+pub(crate) fn calendar_instant(timestamp_ms: u64) -> (i64, String) {
     const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let seconds = timestamp_ms / 1_000;
     let day = i64::try_from(seconds / 86_400).unwrap_or(i64::MAX);
@@ -4703,6 +4703,132 @@ fn calendar_instant(timestamp_ms: u64) -> (i64, String) {
             calendar_month_name(month)
         ),
     )
+}
+
+pub(crate) fn local_reset_instant(timestamp_ms: u64) -> String {
+    let Some(seconds) = i64::try_from(timestamp_ms / 1_000).ok() else {
+        return calendar_instant(timestamp_ms).1;
+    };
+    let Ok(instant) = time::OffsetDateTime::from_unix_timestamp(seconds) else {
+        return calendar_instant(timestamp_ms).1;
+    };
+    let offset = haider_platform::local_offset_at_seconds(timestamp_ms / 1_000)
+        .ok()
+        .and_then(|seconds| time::UtcOffset::from_whole_seconds(seconds).ok())
+        .unwrap_or(time::UtcOffset::UTC);
+    let local = instant.to_offset(offset);
+    let weekday = format!("{:?}", local.weekday());
+    let day = weekday.chars().take(3).collect::<String>();
+    format!(
+        "{day} {:02} {} {} · {:02}:{:02} UTC{offset}",
+        local.day(),
+        calendar_month_name(local.month() as u32),
+        local.year(),
+        local.hour(),
+        local.minute(),
+    )
+}
+
+fn local_reset_short_instant(timestamp_ms: u64) -> String {
+    let Some(seconds) = i64::try_from(timestamp_ms / 1_000).ok() else {
+        return "time unknown".to_owned();
+    };
+    let Ok(instant) = time::OffsetDateTime::from_unix_timestamp(seconds) else {
+        return "time unknown".to_owned();
+    };
+    let offset = haider_platform::local_offset_at_seconds(timestamp_ms / 1_000)
+        .ok()
+        .and_then(|seconds| time::UtcOffset::from_whole_seconds(seconds).ok())
+        .unwrap_or(time::UtcOffset::UTC);
+    let local = instant.to_offset(offset);
+    format!(
+        "{} {:02} {:02}:{:02}",
+        calendar_month_name(local.month() as u32),
+        local.day(),
+        local.hour(),
+        local.minute()
+    )
+}
+
+fn clip_limit_notice_label(label: &str, budget: usize) -> String {
+    if cells(label) <= budget {
+        return label.to_owned();
+    }
+    if budget == 0 {
+        return String::new();
+    }
+    let mut clipped = String::new();
+    for grapheme in unicode_segmentation::UnicodeSegmentation::graphemes(label, true) {
+        if cells(&clipped) + cells(grapheme) > budget.saturating_sub(1) {
+            break;
+        }
+        clipped.push_str(grapheme);
+    }
+    clipped.push('…');
+    clipped
+}
+
+fn usage_limit_waiting_line(
+    reason: &haider_protocol::state::WaitReason,
+    now_ms: u64,
+    width: u16,
+) -> String {
+    const MIN_IDENTITY_CELLS: usize = 20;
+    let haider_protocol::state::WaitReason::UsageLimit {
+        until_ms,
+        window,
+        provider,
+        account,
+        source,
+        credit_offer,
+    } = reason
+    else {
+        return String::new();
+    };
+    let reset = until_ms.map_or_else(
+        || "reset time unknown".to_owned(),
+        |until| format!("reset {}", local_reset_short_instant(until)),
+    );
+    let countdown = until_ms.map_or_else(
+        || "re-probing for reset".to_owned(),
+        |until| crate::format::fmt_reset_in(until.saturating_sub(now_ms)),
+    );
+    let estimate = if matches!(
+        source,
+        haider_protocol::state::LimitResetSource::RetryAfter
+            | haider_protocol::state::LimitResetSource::UsageMeter
+            | haider_protocol::state::LimitResetSource::MessageParse
+    ) || (until_ms.is_some()
+        && *source == haider_protocol::state::LimitResetSource::Unknown)
+    {
+        " est."
+    } else {
+        ""
+    };
+    let credit = if *credit_offer {
+        " · credit /usage"
+    } else {
+        ""
+    };
+    let reset_suffix = format!(" · {reset}");
+    let row_budget = usize::from(width);
+    // Keep both account and provider identifiable even when a relay declares
+    // a long window tag. Truncate each identity separately so the provider
+    // cannot consume all space reserved for the account alias.
+    let identity_reserve = (cells(provider) + cells(account) + 1).min(MIN_IDENTITY_CELLS);
+    let window_budget = row_budget.saturating_sub(cells(&reset_suffix) + identity_reserve + 1);
+    let window = clip_limit_notice_label(window, window_budget);
+    let suffix = format!(" {window}{reset_suffix}");
+    let identity_budget = row_budget.saturating_sub(cells(&suffix));
+    let account_reserve = cells(account).min(identity_budget.saturating_sub(1) / 2);
+    let provider_budget = identity_budget.saturating_sub(account_reserve + 1);
+    let provider = clip_limit_notice_label(provider, provider_budget);
+    let account = clip_limit_notice_label(
+        account,
+        identity_budget.saturating_sub(cells(&provider) + 1),
+    );
+    let identity = format!("{provider}/{account}");
+    format!("{identity}{suffix}\n{countdown}{estimate}{credit} · Esc stop · /model /accounts")
 }
 
 fn calendar_compact_instant(timestamp_ms: u64, calendar_year: i64) -> String {
@@ -6449,8 +6575,16 @@ fn render_session(
     // instead of one wall. They are the FIRST thing to shed — before any
     // panel, long before a sacred row.
     let fixed = chrome + input_height + gap;
-    let waiting_line = waiting_for_agents(model);
-    let mut waiting_height = u16::from(waiting_line.is_some());
+    let waiting_line = model
+        .projection
+        .limit_wait_reason()
+        .map(|reason| {
+            usage_limit_waiting_line(reason, model.clock_ms, area.width.saturating_sub(2))
+        })
+        .or_else(|| waiting_for_agents(model));
+    let mut waiting_height = waiting_line
+        .as_ref()
+        .map_or(0, |line| if line.contains('\n') { 2 } else { 1 });
     // W-A: the running background-task band — one ambient line above the
     // composer, shed with the waiting line's priority (a map of live work,
     // like the SubTree, but one row).
@@ -7347,17 +7481,23 @@ fn render_session(
     if let Some(line) = &waiting_line
         && waiting_area.height > 0
     {
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw(" "),
-                Span::styled("✳", theme.gold_style()),
-                Span::styled(
-                    line.strip_prefix('✳').unwrap_or(line).to_owned(),
-                    theme.dim_style(),
-                ),
-            ])),
-            waiting_area,
-        );
+        let mut rows = line.split('\n');
+        let first = rows.next().unwrap_or_default();
+        let mut lines = vec![Line::from(vec![
+            Span::raw(" "),
+            Span::styled("✳", theme.gold_style()),
+            Span::styled(
+                first.strip_prefix('✳').unwrap_or(first).to_owned(),
+                theme.dim_style(),
+            ),
+        ])];
+        if let Some(second) = rows.next() {
+            lines.push(Line::from(Span::styled(
+                format!("  {second}"),
+                theme.dim_style(),
+            )));
+        }
+        frame.render_widget(Paragraph::new(lines), waiting_area);
         if !model.inbox_rows().is_empty() {
             hits.push((waiting_area, Hit::InboxBand));
         }
@@ -11020,6 +11160,8 @@ fn render_fleet(
                     spans.push(Span::styled(format!(" {marker}"), theme.faint_style()));
                 }
                 let metric = fleet::node_metric(node);
+                let limit_wait = fleet::node_limit_wait_short(node, model.clock_ms);
+                let task_text = limit_wait.as_deref().unwrap_or(&node.task);
                 // The row's IDENTITY tail (`· model · provider`) sits
                 // between the NAME and the task: it ADDS identity, it never
                 // restates the task the ` — ` fragment already carries.
@@ -11029,7 +11171,7 @@ fn render_fleet(
                 // name can never starve the task off the row. A node with
                 // neither fact renders nothing at all, so a fleet that
                 // knows no identity draws exactly today's row.
-                let task_reserve = if node.task.is_empty() { 0 } else { 3 + 4 };
+                let task_reserve = if task_text.is_empty() { 0 } else { 3 + 4 };
                 let identity_budget = width
                     .saturating_sub(Line::from(spans.clone()).width())
                     .saturating_sub(metric.chars().count())
@@ -11052,7 +11194,12 @@ fn render_fleet(
                 // state glyph keeps meaning state; only this segment wears
                 // the accent, and an unparseable (or budget-starved) task
                 // falls back to today's plain dim fragment.
-                let typed = model.loom_task_type(&node.task).filter(|(record, _)| {
+                let typed = (if limit_wait.is_none() {
+                    model.loom_task_type(&node.task)
+                } else {
+                    None
+                })
+                .filter(|(record, _)| {
                     let prefix = if record.glyph.is_empty() {
                         0
                     } else {
@@ -11088,19 +11235,25 @@ fn render_fleet(
                         };
                         spans.push(Span::styled(format!(" · {rest}"), theme.dim_style()));
                     }
-                } else if !node.task.is_empty() && task_budget >= 4 {
-                    let task: String = if node.task.chars().count() > task_budget {
-                        let mut cut: String = node
-                            .task
+                } else if !task_text.is_empty() && task_budget >= 4 {
+                    let task: String = if task_text.chars().count() > task_budget {
+                        let mut cut: String = task_text
                             .chars()
                             .take(task_budget.saturating_sub(1))
                             .collect();
                         cut.push('…');
                         cut
                     } else {
-                        node.task.clone()
+                        task_text.to_owned()
                     };
-                    spans.push(Span::styled(format!(" — {task}"), theme.dim_style()));
+                    spans.push(Span::styled(
+                        format!(" — {task}"),
+                        if limit_wait.is_some() {
+                            theme.gold_style()
+                        } else {
+                            theme.dim_style()
+                        },
+                    ));
                 }
                 let left = Line::from(spans.clone()).width();
                 if !metric.is_empty() {
@@ -17282,3 +17435,7 @@ mod pending_workspace_fit_tests {
         assert!(fit_pending_workspace(LEAF, 10).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "render_limit_wait_tests.rs"]
+mod limit_wait_tests;

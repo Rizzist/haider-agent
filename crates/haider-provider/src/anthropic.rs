@@ -1322,17 +1322,61 @@ impl AnthropicProvider {
                 .get(RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
+            let limit_headers = response.headers().clone();
+            let received_at_ms = crate::unix_time_ms();
             let error = match read_error_body_bounded(response).await {
-                Ok(body) => replay_anthropic_http_error(status, retry_after.as_deref(), &body),
+                Ok(body) => {
+                    let mut error =
+                        replay_anthropic_http_error(status, retry_after.as_deref(), &body);
+                    if matches!(
+                        error.kind,
+                        ProviderErrorKind::RateLimited
+                            | ProviderErrorKind::Overloaded
+                            | ProviderErrorKind::Transport
+                    ) && let Some(delay_ms) =
+                        crate::limit_signal::retry_after_ms(&limit_headers, received_at_ms)
+                    {
+                        error = error.with_retry_after_ms(Some(delay_ms));
+                    }
+                    if matches!(self.auth_mode, AnthropicAuthMode::OAuthBearer)
+                        && error.kind == ProviderErrorKind::RateLimited
+                    {
+                        error = error.with_usage_limit(crate::limit_signal::anthropic(
+                            &limit_headers,
+                            &body,
+                            received_at_ms,
+                        ));
+                    }
+                    error
+                }
                 Err(error) => classify_http_body_read_error(status, retry_after.as_deref(), error),
             };
-            return Err(error.with_http_metadata(status, request_id.as_deref()));
+            let error = if matches!(self.auth_mode, AnthropicAuthMode::OAuthBearer)
+                && error.kind == ProviderErrorKind::RateLimited
+                && error.usage_limit.is_none()
+            {
+                error.with_usage_limit(crate::limit_signal::anthropic(
+                    &limit_headers,
+                    &[],
+                    received_at_ms,
+                ))
+            } else {
+                error
+            };
+            return Err(crate::limit_signal::with_message_fallback(
+                error,
+                &limit_headers,
+                received_at_ms,
+                received_at_ms,
+            )
+            .with_http_metadata(status, request_id.as_deref()));
         }
 
         let (sender, receiver) = mpsc::channel(STREAM_CAPACITY);
         let account = self.account.clone();
         let chunk_idle_timeout = self.transport_config.chunk_idle_timeout;
         let semantic_progress_timeout = self.transport_config.semantic_progress_timeout;
+        let oauth = matches!(self.auth_mode, AnthropicAuthMode::OAuthBearer);
         let context = crate::SseRequestContext::capture(self.route_gating());
         let producer = tokio::spawn(async move {
             stream_response(
@@ -1341,7 +1385,10 @@ impl AnthropicProvider {
                 sender,
                 chunk_idle_timeout,
                 semantic_progress_timeout,
-                native_computer,
+                StreamFeatures {
+                    native_computer,
+                    oauth,
+                },
                 context,
             )
             .await;
@@ -1832,13 +1879,19 @@ fn model_capabilities(model: &str) -> ModelCapabilities {
     }
 }
 
+#[derive(Default)]
+pub(super) struct StreamFeatures {
+    pub(super) native_computer: bool,
+    pub(super) oauth: bool,
+}
+
 async fn stream_response(
     response: reqwest::Response,
     account: Option<CredentialAlias>,
     sender: mpsc::Sender<ProviderStreamItem>,
     chunk_idle_timeout: Duration,
     semantic_progress_timeout: Duration,
-    native_computer: bool,
+    features: StreamFeatures,
     context: crate::SseRequestContext,
 ) {
     stream_sse_source_with_native(
@@ -1847,13 +1900,17 @@ async fn stream_response(
         sender,
         chunk_idle_timeout,
         semantic_progress_timeout,
-        native_computer,
+        features,
         context,
     )
     .await;
 }
 
 pub(crate) trait SseChunkSource {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        None
+    }
+
     async fn next_chunk(
         &mut self,
         route_gating: crate::RouteGating,
@@ -1861,6 +1918,10 @@ pub(crate) trait SseChunkSource {
 }
 
 impl SseChunkSource for reqwest::Response {
+    fn limit_headers(&self) -> Option<&reqwest::header::HeaderMap> {
+        Some(self.headers())
+    }
+
     async fn next_chunk(
         &mut self,
         route_gating: crate::RouteGating,
@@ -1886,26 +1947,42 @@ pub(crate) async fn stream_sse_source<S: SseChunkSource>(
         sender,
         chunk_idle_timeout,
         semantic_progress_timeout,
-        false,
+        StreamFeatures::default(),
         crate::SseRequestContext::capture(route_gating),
     )
     .await;
 }
 
-async fn stream_sse_source_with_native<S: SseChunkSource>(
+pub(super) async fn stream_sse_source_with_native<S: SseChunkSource>(
     mut source: S,
     account: Option<CredentialAlias>,
     sender: mpsc::Sender<ProviderStreamItem>,
     chunk_idle_timeout: Duration,
     semantic_progress_timeout: Duration,
-    native_computer: bool,
+    features: StreamFeatures,
     context: crate::SseRequestContext,
 ) {
+    let StreamFeatures {
+        native_computer,
+        oauth,
+    } = features;
     let crate::SseRequestContext {
         route_gating,
         turn_trace,
         idle_deadline,
     } = context;
+    let limit_headers = source.limit_headers().cloned().unwrap_or_default();
+    let received_at_ms = crate::unix_time_ms();
+    let retry_after_ms = crate::limit_signal::retry_after_ms(&limit_headers, received_at_ms);
+    let header_limit = oauth
+        .then(|| {
+            crate::limit_signal::anthropic(
+                &limit_headers,
+                br#"{"error":{"type":"rate_limit_error"}}"#,
+                received_at_ms,
+            )
+        })
+        .flatten();
     let mut decoder = SseDecoder::with_native_computer(account, native_computer);
     let mut progress = crate::ProviderProgressClock::new(
         chunk_idle_timeout,
@@ -1923,7 +2000,14 @@ async fn stream_sse_source_with_native<S: SseChunkSource>(
                 if let Some(idle) = &idle_deadline {
                     idle.observe_items(&items);
                 }
-                send_items(&sender, items).await;
+                send_items_with_limit(
+                    &sender,
+                    items,
+                    header_limit.as_ref(),
+                    retry_after_ms,
+                    Some((&limit_headers, received_at_ms)),
+                )
+                .await;
                 return;
             }
             Ok(Some(Err(error))) => {
@@ -1963,17 +2047,63 @@ async fn stream_sse_source_with_native<S: SseChunkSource>(
         if crate::has_semantic_progress(&items) {
             progress.observe_semantic_progress();
         }
-        if !send_items(&sender, items).await || decoder.is_terminal() {
+        if !send_items_with_limit(
+            &sender,
+            items,
+            header_limit.as_ref(),
+            retry_after_ms,
+            Some((&limit_headers, received_at_ms)),
+        )
+        .await
+            || decoder.is_terminal()
+        {
             return;
         }
     }
 }
 
-async fn send_items(
+#[cfg(test)]
+pub(crate) async fn send_items(
     sender: &mpsc::Sender<ProviderStreamItem>,
     items: Vec<ProviderStreamItem>,
+    oauth: bool,
+) -> bool {
+    let limit = oauth
+        .then(|| {
+            crate::limit_signal::anthropic(
+                &reqwest::header::HeaderMap::new(),
+                br#"{"error":{"type":"rate_limit_error"}}"#,
+                crate::unix_time_ms(),
+            )
+        })
+        .flatten();
+    send_items_with_limit(sender, items, limit.as_ref(), None, None).await
+}
+
+async fn send_items_with_limit(
+    sender: &mpsc::Sender<ProviderStreamItem>,
+    items: Vec<ProviderStreamItem>,
+    header_limit: Option<&crate::UsageLimitInfo>,
+    retry_after_ms: Option<u64>,
+    message_context: Option<(&reqwest::header::HeaderMap, u64)>,
 ) -> bool {
     for item in items {
+        let item = item.map_err(|mut error| {
+            if let Some((headers, received_at_ms)) = message_context {
+                error = crate::limit_signal::with_message_fallback(
+                    error,
+                    headers,
+                    received_at_ms,
+                    crate::unix_time_ms(),
+                );
+            }
+            if error.kind == ProviderErrorKind::RateLimited {
+                error = error.with_retry_after_ms(retry_after_ms);
+                crate::limit_signal::with_header_fallback(error, header_limit)
+            } else {
+                error
+            }
+        });
         if sender.send(item).await.is_err() {
             return false;
         }
@@ -2177,7 +2307,14 @@ pub fn replay_anthropic_http_error(
     body: &[u8],
 ) -> ProviderError {
     let parsed = serde_json::from_slice::<ErrorEnvelope>(body).ok();
-    let body_kind = parsed.as_ref().map(|envelope| envelope.error.kind.as_str());
+    let body_kind = parsed.as_ref().map(|envelope| {
+        let kind = envelope.error.kind.as_str();
+        if kind.trim().eq_ignore_ascii_case("rate_limit_error") {
+            "rate_limit_error"
+        } else {
+            kind
+        }
+    });
     let context_exceeded = parsed.as_ref().is_some_and(|envelope| {
         is_anthropic_context_error(&envelope.error.kind, &envelope.error.message)
     });
@@ -2208,7 +2345,9 @@ pub fn replay_anthropic_http_error(
         _ => match body_kind {
             Some("authentication_error") => ProviderErrorKind::Authentication,
             Some("permission_error") => ProviderErrorKind::PermissionDenied,
-            Some("rate_limit_error") => ProviderErrorKind::RateLimited,
+            Some(kind) if kind.trim().eq_ignore_ascii_case("rate_limit_error") => {
+                ProviderErrorKind::RateLimited
+            }
             Some("overloaded_error") => ProviderErrorKind::Overloaded,
             Some("api_error" | "timeout_error") => ProviderErrorKind::Transport,
             _ => ProviderErrorKind::InvalidRequest,

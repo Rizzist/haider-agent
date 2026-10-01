@@ -1772,6 +1772,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "time",
  "tokio",
  "zeroize",
 ]
@@ -2074,6 +2075,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "termbg",
+ "time",
  "tokio",
  "unicode-segmentation",
  "unicode-width",

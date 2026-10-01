@@ -135,6 +135,18 @@ async fn public_spawn_establishment_restart(
             .is_none(),
         fail_before_accept
     );
+    if fail_before_accept {
+        hub.cancel_headless_run_descendants(&parent, &run, "public-recovery-stop-sweep")
+            .await
+            .expect("an unaccepted child must not block the parent stop");
+        assert!(
+            store
+                .turn_ordinal(record.child_session_id.clone(), record.child_run_id.clone())
+                .await
+                .expect("child remains unaccepted")
+                .is_none()
+        );
+    }
     if let Some(terminal) = parent_cancelled {
         store
             .cancel_turn(TurnCancelCommand {
@@ -386,8 +398,8 @@ use haider_provider::{
 };
 #[cfg(unix)]
 use haider_rpc::{
-    AttachMode, Capability, CapabilitySet, ClientKind, CommandId, Hello, RequestBody, RequestId,
-    ResponseBody, WIRE_PROTOCOL_VERSION, WireFrame, uds_codec,
+    AttachMode, CancelStatus, Capability, CapabilitySet, ClientKind, CommandId, Hello, RequestBody,
+    RequestId, ResponseBody, WIRE_PROTOCOL_VERSION, WireFrame, uds_codec,
 };
 use haider_tools::{MessageSubagent, SpawnSubagent};
 #[cfg(unix)]
@@ -454,6 +466,33 @@ fn child_route_outage_is_waiting_while_parent_local_child_wait_stays_thinking() 
         }),
         Some(ChipState::Thinking)
     );
+}
+
+#[test]
+fn parked_child_remains_a_live_waiting_chip() {
+    assert_eq!(
+        crate::delegation::chip_for_run_state(&RunState::Waiting {
+            reason: WaitReason::UsageLimit {
+                until_ms: Some(1_700_000_000_000),
+                window: "weekly".to_owned(),
+                provider: "anthropic".to_owned(),
+                account: "work".to_owned(),
+                source: haider_protocol::state::LimitResetSource::Header,
+                credit_offer: false,
+            },
+        }),
+        Some(ChipState::Waiting)
+    );
+    assert!(crate::delegation::parked_child_extends_wait(None, true));
+    assert!(!crate::delegation::parked_child_extends_wait(None, false));
+    assert!(crate::delegation::parked_child_extends_wait(
+        Some(tokio::time::Instant::now() + Duration::from_secs(1)),
+        true,
+    ));
+    assert!(!crate::delegation::parked_child_extends_wait(
+        Some(tokio::time::Instant::now() - Duration::from_secs(1)),
+        true,
+    ));
 }
 
 /// LAW E1d: a child resolves to the intersection of its requested grant and
@@ -3153,6 +3192,345 @@ struct ParkedChildHarness {
 }
 
 #[cfg(unix)]
+struct UsageLimitChildHarness {
+    _root: tempfile::TempDir,
+    store: SqliteStoreHandle,
+    hub: SessionHub,
+    manager: WorkerManager,
+    provider: Arc<FakeProvider>,
+    parent_session: SessionId,
+    parent_run: RunId,
+    child: haider_core::DelegationRecord,
+}
+
+#[cfg(unix)]
+async fn start_usage_limited_child(label: &str) -> UsageLimitChildHarness {
+    start_usage_limited_child_with_timing(label, 8, 0, Duration::from_secs(1)).await
+}
+
+#[cfg(unix)]
+async fn start_usage_limited_child_with_timing(
+    label: &str,
+    reset_seconds: u64,
+    delay_ms: u64,
+    run_wait: Duration,
+) -> UsageLimitChildHarness {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let call_id = format!("{label}-spawn");
+    let provider = Arc::new(FakeProvider::new(vec![
+        FakeStep::EmitToolCall {
+            call_id: call_id.clone(),
+            name: "spawn_subagent".into(),
+            args: serde_json::json!({"task":"usage-limit","prompt":"finish after reset"}),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::ToolUse,
+        },
+        FakeStep::ReplayHttpError {
+            family: "openai".into(),
+            status: 429,
+            body: serde_json::json!({"error":{"code":"usage_limit_reached","resets_in_seconds":reset_seconds}})
+                .to_string(),
+        },
+        FakeStep::Delay { ms: delay_ms },
+        FakeStep::EmitText {
+            text: "child resumed after reset".into(),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+        FakeStep::ExpectToolResult { call_id },
+        FakeStep::EmitText {
+            text: "parent collected resumed child".into(),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+    ]));
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let manager = WorkerManager::start(
+        hub.clone(),
+        WorkerDependencies {
+            diagnostics: None,
+            provider_factory: Arc::new(FixedProviderFactory {
+                provider: provider.clone(),
+            }),
+            tool_factory: delegation_tool_factory(),
+            delegation: Some(DelegationHandle::with_wait_budgets(
+                hub.clone(),
+                Duration::from_secs(2),
+                run_wait,
+                Duration::from_millis(100),
+            )),
+            web_search: None,
+        },
+        false,
+    );
+    let manager_handle = manager.handle();
+    hub.install_worker_manager(manager_handle.clone())
+        .expect("install manager");
+    let parent_session = SessionId::new(format!("limit-{label}-parent"));
+    let parent_run = RunId::new(format!("limit-{label}-parent-run"));
+    let accepted = accept_parent(&hub, &parent_session, &parent_run, label).await;
+    manager_handle
+        .submit(accepted)
+        .await
+        .expect("submit parent");
+    wait_for_state(&store, &parent_session, |state| {
+        matches!(
+            state,
+            RunState::Waiting {
+                reason: WaitReason::LocalChild
+            }
+        )
+    })
+    .await;
+    let child = hub
+        .delegations_for_parent_run(parent_session.clone(), parent_run.clone())
+        .await
+        .expect("delegation")
+        .pop()
+        .expect("child");
+    wait_for_state(&store, &child.child_session_id, |state| {
+        matches!(
+            state,
+            RunState::Waiting {
+                reason: WaitReason::UsageLimit { .. }
+            }
+        )
+    })
+    .await;
+    UsageLimitChildHarness {
+        _root: root,
+        store,
+        hub,
+        manager,
+        provider,
+        parent_session,
+        parent_run,
+        child,
+    }
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn parent_wait_survives_a_child_usage_reset_and_collects_its_result() {
+    let harness = start_usage_limited_child("child-reset").await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let child_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("child journal"),
+    );
+    assert!(
+        child_events
+            .iter()
+            .any(|event| matches!(event, EventPayload::RunParked(_)))
+    );
+    assert!(!child_events.iter().any(|event| matches!(
+        event,
+        EventPayload::RunState(RunState::Cancelled | RunState::Errored)
+    )));
+    let parent_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.parent_session, 0, 1024)
+            .await
+            .expect("parent journal"),
+    );
+    assert!(!parent_events.iter().any(|event| matches!(
+        event,
+        EventPayload::RunState(RunState::Cancelled | RunState::Errored)
+    )));
+    wait_for_state(&harness.store, &harness.child.child_session_id, |state| {
+        *state == RunState::Done
+    })
+    .await;
+    wait_for_state(&harness.store, &harness.parent_session, |state| {
+        *state == RunState::Done
+    })
+    .await;
+    assert_eq!(harness.provider.requests().len(), 4);
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn cancelling_a_usage_parked_child_leaves_the_parent_run_live() {
+    let harness = start_usage_limited_child("child-cancel").await;
+    let mut control = UdsControlClient::connect(harness.hub.clone()).await;
+    let _ = control.attach_control(harness.parent_session.clone()).await;
+    let status = control
+        .cancel_agent(
+            harness.parent_session.clone(),
+            harness.child.agent_id.clone(),
+            harness.store.worker_generation(),
+        )
+        .await;
+    assert_eq!(status, CancelStatus::Accepted);
+    wait_for_state(&harness.store, &harness.child.child_session_id, |state| {
+        *state == RunState::Cancelled
+    })
+    .await;
+    let parent_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.parent_session, 0, 1024)
+            .await
+            .expect("parent journal"),
+    );
+    assert!(
+        !parent_events
+            .iter()
+            .any(|event| matches!(event, EventPayload::RunState(RunState::Cancelled)))
+    );
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn explicitly_stopping_parent_and_child_cancels_the_usage_park() {
+    let harness = start_usage_limited_child("stop-all").await;
+    // An older/different run in this session must not sweep this run's child.
+    harness
+        .hub
+        .cancel_headless_run_descendants(
+            &harness.parent_session,
+            &RunId::new("unrelated-parent-run"),
+            "usage-park-stop-other-run",
+        )
+        .await
+        .expect("unrelated run has no owned children");
+    let child_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("child journal"),
+    );
+    let current = child_events.iter().rev().find_map(|event| match event {
+        EventPayload::RunState(state) => Some(state),
+        _ => None,
+    });
+    assert!(matches!(
+        current,
+        Some(RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::UsageLimit { .. }
+        })
+    ));
+    harness
+        .hub
+        .cancel_headless_run_descendants(
+            &harness.parent_session,
+            &harness.parent_run,
+            "usage-park-stop-all",
+        )
+        .await
+        .expect("headless stop-all sweeps its parked child");
+    let request_json = serde_json::json!({
+        "session_id": harness.parent_session,
+        "worker_generation": harness.store.worker_generation(),
+        "run_id": harness.parent_run,
+    })
+    .to_string();
+    harness
+        .hub
+        .cancel_internal_turn(TurnCancelCommand {
+            command_id: "usage-park-stop-all".into(),
+            request_digest: blake3::hash(request_json.as_bytes()).to_hex().to_string(),
+            request_json,
+            session_id: harness.parent_session.clone(),
+            worker_generation: harness.store.worker_generation(),
+            run_id: harness.parent_run.clone(),
+            cancelling_event_id: EventId::new("usage-park-stop-all-cancelling"),
+            device_id: DeviceId::new("usage-park-stop-all-device"),
+        })
+        .await
+        .expect("stop parent and its parked child");
+    wait_for_state(&harness.store, &harness.parent_session, |state| {
+        *state == RunState::Cancelled
+    })
+    .await;
+    wait_for_state(&harness.store, &harness.child.child_session_id, |state| {
+        *state == RunState::Cancelled
+    })
+    .await;
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn stopping_main_leaves_a_usage_parked_child_live_until_reset() {
+    let harness = start_usage_limited_child("stop-main").await;
+    let request_json = serde_json::json!({
+        "session_id": harness.parent_session,
+        "worker_generation": harness.store.worker_generation(),
+        "run_id": harness.parent_run,
+    })
+    .to_string();
+    harness
+        .hub
+        .cancel_internal_turn(TurnCancelCommand {
+            command_id: "usage-park-stop-main".into(),
+            request_digest: blake3::hash(request_json.as_bytes()).to_hex().to_string(),
+            request_json,
+            session_id: harness.parent_session.clone(),
+            worker_generation: harness.store.worker_generation(),
+            run_id: harness.parent_run.clone(),
+            cancelling_event_id: EventId::new("usage-park-stop-main-cancelling"),
+            device_id: DeviceId::new("usage-park-stop-main-device"),
+        })
+        .await
+        .expect("stop only parent");
+    wait_for_state(&harness.store, &harness.parent_session, |state| {
+        *state == RunState::Cancelled
+    })
+    .await;
+    let child_events = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("child journal"),
+    );
+    assert!(!child_events.iter().any(|payload| matches!(
+        payload,
+        EventPayload::RunState(RunState::Cancelling | RunState::Cancelled)
+    )));
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            if typed_payloads(
+                &harness
+                    .store
+                    .read(&harness.child.child_session_id, 0, 1024)
+                    .await
+                    .expect("child journal"),
+            )
+            .iter()
+            .any(|payload| matches!(payload, EventPayload::RunState(RunState::Done)))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("child resumes independently");
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
+}
+
+#[cfg(unix)]
 async fn start_parked_child(
     label: &str,
     mode: ParkedChildMode,
@@ -3525,6 +3903,40 @@ impl UdsControlClient {
                     body: ResponseBody::Error { code, message, .. },
                 } if observed == request_id => {
                     panic!("child menu answer failed: {code}: {message}")
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn cancel_agent(
+        &mut self,
+        session_id: SessionId,
+        agent: AgentId,
+        worker_generation: u64,
+    ) -> CancelStatus {
+        let request_id = RequestId::new("usage-park-child-cancel");
+        self.send(WireFrame::Request {
+            request_id: request_id.clone(),
+            body: RequestBody::AgentCancel {
+                command_id: CommandId::new("usage-park-child-cancel-command"),
+                session_id,
+                worker_generation,
+                agent,
+            },
+        })
+        .await;
+        loop {
+            match self.next().await {
+                WireFrame::Response {
+                    request_id: observed,
+                    body: ResponseBody::AgentCancel { status, .. },
+                } if observed == request_id => return status,
+                WireFrame::Response {
+                    request_id: observed,
+                    body: ResponseBody::Error { code, message, .. },
+                } if observed == request_id => {
+                    panic!("usage-park child cancel failed: {code}: {message}")
                 }
                 _ => {}
             }
@@ -3981,6 +4393,7 @@ async fn durable_parent_answer_replays_into_child_after_coordinator_restart() {
                 .recover_terminal_mirror_handoff(recovered.record, recovered.handoff)
                 .await
                 .expect("recover delegation mirror"),
+            RecoveredWork::LimitWait(_) => panic!("unexpected usage-reset recovery"),
         }
     }
     assert!(recovered_parent && recovered_child);
@@ -5547,6 +5960,7 @@ async fn coordinator_restart_mid_wait_rearms_supervision_from_durable_progress()
                 )
                 .await
                 .expect("recover route wait"),
+            RecoveredWork::LimitWait(_) => panic!("unexpected usage-reset recovery"),
         }
     }
     assert!(resumed_parent, "parent child wait must survive restart");
@@ -6145,4 +6559,39 @@ async fn activity_typed_spawn_freezes_display_identity_in_the_replayed_manifest(
     drop(delegation);
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close store");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn parent_wait_survives_a_completed_park_before_the_original_implicit_deadline() {
+    let harness = start_usage_limited_child_with_timing(
+        "reset-before-deadline",
+        1,
+        1_500,
+        Duration::from_secs(2),
+    )
+    .await;
+    wait_for_state(&harness.store, &harness.parent_session, |state| {
+        *state == RunState::Done
+    })
+    .await;
+    let child = typed_payloads(
+        &harness
+            .store
+            .read(&harness.child.child_session_id, 0, 1024)
+            .await
+            .expect("child journal"),
+    );
+    assert!(
+        child
+            .iter()
+            .any(|payload| matches!(payload, EventPayload::RunResumed(_)))
+    );
+    assert!(!child.iter().any(|payload| matches!(
+        payload,
+        EventPayload::RunState(RunState::Cancelling | RunState::Cancelled)
+    )));
+    harness.manager.shutdown().await.expect("manager shutdown");
+    harness.hub.shutdown().await.expect("hub shutdown");
+    harness.store.close().await.expect("store close");
 }

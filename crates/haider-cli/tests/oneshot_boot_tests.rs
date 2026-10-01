@@ -377,7 +377,13 @@ fn parse_jsonl(output: &Output) -> (serde_json::Value, Vec<RawEnvelope>) {
         serde_json::from_str(lines.next().expect("accepted line")).expect("accepted JSON");
     assert_eq!(accepted["event"], "accepted");
     let envelopes = lines
-        .map(|line| serde_json::from_str::<RawEnvelope>(line).expect("RawEnvelope JSONL line"))
+        .filter_map(|line| {
+            let value: serde_json::Value = serde_json::from_str(line).expect("JSONL line");
+            (value["schema"] != "haider.run.v1").then(|| {
+                serde_json::from_value::<haider_protocol::envelope::RawEnvelope>(value)
+                    .expect("RawEnvelope JSONL line")
+            })
+        })
         .collect::<Vec<_>>();
     assert!(!envelopes.is_empty(), "a run emits envelopes");
     assert_eq!(accepted["head_seq"], envelopes[0].seq);

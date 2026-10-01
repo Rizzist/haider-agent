@@ -753,6 +753,7 @@ fn resume_inherits_budgets_and_applies_only_explicit_new_caps() {
         max_tokens: Some(8000),
         max_cost_microusd: Some(90_000),
         request_budget: Some(RequestBudgetV1::default()),
+        ..RunBudgetV1::default()
     };
     let overrides = RunBudgetV1 {
         request_budget: Some(RequestBudgetV1 {

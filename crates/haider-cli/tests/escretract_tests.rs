@@ -442,7 +442,20 @@ fn live_envelopes(output: &Output) -> Vec<Value> {
         .map(|line| serde_json::from_str::<Value>(line).expect("JSONL object"));
     let accepted = records.next().expect("acceptance");
     assert_eq!(accepted["event"], "accepted");
-    let envelopes = records.collect::<Vec<_>>();
+    let mut envelopes = records.collect::<Vec<_>>();
+    let final_result = envelopes.pop().expect("final run object");
+    assert_eq!(final_result["schema"], "haider.run.v1");
+    assert_eq!(final_result["session_id"], accepted["session_id"]);
+    assert_eq!(
+        final_result["run_id"].as_str(),
+        envelopes.iter().find_map(|event| event["run_id"].as_str())
+    );
+    assert_eq!(final_result["limit_waits"], json!([]));
+    assert!(
+        envelopes
+            .iter()
+            .all(|event| event["seq"].as_u64().is_some())
+    );
     assert_eq!(accepted["head_seq"], envelopes[0]["seq"]);
     assert!(
         envelopes

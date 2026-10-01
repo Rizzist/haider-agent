@@ -1,5 +1,38 @@
 # Haider client contract — revision 1
 
+## Additive usage-limit wait projection (v0.0.973)
+
+`RunState::Waiting` may now carry `reason: {reason: "usage_limit", until_ms,
+window, provider, account, source, credit_offer}`. This is live work, not a
+terminal error. The account is a credential alias. A client should show the
+local reset time and update its relative countdown from wall time; when
+`until_ms` is absent it should say that the reset time is unknown. The
+`run_parked` and `run_resumed` journal events are the durable lifecycle
+facts, while the state is the current projection. Cancellation still uses
+the existing turn and agent cancel methods. Credit offers are display-only.
+Both lifecycle events carry the reset time, window, source, provider, and
+account alias; `run_resumed` also names its resume cause.
+Clients that do not recognize the new reason must preserve the raw envelope
+and render a generic waiting state.
+`session.fleet` adds an optional `limit_wait` on each child node. When present
+it is the same typed `usage_limit` reason from that child's active run, so
+fleet views can show its alias, window and countdown. Absence means the child
+has no known usage reset; it does not change the existing fleet state enum.
+`CredentialStatus::Limited` may include `additional_windows` when one alias
+has simultaneous quota windows. Old descriptors omit it; a model is usable
+only when every window covering that model has cleared.
+Selecting a model inside the exhausted window takes effect at reset and
+cannot bypass that account's limit. Selecting another account/provider or a
+model outside a scoped weekly window wakes the park immediately. Quota
+waiting does not consume the resumed request's transport idle budget.
+A descriptor cooldown with no classified window retains its credential retry
+behavior; it does not create a quota park on a later run. Typed unknown windows
+remain quota waits, and `usage_not_included` never gains a reset from a cached meter.
+Esc/turn cancellation leaves a parked child live; headless `run --stop`
+explicitly stops the selected run's descendant tree. Frozen direct run-state
+receipts use the existing `waiting/rate_limit` projection; journal events and
+the optional fleet metadata carry the detailed usage-window reason.
+
 Status: authoritative for wire protocol `v = 1`  
 Source snapshot: package `0.0.965` \
 N-1 compatibility baseline: `0.0.964` \
@@ -1551,6 +1584,7 @@ surface tables above.
 | fleet node `callsign` | no persisted callsign; a UI fallback is display-only |
 | fleet node `parent_agent_id` | no parent-agent coordinate (the required `parent_session_id` still owns ancestry) |
 | fleet node `metrics` | no direct metric snapshot; `FleetMetricsTotalsWire.usage=None` means at least one returned node lacks durable usage truth |
+| fleet node `limit_wait` | no typed usage reset for this child; a generic `waiting` fleet state remains valid |
 | fleet `children=[]`, `folded_children=0` | a real leaf. A positive `folded_children` says bounded children were omitted; the rollup covers only returned nodes |
 | hook `trust_state` | old daemon; only the legacy `trusted` boolean may be used, with no invented revoked-by-edit state |
 | branch/fork/metafork response `source_branch_id` | source was the implicit main branch |

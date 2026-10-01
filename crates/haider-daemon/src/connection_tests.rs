@@ -833,6 +833,7 @@ fn assert_unadvertised_fleet_identity_is_byte_identical() {
                     parent_session_id: root_session_id.clone(),
                     parent_agent_id: None,
                     state: haider_rpc::FleetAgentStateWire::Live,
+                    limit_wait: None,
                     metrics: None,
                     folded_children: 0,
                     children: Vec::new(),

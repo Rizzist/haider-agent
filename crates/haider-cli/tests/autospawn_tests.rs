@@ -50,6 +50,71 @@ fn ensure_haiderd_built() -> PathBuf {
     sibling
 }
 
+#[test]
+fn usage_park_outlives_launcher_linger_and_retires_only_after_reset_completion() {
+    ensure_haiderd_built();
+    let store = tempfile::tempdir().expect("quota profile");
+    let profile = resolved_for(store.path());
+    let guard = DaemonGuard {
+        store: store.path().to_path_buf(),
+    };
+    let script = serde_json::json!([
+        {"step":"replay_http_error", "family":"openai", "status":429,
+         "body":serde_json::json!({"error":{"code":"usage_limit_reached", "resets_in_seconds":4}}).to_string()},
+        {"step":"emit_text", "text":"resumed after launcher exit"},
+        {"step":"finish", "reason":"end_turn"}
+    ]);
+    let mut launcher = haider_command(store.path())
+        .args([
+            "run",
+            "--provider",
+            "fake",
+            "--output",
+            "jsonl",
+            "-p",
+            "quota wait",
+        ])
+        .env("HAIDER_TEST_FAKE_PROVIDER", script.to_string())
+        .env("HAIDER_RUN_DAEMON_IDLE_TTL_MS", "250")
+        .spawn()
+        .expect("quota launcher");
+    let (observed, stdout_reader) = observe_active_run(&mut launcher);
+    let daemon_pid = guard.pid().expect("owned quota daemon");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let (state, terminal) = durable_run_head(store.path(), &observed);
+        if state == "waiting" && !terminal {
+            break;
+        }
+        assert!(Instant::now() < deadline, "quota park not reached: {state}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    launcher.kill().expect("kill only owned launcher");
+    let output = wait_for_output(launcher, "quota launcher exit");
+    stdout_reader.join().expect("quota stdout reader");
+    assert!(!output.status.success());
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(
+        process_exists(daemon_pid),
+        "quota daemon retired at launcher linger"
+    );
+    assert!(profile.endpoint_path.exists());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (state, terminal) = durable_run_head(store.path(), &observed);
+        if terminal {
+            assert_eq!(state, "done");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "quota run did not complete: {state}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    wait_for_daemon_exit(&profile, daemon_pid, "quota reset completed");
+}
+
 fn warm_autospawn_binaries(haider: &Path, payload: &Path, haiderd: &Path) {
     static WARM: std::sync::Once = std::sync::Once::new();
     WARM.call_once(|| {

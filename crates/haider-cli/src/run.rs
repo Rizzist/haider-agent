@@ -28,6 +28,7 @@ use haider_protocol::ids::{RunId, SessionId};
 use haider_protocol::menu::Menu;
 use haider_protocol::menu::{DecisionKind, MenuKind};
 use haider_protocol::session::SessionPermissionOverridesV1;
+use haider_protocol::state::RunParkedV1;
 use serde::Serialize;
 use tokio::sync::mpsc;
 
@@ -254,6 +255,16 @@ fn parse_run_options_with_config(rest: &[String]) -> Result<ParsedRunOptions, St
                     Some(u64::try_from(parse_timeout(value)?.as_millis()).unwrap_or(u64::MAX));
             }
             "--max-time" => return Err("duplicate --max-time flag".into()),
+            "--no-limit-wait" if !budget.no_limit_wait => budget.no_limit_wait = true,
+            "--no-limit-wait" => return Err("duplicate --no-limit-wait flag".into()),
+            "--limit-wait-max" if budget.limit_wait_max_ms.is_none() => {
+                index += 1;
+                let value = rest
+                    .get(index)
+                    .ok_or_else(|| "--limit-wait-max requires a duration".to_owned())?;
+                budget.limit_wait_max_ms = Some(parse_limit_wait_duration_ms(value)?);
+            }
+            "--limit-wait-max" => return Err("duplicate --limit-wait-max flag".into()),
             "--seed" if seed.is_none() => {
                 index += 1;
                 let value = rest
@@ -629,6 +640,34 @@ pub(crate) fn parse_timeout(value: &str) -> Result<Duration, String> {
     Ok(duration)
 }
 
+fn parse_limit_wait_duration_ms(value: &str) -> Result<u64, String> {
+    let (digits, multiplier) = if let Some(digits) = value.strip_suffix("ms") {
+        (digits, 1_u64)
+    } else if let Some(digits) = value.strip_suffix('s') {
+        (digits, 1_000)
+    } else if let Some(digits) = value.strip_suffix('m') {
+        (digits, 60_000)
+    } else if let Some(digits) = value.strip_suffix('h') {
+        (digits, 3_600_000)
+    } else if let Some(digits) = value.strip_suffix('d') {
+        (digits, 86_400_000)
+    } else if let Some(digits) = value.strip_suffix('w') {
+        (digits, 604_800_000)
+    } else {
+        return Err("--limit-wait-max requires ms, s, m, h, d, or w".into());
+    };
+    let amount = digits
+        .parse::<u64>()
+        .map_err(|_| "--limit-wait-max requires a positive integer duration".to_owned())?;
+    let millis = amount
+        .checked_mul(multiplier)
+        .ok_or_else(|| "--limit-wait-max is too large".to_owned())?;
+    if millis == 0 {
+        return Err("--limit-wait-max must be greater than zero".into());
+    }
+    Ok(millis)
+}
+
 pub(crate) async fn session_submit_command(rest: &[String]) -> ExitCode {
     let mut args = vec!["--session".to_owned()];
     args.extend_from_slice(rest);
@@ -977,9 +1016,7 @@ pub(crate) async fn run_command(rest: &[String]) -> ExitCode {
             if options.session_id.is_some() {
                 present_session_submit_failure(&mut result);
             }
-            if options.output != RunOutput::Jsonl
-                && let Err(error) = write_final(io::stdout().lock(), options.output, &result)
-            {
+            if let Err(error) = write_final(io::stdout().lock(), options.output, &result) {
                 eprintln!("haider: stdout failed: {error}");
                 return ExitCode::from(EX_IOERR);
             }
@@ -1164,7 +1201,11 @@ Request limits are opt-in: --max-requests N uses tranche min(32, N);\n\
 Output and lifecycle options include --output print|json|jsonl, --json, --jsonl,\n\
 --timeout <duration>, --start, --status, --stop, and --replay.\n\
 Budgets: --max-tokens N caps the run's cumulative token usage (exit 77 when\n\
-exhausted); --max-output-tokens N sets the per-response output limit.";
+exhausted); --max-output-tokens N sets the per-response output limit.\n\
+Usage windows wait without a default cap. --no-limit-wait opts out for this run;\n\
+--limit-wait-max <duration> sets a bound (ms, s, m, h, d, or w). A profile's\n\
+config.json may set limit_wait_enabled or limit_wait_max_ms for all sessions;\n\
+restart the daemon after changing those settings.";
 
 pub(crate) fn read_stdin_prompt_from(mut input: impl Read) -> io::Result<String> {
     let mut bytes = Vec::new();
@@ -1812,7 +1853,7 @@ fn write_error_json(
     let outcome = failure.outcome;
     let retryable = failure.retryable;
     let line = format!(
-        "{{\"schema\":\"haider.run.v1\",\"session_id\":null,\"run_id\":null,\"turn_id\":null,\"provider\":{provider},\"model\":{model},\"attachments\":{{\"count\":0,\"refs\":[]}},\"outcome\":\"{outcome}\",\"response\":null,\"events\":[],\"provider_rounds\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":{{\"code\":{code},\"message\":{message},\"retryable\":{retryable}}}}}"
+        "{{\"schema\":\"haider.run.v1\",\"session_id\":null,\"run_id\":null,\"turn_id\":null,\"provider\":{provider},\"model\":{model},\"attachments\":{{\"count\":0,\"refs\":[]}},\"outcome\":\"{outcome}\",\"response\":null,\"events\":[],\"provider_rounds\":[],\"limit_waits\":[],\"usage\":null,\"budget_exhausted\":null,\"replay\":null,\"permission_denials\":[],\"background_tasks_running\":[],\"error\":{{\"code\":{code},\"message\":{message},\"retryable\":{retryable}}}}}"
     );
     output.write_all(line.as_bytes())?;
     output.write_all(b"\n")?;
@@ -1947,6 +1988,59 @@ fn adapt_events_to_with_clock(
                         || stdout_unflushed_envelopes >= JSONL_FLUSH_ENVELOPES
                         || now().saturating_duration_since(last_stdout_flush)
                             >= JSONL_FLUSH_INTERVAL;
+                } else if output == RunOutput::Print {
+                    match envelope.payload.decode_event() {
+                        Ok(EventPayload::RunParked(park)) => {
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |elapsed| {
+                                    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+                                });
+                            let countdown = park.until_ms.map_or_else(
+                                || "reset time unknown; probing again soon".to_owned(),
+                                |until| {
+                                    format!(
+                                        "reset at {} · {} remaining",
+                                        format_local_reset_at(until),
+                                        format_wait_countdown(until.saturating_sub(now_ms))
+                                    )
+                                },
+                            );
+                            let estimate = if matches!(
+                                park.source,
+                                haider_protocol::state::LimitResetSource::RetryAfter
+                                    | haider_protocol::state::LimitResetSource::UsageMeter
+                                    | haider_protocol::state::LimitResetSource::MessageParse
+                            ) || (park.until_ms.is_some()
+                                && park.source == haider_protocol::state::LimitResetSource::Unknown)
+                            {
+                                " (estimated)"
+                            } else {
+                                ""
+                            };
+                            writeln!(
+                                stderr,
+                                "haider: waiting for {} on {}/{} · {countdown}{estimate} · Ctrl-C cancels",
+                                park.window, park.provider, park.account
+                            )?;
+                            if park.credit_offer {
+                                writeln!(
+                                    stderr,
+                                    "haider: credit available in /usage; approval is required"
+                                )?;
+                            }
+                            stderr.flush()?;
+                        }
+                        Ok(EventPayload::RunResumed(resumed)) => {
+                            writeln!(
+                                stderr,
+                                "haider: usage wait ended ({:?}); resuming",
+                                resumed.cause
+                            )?;
+                            stderr.flush()?;
+                        }
+                        _ => {}
+                    }
                 }
             }
             HeadlessEvent::Terminal(terminal) => {
@@ -2013,6 +2107,45 @@ fn adapt_events_to_with_clock(
         stdout.flush()?;
     }
     Ok(())
+}
+
+fn format_wait_countdown(remaining_ms: u64) -> String {
+    let seconds = remaining_ms.div_ceil(1_000);
+    let days = seconds / 86_400;
+    let hours = (seconds % 86_400) / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    let seconds = seconds % 60;
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else if minutes > 0 {
+        format!("{minutes}m {seconds}s")
+    } else {
+        format!("{seconds}s")
+    }
+}
+
+fn format_local_reset_at(timestamp_ms: u64) -> String {
+    let Some(seconds) = i64::try_from(timestamp_ms / 1_000).ok() else {
+        return "time unknown".to_owned();
+    };
+    let Ok(instant) = time::OffsetDateTime::from_unix_timestamp(seconds) else {
+        return "time unknown".to_owned();
+    };
+    let offset = haider_platform::local_offset_at_seconds(timestamp_ms / 1_000)
+        .ok()
+        .and_then(|seconds| time::UtcOffset::from_whole_seconds(seconds).ok())
+        .unwrap_or(time::UtcOffset::UTC);
+    let local = instant.to_offset(offset);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02} UTC{offset}",
+        local.year(),
+        local.month() as u8,
+        local.day(),
+        local.hour(),
+        local.minute(),
+    )
 }
 
 fn client_turn_trace_enabled() -> bool {
@@ -2167,7 +2300,10 @@ pub(crate) fn write_final(
             write_run_json(&mut output, result)?;
             output.write_all(b"\n")?;
         }
-        RunOutput::Jsonl => {}
+        RunOutput::Jsonl => {
+            write_run_json(&mut output, result)?;
+            output.write_all(b"\n")?;
+        }
     }
     output.flush()
 }
@@ -2209,6 +2345,7 @@ struct RunJson<'a> {
     response: &'a Option<haider_protocol::reply::ReplyText>,
     events: &'a HeadlessRunEvents,
     provider_rounds: Vec<haider_client::provider_rounds::ProviderRound>,
+    limit_waits: &'a [RunParkedV1],
     usage: &'a Option<haider_protocol::provider::Usage>,
     budget_exhausted: &'a Option<haider_protocol::headless::RunBudgetExhaustedV1>,
     replay: &'a Option<haider_protocol::headless::ReplayDivergenceV1>,
@@ -2265,6 +2402,7 @@ fn write_run_json(mut output: impl Write, result: &HeadlessRunResult) -> io::Res
             response: &result.response,
             events: &result.events,
             provider_rounds: haider_client::provider_rounds::provider_rounds(&result.events)?,
+            limit_waits: &result.limit_waits,
             usage: &result.usage,
             budget_exhausted: &result.budget_exhausted,
             replay: &result.replay,
@@ -2597,6 +2735,7 @@ mod tests {
             response: None,
             usage: None,
             events: HeadlessRunEvents::empty(RunId::new("bound-run")),
+            limit_waits: Vec::new(),
             budget_exhausted: None,
             replay: None,
             permission_denials: Vec::new(),
@@ -3283,3 +3422,7 @@ mod tests {
         assert!(stderr.is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "run_limit_wait_tests.rs"]
+mod limit_wait_tests;

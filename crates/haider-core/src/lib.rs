@@ -41,7 +41,7 @@ pub use actor::{
     RouteWaitToolCheckpoint, STREAM_DELTA_COALESCE_WINDOW, SharedToolPacks, SubmitCheckpointTurn,
     SubmitChildWaitTurn, SubmitCommittedTurn, SubmitPartialStreamTurn, SubmitRouteWaitTurn,
     SubmitTurn, ToolCapabilityProfile, ToolDispatchResult, ToolDispatcher, TurnHandle, TurnOutcome,
-    VISION_IMAGE_ESTIMATE_TOKENS, append_peer_message_to_provider_tail,
+    UsageLimitMeter, VISION_IMAGE_ESTIMATE_TOKENS, append_peer_message_to_provider_tail,
     build_cache_request_diagnostic, build_context_accounting, classify_cache_request,
     compaction_guard_tripped, context_soft_threshold_tokens, context_tier_threshold_tokens,
     envelopes_contain_terminal, estimate_provider_request_bytes_div_four,

@@ -5487,6 +5487,7 @@ impl CredentialBroker {
     pub(crate) async fn resolve_account(
         &self,
         provider: &str,
+        model: Option<&str>,
         failure: Option<(CredentialAlias, haider_accounts::RotationTrigger)>,
     ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
         let (completed, result) = oneshot::channel();
@@ -5494,7 +5495,42 @@ impl CredentialBroker {
             .status_commands
             .send(crate::accounts::AccountCommand::ResolveCredential {
                 provider: provider.to_owned(),
+                model: model.map(str::to_owned),
                 failure,
+                completed,
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "account resolver service is unavailable",
+                    true,
+                )
+            })?;
+        result.await.map_err(|_| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "account resolver service dropped its response",
+                true,
+            )
+        })?
+    }
+
+    pub(crate) async fn mark_limited(
+        &self,
+        alias: &CredentialAlias,
+        until_ms: u64,
+        window: Option<String>,
+        reset_unknown: bool,
+    ) -> Result<(), HaiderError> {
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::MarkLimited {
+                alias: alias.clone(),
+                until_ms,
+                window,
+                reset_unknown,
                 completed,
             })
             .await

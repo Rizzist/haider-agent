@@ -224,7 +224,12 @@ fn expired_limit_is_skipped_without_invoking_rotation_callback() {
         .add(descriptor(
             "stale-limit",
             "openai",
-            CredentialStatus::Limited { until_ms: 0 },
+            CredentialStatus::Limited {
+                until_ms: 0,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
             true,
         ))
         .unwrap();
@@ -249,7 +254,12 @@ fn current_limit_delegates_rotation_decision_to_callback() {
         .add(descriptor(
             "limited",
             "openai",
-            CredentialStatus::Limited { until_ms: u64::MAX },
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
             true,
         ))
         .unwrap();
@@ -278,13 +288,225 @@ fn current_limit_delegates_rotation_decision_to_callback() {
 }
 
 #[test]
+fn model_weekly_limit_rotates_only_for_the_limited_model() {
+    let mut accounts = AccountStore::new(SnapshotStore::default()).unwrap();
+    accounts
+        .add(descriptor(
+            "opus-limited",
+            "anthropic",
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: Some("weekly_opus".into()),
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
+            true,
+        ))
+        .unwrap();
+    accounts
+        .add(descriptor(
+            "alternate",
+            "anthropic",
+            CredentialStatus::Ok,
+            false,
+        ))
+        .unwrap();
+    let vault = MemoryVault::new();
+    vault
+        .put(&CredentialAlias::new("opus-limited"), b"sonnet-usable")
+        .unwrap();
+    vault
+        .put(&CredentialAlias::new("alternate"), b"opus-usable")
+        .unwrap();
+    let callback = FixedRotation::new(RotationDecision::RotateTo(CredentialAlias::new(
+        "alternate",
+    )));
+    let resolver = Resolver::new(&accounts, &vault, &callback);
+
+    let sonnet = resolver
+        .resolve_descriptor_for_provider_model("anthropic", Some("claude-sonnet-4"))
+        .unwrap();
+    assert_eq!(sonnet.alias, CredentialAlias::new("opus-limited"));
+    assert_eq!(callback.calls(), 0);
+
+    let opus = resolver
+        .resolve_descriptor_for_provider_model("anthropic", Some("claude-opus-4"))
+        .unwrap();
+    assert_eq!(opus.alias, CredentialAlias::new("alternate"));
+    assert_eq!(callback.calls(), 1);
+}
+
+#[test]
+fn concurrent_model_windows_preserve_each_models_preflight_limit() {
+    let status = CredentialStatus::Limited {
+        until_ms: 9_000,
+        window: Some("weekly_sonnet".into()),
+        reset_unknown: false,
+        additional_windows: vec![haider_protocol::credential::LimitedWindowV1 {
+            until_ms: 8_000,
+            window: Some("weekly_opus".into()),
+            reset_unknown: false,
+        }],
+    };
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&status, Some("claude-opus-4"), 1_000),
+        Some((8_000, Some("weekly_opus"), false))
+    );
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&status, Some("claude-sonnet-4"), 1_000),
+        Some((9_000, Some("weekly_sonnet"), false))
+    );
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&status, Some("claude-haiku-4"), 1_000),
+        None
+    );
+    assert_eq!(
+        haider_accounts::limited_status_for_model(&status, Some("claude-opus-4"), 8_001),
+        None,
+        "the expired Opus window must not inherit the still-active Sonnet limit"
+    );
+}
+
+#[test]
+fn account_wide_and_unknown_windows_remain_limited_for_every_model() {
+    for window in [None, Some("weekly".to_owned()), Some("unknown".to_owned())] {
+        assert!(haider_accounts::limited_window_covers_model(
+            window.as_deref(),
+            Some("claude-opus")
+        ));
+        assert!(haider_accounts::limited_window_covers_model(
+            window.as_deref(),
+            Some("claude-sonnet")
+        ));
+    }
+}
+
+#[test]
+fn model_window_scope_requires_an_unambiguous_family() {
+    for model in [
+        "custom-alias",
+        "octopus",
+        "sonnetastic",
+        "superhaiku",
+        "opus4",
+        "λopus",
+        "Opus-Sonnet",
+        "OPUS_HAIKU",
+        "sonnet/haiku",
+        "Opus.Sonnet.Haiku",
+    ] {
+        for window in ["weekly_opus", "weekly_sonnet"] {
+            assert!(haider_accounts::limited_window_covers_model(
+                Some(window),
+                Some(model)
+            ));
+            assert!(!haider_accounts::limited_meter_window_covers_model(
+                Some(window),
+                model
+            ));
+        }
+    }
+    for (model, family) in [
+        ("Claude-OPUS-4-6", "opus"),
+        ("claude_sonnet_4", "sonnet"),
+        ("claude/Haiku/latest", "haiku"),
+        ("Claude:OPUS/opus.v4", "opus"),
+        ("SONNET", "sonnet"),
+    ] {
+        for (window, limited) in [("weekly_opus", "opus"), ("weekly_sonnet", "sonnet")] {
+            assert_eq!(
+                haider_accounts::limited_window_covers_model(Some(window), Some(model)),
+                family == limited
+            );
+            assert_eq!(
+                haider_accounts::limited_meter_window_covers_model(Some(window), model),
+                family == limited
+            );
+        }
+    }
+    assert!(haider_accounts::limited_window_covers_model(
+        Some("weekly_opus"),
+        None
+    ));
+    for window in [None, Some("weekly"), Some("unknown"), Some("future_window")] {
+        assert!(haider_accounts::limited_meter_window_covers_model(
+            window,
+            "Opus-Sonnet"
+        ));
+    }
+}
+
+#[test]
+fn model_weekly_limit_rejects_same_model_as_rotation_target() {
+    let mut accounts = AccountStore::new(SnapshotStore::default()).unwrap();
+    accounts
+        .add(descriptor(
+            "active",
+            "anthropic",
+            CredentialStatus::Ok,
+            true,
+        ))
+        .unwrap();
+    accounts
+        .add(descriptor(
+            "opus-limited",
+            "anthropic",
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: Some("weekly_opus".to_owned()),
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
+            false,
+        ))
+        .unwrap();
+    let vault = MemoryVault::new();
+    let callback = FixedRotation::new(RotationDecision::RotateTo(CredentialAlias::new(
+        "opus-limited",
+    )));
+    let resolver = Resolver::new(&accounts, &vault, &callback);
+
+    let error = resolver
+        .resolve_alternate_descriptor_for_model(
+            "anthropic",
+            &CredentialAlias::new("active"),
+            RotationTrigger::RateLimit {
+                until_ms: u64::MAX,
+                window: Some("weekly".into()),
+                reset_unknown: false,
+            },
+            Some("claude-opus-4"),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::CredentialLimited);
+    let sonnet = resolver
+        .resolve_alternate_descriptor_for_model(
+            "anthropic",
+            &CredentialAlias::new("active"),
+            RotationTrigger::RateLimit {
+                until_ms: u64::MAX,
+                window: Some("weekly".into()),
+                reset_unknown: false,
+            },
+            Some("claude-sonnet-4"),
+        )
+        .unwrap();
+    assert_eq!(sonnet.alias, CredentialAlias::new("opus-limited"));
+}
+
+#[test]
 fn rotation_target_that_is_also_limited_stops_after_one_callback() {
     let mut accounts = AccountStore::new(SnapshotStore::default()).unwrap();
     accounts
         .add(descriptor(
             "limited-active",
             "openai",
-            CredentialStatus::Limited { until_ms: u64::MAX },
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
             true,
         ))
         .unwrap();
@@ -292,7 +514,12 @@ fn rotation_target_that_is_also_limited_stops_after_one_callback() {
         .add(descriptor(
             "limited-target",
             "openai",
-            CredentialStatus::Limited { until_ms: u64::MAX },
+            CredentialStatus::Limited {
+                until_ms: u64::MAX,
+                window: None,
+                reset_unknown: false,
+                additional_windows: Vec::new(),
+            },
             false,
         ))
         .unwrap();
@@ -375,7 +602,12 @@ fn wait_and_stop_decisions_preserve_retryability() {
             .add(descriptor(
                 "limited",
                 "openai",
-                CredentialStatus::Limited { until_ms: u64::MAX },
+                CredentialStatus::Limited {
+                    until_ms: u64::MAX,
+                    window: None,
+                    reset_unknown: false,
+                    additional_windows: Vec::new(),
+                },
                 true,
             ))
             .unwrap();
@@ -675,5 +907,42 @@ fn labels_are_set_cleared_and_survive_rotation() {
         store
             .set_label(&CredentialAlias::new("nope"), Some("x".into()))
             .is_err()
+    );
+}
+
+#[test]
+fn transient_cooldown_is_not_a_preflight_usage_window_even_with_a_later_deadline() {
+    let mut status = CredentialStatus::Limited {
+        until_ms: 600_000,
+        window: None,
+        reset_unknown: false,
+        additional_windows: vec![],
+    };
+    assert!(haider_accounts::limited_status_for_model(&status, None, 1).is_some());
+    assert!(haider_accounts::limited_usage_status_for_model(&status, None, 1).is_none());
+    if let CredentialStatus::Limited {
+        additional_windows, ..
+    } = &mut status
+    {
+        additional_windows.push(haider_protocol::credential::LimitedWindowV1 {
+            until_ms: 300_000,
+            window: Some("weekly_opus".into()),
+            reset_unknown: false,
+        });
+    }
+    assert_eq!(
+        haider_accounts::limited_usage_status_for_model(&status, Some("claude-opus-4"), 1),
+        Some((300_000, Some("weekly_opus"), false))
+    );
+    assert!(
+        haider_accounts::limited_usage_status_for_model(&status, Some("claude-sonnet-4"), 1)
+            .is_none()
+    );
+    if let CredentialStatus::Limited { reset_unknown, .. } = &mut status {
+        *reset_unknown = true;
+    }
+    assert_eq!(
+        haider_accounts::limited_usage_status_for_model(&status, Some("claude-sonnet-4"), 1),
+        Some((600_000, None, true))
     );
 }

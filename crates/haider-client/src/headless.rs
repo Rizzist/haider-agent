@@ -38,7 +38,7 @@ use haider_rpc::haider_protocol::request_budget::{RequestBudgetPhaseV1, RequestB
 use haider_rpc::haider_protocol::session::{
     SessionInteractionModeV1, SessionPermissionOverridesV1,
 };
-use haider_rpc::haider_protocol::state::RunState;
+use haider_rpc::haider_protocol::state::{RunParkedV1, RunState};
 use haider_rpc::haider_protocol::tool::AttachmentBlock;
 use haider_rpc::{
     AttachMode, AttachmentId, CancelStatus, Capability, CapabilitySet, ClientKind, CommandId,
@@ -654,6 +654,9 @@ pub struct HeadlessRunResult {
     /// client contract, including typed tool results and normalized cache
     /// read/write usage; unknown future payloads remain intact.
     pub events: HeadlessRunEvents,
+    /// Small typed summary retained even when JSONL streams without a
+    /// complete in-memory event ledger.
+    pub limit_waits: Vec<RunParkedV1>,
     pub budget_exhausted: Option<RunBudgetExhaustedV1>,
     pub replay: Option<ReplayDivergenceV1>,
     pub permission_denials: Vec<HeadlessPermissionDenial>,
@@ -933,6 +936,7 @@ pub struct HeadlessRunStatus {
     pub session_id: SessionId,
     pub run_id: RunId,
     pub worker_generation: u64,
+    #[serde(serialize_with = "haider_rpc::haider_protocol::state::serialize_direct_run_state")]
     pub state: RunState,
     pub head_seq: u64,
     pub terminal_seq: Option<u64>,
@@ -1797,6 +1801,7 @@ struct HeadlessReducer {
     /// deterministic id order for the run summary.
     background_tasks: BTreeMap<String, (String, bool)>,
     event_count: usize,
+    limit_waits: Vec<RunParkedV1>,
     budget_exhausted: Option<RunBudgetExhaustedV1>,
     deadline_exceeded: bool,
     /// Owner-local raw provider text removed from the last correlated
@@ -1823,6 +1828,7 @@ impl HeadlessReducer {
             actions: VecDeque::new(),
             background_tasks: BTreeMap::new(),
             event_count: 0,
+            limit_waits: Vec::new(),
             budget_exhausted: None,
             deadline_exceeded: false,
             run_failed_raw_detail: None,
@@ -1868,6 +1874,9 @@ impl HeadlessReducer {
         }
         if correlated {
             self.event_count = self.event_count.saturating_add(1);
+            if let Ok(EventPayload::RunParked(parked)) = envelope.payload.decode_event() {
+                self.limit_waits.push(parked);
+            }
         }
         let payload_type = envelope
             .payload
@@ -2890,6 +2899,12 @@ fn merge_resume_budget(original: &mut RunBudgetV1, overrides: &RunBudgetV1) {
     if overrides.request_budget.is_some() {
         original.request_budget = overrides.request_budget;
     }
+    if overrides.no_limit_wait {
+        original.no_limit_wait = true;
+    }
+    if overrides.limit_wait_max_ms.is_some() {
+        original.limit_wait_max_ms = overrides.limit_wait_max_ms;
+    }
 }
 
 fn validate_resume_checkpoint(
@@ -3557,6 +3572,7 @@ async fn run_headless_inner(
             response: None,
             usage: None,
             events,
+            limit_waits: Vec::new(),
             budget_exhausted: None,
             replay: None,
             permission_denials: Vec::new(),
@@ -5246,6 +5262,7 @@ fn finalize(
         terminal_envelope,
         background_tasks,
         event_count,
+        limit_waits,
         budget_exhausted,
         run_failed_raw_detail,
         mut output,
@@ -5363,6 +5380,7 @@ fn finalize(
         response,
         usage,
         events,
+        limit_waits,
         budget_exhausted,
         replay: None,
         permission_denials,

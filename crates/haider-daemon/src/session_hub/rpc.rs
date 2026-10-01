@@ -41,7 +41,7 @@ use haider_protocol::ids::{AgentId, ItemId, RunId};
 use haider_protocol::item::{ItemEvent, TurnItem};
 use haider_protocol::menu::{Menu, MenuKind, MenuOption, MenuScope};
 use haider_protocol::permission::{PermissionEventPayload, SystemPermission};
-use haider_protocol::state::RunState;
+use haider_protocol::state::{RunState, WaitReason};
 use haider_protocol::task_outcome::TaskOutcomeV1;
 use haider_rpc::{ERROR_CODE_PERMISSION_DENIED, ERROR_CODE_RESTAGE_REQUIRED, ProviderSummaryWire};
 use haider_tools::MessageSubagent;
@@ -904,6 +904,7 @@ async fn session_agent_metrics_truth(
 
 struct FleetChildTruth {
     state: haider_rpc::FleetAgentStateWire,
+    limit_wait: Option<WaitReason>,
     metrics: Option<haider_protocol::agent::AgentMetricsSnapshot>,
 }
 
@@ -950,12 +951,22 @@ async fn fleet_child_truth(
         }
     }
     let state = fleet_agent_state(record, latest_state.as_ref());
+    let limit_wait = match latest_state {
+        Some(RunState::Waiting {
+            reason: reason @ WaitReason::UsageLimit { .. },
+        }) => Some(reason),
+        _ => None,
+    };
     let metrics = folder.agent_snapshot(
         &record.child_session_id,
         Some(&record.agent_id),
         through_seq,
     );
-    Ok(FleetChildTruth { state, metrics })
+    Ok(FleetChildTruth {
+        state,
+        limit_wait,
+        metrics,
+    })
 }
 
 fn fleet_agent_state(
@@ -989,6 +1000,7 @@ fn fleet_agent_state(
 struct FleetFlatNode {
     record: haider_core::DelegationRecord,
     state: haider_rpc::FleetAgentStateWire,
+    limit_wait: Option<WaitReason>,
     metrics: Option<haider_protocol::agent::AgentMetricsSnapshot>,
     direct_child_count: u32,
 }
@@ -1045,6 +1057,7 @@ fn fleet_snapshot(
                 parent_session_id: node.record.parent_session_id,
                 parent_agent_id: node.record.parent_agent_id,
                 state: node.state,
+                limit_wait: node.limit_wait,
                 metrics: node.metrics,
                 folded_children: node.direct_child_count,
                 children: Vec::new(),
@@ -3295,6 +3308,9 @@ pub(crate) fn observe_run_state(state: &RunState) -> haider_rpc::ObserveRunState
         RunState::Waiting {
             reason: haider_protocol::state::WaitReason::NetworkUnavailable,
         } => haider_rpc::ObserveRunStateWire::WaitingForRoute,
+        RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::UsageLimit { .. },
+        } => haider_rpc::ObserveRunStateWire::WaitingForReset,
         RunState::Queued
         | RunState::Thinking
         | RunState::Streaming
@@ -16152,6 +16168,16 @@ impl HubConnection {
                 None,
             );
         };
+        // CLI run --stop owns the selected run's child trees. Explicit child
+        // receipts stop quota-parked children that survive ordinary main
+        // cancellation in their parent's collector.
+        if let Err(error) = self
+            .hub
+            .cancel_headless_run_descendants(&found.session_id, &run_id, command_id.as_str())
+            .await
+        {
+            return self.respond_turn_error(request_id, error);
+        }
         if found.state.is_terminal() {
             return self.send(WireFrame::Response {
                 request_id,
@@ -17975,6 +18001,7 @@ impl HubConnection {
             nodes.push(FleetFlatNode {
                 record,
                 state: truth.state,
+                limit_wait: truth.limit_wait,
                 metrics: truth.metrics,
                 direct_child_count,
             });
@@ -20560,7 +20587,7 @@ fn authorize(capabilities: &CapabilitySet, operation: Operation) -> Result<(), &
     })
 }
 
-fn agent_cancel_command(
+pub(super) fn agent_cancel_command(
     record: &haider_core::DelegationRecord,
     command_id: &str,
     reason: &str,
