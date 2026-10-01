@@ -110,7 +110,7 @@ fn reported_count_overflow_is_unknown_and_never_panics() {
     assert!(reduced.text.contains("could not compile `b`"));
     assert!(!reduced.text.contains("all shown"));
     let test_output = padded(&format!(
-        "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\nthread 'broken' panicked at src/lib.rs:2:3:\nrepair it\n\ntest result: FAILED. {maximum} passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
+        "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\nthread 'broken' panicked at src/lib.rs:2:3:\nrepair it\n\nfailures:\n    broken\n\ntest result: FAILED. {maximum} passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
     ));
     let reduced = reduce_tool_output("process_exec", &test_output, true);
     assert!(reduced.text.contains("totals unknown"));
@@ -510,4 +510,51 @@ fn background_libtest_budget_shortens_bodies_before_losing_failure_context() {
     assert!(digest.contains("Running unittests"));
     assert!(digest.contains("test result: FAILED."));
     assert!(digest.contains("to rerun pass `--lib`"));
+}
+
+#[test]
+fn partial_later_binary_does_not_turn_known_subset_into_complete_totals() {
+    let first = concat!(
+        "     Running unittests src/first.rs (target/debug/deps/first)\nrunning 1 test\n",
+        "test first::broken ... FAILED\nfailures:\n\n---- first::broken stdout ----\n",
+        "thread 'first::broken' panicked at src/first.rs:5:7:\nrepair the first binary\n\n",
+        "failures:\n    first::broken\n\n",
+        "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n",
+    );
+    let output = padded(
+        &(first.to_owned()
+            + "     Running unittests src/second.rs (target/debug/deps/second)\nrunning 1 test\ntest second::ok ... ok\n"),
+    );
+    assert!(
+        haider_tools::summarize_test_output(&output)
+            .counts
+            .is_none()
+    );
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(reduced.text.contains("totals unknown"));
+    assert!(reduced.text.contains("test first::broken ... FAILED"));
+    assert!(reduced.text.contains("src/first.rs:5:7:"));
+    assert!(reduced.text.contains("repair the first binary"));
+}
+
+#[test]
+fn cargo_summary_text_in_failure_stdout_is_data_not_a_reported_total() {
+    let printed =
+        "test result: ok. 999 passed; 111 failed; 222 ignored; 0 measured; 0 filtered out";
+    let output = padded(&format!(
+        "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\n{printed}\nthread 'broken' panicked at src/lib.rs:5:7:\nrepair it\n\nfailures:\n    broken\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
+    ));
+    let summary = haider_tools::summarize_test_output(&output);
+    let counts = summary.counts.expect("complete outer suite");
+    assert_eq!((counts.passed, counts.failed, counts.ignored), (0, 1, 0));
+    assert!(summary.failures[0].detail.contains(printed));
+    assert!(summary.failures[0].detail.contains("src/lib.rs:5:7:"));
+    let reduced = reduce_tool_output("process_exec", &output, true);
+    assert!(
+        reduced
+            .text
+            .starts_with("cargo test: 1 failed, 0 passed, 0 ignored")
+    );
+    assert!(reduced.text.contains(printed));
+    assert!(reduced.text.contains("repair it"));
 }

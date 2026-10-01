@@ -175,8 +175,46 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut counts = TestCounts::default();
     let mut any_summary = false;
     let mut counts_overflow = false;
+    let mut in_detail = false;
+    let mut suite_open = false;
+    let mut suite_started = false;
+    let mut missing_summary = false;
     for line in output.lines() {
-        let Some(rest) = line.trim_start().strip_prefix("test result: ") else {
+        // A failure's stdout can quote another Cargo summary. It is data,
+        // not the outer suite's count; the final failure list closes details.
+        if line.starts_with("---- ") && line.ends_with(" ----") {
+            in_detail = true;
+        } else if line == "failures:" {
+            in_detail = false;
+        }
+        if in_detail {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("Running ") || trimmed.starts_with("Doc-tests ") {
+            missing_summary |= suite_open;
+            suite_open = true;
+            suite_started = false;
+        } else if trimmed
+            .strip_prefix("running ")
+            .and_then(|rest| {
+                rest.strip_suffix(" tests")
+                    .or_else(|| rest.strip_suffix(" test"))
+            })
+            .is_some_and(|count| count.parse::<u64>().is_ok())
+        {
+            missing_summary |= suite_open && suite_started;
+            suite_open = true;
+            suite_started = true;
+        } else if line.starts_with("test ")
+            && [" ... ok", " ... ignored", " ... FAILED"]
+                .iter()
+                .any(|suffix| line.ends_with(*suffix))
+        {
+            suite_open = true;
+            suite_started = true;
+        }
+        let Some(rest) = trimmed.strip_prefix("test result: ") else {
             continue;
         };
         let Some((_verdict, tallies)) = rest.split_once(". ") else {
@@ -221,10 +259,12 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
                 _ => counts_overflow = true,
             }
             any_summary = true;
+            suite_open = false;
+            suite_started = false;
         }
     }
     // Per-test verbatim blocks: `---- <name> stdout ----` up to the next
-    // block header, the final `failures:` name list, or a suite summary.
+    // block header, the final `failures:` name list. Summary-shaped text within stdout is data.
     let mut details: Vec<(String, String, Option<String>)> = Vec::new();
     let mut binary = None;
     let mut current: Option<(String, Vec<&str>)> = None;
@@ -250,7 +290,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             current = Some((name.to_owned(), Vec::new()));
             continue;
         }
-        if line == "failures:" || line.starts_with("test result: ") {
+        if line == "failures:" {
             if let Some((name, block)) = current.take() {
                 details.push((name, join_block(&block), binary.clone()));
             }
@@ -311,7 +351,8 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         return None;
     }
     Some(ParsedTestOutput {
-        counts: (any_summary && !counts_overflow).then_some(counts),
+        counts: (any_summary && !counts_overflow && !missing_summary && !suite_open)
+            .then_some(counts),
         failures,
     })
 }
