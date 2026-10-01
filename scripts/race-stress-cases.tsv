@@ -27,6 +27,7 @@ daemond-simultaneous-start	macos	haider-daemond	test:lifecycle_tests	simultaneou
 daemond-shutdown-connections	macos	haider-daemond	test:lifecycle_tests	connections_racing_the_shutdown_request_are_torn_down_completely	crates/haider-daemond/tests/lifecycle_tests.rs
 daemond-endpoint-replacement	macos	haider-daemond	test:lifecycle_tests	endpoint_replacement_racing_cleanup_is_never_deleted	crates/haider-daemond/tests/lifecycle_tests.rs
 accounts-vault-replacement	linux	haider-accounts	lib	hav1_concurrent_replacements_preserve_complete_authenticated_records	crates/haider-accounts/src/encrypted_file_vault_tests.rs
+accounts-model-usage-windows	all	haider-accounts	test:accounts_tests	concurrent_model_windows_preserve_each_models_preflight_limit	crates/haider-accounts/tests/accounts_tests.rs
 daemon-cursors	linux	haider-daemon	test:session_hub_tests	many_concurrent_cursors_each_receive_their_exact_suffix	crates/haider-daemon/tests/session_hub_tests.rs
 daemon-menu-answer-race	linux	haider-daemon	test:session_hub_tests	n_way_menu_answer_race_has_one_streamed_winner_and_correlated_losers	crates/haider-daemon/tests/session_hub_tests.rs
 daemon-shell-cleanup-race	linux	haider-daemon	lib	terminal_turn_cleanup_race_defers_one_owned_shell_handoff	crates/haider-daemon/src/permissions_core_tests.rs
@@ -61,6 +62,8 @@ tui-branch-interleaving	linux	haider-tui	test:b2b_branch_state_tests	interleaved
 tui-rapid-submit	linux	haider-tui	test:tui31_lifecycle_tests	two_rapid_aura_submits_cannot_interleave	crates/haider-tui/tests/tui31_lifecycle_tests.rs
 tui-effect-interleaving	linux	haider-tui	test:f2_error_visibility_tests	interleaved_results_attribute_each_effect_to_its_own_row	crates/haider-tui/tests/f2_error_visibility_tests.rs
 # Timing-window tests whose names do not contain an explicit race token.
+core-usage-reset-cancellation	all	haider-core	test:runtime_tests	usage_reset_cancellation_during_revalidation_prevents_resume	crates/haider-core/tests/runtime_tests.rs
+core-coincident-usage-resets	all	haider-core	test:runtime_tests	coincident_same_account_parks_resume_without_waking_another_account	crates/haider-core/tests/runtime_tests.rs
 cli-one-shot-daemon-reap	macos	haider-cli	test:cli_tests	one_shot_reaps_only_the_daemon_it_spawned_on_success_and_bootstrap_failure	crates/haider-cli/tests/cli_tests.rs
 daemon-coordinator-restart-wait	macos	haider-daemon	lib	coordinator_restart_mid_wait_rearms_supervision_from_durable_progress	crates/haider-daemon/src/subagent_core_tests.rs
 daemon-hook-decision-window	linux	haider-daemon	lib	decision_deny_is_reject_once_and_malformed_output_falls_through	crates/haider-daemon/src/hooks_tests.rs
