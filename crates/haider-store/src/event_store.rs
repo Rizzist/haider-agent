@@ -4915,6 +4915,136 @@ impl Store {
         Ok(events)
     }
 
+    /// Reads only usage and completed physical-attempt facts for one run.
+    /// Legacy usage may correlate by `scope.run` instead of the envelope id.
+    pub fn run_budget_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerBudget,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
+    /// Reads the state, effect and recovery-menu facts of one run. Other runs
+    /// and current provider-view records cannot inflate reconciliation work.
+    pub fn run_effect_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerEffects,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
+    fn read_worker_run_events(
+        &self,
+        caller: haider_platform::phase_trace::StoreReadCaller,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let sql = match caller {
+            haider_platform::phase_trace::StoreReadCaller::WorkerBudget =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM events AS event
+                 JOIN (
+                    SELECT session_id, seq FROM event_scopes INDEXED BY event_scopes_run
+                    WHERE session_id = ?1 AND run_id = ?2 AND seq > ?3
+                      AND (payload_kind = 'usage' OR budget_attempt = 1)
+                    UNION
+                    SELECT session_id, seq FROM event_scopes INDEXED BY event_scopes_usage_run
+                    WHERE session_id = ?1 AND usage_run_id = ?2 AND seq > ?3
+                 ) AS scope ON scope.session_id = event.session_id AND scope.seq = event.seq
+                 ORDER BY event.seq LIMIT ?4",
+            haider_platform::phase_trace::StoreReadCaller::WorkerEffects =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM event_scopes AS scope INDEXED BY event_scopes_run
+                 JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+                 WHERE scope.session_id = ?1 AND scope.run_id = ?2 AND scope.seq > ?3
+                   AND scope.payload_kind IN ('user_message', 'run_state', 'effect',
+                        'menu_opened', 'menu_answered', 'menu_closed')
+                 ORDER BY scope.seq LIMIT ?4",
+            _ => unreachable!("worker run reads have only budget and effect callers"),
+        };
+        let mut query_phase = haider_platform::phase_trace::store_scope_for(
+            haider_platform::phase_trace::Phase::StoreQueryReducer,
+            caller,
+        );
+        let connection = self.connection()?;
+        backfill_event_scopes(&connection)?;
+        let mut statement = connection.prepare_cached(sql).map_err(map_sqlite_error)?;
+        let mut rows = statement
+            .query(params![
+                session.as_str(),
+                run.as_str(),
+                to_sqlite_integer(since_seq)?,
+                i64::try_from(limit).unwrap_or(i64::MAX)
+            ])
+            .map_err(map_sqlite_error)?;
+        let mut decode_phase = query_phase.enabled().then(|| {
+            haider_platform::phase_trace::store_scope_for(
+                haider_platform::phase_trace::Phase::StoreEventDecode,
+                caller,
+            )
+        });
+        let mut result = Vec::new();
+        while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+            let seq: i64 = row.get(0).map_err(map_sqlite_error)?;
+            let event_id: String = row.get(2).map_err(map_sqlite_error)?;
+            let committed_at_ms: i64 = row.get(3).map_err(map_sqlite_error)?;
+            #[cfg(test)]
+            WORKER_RUN_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+            let envelope = decode_envelope_column(&connection, row, 1).map_err(corrupt)?;
+            validate_stored_envelope(session, seq, &event_id, committed_at_ms, &envelope)?;
+            let usage_run = envelope
+                .payload
+                .get("scope")
+                .and_then(|scope| scope.get("run"))
+                .and_then(serde_json::Value::as_str);
+            if envelope.run_id.as_ref() != Some(run)
+                && !(matches!(
+                    caller,
+                    haider_platform::phase_trace::StoreReadCaller::WorkerBudget
+                ) && payload_kind(&envelope) == "usage"
+                    && usage_run == Some(run.as_str()))
+            {
+                return Err(corrupt(
+                    "worker run index disagrees with durable correlation",
+                ));
+            }
+            if let Some(phase) = decode_phase.as_mut() {
+                let weight = envelope_weight_bytes(&envelope);
+                phase.note_rows_read(1);
+                phase.note_payload_bytes(weight);
+                phase.note_event_decoded();
+                query_phase.note_rows_read(1);
+                query_phase.note_payload_bytes(weight);
+            }
+            result.push(envelope);
+        }
+        canonicalize_reply_page(&mut result);
+        Ok(result)
+    }
+
     /// Reads an opaque projection checkpoint. Missing rows are cache misses;
     /// malformed rows are reported as corruption so callers can replay the
     /// authoritative journal without silently losing checkpoint capability.
@@ -18962,6 +19092,7 @@ fn decode_stored_run_head(
 thread_local! {
     static RUN_HEAD_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static TREE_HEAD_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_RUN_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static HEADLESS_STATUS_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static HEADLESS_FACT_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static CONTINUATION_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -26350,6 +26481,26 @@ fn insert_encoded_event(connection: &Connection, envelope: &RawEnvelope) -> Stor
 }
 
 fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreResult<()> {
+    let usage_run_id = (payload_kind(envelope) == "usage")
+        .then(|| {
+            envelope
+                .payload
+                .get("scope")
+                .and_then(|scope| scope.get("run"))
+        })
+        .flatten()
+        .and_then(serde_json::Value::as_str);
+    let budget_attempt = payload_kind(envelope) == "item"
+        && envelope
+            .payload
+            .get("event")
+            .and_then(serde_json::Value::as_str)
+            == Some("completed")
+        && envelope.payload.get("item").is_some_and(|item| {
+            item.get("item").and_then(serde_json::Value::as_str) == Some("extension")
+                && item.get("kind").and_then(serde_json::Value::as_str)
+                    == Some(haider_protocol::cache::CACHE_REQUEST_ATTEMPT_EXTENSION_KIND)
+        });
     let queue_revision = if payload_kind(envelope) == "queue_changed" {
         match envelope.payload.decode_event() {
             Ok(EventPayload::QueueChanged(delta)) => {
@@ -26363,8 +26514,9 @@ fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreRe
     connection
         .execute(
             "INSERT OR REPLACE INTO event_scopes(
-            session_id, seq, run_id, branch_id, agent_id, payload_kind, queue_revision
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            session_id, seq, run_id, branch_id, agent_id, payload_kind, queue_revision,
+                usage_run_id, budget_attempt
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 envelope.session_id.as_str(),
                 to_sqlite_integer(envelope.seq)?,
@@ -26373,6 +26525,8 @@ fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreRe
                 envelope.agent_id.as_ref().map(AgentId::as_str),
                 payload_kind(envelope),
                 queue_revision,
+                usage_run_id,
+                budget_attempt,
             ],
         )
         .map_err(map_sqlite_error)?;
@@ -29309,6 +29463,198 @@ mod run_head_projection_tests {
     }
 
     #[test]
+    fn worker_budget_reads_decode_only_correlated_usage_and_attempts() {
+        for terminal_runs in [10_u64, 100, 1000] {
+            let root = tempfile::tempdir().expect("budget index root");
+            let store = Store::open(root.path()).expect("budget index store");
+            let session = SessionId::new("run-head-session");
+            let run = RunId::new("current-run");
+            let mut journal = (1..=terminal_runs)
+                .map(|seq| {
+                    raw_event(
+                        seq,
+                        Some(&format!("old-{seq}")),
+                        None,
+                        serde_json::json!({"type":"usage","input":1}),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let usage = |seq, envelope_run, scope_run| {
+                raw_event(
+                    seq,
+                    envelope_run,
+                    None,
+                    serde_json::json!({"type":"usage","input":7,"scope":{"run":scope_run}}),
+                )
+            };
+            journal.extend([
+                usage(terminal_runs + 1, Some("current-run"), "current-run"),
+                usage(terminal_runs + 2, None, "current-run"),
+                usage(terminal_runs + 3, Some("other-run"), "current-run"),
+                usage(terminal_runs + 4, Some("current-run"), "other-run"),
+                raw_event(
+                    terminal_runs + 5,
+                    Some("current-run"),
+                    None,
+                    serde_json::json!({
+                        "type":"item","event":"completed","item":{
+                            "item":"extension","kind":"cache_request_attempt_v1","data":{}}
+                    }),
+                ),
+                raw_event(
+                    terminal_runs + 6,
+                    Some("current-run"),
+                    None,
+                    serde_json::json!({
+                        "type":"item","event":"started","item":{
+                            "item":"extension","kind":"cache_request_attempt_v1","data":{}}
+                    }),
+                ),
+                raw_event(
+                    terminal_runs + 7,
+                    Some("current-run"),
+                    None,
+                    serde_json::json!({
+                        "type":"item","event":"completed","item":{
+                            "item":"extension","kind":"provider_view_attempt_v1","data":{}}
+                    }),
+                ),
+            ]);
+            let connection = Connection::open(store.database_path()).expect("raw budget store");
+            insert_journal(&connection, &journal);
+            drop(connection);
+            store
+                .run_budget_events(&session, &run, 0, 256)
+                .expect("warm scope backfill");
+            WORKER_RUN_DECODE_COUNT.with(|count| count.set(0));
+            let rows = store
+                .run_budget_events(&session, &run, 0, 256)
+                .expect("budget facts");
+            assert_eq!(
+                rows.iter().map(|row| row.seq).collect::<Vec<_>>(),
+                ((terminal_runs + 1)..=(terminal_runs + 5)).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                WORKER_RUN_DECODE_COUNT.with(std::cell::Cell::get),
+                5,
+                "{terminal_runs} historical usage rows must not be decoded"
+            );
+            let page = store
+                .run_budget_events(&session, &run, terminal_runs + 2, 2)
+                .expect("budget cursor page");
+            assert_eq!(
+                page.iter().map(|row| row.seq).collect::<Vec<_>>(),
+                vec![terminal_runs + 3, terminal_runs + 4]
+            );
+            assert!(
+                store
+                    .run_budget_events(&session, &RunId::new("absent"), 0, 256)
+                    .expect("absent budget run")
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn worker_effect_reads_decode_only_target_state_effects_and_menus() {
+        for terminal_runs in [10_u64, 100, 1000] {
+            let root = tempfile::tempdir().expect("effect index root");
+            let store = Store::open(root.path()).expect("effect index store");
+            let session = SessionId::new("run-head-session");
+            let run = RunId::new("current-run");
+            let mut journal = (1..=terminal_runs)
+                .map(|seq| state(seq, &format!("old-{seq}"), None, RunState::Done))
+                .collect::<Vec<_>>();
+            for (index, kind) in [
+                "user_message",
+                "run_state",
+                "effect",
+                "menu_opened",
+                "menu_answered",
+                "menu_closed",
+                "item",
+                "usage",
+            ]
+            .iter()
+            .enumerate()
+            {
+                journal.push(raw_event(
+                    terminal_runs + index as u64 + 1,
+                    Some("current-run"),
+                    None,
+                    serde_json::json!({"type":kind}),
+                ));
+            }
+            let connection = Connection::open(store.database_path()).expect("raw effect store");
+            insert_journal(&connection, &journal);
+            drop(connection);
+            store
+                .run_effect_events(&session, &run, 0, 512)
+                .expect("warm scope backfill");
+            WORKER_RUN_DECODE_COUNT.with(|count| count.set(0));
+            let rows = store
+                .run_effect_events(&session, &run, 0, 512)
+                .expect("effect facts");
+            assert_eq!(
+                rows.iter().map(|row| row.seq).collect::<Vec<_>>(),
+                ((terminal_runs + 1)..=(terminal_runs + 6)).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                WORKER_RUN_DECODE_COUNT.with(std::cell::Cell::get),
+                6,
+                "{terminal_runs} historical effect rows must not be decoded"
+            );
+            let page = store
+                .run_effect_events(&session, &run, terminal_runs + 4, 1)
+                .expect("effect cursor page");
+            assert_eq!(page[0].seq, terminal_runs + 5);
+            assert!(
+                store
+                    .run_effect_events(&session, &RunId::new("absent"), 0, 512)
+                    .expect("absent effect run")
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn v34_scope_upgrade_backfills_legacy_usage_run_correlations() {
+        let root = tempfile::tempdir().expect("old scope profile");
+        let store = Store::open(root.path()).expect("current scope profile");
+        let session = SessionId::new("run-head-session");
+        let mut usage = raw_event(
+            1,
+            None,
+            None,
+            serde_json::json!({"type":"usage","input":7,"scope":{"run":"legacy-run"}}),
+        );
+        usage.worker_generation = store.worker_generation();
+        store
+            .append(&mut [usage])
+            .expect("append legacy-scoped usage");
+        let path = store.database_path().to_path_buf();
+        drop(store);
+        let connection = Connection::open(&path).expect("old scope database");
+        connection
+            .execute_batch(
+                "DROP INDEX event_scopes_usage_run;
+            ALTER TABLE event_scopes DROP COLUMN usage_run_id;
+            ALTER TABLE event_scopes DROP COLUMN budget_attempt;
+            DELETE FROM schema_migrations WHERE version = 35;
+            PRAGMA user_version = 34;",
+            )
+            .expect("restore previous candidate schema");
+        drop(connection);
+        let upgraded = Store::open(root.path()).expect("upgrade v34 scope profile");
+        assert_eq!(upgraded.schema_version().expect("upgraded version"), 35);
+        let facts = upgraded
+            .run_budget_events(&session, &RunId::new("legacy-run"), 0, 256)
+            .expect("backfilled legacy usage correlation");
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].seq, 1);
+    }
+
+    #[test]
     fn messagepack_scope_backfill_restores_run_and_tree_indexes() {
         let root = tempfile::tempdir().expect("scope store root");
         let store = Store::open(root.path()).expect("scope store");
@@ -30003,7 +30349,7 @@ mod run_head_projection_tests {
 
         for pass in 0..2 {
             let store = Store::open(root.path()).expect("migrate v22 store");
-            assert_eq!(store.schema_version().expect("schema version"), 34);
+            assert_eq!(store.schema_version().expect("schema version"), 35);
             let connection = store.connection().expect("migrated journal connection");
             assert_eq!(
                 load_projected_run_heads(&connection, &SessionId::new("run-head-session"))

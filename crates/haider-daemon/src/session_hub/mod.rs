@@ -4568,6 +4568,19 @@ impl SessionHub {
             .await
     }
 
+    pub(crate) async fn run_budget_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .run_budget_events(session_id, run_id, since_seq, limit)
+            .await
+    }
+
     pub(crate) async fn headless_run_context_for_session(
         &self,
         session_id: &SessionId,
@@ -8197,6 +8210,19 @@ fn inject_test_done_append_failure(envelopes: &[RawEnvelope]) -> bool {
 }
 
 impl HubStoreHandle {
+    pub(crate) async fn run_effect_events(
+        &self,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_effect_events(&self.session_id, run_id, since_seq, limit)
+            .await
+    }
+
     pub(crate) async fn live_run_heads(
         &self,
     ) -> Result<Vec<haider_store::SessionLiveRunHead>, HaiderError> {

@@ -317,6 +317,40 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.headless_run_events(&run_id))).await
     }
 
+    pub async fn run_budget_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner
+                .with_store(|store| store.run_budget_events(&session_id, &run_id, since_seq, limit))
+        })
+        .await
+    }
+
+    pub async fn run_effect_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner
+                .with_store(|store| store.run_effect_events(&session_id, &run_id, since_seq, limit))
+        })
+        .await
+    }
+
     /// Returns one durable most-recent-first page using the store's indexed
     /// head lookup. Summary hydration happens only for these bounded rows.
     pub async fn session_recency_page(

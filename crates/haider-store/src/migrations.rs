@@ -19,8 +19,8 @@ use crate::{StoreResult, now_ms, store_error, to_sqlite_integer};
 use haider_protocol::error::{ErrorCode, HaiderError};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 34;
-const LATEST_SCHEMA_VERSION: u32 = 34;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 35;
+const LATEST_SCHEMA_VERSION: u32 = 35;
 
 struct Migration {
     version: u32,
@@ -1028,6 +1028,16 @@ const MIGRATIONS: &[Migration] = &[
             UPDATE run_head_sessions SET through_seq = 0 WHERE through_seq > 0;
         ",
     },
+    Migration {
+        version: 35,
+        sql: "
+            ALTER TABLE event_scopes ADD COLUMN usage_run_id TEXT;
+            ALTER TABLE event_scopes ADD COLUMN budget_attempt INTEGER NOT NULL DEFAULT 0;
+            CREATE INDEX event_scopes_usage_run
+            ON event_scopes(usage_run_id, session_id, seq) WHERE usage_run_id IS NOT NULL;
+            DELETE FROM event_scopes_ready;
+        ",
+    },
 ];
 
 // The direct schema for an empty profile. The equivalence pin in
@@ -1153,7 +1163,7 @@ CREATE TABLE event_scopes (
                 branch_id TEXT,
                 agent_id TEXT,
                 payload_kind TEXT NOT NULL,
-                queue_revision INTEGER,
+                queue_revision INTEGER, usage_run_id TEXT, budget_attempt INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (session_id, seq),
                 FOREIGN KEY (session_id, seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
             ) WITHOUT ROWID;
@@ -1565,6 +1575,9 @@ CREATE INDEX run_heads_nonterminal
 CREATE INDEX run_heads_branch_state
             ON run_heads(session_id, branch_id, state_seq DESC)
             WHERE state_seq IS NOT NULL;
+
+CREATE INDEX event_scopes_usage_run
+            ON event_scopes(usage_run_id, session_id, seq) WHERE usage_run_id IS NOT NULL;
 
 CREATE INDEX event_scopes_run
             ON event_scopes(run_id, session_id, seq) WHERE run_id IS NOT NULL;
