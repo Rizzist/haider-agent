@@ -4522,5 +4522,926 @@
         "class": "must"
       }
     ]
+  },
+  {
+    "file": "55-real-doctest-23.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-oauth-catalog/3-repair/cli-final.log",
+    "notes": "Opus gate real capture; real-doctest-23; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "test health_version_mismatch_stops_child_rolls_back_pair_and_restarts_old has been running for over 60 seconds",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_client`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-cli/src/agent.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_protocol`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/agent.rs:10:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_rpc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/agent.rs:18:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `tokio`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/agent.rs:20:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `serde`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/provider.rs:16:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `sha2`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/update/staging.rs:708:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/account.rs:122:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/account.rs:147:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:70:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:72:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:74:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/automation.rs:76:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:43:3",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:57:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:60:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:62:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:64:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:70:3",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:82:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/daemon.rs:84:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/models.rs:52:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/models.rs:54:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/models.rs:65:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/observe.rs:111:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/peer.rs:57:3",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-cli/src/run.rs:1207:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-cli/src/run.rs:2133:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-cli/src/run.rs:2139:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/session_recover.rs:75:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: cannot find attribute `serde` in this scope",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-cli/src/session_recover.rs:77:7",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_platform`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-cli/src/daemon.rs:371:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 31 previous errors",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `-p haider-cli --doc`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "56-real-doctest-24.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-usage-data/19-sol-r1c/gates/daemon-rerun-interrupted.log",
+    "notes": "Opus gate real capture; real-doctest-24; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "thread 'run_budget_tests::subturn_before_final_usage_cannot_open_a_second_provider_request' (139630130) panicked at crates/haider-daemon/src/run_budget_tests.rs:1060:10:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'run_budget_tests::never_opening_provider_terminalizes_before_headless_run_deadline' (139629977) panicked at crates/haider-daemon/src/run_budget_tests.rs:2358:6:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'run_budget_tests::subturn_after_reported_usage_reconciles_before_the_next_projection' (139630120) panicked at crates/haider-daemon/src/run_budget_tests.rs:1060:10:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'session_hub::session_hub_private_tests::usage_reset_rpc_returns_pending_and_parks_a_nonblocking_approval' (139634356) panicked at crates/haider-daemon/src/session_hub/../session_hub_private_tests.rs:3529:6:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'subagent_core_tests::permission_park_pauses_stall_supervision_and_unpark_rearms_it' (139637185) panicked at crates/haider-daemon/src/subagent_core_tests.rs:3659:5:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: test failed, to rerun pass `-p haider-daemon --lib`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for zeroize does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/accounts.rs:79:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_protocol`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/android_policy.rs:3:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_rpc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/android_policy.rs:4:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_core`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/binary_upload.rs:4:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_tools`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/foreground_capture.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_accounts`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/profile_vault.rs:25:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_provider`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-daemon/src/cache_policy.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_client`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/connection.rs:47:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_platform`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/connection.rs:48:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `serde_json`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/hooks.rs:55:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `russh`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/ssh/runtime.rs:18:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for async_trait does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/antigravity_install.rs:58:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `reqwest`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> crates/haider-daemon/src/haider_code_plan.rs:21:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_store`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-daemon/src/worker.rs:175:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for tracing does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-daemon/src/accounts.rs:1818:29",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for getrandom does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-daemon/src/accounts.rs:746:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for zip does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-daemon/src/antigravity_install.rs:1810:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `serde_json`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "   --> crates/haider-daemon/src/oauth.rs:568:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for haider_pdf does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "     --> crates/haider-daemon/src/session_hub/rpc.rs:20440:13",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 19 previous errors",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `-p haider-daemon --doc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: 2 targets failed:",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "57-real-doctest-25.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-workspace-launch/4-verify2/tui-tests.log",
+    "notes": "Opus gate real capture; real-doctest-25; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_client`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-tui/src/agent_metrics.rs:3:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0463]: can't find crate for `haider_rpc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-tui/src/commands.rs:7:9",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: extern location for haider_protocol does not exist: <redacted-path>",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> crates/haider-tui/src/graph.rs:9:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0432]: unresolved imports `crate::commands::PALETTE_MAX_ROWS`, `crate::commands::PaletteItem`, `crate::commands::has_arg_slots`, `crate::commands::palette_items`, `TodoState::Completed`, `TodoState::Listed`, `TodoState::Processing`, `crate::format::fmt_tok`, `crate::commands::PALETTE_MAX_ROWS`, `crate::format::fmt_tok`, `crate::format::fmt_tok`, `crate::format::fmt_tok`, `TodoState::Completed`, `TodoState::Listed`, `TodoState::Processing`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    --> crates/haider-tui/src/app.rs:5:23",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/mock.rs:91:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/plain.rs:6:42",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/render.rs:9:40",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "    ::: crates/haider-tui/src/script.rs:1565:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 4 previous errors",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `-p haider-tui --doc`",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "58-real-linker-22.log",
+    "kind": "build",
+    "command": "cargo build",
+    "failed": true,
+    "exit_code": 101,
+    "source": "973-catalog-accuracy/8-integrate-opus/iter2/bless-siblings.log",
+    "notes": "Opus gate real capture; real-linker-22; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": []
+  },
+  {
+    "file": "59-gen-many-fail-tests.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus offline cargo test (400 failures)",
+    "notes": "Opus gate real capture; gen-many-fail-tests; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": []
+  },
+  {
+    "file": "60-gen-hang-killed.log",
+    "kind": "test",
+    "command": "cargo build",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus offline cargo test (killed hang)",
+    "notes": "Opus gate real capture; gen-hang-killed; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "test tests::hangs_forever has been running for over 60 seconds",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "61-gen-tests-mixed.log",
+    "kind": "test",
+    "command": "cargo test",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus offline cargo test (should_panic)",
+    "notes": "Opus gate real capture; gen-tests-mixed; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "test tests::slow_passes has been running for over 60 seconds",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "note: test did not panic as expected at src/lib.rs:319:28",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_message' (25476914) panicked at src/lib.rs:318:30:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_should_panic_expected' (25476918) panicked at src/lib.rs:320:92:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " expected substring: \"overflow detected\"",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_after_noise' (25476913) panicked at src/lib.rs:321:126:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_ne' (25476915) panicked at src/lib.rs:324:25:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'tests::fails_struct_eq' (25476919) panicked at src/lib.rs:317:32:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: test failed, to rerun pass `--lib`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'fails_message' (25484140) panicked at tests/integration.rs:1:30:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: test failed, to rerun pass `--test integration`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:5:14",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: aborting due to 1 previous error",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "thread 'main' (25484205) panicked at src/lib.rs:5:1:",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: doctest failed, to rerun pass `--doc`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: 3 targets failed:",
+        "class": "must"
+      }
+    ]
+  },
+  {
+    "file": "62-ax-build.log",
+    "kind": "build",
+    "command": "cargo build",
+    "failed": true,
+    "exit_code": 101,
+    "source": "generated:Opus real CLI cargo build (medium diagnostics)",
+    "notes": "Opus gate real capture; ax-build; personal paths redacted. Large-block and 400-failure indexes checked in class tests.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:2:5",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:3:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:4:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:5:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:6:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:7:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:8:43",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:11:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:12:22",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0277]: the trait bound `String: Copy` is not satisfied",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:14:29",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:13:18",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0382]: borrow of moved value: `s`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:9:67",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: could not compile `opus_ax` (lib) due to 10 previous errors; 1 warning emitted",
+        "class": "must"
+      }
+    ]
   }
 ]

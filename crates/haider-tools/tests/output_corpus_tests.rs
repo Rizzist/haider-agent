@@ -75,7 +75,7 @@ fn corpus_hygiene() {
         );
     }
     let entries = corpus();
-    assert!((40..=60).contains(&entries.len()));
+    assert!((40..=70).contains(&entries.len()));
     assert!(
         entries
             .iter()

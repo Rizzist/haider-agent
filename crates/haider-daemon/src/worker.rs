@@ -25834,6 +25834,15 @@ fn process_result_with_signal(
     let redacted_capture_bytes = raw_output.len();
     let failed = result.status != haider_protocol::item::ToolStatus::Completed;
     let reduced = haider_tools::reduce_tool_output("process_exec", &raw_output, failed);
+    let rust_repair_view = matches!(
+        reduced.adapter,
+        haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
+    ) && (reduced.text.starts_with("rust:")
+        || reduced.text.starts_with("cargo test:"))
+        && reduced
+            .savings
+            .as_ref()
+            .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"));
     let displays_complete = reduced.text == raw_output || reduced.text.ends_with(&raw_output);
     let mut truncated =
         result.limit_reached.is_some() || output_elided_bytes_at_least > 0 || !displays_complete;
@@ -25842,7 +25851,12 @@ fn process_result_with_signal(
         .then(|| {
             haider_tools::mark_text_elision(
                 &reduced.text,
-                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                if rust_repair_view {
+                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+                        .max(reduced.text.len().saturating_add(1024))
+                } else {
+                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+                },
                 "process_output_execution_limit",
                 output_elided_bytes_at_least,
                 false,
@@ -25918,8 +25932,16 @@ fn process_result_with_signal(
     } else {
         baseline_preview
     };
+    // A Rust repair index can itself exceed the ordinary presentation budget.
+    // The captured source still bounds this view; preserve its complete lines
+    // through the envelope rather than reintroducing a generic head/tail cut.
+    let model_preview_max_bytes = if rust_repair_view {
+        PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES.max(preview.len())
+    } else {
+        PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES
+    };
     for max_output_bytes in [32_768usize, 16_384, 8_192, 4_096, 2_048, 1_024, 512] {
-        if preview.len() <= PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+        if preview.len() <= model_preview_max_bytes {
             break;
         }
         presented_output = haider_tools::mark_text_elision(
@@ -25945,7 +25967,7 @@ fn process_result_with_signal(
         );
     }
     truncated |= presented_output != reduced.text;
-    if preview.len() > PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+    if preview.len() > model_preview_max_bytes {
         truncated = true;
         let bounded_output = haider_tools::mark_text_elision(
             &model_output,

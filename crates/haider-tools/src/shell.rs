@@ -17,7 +17,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 pub const REDACTED_ENV_VALUE: &str = "•redacted";
-/// Maximum first-send bytes emitted by any deterministic output adapter.
+/// Ordinary first-send budget. Rust repair identities are a whole-line floor
+/// when their compact index alone exceeds this budget.
 pub const REDUCED_TOOL_OUTPUT_MAX_BYTES: usize = crate::ORCHESTRATION_PREVIEW_MAX_BYTES;
 /// Bounded inline head/tail window guaranteed to survive semantic reduction.
 /// An adapter whose selection is empty (for example a fully passing test log
@@ -225,6 +226,16 @@ pub(crate) fn reduce_tool_output_with_budget(
     } else {
         selected
     };
+    let recognized_rust = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
+        && (selected.starts_with("rust:") || selected.starts_with("cargo test:"));
+    // A repair index is an indivisible floor. Pathological captures can have
+    // more identities than the presentation budget; preserve those complete
+    // lines rather than silently splitting away names or primary locations.
+    let semantic_budget = if recognized_rust {
+        max_bytes.max(selected.len().saturating_add(1024))
+    } else {
+        max_bytes
+    };
     let semantic_elision =
         (selected != stripped && (!additive_header || output != stripped)).then(|| {
             if selected.trim().is_empty() && !stripped.trim().is_empty() {
@@ -244,18 +255,27 @@ pub(crate) fn reduce_tool_output_with_budget(
                 )
             } else {
                 let scope = format!("process_output_adapter:{}", output_adapter_name(adapter));
-                account_elision(output, &selected, max_bytes, &scope, false, false)
+                account_elision(output, &selected, semantic_budget, &scope, false, false)
             }
         });
     // A semantic adapter is optional: if its required marker would make the
     // model view no smaller, retain the stripped source instead. ANSI removal
     // is still marked because those bytes really were elided.
-    let recognized_rust = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
-        && (selected.starts_with("rust:") || selected.starts_with("cargo test:"));
     let semantic_elision = semantic_elision.filter(|elided| {
-        recognized_rust || output != stripped || elided.text.len() < stripped.len()
+        // Allow for the paging pointer and accounting footer that the process
+        // presenter appends. A medium Rust capture stays verbatim when the
+        // complete reduced view would be larger than the source.
+        if recognized_rust && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
+            // An index that exceeds the budget is already the minimum repair
+            // view. Falling back to raw plus a generic cap would lose it.
+            (selected.len() > max_bytes && stripped.len() > max_bytes)
+                || provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
+                    < provider_request_text_projection_bytes(output)
+        } else {
+            recognized_rust || output != stripped || elided.text.len() < stripped.len()
+        }
     });
-    let selected = if semantic_elision.is_some() || additive_header {
+    let mut selected = if semantic_elision.is_some() || additive_header {
         selected
     } else {
         stripped.clone()
@@ -271,9 +291,24 @@ pub(crate) fn reduce_tool_output_with_budget(
                 false,
             )
         });
-    let elided = semantic_elision
+    let mut elided = semantic_elision
         .or(ansi_elision)
         .or_else(|| elide_text_head_tail(&selected, max_bytes, "process_output_byte_cap"));
+    if recognized_rust
+        && !additive_header
+        && output.len() <= max_bytes
+        && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES
+    {
+        let rendered = elided
+            .as_ref()
+            .map_or(selected.as_str(), |elided| elided.text.as_str());
+        if rendered.len().saturating_add(2048) >= output.len() {
+            // This also covers ANSI-only transformations whose accounting
+            // marker and paging footer would outweigh the stripped bytes.
+            selected = output.to_owned();
+            elided = None;
+        }
+    }
     let reduced = elided
         .as_ref()
         .map_or_else(|| selected.clone(), |elided| elided.text.clone());
@@ -315,7 +350,13 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
         OutputAdapter::RustCompiler
     } else if lower.contains("test result:")
         || lower.contains("failures:")
+        || lower
+            .lines()
+            .any(|line| line.trim_start().starts_with("doc-tests "))
         || lower.lines().any(|line| line.ends_with(" ... ok"))
+        || lower
+            .lines()
+            .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
     {
         OutputAdapter::Test
     } else if (tool == "process_exec" || tool == "gh")

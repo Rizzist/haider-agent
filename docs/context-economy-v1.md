@@ -136,3 +136,20 @@ The policy was informed by Command Code's public [context management
 documentation](https://commandcode.ai/docs/context), but the thresholds,
 minimum-yield guard, durable structural-selection replay, and typed accounting
 surface are Haider's own design.
+
+## Rust process output
+
+Rust compiler and libtest reduction retains repair identities before optional
+bodies. Oversized diagnostics keep their headline, spans and primary label with
+a shortening marker; errors whose bodies do not fit remain in a headline and
+location index. Large test runs keep each failed name, panic location and
+assertion values in an index, with the number of complete bodies stated in the
+header. Named slow-test warnings and Cargo rerun hints survive partial runs.
+
+The normal output and background-notice budgets apply to optional context.
+If the repair index alone exceeds a budget, its complete lines take precedence
+through the process envelope and execution-limit disclosure. The retained
+capture bounds this exception. Generic and unrecognized output keeps its
+existing byte caps. Medium Rust captures stay verbatim when reduction plus
+paging/accounting overhead would grow the view. Paging hints instruct the
+agent to discover `task_output` with `list_tools` before requesting a page.

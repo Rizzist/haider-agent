@@ -328,7 +328,9 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         }
         let matching = details
             .iter()
-            .filter(|(candidate, _, _)| candidate == name)
+            .filter(|(candidate, _, _)| {
+                candidate == name.strip_suffix(" - should panic").unwrap_or(name)
+            })
             .collect::<Vec<_>>();
         let repeated = matching.len() > 1;
         let detail = matching
@@ -347,7 +349,13 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             detail,
         });
     }
-    if !any_summary && failures.is_empty() {
+    if !any_summary
+        && failures.is_empty()
+        && !output
+            .lines()
+            .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
+        && !(suite_open && output.lines().any(|line| line.trim_start() == "Caused by:"))
+    {
         return None;
     }
     Some(ParsedTestOutput {

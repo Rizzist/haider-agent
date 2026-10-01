@@ -175,7 +175,7 @@ fn clippy_policy_boilerplate_is_deduplicated_per_lint() {
 }
 
 #[test]
-fn compiler_budget_drops_whole_blocks_even_with_json_escaping() {
+fn compiler_budget_indexes_omitted_blocks_even_with_json_escaping() {
     let mut output = String::new();
     for index in 0..180 {
         output.push_str(&format!(
@@ -191,13 +191,8 @@ fn compiler_budget_drops_whole_blocks_even_with_json_escaping() {
     assert!(!reduced.text.contains("shown 180 of 180 errors"));
     for index in 0..180 {
         let headline = format!("error[E0308]: mismatch {index}\n");
-        if reduced.text.contains(&headline) {
-            assert!(
-                reduced
-                    .text
-                    .contains(&format!("help: repair type {index}\n"))
-            );
-        }
+        assert!(reduced.text.contains(&headline));
+        assert!(reduced.text.contains(&format!("--> src/main.rs:{index}:1")));
     }
 }
 
@@ -483,13 +478,15 @@ fn background_compiler_budget_preserves_whole_blocks_and_exact_shown_counts() {
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
     let mut shown = 0;
     for (index, block) in blocks.iter().enumerate() {
-        if digest.contains(&format!("error[E0308]: mismatch {index}\n")) {
+        assert!(digest.contains(&format!("error[E0308]: mismatch {index}\n")));
+        assert!(digest.contains(&format!("--> src/main.rs:{index}:1")));
+        if digest.contains(block.trim_end()) {
             shown += 1;
-            assert!(digest.contains(block.trim_end()));
         }
     }
     assert!(shown > 0 && shown < blocks.len());
-    assert!(digest.contains(&format!("shown {shown} of 12 errors")));
+    assert!(digest.contains("of 12 errors"));
+    assert!(digest.contains("headline/location index retained"));
     let (again, _) = task_completion_digest(output.as_bytes(), true).expect("digest");
     assert_eq!(digest, again);
 }

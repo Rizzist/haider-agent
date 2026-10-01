@@ -6146,3 +6146,23 @@ async fn activity_typed_spawn_freezes_display_identity_in_the_replayed_manifest(
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close store");
 }
+
+#[test]
+fn process_repair_index_survives_envelope_and_execution_limit_caps() {
+    let path = "directory/".repeat(600);
+    let output = (0..16).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
+    for limit in [None, Some(haider_tools::ProcessLimit::OutputCap)] {
+        let mut input = process_accounting_fixture("repair-index", &output, true);
+        input.limit_reached = limit;
+        input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:index"));
+        let bounded = crate::worker::process_result(input);
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let view = payload["output"].as_str().expect("model view");
+        for n in 0..16 {
+            assert!(view.contains(&format!("error[E0308]: mismatch {n}\n")));
+            assert!(view.contains(&format!("--> {path}src/lib.rs:{n}:2\n")));
+        }
+        assert!(!view.contains("process_result_json_byte_cap"));
+    }
+}
