@@ -915,6 +915,27 @@ fn fragments_and_host_scoped_model_atoms_are_never_exempted() {
     ] {
         assert!(!local_raw_detail(raw).contains(secret), "{raw}");
     }
+    for route in [
+        "/v1/responses",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/api/v1/responses",
+        "/v1/audio/transcriptions",
+        "/v2/rerank",
+        "/v1beta/models",
+    ] {
+        let prefix = format!("https://api.deepseek.com{route}");
+        let raw = format!("{prefix}?key=826493751204#826493751204");
+        let output = local_raw_detail(&raw);
+        assert!(output.starts_with(&prefix), "{output}");
+        assert!(!output.contains("826493751204"), "{output}");
+    }
+    let output = local_raw_detail("https://api.x.ai/v1/responses/482:913:750:264");
+    assert!(
+        output.starts_with("https://api.x.ai/v1/responses/"),
+        "{output}"
+    );
+    assert!(!output.contains("482"), "{output}");
 }
 
 #[test]

@@ -417,6 +417,39 @@ fn url_digit_budget_exceeded(suffix: &str) -> bool {
     !lone_date
 }
 
+/// A fixed API routing version carries no capability digits. Keep that one
+/// component while still counting it in the budget for every variable suffix.
+fn known_api_version_index(path: &str) -> Option<usize> {
+    let lower = path.to_ascii_lowercase();
+    let (route, index) = lower
+        .strip_prefix("/api")
+        .map_or((lower.as_str(), 1), |route| (route, 2));
+    [
+        "/v1/responses",
+        "/v1/chat/completions",
+        "/v1/completions",
+        "/v1/messages",
+        "/v1/models",
+        "/v1/embeddings",
+        "/v1/audio/transcriptions",
+        "/v1/audio/translations",
+        "/v1/audio/speech",
+        "/v1/images/generations",
+        "/v1/images/edits",
+        "/v1/images/variations",
+        "/v1/moderations",
+        "/v2/rerank",
+        "/v1beta/models",
+    ]
+    .into_iter()
+    .any(|prefix| {
+        route
+            .strip_prefix(prefix)
+            .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+    })
+    .then_some(index)
+}
+
 fn sanitize_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return MASKED_URL_ATOM.to_owned();
@@ -464,12 +497,14 @@ fn sanitize_url(url: &str) -> String {
     let path_end = suffix.find(['?', '#']).unwrap_or(suffix.len());
     let path = &suffix[..path_end];
     let excessive_digits = url_digit_budget_exceeded(suffix);
+    let api_version = known_api_version_index(path);
     for (index, segment) in path.split('/').enumerate() {
         if index > 0 {
             result.push('/');
         }
-        if !(excessive_digits && segment.bytes().any(|b| b.is_ascii_digit()))
-            && url_segment(segment, public, &host_lower)
+        if api_version == Some(index)
+            || !(excessive_digits && segment.bytes().any(|b| b.is_ascii_digit()))
+                && url_segment(segment, public, &host_lower)
         {
             result.push_str(segment);
         } else {

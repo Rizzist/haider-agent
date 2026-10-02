@@ -1759,6 +1759,24 @@ fn round5_gate_corpus_covers_every_provider_boundary() {
 
 #[test]
 fn round5_rule_mutations_are_observable_at_the_provider_boundary() {
+    for route in [
+        "/v1/responses",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/api/v1/responses",
+        "/v1/audio/transcriptions",
+        "/v2/rerank",
+        "/v1beta/models",
+    ] {
+        let prefix = format!("https://api.deepseek.com{route}");
+        let prose = format!("{prefix}?key=826493751204#826493751204");
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+            let local = error.provider_raw_detail.as_deref().expect("local detail");
+            assert!(local.starts_with(&prefix), "{local}");
+            assert!(!local.contains("826493751204"), "{local}");
+        }
+    }
     for (prose, secret) in [
         (
             "https://app.example.com/cb#code=Qg7hK0lP3oI6uY9t",
