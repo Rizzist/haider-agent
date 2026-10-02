@@ -115,10 +115,14 @@ fn public_urls_and_small_url_credentials_keep_their_diagnostics() {
         "See https://crates.io/crates/serde/1.0.0 for Rust",
         "See https://docs.rs/serde/latest/serde/ for API docs",
         "Known issue https://gitlab.com/org/repo/issues/123 (see thread)",
-        "See https://docs.example.com/releases/2024-01/v1/1.2.3/issues/123 for details",
+        "See https://docs.example.com/releases/2024-01-31 for details",
         "See https://platform.openai.com:443/docs/models/gpt-4o for limits",
         "Endpoint http://[::1]:8080/v1/messages refused",
         "Endpoint http://[::1] refused",
+        "https://api.openai.com/v1/embeddings",
+        "https://api.openai.com/v1/images/generations",
+        "https://api.openai.com/v1/audio/transcriptions",
+        "http://localhost:11434/api/generate",
     ] {
         assert_eq!(local_raw_detail(raw), raw, "{raw}");
     }
@@ -383,6 +387,8 @@ fn seeded_token_alphabets_cannot_bypass_url_default_deny() {
                         alphabet.as_bytes()[(state % alphabet.len() as u64) as usize] as char
                     })
                     .collect();
+                let host_input = format!("Fetch https://{token}.tunnel.example.com/hook");
+                assert_eq!(local_raw_detail(&host_input), host_input);
                 let split = token
                     .as_bytes()
                     .chunks(4)
@@ -393,10 +399,6 @@ fn seeded_token_alphabets_cannot_bypass_url_default_deny() {
                     (format!("Token {token} rejected"), token.as_str()),
                     (
                         format!("Open https://share.example.com/s/{token}/report.pdf"),
-                        token.as_str(),
-                    ),
-                    (
-                        format!("Fetch https://{token}.tunnel.example.com/hook"),
                         token.as_str(),
                     ),
                     (
@@ -793,5 +795,167 @@ fn neutralization_precedes_every_secret_scanner() {
         let local = local_raw_detail(raw);
         assert!(!local.contains("AbCdEfGh"), "{local}");
         assert!(!local.contains("robin.quill"), "{local}");
+    }
+}
+
+#[test]
+fn round5_gate_corpus_matches_the_local_policy() -> Result<(), serde_json::Error> {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        input: String,
+        expect: String,
+        secret: String,
+    }
+    let cases: Vec<Case> =
+        serde_json::from_str(include_str!("../tests/fixtures/local_redact_round5.json"))?;
+    for case in cases {
+        let output = local_raw_detail(&case.input);
+        if case.expect == "keep" {
+            assert_eq!(output, case.input, "{}", case.name);
+        } else {
+            assert!(!output.contains(&case.secret), "{}: {output}", case.name);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn url_digit_budget_is_global_and_calendar_dates_are_strict() {
+    for suffix in [
+        "482:913:750:264",
+        "482@913@750@264",
+        "482.913/750.264",
+        "482/v913/750/v264",
+        "482/a/913/a/750/a/264",
+        "482+913+750+264",
+        "482~913~750~264",
+        "482_913_750_264",
+        "4829-07/1234-05/9876-11",
+        "2024-01-01/2025-02-02",
+        "v123/v456/v789",
+        "1.2.3/4.5.6/7.8.9",
+        "482?token_913_750=264",
+        "482?key_913=750#264",
+        "2024-13-01",
+        "2024-02-30",
+        "2023-02-29",
+        "0000-01-01",
+        "1.2345",
+        "1.2.3.4",
+        "v1234",
+        "2024-01",
+    ] {
+        let output = local_raw_detail(&format!("https://files.example.com/{suffix}"));
+        assert!(!output.contains(suffix), "{suffix}: {output}");
+        if suffix.bytes().filter(u8::is_ascii_digit).count() > 6 {
+            let prefix = "https://files.example.com/";
+            assert!(output.starts_with(prefix), "{output}");
+            assert!(
+                !output[prefix.len()..].bytes().any(|b| b.is_ascii_digit()),
+                "{output}"
+            );
+        }
+    }
+    for suffix in [
+        "v1",
+        "v2.3",
+        "1.2.3",
+        "v12.34",
+        "2024-02-29",
+        "2000-02-29",
+        "2025-01-31",
+    ] {
+        let raw = format!("https://files.example.com/{suffix}");
+        assert_eq!(local_raw_detail(&raw), raw);
+    }
+}
+
+#[test]
+fn round5_spoken_mailbox_evidence_excludes_identifiers_and_frames() {
+    for raw in [
+        "System.InvalidOperationException: qo12k5\n   at MyApp.Program.Main() in /app/Program.cs:line 12",
+        "Robin Qoquill at MyApp.Program.Main() in /app/Program.cs:line 12",
+        "Robin Qoquill at com.example.run(Client.java:88)",
+        "Contact robin.qo12 at ns.app.call(file.js:1:2)",
+        "Model robin.qo12 at synthetic.example is unavailable",
+        "Look at this dot com bubble",
+        "Contact worker3 at api.example.com",
+        "Replica worker3 at api.example.com",
+        "Contact db-primary at db.example.com",
+        "Contact WEIRD_FAILURE at api.example.com",
+        "Contact weird_failure at api.example.com",
+        "Contact rate_limit_exceeded at api.openai.com",
+        "Contact report.pdf at files.example.com",
+    ] {
+        assert_eq!(local_raw_detail(raw), raw, "{raw}");
+    }
+    for raw in [
+        "Contact qorobin at gmail.com",
+        "qorobin at gmail.com",
+        "Contact qorobin at synthetic.example",
+        "Seat qo12g at synthetic.example is taken",
+        "Denied for robin qe8 at synthetic.example today",
+        "robin+qo12f at synthetic.example",
+        "robin.qo12a at synthetic.example (primary)",
+    ] {
+        assert!(local_raw_detail(raw).contains(EMAIL_REDACTED), "{raw}");
+    }
+}
+
+#[test]
+fn fragments_and_host_scoped_model_atoms_are_never_exempted() {
+    for (raw, secret) in [
+        (
+            "https://app.example.com/cb#code=Qg7hK0lP3oI6uY9t",
+            "Qg7hK0lP3oI6uY9t",
+        ),
+        ("https://share.example.com/s/70b", "70b"),
+        ("https://share.example.com/models/Qwen2.5", "Qwen2.5"),
+    ] {
+        assert!(!local_raw_detail(raw).contains(secret), "{raw}");
+    }
+}
+
+#[test]
+fn labelled_credentials_cover_labels_separators_case_and_phrasing() {
+    for label in [
+        "token",
+        "key",
+        "API key",
+        "secret",
+        "Password",
+        "BEARER",
+        "credential",
+    ] {
+        for separator in [" ", ":", "=", ": = ", "\n", "\t"] {
+            for value in ["QkReTaMoPlIsWeNaDoBu", "abc", "qo12value/with.dots+tag"] {
+                let raw = format!("Invalid {label}{separator}{value} was rejected");
+                assert!(!local_raw_detail(&raw).contains(value), "{raw}");
+            }
+        }
+    }
+    for raw in [
+        "password=\"qr5 quoted password\"",
+        "token 'qr5 spaced token' rejected",
+        r#"API KEY: "qr5\\escaped quote" was rejected"#,
+        "credential='abc'",
+    ] {
+        let output = local_raw_detail(raw);
+        assert!(!output.contains("qr5"), "{raw}: {output}");
+        assert!(!output.contains("abc"), "{raw}: {output}");
+    }
+    let url = local_raw_detail("https://token:abc@api.deepseek.com/v1/responses");
+    assert!(url.contains("@api.deepseek.com/v1/responses"), "{url}");
+    assert!(!url.contains("abc"), "{url}");
+    for keep in [
+        "Token https://api.x.ai/v1/responses",
+        "Token \"https://api.x.ai/v1/responses\"",
+        "Token expired",
+        "Invalid token at position 12",
+        "API key not valid.",
+        "Key is missing",
+    ] {
+        assert_eq!(local_raw_detail(keep), keep);
     }
 }

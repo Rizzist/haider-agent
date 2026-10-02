@@ -16,8 +16,8 @@
 //!   omitted when a quoted or unquoted key names request content (or a Haider error-wire
 //!   field), or its length reaches 256 characters. Short diagnostic objects
 //!   and enum lists survive, with email and long quoted values still redacted.
-//!   Provider error envelopes retain their diagnostic `message` values, with
-//!   secret spans masked; request keys still take precedence over that exception.
+//!   Provider error envelopes retain diagnostic `message`, `description` and
+//!   `reason` values, with secret spans masked; request keys still take precedence over that exception.
 
 use regex::Regex;
 use std::collections::HashSet;
@@ -37,8 +37,10 @@ const LARGE_STRUCTURE_CHARS: usize = 256;
 static ERROR_OBJECT_KEY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?:"error"|'error')\s*:"#).expect("error object key"));
 #[allow(clippy::expect_used)]
-static MESSAGE_VALUE_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?:"message"|'message')\s*:\s*$"#).expect("message value key"));
+static DIAGNOSTIC_VALUE_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:"(?:message|description|reason)"|'(?:message|description|reason)')\s*:\s*$"#)
+        .expect("diagnostic value key")
+});
 const REQUEST_KEYS: &[&str] = &[
     "messages",
     "input",
@@ -148,16 +150,57 @@ const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 
 #[allow(clippy::expect_used)]
 static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(token\s+)([A-Za-z0-9_-]{8,})(\s+rejected\b)")
-        .expect("explicitly labeled token")
+    Regex::new(r#"(?i)\b((?:api\s+key|token|key|secret|password|bearer|credential)["']?[:=\s]+)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"'<>\[\]{}(),;\u{e000}\u{e001}]+)"#)
+        .expect("explicitly labeled credential")
 });
 
-/// A provider that explicitly names a rejected token has supplied stronger
-/// evidence than the token's spelling, including for letters-only values.
+/// A credential label supplies evidence independent of the value's entropy.
+/// Ordinary status words after a whitespace-only separator remain diagnostics.
 pub(crate) fn redact_labeled_tokens(text: &str) -> String {
     LABELED_TOKEN
         .replace_all(text, |caps: &regex::Captures<'_>| {
-            format!("{}{}{}", &caps[1], MASKED_URL_ATOM, &caps[3])
+            let prefix = &caps[1];
+            let value = &caps[2];
+            // URLs have already been sanitized. Preserve their protected
+            // host rendering even when a label precedes a quoted URL.
+            if value.contains(['\u{e000}', '\u{e001}']) {
+                return caps[0].to_owned();
+            }
+            if !prefix.contains([':', '='])
+                && matches!(
+                    value.to_ascii_lowercase().as_str(),
+                    "expired"
+                        | "invalid"
+                        | "rejected"
+                        | "missing"
+                        | "required"
+                        | "revoked"
+                        | "not"
+                        | "is"
+                        | "was"
+                        | "has"
+                        | "at"
+                        | "for"
+                        | "in"
+                        | "and"
+                        | "a"
+                        | "an"
+                        | "the"
+                        | "to"
+                        | "with"
+                        | "from"
+                )
+            {
+                return caps[0].to_owned();
+            }
+            let quote = if value.starts_with('"') {
+                "\""
+            } else if value.starts_with('\'') {
+                "'"
+            } else {
+                ""
+            };
+            format!("{prefix}{quote}{MASKED_URL_ATOM}{quote}")
         })
         .into_owned()
 }
@@ -183,8 +226,7 @@ fn url_atom(value: &str, public: bool, host: &str) -> bool {
         return value.len() <= 3;
     }
     if let Some(rest) = lower.strip_prefix('v')
-        && (url_version(rest)
-            || (!rest.is_empty() && rest.len() <= 3 && rest.bytes().all(|b| b.is_ascii_digit())))
+        && url_version(rest)
     {
         return true;
     }
@@ -204,7 +246,10 @@ fn url_atom(value: &str, public: bool, host: &str) -> bool {
             return url_version(rest);
         }
     }
-    if public && host == "platform.openai.com" && lower == "4o" {
+    if public
+        && (host == "platform.openai.com" || host.ends_with(".openai.azure.com"))
+        && lower == "4o"
+    {
         return true;
     }
     if public && host.ends_with(".googleapis.com") && matches!(lower.as_str(), "1beta" | "v1beta") {
@@ -232,7 +277,7 @@ fn version_atom(value: &str) -> bool {
 /// versions merely because a provider inserted dots between their chunks.
 fn url_version(value: &str) -> bool {
     let parts: Vec<_> = value.split('.').collect();
-    (2..=3).contains(&parts.len())
+    (1..=3).contains(&parts.len())
         && parts.iter().all(|part| {
             !part.is_empty() && part.len() <= 3 && part.bytes().all(|b| b.is_ascii_digit())
         })
@@ -268,12 +313,7 @@ fn url_segment(segment: &str, public: bool, host: &str) -> bool {
     {
         return true;
     }
-    if segment.len() == 7
-        && segment.as_bytes()[..4].iter().all(u8::is_ascii_digit)
-        && segment.as_bytes()[4] == b'-'
-        && segment.as_bytes()[5..].iter().all(u8::is_ascii_digit)
-        && (1..=12).contains(&segment[5..].parse::<u8>().unwrap_or(0))
-    {
+    if url_date(segment) {
         return true;
     }
     if public && host.ends_with(".googleapis.com") && public_region(segment) {
@@ -303,6 +343,12 @@ fn url_segment(segment: &str, public: bool, host: &str) -> bool {
         if url_atom(part, public, host) {
             return true;
         }
+        // A malformed dotted version cannot fall back to independent numeric
+        // atoms (including v-prefixed atoms).
+        let numeric = part.strip_prefix(['v', 'V']).unwrap_or(part);
+        if numeric.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+            return false;
+        }
         // A dotted file or model atom needs positive proof for every part.
         part.split('.').all(|atom| url_atom(atom, public, host))
     })
@@ -331,15 +377,44 @@ fn public_region(value: &str) -> bool {
     ) && (1..=2).contains(&(location.len() - direction.len()))
 }
 
-fn safe_host_label(label: &str) -> bool {
-    if label.is_empty() {
+/// A calendar date is a single keep atom, never a partial YYYY-MM chain.
+fn url_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+    {
         return false;
     }
-    label.split('-').all(|word| {
-        let lower = word.to_ascii_lowercase();
-        URL_WORDS.contains(lower.as_str())
-            || (!word.is_empty() && word.len() <= 3 && word.bytes().all(|b| b.is_ascii_digit()))
-    })
+    let year = value[..4].parse::<u16>().unwrap_or(0);
+    let month = value[5..7].parse::<u8>().unwrap_or(0);
+    let day = value[8..].parse::<u8>().unwrap_or(0);
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    year != 0 && day != 0 && day <= days
+}
+
+/// Count digits before splitting: separators, words and version prefixes must
+/// never reset the capability budget. A lone real date gets its eight digits;
+/// versions, dates in chains, query keys/values and fragments share the budget.
+fn url_digit_budget_exceeded(suffix: &str) -> bool {
+    let digits = suffix.bytes().filter(u8::is_ascii_digit).count();
+    if digits <= 6 {
+        return false;
+    }
+    let path_end = suffix.find(['?', '#']).unwrap_or(suffix.len());
+    let lone_date = digits == 8 && suffix[..path_end].split('/').any(url_date);
+    !lone_date
 }
 
 fn sanitize_url(url: &str) -> String {
@@ -362,7 +437,8 @@ fn sanitize_url(url: &str) -> String {
             .map_or((host, None), |(name, port)| (name, Some(port)))
     };
     let host_lower = name.to_ascii_lowercase();
-    let public = public_host(&host_lower)
+    let public = (public_host(&host_lower)
+        || host_lower.ends_with(".openai.azure.com") && suffix.starts_with("/openai/deployments/"))
         && (host_lower != "platform.openai.com"
             || suffix
                 .strip_prefix("/docs")
@@ -372,63 +448,29 @@ fn sanitize_url(url: &str) -> String {
         result.push_str(MASKED_URL_ATOM);
         result.push('@');
     }
-    let ipv6 = name
-        .strip_prefix('[')
-        .and_then(|name| name.strip_suffix(']'))
-        .is_some_and(|name| name.parse::<std::net::Ipv6Addr>().is_ok());
-    let labels: Vec<&str> = name.split('.').collect();
-    for (index, label) in labels.iter().enumerate() {
-        if index > 0 {
-            result.push('.');
-        }
-        let tld = labels.len() > 1
-            && index == labels.len() - 1
-            && (2..=24).contains(&label.len())
-            && label.bytes().all(|b| b.is_ascii_alphabetic());
-        if ipv6 || public || tld || safe_host_label(label) {
-            result.push_str(label);
-        } else {
-            result.push_str(MASKED_URL_ATOM);
-        }
-    }
+    // Hosts (including unknown labels, IPs and localhost) are diagnostic
+    // routing information. Only userinfo in the authority is a credential.
+    result.push_str(name);
     if let Some(port) = port {
         result.push(':');
-        if port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit()) {
-            result.push_str(port);
-        } else {
-            result.push_str(MASKED_URL_ATOM);
-        }
+        result.push_str(
+            if port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit()) {
+                port
+            } else {
+                MASKED_URL_ATOM
+            },
+        );
     }
     let path_end = suffix.find(['?', '#']).unwrap_or(suffix.len());
     let path = &suffix[..path_end];
-    let path_segments: Vec<_> = path.split('/').collect();
-    let mut numeric_chain = vec![false; path_segments.len()];
-    let mut run = 0;
-    while run < path_segments.len() {
-        if !path_segments[run].bytes().all(|b| b.is_ascii_digit()) || path_segments[run].is_empty()
-        {
-            run += 1;
-            continue;
-        }
-        let mut end = run;
-        let mut digits = 0;
-        while end < path_segments.len()
-            && !path_segments[end].is_empty()
-            && path_segments[end].bytes().all(|b| b.is_ascii_digit())
-        {
-            digits += path_segments[end].len();
-            end += 1;
-        }
-        if end - run > 1 && digits > 3 {
-            numeric_chain[run..end].fill(true);
-        }
-        run = end;
-    }
-    for (index, segment) in path_segments.into_iter().enumerate() {
+    let excessive_digits = url_digit_budget_exceeded(suffix);
+    for (index, segment) in path.split('/').enumerate() {
         if index > 0 {
             result.push('/');
         }
-        if !numeric_chain[index] && url_segment(segment, public, &host_lower) {
+        if !(excessive_digits && segment.bytes().any(|b| b.is_ascii_digit()))
+            && url_segment(segment, public, &host_lower)
+        {
             result.push_str(segment);
         } else {
             result.push_str(MASKED_URL_ATOM);
@@ -446,7 +488,9 @@ fn sanitize_url(url: &str) -> String {
                 result.push_str(MASKED_URL_ATOM);
                 continue;
             };
-            if url_segment(key, public, &host_lower) {
+            if !(excessive_digits && key.bytes().any(|b| b.is_ascii_digit()))
+                && url_segment(key, public, &host_lower)
+            {
                 result.push_str(key);
             } else {
                 result.push_str(MASKED_URL_ATOM);
@@ -733,6 +777,13 @@ const SPOKEN_STOPWORDS: &[&str] = &[
     "person",
     "admin",
     "please",
+    "look",
+    "check",
+    "bad",
+    "payment",
+    "unprocessable",
+    "circuit",
+    "claude",
 ];
 
 const SOURCE_EXTENSIONS: &[&str] = &[
@@ -780,15 +831,48 @@ const SOURCE_EXTENSIONS: &[&str] = &[
     "env",
     "sql",
     "proto",
+    "pdf",
+    "csv",
+    "zip",
+    "gz",
+    "tar",
+    "jpg",
+    "jpeg",
+    "png",
+    "gif",
+    "webp",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+    "ppt",
+    "pptx",
+    "wav",
+    "mp3",
 ];
 
-const MAILBOX_CONTEXT: &[&str] = &["contact", "owner", "email", "mail", "for"];
+const MAILBOX_CONTEXT: &[&str] = &[
+    "contact", "owner", "email", "mail", "seat", "account", "user", "customer",
+];
 
 fn mailbox_context_before(text: &str) -> bool {
     text.split_whitespace().next_back().is_some_and(|word| {
         MAILBOX_CONTEXT
             .iter()
             .any(|context| word.trim_end_matches(':').eq_ignore_ascii_case(context))
+    })
+}
+
+fn host_identifier(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    [
+        "worker", "node", "server", "pod", "replica", "host", "proxy", "instance", "db",
+    ]
+    .iter()
+    .any(|prefix| {
+        lower.strip_prefix(prefix).is_some_and(|tail| {
+            !tail.is_empty() && (tail.starts_with('-') || tail.bytes().all(|b| b.is_ascii_digit()))
+        })
     })
 }
 
@@ -801,18 +885,13 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     if tail.starts_with(':') && tail.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
         return None;
     }
-    // A qualified JVM exception followed by a qualified method call is a
-    // frame even in the flattened diagnostic scan. Ordinary mailbox locals
-    // followed by parenthetical prose do not satisfy this frame shape.
-    if tail.starts_with('(')
-        && !mailbox_context_before(&text[..local.start()])
-        && domain.as_str().matches('.').count() >= 3
-        && local.as_str().contains('.')
-        && local
-            .as_str()
-            .rsplit('.')
-            .next()
-            .is_some_and(|name| name.ends_with("Exception") || name.ends_with("Error"))
+    // Function calls with no arguments or source locations are frames in any
+    // language. Parenthetical mailbox prose such as `(primary)` still works.
+    if let Some(arguments) = tail
+        .trim_start()
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(')').map(|(arguments, _)| arguments))
+        && (arguments.is_empty() || arguments.contains([':', '/', '\\']))
     {
         return None;
     }
@@ -858,15 +937,16 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .iter()
         .any(|prefix| lower_candidate.starts_with(prefix))
             && candidate.chars().any(|c| c.is_ascii_digit());
+        let snake_code = candidate.contains('_')
+            && (candidate
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                || candidate
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b == b'_'));
         let diagnostic_identifier = model_or_status
-            // A diagnostic identifier between a qualified JVM exception
-            // header and a qualified method frame is not a mailbox local.
-            || (lead.contains('.')
-                && (lead.ends_with("exception") || lead.ends_with("error"))
-                && words.len() == 1
-                && !candidate.contains(['.', '+', '_', '-'])
-                && tail.starts_with('(')
-                && domain.as_str().matches('.').count() >= 3)
+            || host_identifier(candidate)
+            || snake_code
             || matches!(
                 lead.as_str(),
                 "model" | "models" | "version" | "release" | "http" | "status" | "code"
@@ -880,31 +960,60 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 .skip(1)
                 .any(|part| part.bytes().next().is_some_and(|b| b.is_ascii_digit()));
         let mailbox_context = mailbox_context_before(&text[..local.start() + offset]);
-        let name_with_code = words.len() > 1
-            && mailbox_context
-            && !URL_WORDS.contains(first.as_str())
-            && candidate.chars().any(|c| c.is_ascii_digit());
-        let strong_local = (words.len() == 1 && candidate.contains(['.', '+', '_', '-']))
-            || (words.len() == 1 && candidate.chars().any(|c| c.is_ascii_digit()))
-            || name_with_code;
+        let name_word = |word: &str| {
+            let lower = word.to_ascii_lowercase();
+            !URL_WORDS.contains(lower.as_str())
+                && !SPOKEN_STOPWORDS.contains(&lower.as_str())
+                && !host_identifier(word)
+                && word.chars().next().is_some_and(char::is_alphabetic)
+                && word.chars().all(char::is_alphanumeric)
+        };
+        let qualified = candidate.split(['.', '_', '-']).collect::<Vec<_>>();
+        let file_local = candidate.rsplit_once('.').is_some_and(|(_, extension)| {
+            SOURCE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        });
+        let exception_local = candidate
+            .rsplit('.')
+            .next()
+            .is_some_and(|name| name.ends_with("Exception") || name.ends_with("Error"));
+        let qualified_name = words.len() == 1
+            && qualified.len() >= 2
+            && qualified.iter().all(|part| {
+                name_word(part) || mailbox_context && matches!(*part, "Exception" | "Error")
+            })
+            && (candidate.contains('.') || mailbox_context);
+        let name_words = words.iter().enumerate().all(|(index, word)| {
+            name_word(word)
+                || index > 0
+                    && index + 1 < words.len()
+                    && word.chars().count() == 1
+                    && word.chars().all(char::is_alphabetic)
+        });
+        let name_with_code =
+            words.len() > 1 && name_words && candidate.chars().any(|c| c.is_ascii_digit());
         let personal_name = words.len() >= 2
+            && name_words
             && words
                 .iter()
                 .all(|word| word.chars().all(char::is_alphabetic))
-            && (words
-                .iter()
-                .all(|word| word.chars().next().is_some_and(char::is_uppercase))
-                && !URL_WORDS.contains(last.as_str())
-                || (mailbox_context || spelled) && !URL_WORDS.contains(first.as_str()));
-        let single_spelled = spelled
-            && words.len() == 1
             && (mailbox_context
-                || (candidate.chars().all(char::is_uppercase)
-                    && !URL_WORDS.contains(lower_candidate.as_str()))
-                || (candidate.bytes().all(|b| b.is_ascii_alphabetic())
-                    && !URL_WORDS.contains(lower_candidate.as_str())));
-        let local_evidence =
-            !diagnostic_identifier && (strong_local || personal_name || single_spelled);
+                || spelled
+                || words
+                    .iter()
+                    .all(|word| word.chars().next().is_some_and(char::is_uppercase)));
+        let known_mail_host = MAIL_DOMAINS.contains(&domain.as_str().to_ascii_lowercase().as_str());
+        let single_name = words.len() == 1
+            && name_word(candidate)
+            && (mailbox_context || known_mail_host || spelled)
+            && (mailbox_context || candidate.chars().all(char::is_alphabetic));
+        let plus_tag = words.len() == 1
+            && candidate
+                .split_once('+')
+                .is_some_and(|(name, tag)| name_word(name) && !tag.is_empty());
+        let local_evidence = !diagnostic_identifier
+            && !file_local
+            && (!exception_local || mailbox_context)
+            && (qualified_name || name_with_code || personal_name || single_name || plus_tag);
         local_evidence.then_some(local.start() + offset)
     })
 }
@@ -1249,7 +1358,7 @@ fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
         output.push_str(&text[cursor..open]);
         let preceding = text[..open].trim_end();
         let error_message =
-            ERROR_OBJECT_KEY.is_match(text) && MESSAGE_VALUE_KEY.is_match(preceding);
+            ERROR_OBJECT_KEY.is_match(text) && DIAGNOSTIC_VALUE_KEY.is_match(preceding);
         if body[..close].chars().count() >= LONG_QUOTED_CHARS && !error_message {
             if delimiter == '"' {
                 output.push_str(QUOTED_OMITTED);

@@ -89,9 +89,9 @@ pub(crate) fn local_raw_detail(raw: &str) -> String {
 }
 
 fn scan_local_detail(neutral: &str) -> String {
-    let labeled_tokens = crate::local_redact::redact_labeled_tokens(neutral);
-    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(&labeled_tokens);
-    let redacted = haider_tools::redact_output_text(&shielded);
+    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(neutral);
+    let labeled_tokens = crate::local_redact::redact_labeled_tokens(&shielded);
+    let redacted = haider_tools::redact_output_text(&labeled_tokens);
     let redacted = redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned());
     let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);
     crate::local_redact::redact_local_personal_data(&redacted)

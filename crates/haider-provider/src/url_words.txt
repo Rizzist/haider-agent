@@ -18,6 +18,7 @@ argument
 artifact
 artifacts
 assets
+audio
 auth
 authentication
 authorization
@@ -46,6 +47,8 @@ client
 closed
 cloudflare
 code
+codes
+coding
 com
 commit
 completions
@@ -61,12 +64,15 @@ demo
 denied
 deploy
 deployed
+deployments
 dev
 discord
 docs
 download
+embeddings
 en
 endpoint
+engines
 error
 errors
 example
@@ -80,7 +86,9 @@ files
 forbidden
 gemini
 gemma
+generate
 generatecontent
+generations
 git
 github
 gitlab
@@ -90,6 +98,7 @@ googleapis
 got
 gpt
 guide
+guides
 handshake
 hook
 hooks
@@ -98,6 +107,7 @@ http
 huggingface
 iam
 image
+images
 install
 instruct
 integration
@@ -130,6 +140,7 @@ mistral
 mistralai
 model
 models
+moderations
 modules
 net
 network
@@ -180,8 +191,10 @@ repo
 report
 request
 requests
+rerank
 resource
 response
+responses
 retries
 retry
 retrying
@@ -194,6 +207,7 @@ see
 serde
 service
 serviceaccounts
+settings
 sh
 share
 shutdown
@@ -201,10 +215,12 @@ simple
 slack
 socket
 source
+speech
 ssl
 stable
 status
 storage
+support
 synthetic
 test
 text
@@ -214,6 +230,7 @@ token
 tokens
 toml
 tools
+transcriptions
 transport
 tunnel
 tutorial

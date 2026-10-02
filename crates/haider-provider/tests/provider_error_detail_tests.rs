@@ -1732,3 +1732,103 @@ fn verify3_unknown_inputs_remain_visible_owner_locally() {
         assert!(error.presentation.detail.ends_with(WITHHELD), "{name}");
     }
 }
+
+#[test]
+fn round5_gate_corpus_covers_every_provider_boundary() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/local_redact_round5.json"))
+            .expect("synthetic acceptance corpus");
+    for case in cases.as_array().expect("corpus array") {
+        let prose = case["input"].as_str().expect("input");
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error
+                .provider_raw_detail
+                .as_deref()
+                .unwrap_or(&error.presentation.detail);
+            if case["expect"] == "keep" {
+                assert_eq!(local, prose, "{}", case["name"]);
+            } else {
+                let secret = case["secret"].as_str().expect("secret");
+                assert!(!local.contains(secret), "{}: {local}", case["name"]);
+                assert!(!shareable_text(&error).contains(secret), "{}", case["name"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn round5_rule_mutations_are_observable_at_the_provider_boundary() {
+    for (prose, secret) in [
+        (
+            "https://app.example.com/cb#code=Qg7hK0lP3oI6uY9t",
+            "Qg7hK0lP3oI6uY9t",
+        ),
+        ("https://share.example.com/s/70b", "70b"),
+        ("https://share.example.com/models/Qwen2.5", "Qwen2.5"),
+        ("https://share.example.com/issues/1234", "1234"),
+        ("https://share.example.com/releases/1.2345", "1.2345"),
+        ("https://platform.openai.com/account/4o", "4o"),
+        ("Bad request: {:content => 'qr5rubysym'}", "qr5rubysym"),
+        (
+            "Invalid token QkReTaMoPlIsWeNaDoBu was rejected",
+            "QkReTaMoPlIsWeNaDoBu",
+        ),
+        ("API key=abc", "abc"),
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            let local = error.provider_raw_detail.as_deref().expect("local detail");
+            assert!(!local.contains(secret), "{prose}: {local}");
+        }
+    }
+    for prose in [
+        "https://api.deepseek.com/v1/responses",
+        "http://localhost:11434/api/chat",
+        "https://api.x.ai/v1/chat/completions",
+        "https://openrouter.ai/api/v1/chat/completions",
+        "https://unknown-routing-label.example/v1/messages",
+        "https://api.openai.com/v1/embeddings",
+        "https://api.openai.com/v1/images/generations",
+        "https://api.openai.com/v1/audio/transcriptions",
+        "http://localhost:11434/api/generate",
+        "System.InvalidOperationException: qo12k5\n   at MyApp.Program.Main() in /app/Program.cs:line 12",
+        "Robin Qoquill at MyApp.Program.Main() in /app/Program.cs:line 12",
+        "Model robin.qo12 at synthetic.example is unavailable",
+        "Look at this dot com bubble",
+        "Contact worker3 at api.example.com",
+        "Replica worker3 at api.example.com",
+        "Contact db-primary at db.example.com",
+        "Contact WEIRD_FAILURE at api.example.com",
+        "Contact weird_failure at api.example.com",
+    ] {
+        for classify in classifiers() {
+            let error = classify(400, None, body("invalid_request_error", prose).as_bytes());
+            assert_eq!(error.provider_raw_detail.as_deref(), Some(prose), "{prose}");
+        }
+    }
+    let message = "The provider rejected generation_config because the supplied option is unsupported; correct the field and retry the request.";
+    let prose = format!(
+        r#"{{"error":{{"message":"bad","details":[{{"fieldViolations":[{{"description":"{message}"}}]}}]}}}}"#
+    );
+    for classify in classifiers() {
+        let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+        assert_eq!(error.provider_raw_detail.as_deref(), Some(prose.as_str()));
+    }
+}
+
+#[test]
+fn round5_error_descriptions_keep_diagnostics_and_mask_secret_spans() {
+    let secret = "Qr5LettersOnlyCredentialValue";
+    let description = format!(
+        "Invalid token {secret} was rejected by the provider because the credential was revoked; obtain another credential and retry the request."
+    );
+    let prose = serde_json::json!({"error":{"message":"bad","details":[{"fieldViolations":[{"description":description}]}]}}).to_string();
+    for classify in classifiers() {
+        let error = classify(400, None, body("invalid_request_error", &prose).as_bytes());
+        let local = error.provider_raw_detail.as_deref().expect("local detail");
+        assert!(local.contains("was rejected by the provider"), "{local}");
+        assert!(!local.contains("long quoted value omitted"), "{local}");
+        assert!(!local.contains(secret), "{local}");
+    }
+}
