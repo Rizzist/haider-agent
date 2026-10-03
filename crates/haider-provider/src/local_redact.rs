@@ -211,6 +211,69 @@ static BENIGN_STACK_PATH: LazyLock<Regex> = LazyLock::new(|| {
         .expect("static Node internal stack path")
 });
 
+#[allow(clippy::expect_used)]
+static DIAGNOSTIC_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{L}_$][\p{L}\p{N}_.$]*(?:::[\p{L}_$][\p{L}\p{N}_.$]*)*")
+        .expect("qualified diagnostic identifier")
+});
+
+/// Preserve exception types and callable frame identifiers from the entropy
+/// heuristic, while retaining every other result of the shared secret scanner.
+pub(crate) fn redact_diagnostic_output(text: &str) -> String {
+    const OPEN: char = '\u{e002}';
+    const CLOSE: char = '\u{e003}';
+    let cleaned = text.replace([OPEN, CLOSE], MASKED_URL_ATOM);
+    let baseline = haider_tools::redact_output_text(&cleaned);
+    let mut values = Vec::new();
+    let shielded = DIAGNOSTIC_IDENTIFIER.replace_all(&cleaned, |caps: &regex::Captures<'_>| {
+        let Some(found) = caps.get(0) else {
+            return caps[0].to_owned();
+        };
+        let value = found.as_str();
+        let identifier = value.trim_end_matches('.');
+        let qualified = identifier.contains('.') || identifier.contains("::");
+        let type_name = identifier.rsplit(['.', ':']).next().unwrap_or_default();
+        let exception_type = qualified
+            && type_name.chars().next().is_some_and(char::is_uppercase)
+            && (type_name.ends_with("Exception") || type_name.ends_with("Error"));
+        let lead = cleaned[..found.start()].split_whitespace().next_back();
+        let frame = (qualified || lead == Some("at"))
+            && cleaned[found.end()..].trim_start().starts_with('(');
+        if !exception_type && !frame {
+            return value.to_owned();
+        }
+        let rendering = haider_tools::redact_output_text(value);
+        // Known-format credentials must never receive this exemption, even
+        // if their spelling also resembles a diagnostic identifier.
+        if rendering == value
+            || !rendering.contains(MASKED_URL_ATOM)
+            || rendering.replace(MASKED_URL_ATOM, "").contains("[REDACTED")
+        {
+            return value.to_owned();
+        }
+        let marker = format!("{OPEN}{}{CLOSE}", values.len());
+        values.push((marker.clone(), value.to_owned(), rendering));
+        marker
+    });
+    if values.is_empty() {
+        return baseline;
+    }
+    let mut output = haider_tools::redact_output_text(&shielded);
+    let mut restored_markers = output.clone();
+    for (marker, _, rendering) in &values {
+        restored_markers = restored_markers.replace(marker, rendering);
+    }
+    // The full rendering must agree with the original scan. If shielding
+    // changes any credential-context decision, discard all exemptions.
+    if restored_markers != baseline {
+        return baseline;
+    }
+    for (marker, value, _) in values {
+        output = output.replace(&marker, &value);
+    }
+    output
+}
+
 /// Only dictionary words and narrowly specified public identifiers can be
 /// restored after the generic scanner. Unknown URL atoms are masked even when
 /// their letter frequency resembles English.
@@ -822,6 +885,22 @@ const SPOKEN_STOPWORDS: &[&str] = &[
 ];
 
 const SOURCE_EXTENSIONS: &[&str] = &[
+    // Native artifacts are filenames even after contact or owner cues.
+    "exe",
+    "dll",
+    "so",
+    "dylib",
+    "lib",
+    "a",
+    "o",
+    "obj",
+    "pdb",
+    "dwp",
+    "rlib",
+    "rmeta",
+    "wasm",
+    "class",
+    "map",
     "py",
     "js",
     "mjs",
@@ -936,9 +1015,6 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if SOURCE_EXTENSIONS.contains(&tld.as_str()) {
-        return None;
-    }
     // The regex can capture context plus a two-word mailbox (e.g. "Contact
     // robin qe8"). Try the longest valid suffix first, then drop leading
     // grammar words. This preserves the prose while still removing the mail.
@@ -994,7 +1070,18 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 .split('-')
                 .skip(1)
                 .any(|part| part.bytes().next().is_some_and(|b| b.is_ascii_digit()));
-        let mailbox_context = mailbox_context_before(&text[..local.start() + offset]);
+        let email_label = text[..local.start() + offset]
+            .split_whitespace()
+            .rev()
+            .take(3)
+            .any(|word| {
+                matches!(
+                    word.trim_end_matches(':').to_ascii_lowercase().as_str(),
+                    "email" | "mail"
+                )
+            });
+        let mailbox_context =
+            email_label || mailbox_context_before(&text[..local.start() + offset]);
         let name_word = |word: &str| {
             let lower = word.to_ascii_lowercase();
             !URL_WORDS.contains(lower.as_str())
@@ -1007,10 +1094,15 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         let file_local = candidate.rsplit_once('.').is_some_and(|(_, extension)| {
             SOURCE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
         });
-        let exception_local = candidate
-            .rsplit('.')
-            .next()
-            .is_some_and(|name| name.ends_with("Exception") || name.ends_with("Error"));
+        let (namespace, type_name) = candidate.rsplit_once('.').unwrap_or(("", candidate));
+        // "alex.Exception" with a mail cue is a supported mailbox form.
+        // Compound type names and capitalized namespaces stay diagnostic.
+        let mailbox_word = mailbox_context
+            && matches!(type_name, "Exception" | "Error")
+            && namespace.chars().next().is_some_and(char::is_lowercase)
+            && namespace.chars().all(char::is_alphabetic);
+        let exception_local =
+            (type_name.ends_with("Exception") || type_name.ends_with("Error")) && !mailbox_word;
         let qualified_name = words.len() == 1
             && qualified.len() >= 2
             && qualified.iter().all(|part| {
@@ -1045,9 +1137,22 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             && candidate
                 .split_once('+')
                 .is_some_and(|(name, tag)| name_word(name) && !tag.is_empty());
+        // Spelled domains disambiguate country suffixes from source files.
+        // Literal dots need a mail label or a plausible personal/account name.
+        // A bare code plus a filename ("Contact qe5 at utils.py") stays diagnostic.
+        let source_suffix_mail = email_label
+            || mailbox_context
+                && (qualified_name
+                    || name_with_code
+                    || personal_name
+                    || plus_tag
+                    || single_name && !candidate.chars().any(|c| c.is_ascii_digit()));
+        if SOURCE_EXTENSIONS.contains(&tld.as_str()) && !spelled && !source_suffix_mail {
+            return None;
+        }
         let local_evidence = !diagnostic_identifier
             && !file_local
-            && (!exception_local || mailbox_context)
+            && !exception_local
             && (qualified_name || name_with_code || personal_name || single_name || plus_tag);
         local_evidence.then_some(local.start() + offset)
     })
