@@ -3223,6 +3223,12 @@ pub enum ProviderAttemptDecision {
 /// Read-only usage-meter fallback for provider-declared quota windows.
 #[async_trait]
 pub trait UsageLimitMeter: Send + Sync + std::fmt::Debug {
+    /// Fresh local evidence that the account can pay past its allowance.
+    /// This never performs a meter, credit or top-up request.
+    async fn overage_funded(&self, _provider: &str, _account: &CredentialAlias) -> bool {
+        false
+    }
+
     async fn cached_limit(
         &self,
         provider: &str,
@@ -3287,6 +3293,25 @@ pub trait ProviderRebindResolver: Send + Sync + std::fmt::Debug {
     /// emits `run_resumed` or opens another request.
     async fn revalidate_resume(&self) -> Result<(), HaiderError> {
         Ok(())
+    }
+
+    /// Persist the failed account's window independently of the turn's
+    /// one-hop rotation budget. A subsequent park must see every failed alias.
+    async fn record_usage_park(
+        &self,
+        _account: &CredentialAlias,
+        _limit: &UsageLimitInfo,
+    ) -> Result<(), HaiderError> {
+        Ok(())
+    }
+
+    /// Inspect local rotation eligibility without resolving credentials or
+    /// issuing requests. Resolution still uses the normal rotation path.
+    async fn parked_account_resume_cause(
+        &self,
+        _current_account: Option<&CredentialAlias>,
+    ) -> Result<Option<haider_protocol::state::RunResumeCauseV1>, HaiderError> {
+        Ok(None)
     }
 
     /// Observe explicit session/account selection while the run is parked.

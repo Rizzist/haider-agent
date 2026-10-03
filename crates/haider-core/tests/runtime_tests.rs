@@ -4700,9 +4700,16 @@ async fn retry_after_above_transient_ceiling_parks_until_cancelled() {
                 })
             ))
     );
+    // Let the actor enter its timer select, rather than cancelling between
+    // the journal append and the immediate resolver check.
+    tokio::time::sleep(Duration::from_millis(50)).await;
     turn.cancel();
     assert_eq!(
-        turn.wait().await.expect("cancel outcome").state,
+        timeout(Duration::from_millis(200), turn.wait())
+            .await
+            .expect("park cancellation is immediate")
+            .expect("cancel outcome")
+            .state,
         RunState::Cancelled
     );
 }
@@ -5329,6 +5336,7 @@ async fn explicit_model_switch_wakes_parked_run_before_old_reset() {
     let mut cfg = config();
     cfg.usage_account = Some(CredentialAlias::new("same-account"));
     cfg.provider_rebind_resolver = Some(Arc::new(ParkSwitchResolver {
+        selection_stays_in_window: false,
         pending: AtomicBool::new(true),
         selected: AtomicBool::new(false),
         target: Mutex::new(Some(ProviderRebindTarget {
@@ -5336,7 +5344,7 @@ async fn explicit_model_switch_wakes_parked_run_before_old_reset() {
             provider: switched.clone(),
             provider_name: "fake".into(),
             model: Some("claude-sonnet-4".into()),
-            max_tokens: None,
+            max_tokens: Some(1234),
             account: Some(CredentialAlias::new("same-account")),
             account_incarnation: None,
             context_window: None,
@@ -5365,6 +5373,8 @@ async fn explicit_model_switch_wakes_parked_run_before_old_reset() {
     assert_eq!(outcome.state, RunState::Done);
     assert_eq!(primary.requests.load(Ordering::SeqCst), 1);
     assert_eq!(switched.requests().len(), 1);
+    assert_eq!(switched.requests()[0].model, "claude-sonnet-4");
+    assert_eq!(switched.requests()[0].max_tokens, 1234);
     assert!(
         store
             .events(&SessionId::new(SESSION))
@@ -5393,6 +5403,7 @@ async fn explicit_account_switch_wakes_parked_run_before_old_reset() {
     let mut cfg = config();
     cfg.usage_account = Some(CredentialAlias::new("limited-account"));
     cfg.provider_rebind_resolver = Some(Arc::new(ParkSwitchResolver {
+        selection_stays_in_window: false,
         pending: AtomicBool::new(true),
         selected: AtomicBool::new(false),
         target: Mutex::new(Some(ProviderRebindTarget {
@@ -5463,6 +5474,7 @@ async fn assert_selected_limit_reparks(
     let mut cfg = config();
     cfg.usage_account = Some(CredentialAlias::new("same-account"));
     cfg.provider_rebind_resolver = Some(Arc::new(ParkSwitchResolver {
+        selection_stays_in_window: false,
         pending: AtomicBool::new(true),
         selected: AtomicBool::new(false),
         target: Mutex::new(Some(ProviderRebindTarget {
@@ -5629,13 +5641,17 @@ async fn api_key_plain_long_429_never_becomes_a_usage_window() {
     });
     let store = Arc::new(MemoryStore::new());
     let handle = HarnessActor::spawn(cfg, provider, store.clone());
-    let outcome = handle
-        .submit_turn(SubmitTurn::new("request rate limit"))
-        .await
-        .expect("accepted")
-        .wait()
-        .await
-        .expect("outcome");
+    let outcome = timeout(
+        Duration::from_secs(2),
+        handle
+            .submit_turn(SubmitTurn::new("request rate limit"))
+            .await
+            .expect("accepted")
+            .wait(),
+    )
+    .await
+    .expect("API-key 429 must settle promptly")
+    .expect("outcome");
     assert_eq!(outcome.state, RunState::Errored);
     assert!(
         !store
@@ -9131,6 +9147,7 @@ impl ProviderRebindResolver for PausedResumeResolver {
 }
 
 struct ParkSwitchResolver {
+    selection_stays_in_window: bool,
     pending: AtomicBool,
     selected: AtomicBool,
     target: Mutex<Option<ProviderRebindTarget>>,
@@ -9166,7 +9183,7 @@ impl ProviderRebindResolver for ParkSwitchResolver {
     ) -> Result<bool, HaiderError> {
         let changed = self.pending.swap(false, Ordering::SeqCst);
         self.selected.store(changed, Ordering::SeqCst);
-        Ok(changed)
+        Ok(changed && !self.selection_stays_in_window)
     }
 }
 
@@ -10228,4 +10245,384 @@ async fn cached_window_scope_survives_an_unknown_reset() {
             RunState::Cancelled
         );
     }
+}
+
+#[tokio::test]
+async fn haider_code_meter_never_promotes_short_or_unspecified_transient_429() {
+    for retry_after in [None, Some(2_000), Some(60_000)] {
+        let meter = Arc::new(StaticUsageLimitMeter {
+            calls: AtomicUsize::new(0),
+            reset: limit_reset_ms(3 * 86_400_000),
+        });
+        let provider = Arc::new(ScriptedUsageLimitProvider {
+            errors: Mutex::new(VecDeque::from([ProviderError::new(
+                ProviderErrorKind::RateLimited,
+                "per-minute request rate",
+            )
+            .with_retry_after_ms(retry_after)])),
+            success: FakeProvider::new(vec![]),
+            requests: AtomicUsize::new(0),
+        });
+        let mut cfg = config();
+        cfg.usage_scope.provider = haider_provider::HAIDER_CODE_PROVIDER_NAME.into();
+        cfg.usage_account = Some(CredentialAlias::new("weekly-alias"));
+        cfg.usage_limit_meter = Some(meter.clone());
+        let store = Arc::new(MemoryStore::new());
+        let handle = HarnessActor::spawn(cfg, provider, store);
+        let mut events = handle.subscribe();
+        let turn = handle
+            .submit_turn(SubmitTurn::new("transient"))
+            .await
+            .expect("accepted");
+        let retry = timeout(Duration::from_secs(2), async {
+            loop {
+                match typed(&events.recv().await.expect("event")) {
+                    EventPayload::RunParked(_) => {
+                        panic!("meter promoted transient {retry_after:?}")
+                    }
+                    EventPayload::RunState(RunState::Retrying { .. }) => break,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        turn.cancel();
+        timeout(Duration::from_millis(200), turn.wait())
+            .await
+            .expect("cancel")
+            .expect("outcome");
+        retry.expect("bounded retry decision");
+        assert_eq!(meter.calls.load(Ordering::SeqCst), 0);
+    }
+}
+
+// ---- Opus gate probe P1, retained as a permanent regression ----
+// Mirror class: a transient Haider Code 429 (short Retry-After, no usage-window
+// signal) must keep the bounded retry ladder even when the cached weekly
+// allowance meter reads exhausted (credits/auto-top-up may pay overage).
+#[tokio::test]
+async fn opus_probe_p1_haider_code_short_retry_429_with_exhausted_meter_stays_transient() {
+    let reset = limit_reset_ms(3 * 24 * 60 * 60 * 1_000);
+    let error = ProviderError::new(ProviderErrorKind::RateLimited, "per-minute request rate")
+        .with_retry_after_ms(Some(2_000));
+    assert!(
+        error.usage_limit.is_none(),
+        "fixture carries no window signal"
+    );
+    let meter = Arc::new(StaticUsageLimitMeter {
+        calls: AtomicUsize::new(0),
+        reset,
+    });
+    let provider = Arc::new(ScriptedUsageLimitProvider {
+        errors: Mutex::new(VecDeque::from([error])),
+        success: FakeProvider::new(vec![FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        }]),
+        requests: AtomicUsize::new(0),
+    });
+    let mut cfg = config();
+    cfg.usage_scope.provider = haider_provider::HAIDER_CODE_PROVIDER_NAME.into();
+    cfg.usage_scope.auth_scope = "api_key".into();
+    cfg.usage_account = Some(CredentialAlias::new("weekly-alias"));
+    cfg.usage_limit_meter = Some(meter.clone());
+    let store = Arc::new(MemoryStore::new());
+    let handle = HarnessActor::spawn(cfg, provider.clone(), store.clone());
+    let mut events = handle.subscribe();
+    let turn = handle
+        .submit_turn(SubmitTurn::new("transient haider code 429"))
+        .await
+        .expect("accepted");
+    let first = timeout(Duration::from_secs(5), async {
+        loop {
+            match typed(&events.recv().await.expect("event")) {
+                EventPayload::RunParked(parked) => {
+                    break format!(
+                        "PARKED until={:?} window={} source={:?}",
+                        parked.until_ms, parked.window, parked.source
+                    );
+                }
+                EventPayload::RunState(RunState::Retrying { delay_ms, .. }) => {
+                    break format!("RETRYING delay_ms={delay_ms}");
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("first decision");
+    println!(
+        "OPUS-PROBE-P1 first decision: {first}; meter calls={}",
+        meter.calls.load(Ordering::SeqCst)
+    );
+    turn.cancel();
+    let _ = turn.wait().await;
+    assert!(
+        first.starts_with("RETRYING"),
+        "transient Haider Code 429 was promoted: {first}"
+    );
+}
+
+// ---- Opus gate probe P2 (family 3, upgrade): records written by the previous
+// release must still decode, and an old Limited record keeps its known-deadline meaning.
+#[test]
+fn opus_probe_p2_previous_release_limited_record_and_wait_state_decode() {
+    let old: haider_protocol::credential::CredentialStatus = serde_json::from_value(
+        serde_json::json!({"status": "limited", "until_ms": 1_790_000_000_000_u64}),
+    )
+    .expect("previous-release Limited record decodes");
+    match &old {
+        haider_protocol::credential::CredentialStatus::Limited {
+            until_ms,
+            window,
+            reset_unknown,
+            additional_windows,
+        } => {
+            assert_eq!(*until_ms, 1_790_000_000_000);
+            assert!(window.is_none() && !*reset_unknown && additional_windows.is_empty());
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    let reencoded = serde_json::to_value(&old).expect("encode");
+    println!("OPUS-PROBE-P2 reencoded old Limited: {reencoded}");
+    assert_eq!(
+        reencoded,
+        serde_json::json!({"status": "limited", "until_ms": 1_790_000_000_000_u64}),
+        "byte-stable for N-1 readers"
+    );
+    let state: RunState = serde_json::from_value(
+        serde_json::json!({"state":"waiting","reason":{"reason":"rate_limit"}}),
+    )
+    .expect("previous-release waiting state decodes");
+    println!("OPUS-PROBE-P2 old waiting state: {state:?}");
+}
+
+#[derive(Debug)]
+struct FundingUsageMeter(AtomicBool);
+
+#[async_trait]
+impl UsageLimitMeter for FundingUsageMeter {
+    async fn overage_funded(&self, provider: &str, _account: &CredentialAlias) -> bool {
+        provider == haider_provider::HAIDER_CODE_PROVIDER_NAME && self.0.load(Ordering::Acquire)
+    }
+    async fn cached_limit(
+        &self,
+        _provider: &str,
+        _account: &CredentialAlias,
+        _window: &str,
+        _model: &str,
+    ) -> Option<UsageLimitInfo> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn funded_overage_suppresses_typed_and_preflight_parks_and_wakes_existing_wait() {
+    for initially_funded in [true, false] {
+        let meter = Arc::new(FundingUsageMeter(AtomicBool::new(initially_funded)));
+        let provider = Arc::new(ScriptedUsageLimitProvider {
+            errors: Mutex::new(VecDeque::from([typed_usage_limit(limit_reset_ms(
+                18_000_000,
+            ))])),
+            success: FakeProvider::new(vec![FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            }]),
+            requests: AtomicUsize::new(0),
+        });
+        let mut cfg = config();
+        cfg.usage_scope.provider = haider_provider::HAIDER_CODE_PROVIDER_NAME.into();
+        cfg.usage_scope.auth_scope = "api_key".into();
+        cfg.usage_account = Some(CredentialAlias::new("synthetic-funded"));
+        cfg.usage_limit_meter = Some(meter.clone());
+        let store = Arc::new(MemoryStore::new());
+        let handle = HarnessActor::spawn(cfg, provider.clone(), store.clone());
+        let mut events = handle.subscribe();
+        let turn = handle
+            .submit_turn(SubmitTurn::new("funding probe"))
+            .await
+            .expect("accepted");
+        let parked = timeout(Duration::from_secs(2), async {
+            loop {
+                match typed(&events.recv().await.expect("event")) {
+                    EventPayload::RunParked(_) => break true,
+                    EventPayload::RunState(RunState::Retrying { .. }) => break false,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("bounded funding decision");
+        assert_eq!(parked, !initially_funded);
+        if initially_funded {
+            turn.cancel();
+            timeout(Duration::from_millis(200), turn.wait())
+                .await
+                .expect("prompt cancel")
+                .expect("outcome");
+        } else {
+            meter.0.store(true, Ordering::Release);
+            assert_eq!(
+                timeout(Duration::from_secs(2), turn.wait())
+                    .await
+                    .expect("funding wakes before five hours")
+                    .expect("outcome")
+                    .state,
+                RunState::Done
+            );
+            assert_eq!(provider.requests.load(Ordering::SeqCst), 2);
+            assert_eq!(
+                store
+                    .events(&SessionId::new(SESSION))
+                    .await
+                    .iter()
+                    .filter(|event| matches!(
+                        typed(event),
+                        EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+                            cause: haider_protocol::state::RunResumeCauseV1::Reset,
+                            ..
+                        })
+                    ))
+                    .count(),
+                1
+            );
+        }
+    }
+    for provider_name in [haider_provider::HAIDER_CODE_PROVIDER_NAME, "openai-oauth"] {
+        let mut cfg = config();
+        cfg.usage_scope.provider = provider_name.into();
+        cfg.usage_account = Some(CredentialAlias::new("synthetic-preflight"));
+        cfg.usage_limit_meter = Some(Arc::new(FundingUsageMeter(AtomicBool::new(true))));
+        cfg.preflight_usage_limit = typed_usage_limit(limit_reset_ms(18_000_000)).usage_limit;
+        let provider = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        }]));
+        let store = Arc::new(MemoryStore::new());
+        let handle = HarnessActor::spawn(cfg, provider.clone(), store.clone());
+        let mut events = handle.subscribe();
+        let turn = handle
+            .submit_turn(SubmitTurn::new("preflight funding"))
+            .await
+            .expect("accepted");
+        if provider_name == haider_provider::HAIDER_CODE_PROVIDER_NAME {
+            assert_eq!(
+                timeout(Duration::from_secs(2), turn.wait())
+                    .await
+                    .expect("funded preflight")
+                    .expect("outcome")
+                    .state,
+                RunState::Done
+            );
+            assert_eq!(provider.requests().len(), 1);
+            assert!(
+                !store
+                    .events(&SessionId::new(SESSION))
+                    .await
+                    .iter()
+                    .any(|event| matches!(typed(event), EventPayload::RunParked(_)))
+            );
+        } else {
+            timeout(Duration::from_secs(2), async {
+                while !matches!(
+                    typed(&events.recv().await.expect("event")),
+                    EventPayload::RunParked(_)
+                ) {}
+            })
+            .await
+            .expect("other provider remains parked");
+            assert_eq!(provider.requests().len(), 0);
+            turn.cancel();
+            timeout(Duration::from_millis(200), turn.wait())
+                .await
+                .expect("prompt cancel")
+                .expect("outcome");
+        }
+    }
+}
+
+#[tokio::test]
+async fn funding_wake_preserves_a_model_selection_inside_the_same_window() {
+    let meter = Arc::new(FundingUsageMeter(AtomicBool::new(false)));
+    let primary = Arc::new(ScriptedUsageLimitProvider {
+        errors: Mutex::new(VecDeque::from([typed_usage_limit(limit_reset_ms(
+            18_000_000,
+        ))])),
+        success: FakeProvider::new(vec![]),
+        requests: AtomicUsize::new(0),
+    });
+    let switched = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+        reason: FinishReason::EndTurn,
+    }]));
+    let resolver = Arc::new(ParkSwitchResolver {
+        selection_stays_in_window: true,
+        pending: AtomicBool::new(false),
+        selected: AtomicBool::new(false),
+        target: Mutex::new(Some(ProviderRebindTarget {
+            preflight_usage_limit: None,
+            provider: switched.clone(),
+            provider_name: haider_provider::HAIDER_CODE_PROVIDER_NAME.into(),
+            model: Some("selected-model".into()),
+            max_tokens: Some(1234),
+            account: Some(CredentialAlias::new("synthetic-funded-selection")),
+            account_incarnation: None,
+            context_window: None,
+            cached_input_is_subset: false,
+            provider_request_state: Default::default(),
+            auth_scope: "api_key".into(),
+            attempt_resolver: None,
+            route_epoch: "funded-park-model-selection".into(),
+            initial_rotation: None,
+            rotation_budget_consumed: false,
+        })),
+    });
+    let mut cfg = config();
+    cfg.model = "initial-model".into();
+    cfg.usage_scope.provider = haider_provider::HAIDER_CODE_PROVIDER_NAME.into();
+    cfg.usage_account = Some(CredentialAlias::new("synthetic-funded-selection"));
+    cfg.usage_limit_meter = Some(meter.clone());
+    cfg.provider_rebind_resolver = Some(resolver.clone());
+    let store = Arc::new(MemoryStore::new());
+    let handle = HarnessActor::spawn(cfg, primary.clone(), store.clone());
+    let mut events = handle.subscribe();
+    let turn = handle
+        .submit_turn(SubmitTurn::new("fund and select together"))
+        .await
+        .expect("accepted");
+    timeout(Duration::from_secs(2), async {
+        while !matches!(
+            typed(&events.recv().await.expect("event")),
+            EventPayload::RunParked(_)
+        ) {}
+    })
+    .await
+    .expect("parked before funding");
+    // Both changes become visible before the next park tick. The selected
+    // model remains covered by this window, so selection alone cannot wake.
+    resolver.pending.store(true, Ordering::SeqCst);
+    meter.0.store(true, Ordering::Release);
+    assert_eq!(
+        timeout(Duration::from_secs(2), turn.wait())
+            .await
+            .expect("funding releases the parked run")
+            .expect("outcome")
+            .state,
+        RunState::Done
+    );
+    assert_eq!(primary.requests.load(Ordering::SeqCst), 1);
+    assert_eq!(switched.requests().len(), 1);
+    assert_eq!(switched.requests()[0].model, "selected-model");
+    assert_eq!(switched.requests()[0].max_tokens, 1234);
+    assert_eq!(
+        store
+            .events(&SessionId::new(SESSION))
+            .await
+            .iter()
+            .filter(|event| matches!(
+                typed(event),
+                EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+                    cause: haider_protocol::state::RunResumeCauseV1::Reset,
+                    ..
+                })
+            ))
+            .count(),
+        1
+    );
 }

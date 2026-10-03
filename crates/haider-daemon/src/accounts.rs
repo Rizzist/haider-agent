@@ -11340,10 +11340,135 @@ impl AccountsProviderFactory {
             compaction_promotion,
         })
     }
+
+    /// A refreshed quota record can free this model while another model is
+    /// still limited. An unchanged record remains owned by the park's timer,
+    /// including its jitter; unknown cooldown expiry remains a re-probe.
+    fn current_quota_became_usable(
+        status: &CredentialStatus,
+        model: &str,
+        parked_limit: Option<&haider_provider::UsageLimitInfo>,
+        now_ms: u64,
+    ) -> bool {
+        let Some(parked_limit) = parked_limit else {
+            return false;
+        };
+        let CredentialStatus::Limited {
+            until_ms,
+            window,
+            reset_unknown,
+            additional_windows,
+        } = status
+        else {
+            return false;
+        };
+        if haider_accounts::limited_status_for_model(status, Some(model), now_ms).is_some() {
+            return false;
+        }
+        let mut windows = std::iter::once((*until_ms, window.as_deref(), *reset_unknown)).chain(
+            additional_windows
+                .iter()
+                .map(|extra| (extra.until_ms, extra.window.as_deref(), extra.reset_unknown)),
+        );
+        if windows.clone().any(|(_, window, unknown)| {
+            unknown && haider_accounts::limited_window_covers_model(window, Some(model))
+        }) {
+            return false;
+        }
+        !windows.any(|(until_ms, window, unknown)| {
+            window == Some(parked_limit.window.as_str())
+                && match parked_limit.resets_at_ms {
+                    Some(parked_until) => !unknown && until_ms == parked_until,
+                    None => unknown,
+                }
+        })
+    }
 }
 
 #[async_trait::async_trait]
 impl crate::worker::ProviderFactory for AccountsProviderFactory {
+    async fn record_usage_park(
+        &self,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<(), HaiderError> {
+        let stored = self
+            .snapshot
+            .lock()
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "account snapshot is unavailable",
+                    false,
+                )
+            })?
+            .iter()
+            .any(|descriptor| descriptor.alias.as_str() == account);
+        if !stored {
+            // A synthesized no-auth route has no account actor descriptor.
+            return Ok(());
+        }
+        if let Some(broker) = &self.broker {
+            broker
+                .mark_limited(
+                    &CredentialAlias::new(account),
+                    limit
+                        .resets_at_ms
+                        .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60))),
+                    Some(limit.window.clone()),
+                    limit.resets_at_ms.is_none(),
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    fn parked_account_resume_cause(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        current_account: &str,
+        parked_limit: Option<&haider_provider::UsageLimitInfo>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        let Ok(descriptors) = self.snapshot.lock() else {
+            return None;
+        };
+        // A local re-authentication/status repair may clear the parked
+        // account without changing its alias. Unknown-reset cooldown expiry
+        // still belongs to the existing Reprobe timer, not this status path.
+        if descriptors.iter().any(|descriptor| {
+            descriptor.provider == metadata.provider
+                && descriptor.alias.as_str() == current_account
+                && descriptor.status == CredentialStatus::Ok
+        }) {
+            return Some(haider_protocol::state::RunResumeCauseV1::Reset);
+        }
+        if descriptors.iter().any(|descriptor| {
+            descriptor.provider == metadata.provider
+                && descriptor.alias.as_str() == current_account
+                && Self::current_quota_became_usable(
+                    &descriptor.status,
+                    &metadata.model,
+                    parked_limit,
+                    unix_ms_after(Duration::ZERO),
+                )
+        }) {
+            return Some(haider_protocol::state::RunResumeCauseV1::Reset);
+        }
+        if metadata.account_alias.is_some() || metadata.provider_base_url.is_some() {
+            return None;
+        }
+        let policy = AutomaticAlternate {
+            descriptors: &descriptors,
+            provider: &metadata.provider,
+            model: Some(&metadata.model),
+        };
+        matches!(
+            policy.on_limited(&CredentialAlias::new(current_account), u64::MAX),
+            RotationDecision::RotateTo(_)
+        )
+        .then_some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+    }
+
     fn limited_usage_limit(
         &self,
         provider: &str,

@@ -787,3 +787,59 @@ async fn journalview_private_summary_does_not_replace_the_live_response() {
         .await;
     assert!(reducer.response.is_none());
 }
+
+#[tokio::test]
+async fn headless_summary_uses_latest_main_request_model_and_ignores_children() {
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let output = HeadlessEventOutput::new(sender, HeadlessEventMode::Summary);
+    let mut reducer = HeadlessReducer::new(SessionId::new("spool-session"), output);
+    reducer.run_id = Some(RunId::new("spool-run"));
+    for (seq, model, child) in [
+        (1, "initial", false),
+        (2, "resumed-model", false),
+        (3, "child-model", true),
+    ] {
+        let mut event = spool_test_envelope(
+            seq,
+            serde_json::json!({
+                "type":"item", "event":"completed", "item_id":format!("view-{seq}"),
+                "item":{"item":"extension", "kind":"provider_view_attempt_v1", "data": {
+                    "ordinal":seq, "view": {
+                        "provider":"resumed-provider", "model":model, "max_tokens":1234,
+                        "dialect":"fixture", "serialization_version":"fixture", "header_epoch":"fixture", "cache_epoch":"fixture", "compaction_epoch":"fixture", "reasoning_retention":"fixture",
+                        "stable_history_end":0, "current_user_start":0, "trim_sentinel":"fixture", "boundaries":[],
+                        "system_block":{"content_hash":"fixture","byte_len":0}, "tool_schema_block":{"content_hash":"fixture","byte_len":0}, "history_blocks":[]
+                    }
+                }}
+            }),
+        );
+        if child {
+            event.agent_id = Some(haider_rpc::haider_protocol::ids::AgentId::new("child"));
+        }
+        assert_eq!(reducer.apply(event).await, ApplyStatus::Applied);
+    }
+    assert_eq!(
+        reducer.actual_route,
+        Some(("resumed-provider".into(), "resumed-model".into()))
+    );
+    assert_eq!(
+        reducer
+            .apply(spool_test_envelope(
+                4,
+                serde_json::to_value(EventPayload::RunState(RunState::Done)).expect("done"),
+            ))
+            .await,
+        ApplyStatus::Applied
+    );
+    let result = finalize(
+        reducer,
+        RunId::new("spool-run"),
+        "initial-provider".into(),
+        "initial-model".into(),
+        vec![],
+        None,
+    )
+    .expect("summary");
+    assert_eq!(result.provider, "resumed-provider");
+    assert_eq!(result.model, "resumed-model");
+}

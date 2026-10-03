@@ -2139,12 +2139,15 @@ fn format_local_reset_at(timestamp_ms: u64) -> String {
         .unwrap_or(time::UtcOffset::UTC);
     let local = instant.to_offset(offset);
     format!(
-        "{:04}-{:02}-{:02} {:02}:{:02} UTC{offset}",
+        "{:04}-{:02}-{:02} {:02}:{:02} UTC{}{:02}:{:02}",
         local.year(),
         local.month() as u8,
         local.day(),
         local.hour(),
         local.minute(),
+        if offset.is_negative() { "-" } else { "+" },
+        offset.whole_hours().unsigned_abs(),
+        offset.minutes_past_hour().unsigned_abs(),
     )
 }
 

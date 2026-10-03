@@ -318,6 +318,26 @@ pub trait ProviderFactory: Send + Sync {
         None
     }
 
+    /// Record a genuine usage rejection without requesting another rotation.
+    async fn record_usage_park(
+        &self,
+        _account: &str,
+        _limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<(), HaiderError> {
+        Ok(())
+    }
+
+    /// Descriptor-only eligibility for an unpinned parked run. The normal
+    /// resolver must perform and journal the rotation after wakeup.
+    fn parked_account_resume_cause(
+        &self,
+        _metadata: &SessionMetadataV1,
+        _current_account: &str,
+        _parked_limit: Option<&haider_provider::UsageLimitInfo>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        None
+    }
+
     /// W-B: pair resolution with the session's web-capability degrades in
     /// hand, so a latched anthropic degrade clears the native web-tools
     /// declaration at CONSTRUCTION. Defaulted so every existing factory —
@@ -8816,13 +8836,18 @@ async fn start_turn(
     .await?;
     if let Some(context) = headless.as_ref() {
         let spec = &context.spec;
-        provider_rebind::pin_headless_turn_metadata(
-            &mut pinned_metadata,
-            spec,
-            lease,
-            &accepted.run_id,
-        )
-        .await?;
+        // A quota wake has the same live-selection contract after restart as
+        // in the actor: explicit model/account changes made while parked
+        // must not be overwritten by the original headless specification.
+        if limit_wait_selection.is_none() {
+            provider_rebind::pin_headless_turn_metadata(
+                &mut pinned_metadata,
+                spec,
+                lease,
+                &accepted.run_id,
+            )
+            .await?;
+        }
         let exhaustion = match context.exhausted.clone() {
             Some(exhausted) => Some(exhausted),
             None => check_run_budget(lease, &accepted.run_id, spec, context.accepted_at_ms).await?,

@@ -3236,6 +3236,38 @@ async fn factory_uses_checked_resolver_and_durably_selects_one_limited_alternate
             cause: haider_protocol::credential::RotationCause::RateLimit,
         })
     );
+    factory
+        .record_usage_park(
+            "synthetic-no-auth",
+            &haider_provider::UsageLimitInfo {
+                window: "weekly".into(),
+                resets_at_ms: Some(unix_ms_after(Duration::from_secs(60))),
+                source: haider_provider::UsageLimitSource::BodyTyped,
+                credit_offer: false,
+            },
+        )
+        .await
+        .expect("a no-auth route has no stored status to mark");
+    factory
+        .record_usage_park(
+            alternate_alias.as_str(),
+            &haider_provider::UsageLimitInfo {
+                window: "weekly".into(),
+                resets_at_ms: Some(unix_ms_after(Duration::from_secs(300))),
+                source: haider_provider::UsageLimitSource::BodyTyped,
+                credit_offer: false,
+            },
+        )
+        .await
+        .expect("record failed rotated account independent of rotation budget");
+    assert!(
+        snapshot
+            .lock()
+            .expect("snapshot")
+            .iter()
+            .any(|descriptor| descriptor.alias == alternate_alias
+                && matches!(descriptor.status, CredentialStatus::Limited { .. }))
+    );
     let refresh_rotation = broker
         .resolve_account(
             ANTHROPIC_PROVIDER_NAME,
@@ -16377,4 +16409,279 @@ async fn keyless_typed_usage_limit_and_transient_429_do_not_require_a_stored_cre
             haider_core::ProviderAttemptDecision::Wait
         ));
     }
+}
+
+#[test]
+fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
+    let (resolver, current) = fallback_chain_resolver_fixture();
+    let factory = resolver.factory;
+    let mut metadata = resolver.metadata;
+    metadata.account_alias = None;
+    metadata.provider_base_url = None;
+    let now = unix_ms_after(Duration::ZERO);
+    let descriptor = CredentialDescriptor {
+        alias: CredentialAlias::new("new-alternate"),
+        provider: metadata.provider.clone(),
+        base_url: None,
+        auth_method: AuthMethod::OAuth,
+        identity: "synthetic".into(),
+        status: CredentialStatus::Ok,
+        active: false,
+        label: None,
+        account_identity: None,
+        created_at_ms: None,
+    };
+    for (status, model, expected) in [
+        (CredentialStatus::Ok, "claude-sonnet-4", true),
+        (CredentialStatus::Expired, "claude-sonnet-4", false),
+        (
+            CredentialStatus::NeedsAttention {
+                reason: CredentialAttentionReason::SourceGone,
+            },
+            "claude-sonnet-4",
+            false,
+        ),
+        (CredentialStatus::Revoked, "claude-sonnet-4", false),
+        (
+            CredentialStatus::Limited {
+                until_ms: now - 1,
+                window: Some("weekly".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-sonnet-4",
+            true,
+        ),
+        (
+            CredentialStatus::Limited {
+                until_ms: now + 18_000_000,
+                window: Some("weekly".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-sonnet-4",
+            false,
+        ),
+        (
+            CredentialStatus::Limited {
+                until_ms: now + 18_000_000,
+                window: Some("weekly_opus".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-sonnet-4",
+            true,
+        ),
+        (
+            CredentialStatus::Limited {
+                until_ms: now + 18_000_000,
+                window: Some("weekly_opus".into()),
+                reset_unknown: false,
+                additional_windows: vec![],
+            },
+            "claude-opus-4",
+            false,
+        ),
+    ] {
+        let mut alternate = descriptor.clone();
+        alternate.status = status;
+        *factory.snapshot.lock().expect("snapshot") = vec![alternate];
+        metadata.model = model.into();
+        assert_eq!(
+            factory
+                .parked_account_resume_cause(&metadata, current.as_str(), None)
+                .is_some(),
+            expected,
+            "model={model}"
+        );
+    }
+    metadata.model = "claude-sonnet-4".into();
+    for (sonnet_reset, expected) in [(now - 1, true), (now + 18_000_000, false)] {
+        let mut alternate = descriptor.clone();
+        alternate.status = CredentialStatus::Limited {
+            until_ms: now + 18_000_000,
+            window: Some("weekly_opus".into()),
+            reset_unknown: false,
+            additional_windows: vec![haider_protocol::credential::LimitedWindowV1 {
+                until_ms: sonnet_reset,
+                window: Some("weekly_sonnet".into()),
+                reset_unknown: false,
+            }],
+        };
+        *factory.snapshot.lock().expect("snapshot") = vec![alternate];
+        assert_eq!(
+            factory
+                .parked_account_resume_cause(&metadata, current.as_str(), None)
+                .is_some(),
+            expected,
+            "all simultaneous windows that cover the requested model must free"
+        );
+    }
+    *factory.snapshot.lock().expect("snapshot") = vec![descriptor.clone()];
+    metadata.account_alias = Some(current.as_str().into());
+    assert!(
+        factory
+            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .is_none(),
+        "pinned alias stays pinned"
+    );
+    metadata.account_alias = None;
+    metadata.provider_base_url = Some("http://127.0.0.1:9".into());
+    assert!(
+        factory
+            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .is_none(),
+        "pinned origin stays pinned"
+    );
+    metadata.provider_base_url = None;
+    let mut repaired = descriptor.clone();
+    repaired.alias = current.clone();
+    *factory.snapshot.lock().expect("snapshot") = vec![repaired];
+    assert_eq!(
+        factory.parked_account_resume_cause(&metadata, current.as_str(), None),
+        Some(haider_protocol::state::RunResumeCauseV1::Reset),
+        "same alias re-authentication clears the wait"
+    );
+    metadata.provider_base_url = None;
+    let mut other = descriptor;
+    other.provider = "unrelated".into();
+    *factory.snapshot.lock().expect("snapshot") = vec![other];
+    assert!(
+        factory
+            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .is_none()
+    );
+}
+
+#[test]
+fn parked_current_quota_refresh_preserves_timer_and_unknown_cadence() {
+    let (resolver, current) = fallback_chain_resolver_fixture();
+    let factory = resolver.factory;
+    let mut metadata = resolver.metadata;
+    metadata.model = "claude-sonnet-4".into();
+    metadata.account_alias = Some(current.as_str().into());
+    metadata.provider_base_url = None;
+    let now = unix_ms_after(Duration::ZERO);
+    let future = now + 18_000_000;
+    let past = now - 1;
+    let limited =
+        |window: &str, until_ms, reset_unknown, additional_windows| CredentialStatus::Limited {
+            until_ms,
+            window: Some(window.into()),
+            reset_unknown,
+            additional_windows,
+        };
+    let sonnet = |until_ms| haider_protocol::credential::LimitedWindowV1 {
+        until_ms,
+        window: Some("weekly_sonnet".into()),
+        reset_unknown: false,
+    };
+    for (status, parked_window, parked_until, expected) in [
+        (
+            limited("weekly_sonnet", past, false, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            true,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![sonnet(past)]),
+            "weekly_sonnet",
+            Some(future),
+            true,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            true,
+        ),
+        (
+            limited("weekly_sonnet", future, false, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![sonnet(future)]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        (
+            limited("session_5h", future, false, vec![sonnet(past)]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        // The ordinary reset retains its existing timer and per-run jitter.
+        (
+            limited("weekly_sonnet", past, false, vec![]),
+            "weekly_sonnet",
+            Some(past),
+            false,
+        ),
+        // Expired unknown cooldowns retain the bounded Reprobe cadence.
+        (
+            limited("weekly_sonnet", past, true, vec![]),
+            "weekly_sonnet",
+            None,
+            false,
+        ),
+        (
+            limited("weekly", past, true, vec![]),
+            "weekly_sonnet",
+            Some(future),
+            false,
+        ),
+        // A scope mismatch in an unchanged provider error is not a new event.
+        (
+            limited("weekly_opus", future, false, vec![]),
+            "weekly_opus",
+            Some(future),
+            false,
+        ),
+        (
+            limited("weekly_opus", future, true, vec![]),
+            "weekly_opus",
+            None,
+            false,
+        ),
+        (
+            limited("weekly_opus", future, false, vec![]),
+            "weekly_sonnet",
+            None,
+            true,
+        ),
+    ] {
+        let descriptor = CredentialDescriptor {
+            alias: current.clone(),
+            provider: metadata.provider.clone(),
+            base_url: None,
+            auth_method: AuthMethod::OAuth,
+            identity: "synthetic".into(),
+            status,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        };
+        *factory.snapshot.lock().expect("snapshot") = vec![descriptor];
+        let parked_limit = haider_provider::UsageLimitInfo {
+            window: parked_window.into(),
+            resets_at_ms: parked_until,
+            source: haider_provider::UsageLimitSource::Unknown,
+            credit_offer: false,
+        };
+        assert_eq!(
+            factory.parked_account_resume_cause(&metadata, current.as_str(), Some(&parked_limit)),
+            expected.then_some(haider_protocol::state::RunResumeCauseV1::Reset),
+            "window={parked_window}, original={parked_until:?}"
+        );
+    }
+    assert!(
+        factory
+            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .is_none(),
+        "a quota refresh needs the original park context"
+    );
 }

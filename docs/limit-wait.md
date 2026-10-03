@@ -1,0 +1,46 @@
+# Usage window waits
+
+A provider's typed quota/window signal or a subscription Retry-After above the
+60 second transient ceiling may park a run. A cached meter can identify a reset
+for an existing signal; an exhausted meter alone cannot turn an ordinary 429
+into a quota wait. A bare Haider Code quota error with a short Retry-After also
+keeps its original failure instead of borrowing a much later meter reset.
+Meter snapshots are ignored after five minutes, after their reset, or when
+their receipt time is ahead of the local clock. Haider Code snapshots explicitly
+marked cached/stale are ignored. Its allowance snapshots are also ignored when credits or automatic
+top-up fund overage. Fresh local funding evidence also suppresses typed Haider
+Code quota parks and releases live or recovered waits. No meter network lookup
+or credit operation runs at this boundary.
+
+While parked, both live actors and restart recovery inspect local account
+eligibility using the same model-aware policy as normal account rotation. An
+alternate whose window expires, whose authentication becomes healthy, or which
+is newly added can wake an unpinned run. Resolution still owns credential and
+trust validation, account activation and the Rotation event. The resume cause
+is `account_rotated`. Clearing the parked alias through local authentication
+repair wakes it with `reset`. An explicitly pinned alias or endpoint keeps its existing
+selection contract.
+
+A local quota refresh also wakes the current alias when its requested model
+becomes usable before the old reset, even if another model remains limited.
+The original rejected window is retained in both live and recovered checks:
+an unchanged expiry keeps its normal timer and jitter, and an unknown-reset
+cooldown keeps its re-probe cadence.
+
+The wait currently checks local eligibility once per second. This closes the
+wake correctness gap using the existing park timer; it does not reduce Android
+wakeups. Event-driven waits need a shared notification for session selection,
+account management and durable cancellation, plus timers for *all* model-scoped
+alternate windows and sleep/wall-clock correction. That cross-cutting change is
+left out of this fix; a slow polling timer alone would delay alternate-account
+and cancellation progress.
+
+Headless summaries and `run --status` report the provider and model in the
+latest main-run provider request ledger, falling back to the initial run spec
+when no request has been made. Child requests cannot overwrite that identity.
+
+`haider-daemon`'s `limit_wait_accounts` example is a dedicated real-CLI fixture:
+it accepts only a numeric loopback HTTP origin and synthetic lw-a/lw-b/lw-c
+OAuth descriptors. It mints test bundles in MemoryVault and uses the normal
+account actor, credential broker, rotation policy, worker and recovery paths.
+It never loads credential or signing material from disk.

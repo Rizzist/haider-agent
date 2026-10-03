@@ -3075,11 +3075,9 @@ fn wait_reason_label(reason: &WaitReason) -> String {
         WaitReason::RateLimit => "rate limit".to_owned(),
         WaitReason::UsageLimit {
             until_ms,
-            window,
-            provider,
-            account,
             source,
             credit_offer,
+            ..
         } => {
             let reset = until_ms.map_or_else(
                 || "reset time unknown".to_owned(),
@@ -3089,11 +3087,7 @@ fn wait_reason_label(reason: &WaitReason) -> String {
                         .map_or(0, |elapsed| {
                             u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
                         });
-                    format!(
-                        "reset {} · {}",
-                        crate::render::local_reset_instant(until),
-                        crate::format::fmt_reset_in(until.saturating_sub(now))
-                    )
+                    crate::format::fmt_reset_in(until.saturating_sub(now))
                 },
             );
             let estimate = if until_ms.is_some()
@@ -3108,14 +3102,8 @@ fn wait_reason_label(reason: &WaitReason) -> String {
             } else {
                 ""
             };
-            let credit = if *credit_offer {
-                " · credit offered in /usage (approval required)"
-            } else {
-                ""
-            };
-            format!(
-                "{provider}/{account} {window} · {reset}{estimate}{credit} · Esc cancel · switch account/model"
-            )
+            let credit = if *credit_offer { " · /usage" } else { "" };
+            format!("usage limit · {reset}{estimate}{credit} · Esc stop")
         }
         WaitReason::RemoteChild => "unsupported remote wait — local-only".to_owned(),
         WaitReason::LocalChild => "subagent".to_owned(),

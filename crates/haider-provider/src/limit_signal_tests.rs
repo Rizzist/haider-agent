@@ -391,6 +391,33 @@ fn past_reset_is_immediate_and_absurd_future_is_unknown() -> Result<(), Box<dyn 
             .resets_at_ms,
         Some(NOW)
     );
+    let absolute = json!({"error":{"code":"usage_limit_reached","resets_at":1699999900}});
+    assert_eq!(
+        limit_signal::codex(None, &absolute, NOW)
+            .ok_or("past body")?
+            .resets_at_ms,
+        Some(NOW)
+    );
+    let anthropic = headers(&[
+        ("anthropic-ratelimit-unified-status", "rejected"),
+        ("anthropic-ratelimit-unified-reset", "1699999900"),
+    ])?;
+    assert_eq!(
+        limit_signal::anthropic(&anthropic, b"{}", NOW)
+            .ok_or("past unified")?
+            .resets_at_ms,
+        Some(NOW)
+    );
+    let codex = headers(&[
+        ("x-codex-primary-used-percent", "100"),
+        ("x-codex-primary-reset-at", "1699999900"),
+    ])?;
+    assert_eq!(
+        limit_signal::codex(Some(&codex), &json!({}), NOW)
+            .ok_or("past header")?
+            .resets_at_ms,
+        Some(NOW)
+    );
     let future = json!({"error":{"code":"usage_limit_reached","resets_in_seconds":32 * 86400}});
     let limit = limit_signal::codex(None, &future, NOW).ok_or("future")?;
     assert_eq!(limit.resets_at_ms, None);

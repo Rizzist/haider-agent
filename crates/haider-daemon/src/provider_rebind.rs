@@ -165,6 +165,8 @@ pub(super) struct DaemonProviderRebindResolver {
     seen_revision: AtomicU64,
     active_no_auth: AtomicBool,
     parked_selection_pending: AtomicBool,
+    parked_limit: std::sync::Mutex<Option<haider_provider::UsageLimitInfo>>,
+    parked_resolution: tokio::sync::Mutex<Option<(SessionMetadataV1, ResolvedTurnProvider)>>,
 }
 
 impl std::fmt::Debug for DaemonProviderRebindResolver {
@@ -191,6 +193,8 @@ impl DaemonProviderRebindResolver {
             seen_revision: AtomicU64::new(0),
             active_no_auth: AtomicBool::new(false),
             parked_selection_pending: AtomicBool::new(false),
+            parked_limit: std::sync::Mutex::new(None),
+            parked_resolution: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -258,6 +262,53 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 )))
     }
 
+    async fn record_usage_park(
+        &self,
+        account: &haider_protocol::ids::CredentialAlias,
+        limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<(), HaiderError> {
+        self.factory
+            .record_usage_park(account.as_str(), limit)
+            .await?;
+        *self.parked_limit.lock().map_err(|_| {
+            HaiderError::new(
+                ErrorCode::Internal,
+                "parked usage window is unavailable",
+                false,
+            )
+        })? = Some(limit.clone());
+        Ok(())
+    }
+
+    async fn parked_account_resume_cause(
+        &self,
+        current_account: Option<&haider_protocol::ids::CredentialAlias>,
+    ) -> Result<Option<haider_protocol::state::RunResumeCauseV1>, HaiderError> {
+        let fresh = fresh_turn_metadata(&self.store).await?;
+        let parked_limit = self
+            .parked_limit
+            .lock()
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "parked usage window is unavailable",
+                    false,
+                )
+            })?
+            .clone();
+        let cause = current_account.and_then(|account| {
+            self.factory.parked_account_resume_cause(
+                &fresh,
+                account.as_str(),
+                parked_limit.as_ref(),
+            )
+        });
+        if cause.is_some() {
+            self.parked_selection_pending.store(true, Ordering::Release);
+        }
+        Ok(cause)
+    }
+
     async fn revalidate_resume(&self) -> Result<(), HaiderError> {
         if self.parked_selection_pending.load(Ordering::Acquire) {
             let fresh = fresh_turn_metadata(&self.store).await?;
@@ -287,6 +338,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     false,
                 ));
             }
+            *self.parked_resolution.lock().await = Some((fresh, resolved));
             return Ok(());
         }
         let provider = self
@@ -401,10 +453,21 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 )
             })?;
         }
-        let resolved = self
-            .factory
-            .resolve_for_turn_with_web(&metadata, self.web_degrade)
-            .await?;
+        // Revalidation may rotate the account actor's active alias. Reuse its
+        // resolved target so that the rotation fact is not lost to a second
+        // resolution of the now-active alternate.
+        let cached = self.parked_resolution.lock().await.take();
+        let prior_rotation = cached
+            .as_ref()
+            .and_then(|(_, resolved)| resolved.initial_rotation.clone());
+        let resolved = match cached {
+            Some((checked, resolved)) if checked == metadata => resolved,
+            _ => {
+                self.factory
+                    .resolve_for_turn_with_web(&metadata, self.web_degrade)
+                    .await?
+            }
+        };
         if resolved.provider_name != metadata.provider {
             return Err(HaiderError::new(
                 ErrorCode::ProviderError,
@@ -472,7 +535,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             // may rotate, while an explicitly pinned route stays pinned.
             attempt_resolver: resolved.attempt_resolver,
             route_epoch,
-            initial_rotation: resolved.initial_rotation,
+            initial_rotation: resolved.initial_rotation.or(prior_rotation),
             rotation_budget_consumed: resolved.rotation_budget_consumed,
         };
         self.active_no_auth

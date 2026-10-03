@@ -356,7 +356,22 @@ struct MeterCacheEntry {
 
 #[derive(Debug, Clone)]
 struct HeldHaiderCodePlan {
+    fetched_at_ms: u64,
     snapshot: HaiderCodePlanSnapshotV1,
+}
+
+impl HeldHaiderCodePlan {
+    fn is_fresh(&self, now_ms: u64) -> bool {
+        self.snapshot.cached != Some(true) && meter_snapshot_is_fresh(self.fetched_at_ms, now_ms)
+    }
+
+    fn funds_overage(&self) -> bool {
+        self.snapshot.auto_topup_enabled == Some(true)
+            || self
+                .snapshot
+                .usage_credits_usd
+                .is_some_and(|credits| credits > 0.0)
+    }
 }
 
 /// The installed `usage.report` service (hub seam, like the worker manager).
@@ -377,8 +392,27 @@ impl std::fmt::Debug for UsageReportService {
     }
 }
 
+const MAX_SNAPSHOT_AGE_MS: u64 = 5 * 60_000;
+
+fn meter_snapshot_is_fresh(fetched_at_ms: u64, now_ms: u64) -> bool {
+    now_ms
+        .checked_sub(fetched_at_ms)
+        .is_some_and(|age_ms| age_ms <= MAX_SNAPSHOT_AGE_MS)
+}
+
 #[async_trait::async_trait]
 impl haider_core::UsageLimitMeter for UsageReportService {
+    async fn overage_funded(&self, provider: &str, account: &CredentialAlias) -> bool {
+        if provider != haider_provider::HAIDER_CODE_PROVIDER_NAME {
+            return false;
+        }
+        self.haider_code_plans
+            .lock()
+            .await
+            .get(account)
+            .is_some_and(|held| held.is_fresh((self.clock)()) && held.funds_overage())
+    }
+
     async fn cached_limit(
         &self,
         provider: &str,
@@ -386,20 +420,22 @@ impl haider_core::UsageLimitMeter for UsageReportService {
         preferred_window: &str,
         model: &str,
     ) -> Option<haider_provider::UsageLimitInfo> {
+        // Held meters are advisory, never an independent quota signal.
+        // Five minutes bounds stale plan/overage state without network I/O.
+        let now_ms = (self.clock)();
         let (windows, credit_offer) = if provider == haider_provider::HAIDER_CODE_PROVIDER_NAME {
             let held = self.haider_code_plans.lock().await.get(account)?.clone();
-            let credit_offer = held
-                .snapshot
-                .usage_credits_usd
-                .is_some_and(|credits| credits > 0.0);
-            (haider_code_windows(&held.snapshot), credit_offer)
+            if !held.is_fresh(now_ms) || held.funds_overage() {
+                return None;
+            }
+            (haider_code_windows(&held.snapshot), false)
         } else {
             let cache = self.cache.lock().await;
-            let reading = cache
-                .get(&(provider.to_owned(), account.clone()))?
-                .outcome
-                .as_ref()
-                .ok()?;
+            let entry = cache.get(&(provider.to_owned(), account.clone()))?;
+            if !meter_snapshot_is_fresh(entry.fetched_at_ms, now_ms) {
+                return None;
+            }
+            let reading = entry.outcome.as_ref().ok()?;
             (reading.windows.clone(), false)
         };
         let canonical = |window: &str| {
@@ -411,12 +447,11 @@ impl haider_core::UsageLimitMeter for UsageReportService {
                 haider_provider::canonical_limit_window(window)
             }
         };
-        let now_ms = (self.clock)();
         let reset_for = |window: &UsageWindowV1| {
             window
                 .resets_at_ms
                 .filter(|until| until.saturating_sub(now_ms) <= 31 * 24 * 60 * 60 * 1_000)
-                .map(|until| until.max(now_ms))
+                .filter(|until| *until > now_ms)
         };
         let preferred = |window: &UsageWindowV1| {
             let name = canonical(&window.window);
@@ -429,7 +464,10 @@ impl haider_core::UsageLimitMeter for UsageReportService {
         let window = windows
             .iter()
             .filter(|window| {
-                preferred(window) && window.utilization.is_finite() && window.utilization >= 1.0
+                preferred(window)
+                    && window.resets_at_ms.is_none_or(|until| until > now_ms)
+                    && window.utilization.is_finite()
+                    && window.utilization >= 1.0
             })
             .max_by_key(|window| reset_for(window).unwrap_or(0))?;
         let reset = reset_for(window);
@@ -494,6 +532,7 @@ impl UsageReportService {
         self.haider_code_plans.lock().await.insert(
             account_alias.clone(),
             HeldHaiderCodePlan {
+                fetched_at_ms: (self.clock)(),
                 snapshot: snapshot.clone(),
             },
         );

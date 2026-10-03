@@ -3,6 +3,24 @@ use super::*;
 use haider_protocol::state::{RunParkedV1, RunResumeCauseV1, RunResumedV1};
 
 impl HarnessActor {
+    async fn parked_overage_funded(
+        &mut self,
+        cancel: &CancelToken,
+        account: Option<&CredentialAlias>,
+    ) -> Result<bool, DriveError> {
+        let provider = self.config.usage_scope.provider.clone();
+        let Some(meter) = self.config.usage_limit_meter.clone() else {
+            return Ok(false);
+        };
+        let Some(account) = account else {
+            return Ok(false);
+        };
+        self.await_parked_resolution(cancel, async {
+            Ok(meter.overage_funded(&provider, account).await)
+        })
+        .await
+    }
+
     fn stop_parked_actor(&mut self, cancel: &CancelToken, completed: oneshot::Sender<()>) {
         // Match the idle Stop boundary: reject later submissions and drop any
         // queued commands instead of accepting another turn after shutdown.
@@ -51,6 +69,17 @@ impl HarnessActor {
         {
             return error;
         }
+        if matches!(
+            error.kind,
+            ProviderErrorKind::RateLimited | ProviderErrorKind::QuotaExhausted
+        ) && let (Some(meter), Some(account)) = (self.config.usage_limit_meter.as_ref(), account)
+            && meter
+                .overage_funded(&self.config.usage_scope.provider, account)
+                .await
+        {
+            error.usage_limit = None;
+            return error;
+        }
         if error.kind == ProviderErrorKind::RateLimited
             && error.usage_limit.is_none()
             && self.config.usage_scope.auth_scope != "api_key"
@@ -79,7 +108,12 @@ impl HarnessActor {
             .as_ref()
             .is_none_or(|limit| limit.resets_at_ms.is_none())
             && (error.usage_limit.is_some()
-                || self.config.usage_scope.provider == haider_provider::HAIDER_CODE_PROVIDER_NAME)
+                || (error.kind == ProviderErrorKind::QuotaExhausted
+                    && error
+                        .retry_after_ms
+                        .is_none_or(|delay| delay > MAX_PROVIDER_RETRY_AFTER_MS)
+                    && self.config.usage_scope.provider
+                        == haider_provider::HAIDER_CODE_PROVIDER_NAME))
             && let (Some(meter), Some(account_alias)) =
                 (self.config.usage_limit_meter.as_ref(), account)
         {
@@ -107,10 +141,9 @@ impl HarnessActor {
                     }
                     current.credit_offer |= cached.credit_offer;
                 } else {
-                    // Haider Code has no turn-path weekly allowance tag on
-                    // this base. A cached exhausted weekly meter is the
-                    // only evidence that can identify its timed quota
-                    // window. Keep the original quota error for opt-out.
+                    // The Haider Code quota error establishes exhaustion;
+                    // the fresh, non-overage meter supplies its window/reset.
+                    // Keep the original quota kind for opt-out.
                     error = error.with_usage_limit(Some(cached));
                 }
             }
@@ -136,6 +169,9 @@ impl HarnessActor {
         account: Option<&CredentialAlias>,
         limit: &UsageLimitInfo,
     ) -> Result<(), DriveError> {
+        if self.parked_overage_funded(cancel, account).await? {
+            return Ok(());
+        }
         let stale_typed_reset = limit
             .resets_at_ms
             .is_some_and(|until_ms| until_ms <= unix_time_ms());
@@ -166,6 +202,15 @@ impl HarnessActor {
                     haider_protocol::error::ErrorSubcode::new("limit-wait-exceeded");
             }
             return Err(DriveError::Provider(error));
+        }
+        if let (Some(resolver), Some(account)) =
+            (self.config.provider_rebind_resolver.clone(), account)
+        {
+            self.await_parked_resolution(
+                cancel,
+                resolver.record_usage_park(account, &effective_limit),
+            )
+            .await?;
         }
         let parked = RunParkedV1 {
             until_ms: effective_limit.resets_at_ms,
@@ -245,6 +290,18 @@ impl HarnessActor {
                     .await?
             {
                 resume_cause = RunResumeCauseV1::Switch;
+                break;
+            }
+            if self.parked_overage_funded(cancel, account).await? {
+                resume_cause = RunResumeCauseV1::Reset;
+                break;
+            }
+            if let Some(resolver) = self.config.provider_rebind_resolver.clone()
+                && let Some(cause) = self
+                    .await_parked_resolution(cancel, resolver.parked_account_resume_cause(account))
+                    .await?
+            {
+                resume_cause = cause;
                 break;
             }
             let now_ms = unix_time_ms();

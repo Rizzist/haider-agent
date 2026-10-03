@@ -3,6 +3,7 @@
 use super::*;
 use crate::session_hub::SessionHubConfig;
 use haider_core::{SessionCreateCommand, SqliteStoreHandle};
+use haider_protocol::ids::CredentialAlias;
 use haider_provider::{FakeProvider, FakeStep};
 
 struct LimitFactory(Arc<FakeProvider>, bool);
@@ -254,6 +255,15 @@ async fn start(
     manager: &WorkerManager,
     cwd: &std::path::Path,
 ) -> (SessionId, RunId) {
+    start_with_provider(hub, manager, cwd, "fake").await
+}
+
+async fn start_with_provider(
+    hub: &SessionHub,
+    manager: &WorkerManager,
+    cwd: &std::path::Path,
+    provider_name: &str,
+) -> (SessionId, RunId) {
     let cwd = std::fs::canonicalize(cwd).expect("canonical workspace");
     let session = SessionId::new("limit-recovery-live");
     let run = RunId::new("limit-recovery-live-run");
@@ -263,7 +273,7 @@ async fn start(
         request_json: "{}".into(),
         session_id: session.clone(),
         cwd: cwd.to_string_lossy().into_owned(),
-        provider: "fake".into(),
+        provider: provider_name.into(),
         model: "fake-model".into(),
         max_tokens: 4096,
         max_tokens_source: None,
@@ -344,6 +354,15 @@ async fn state(
     })
     .await
     .expect("expected durable state");
+}
+
+fn is_parked(state: &RunState) -> bool {
+    matches!(
+        state,
+        RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::UsageLimit { .. }
+        }
+    )
 }
 
 fn provider(reset_seconds: u64) -> Arc<FakeProvider> {
@@ -595,14 +614,6 @@ async fn parent_and_child_on_one_limited_account_both_park_and_resume() {
     hub.install_worker_manager(manager.handle())
         .expect("manager");
     let (session, run) = start(&hub, &manager, root.path()).await;
-    let is_parked = |state: &RunState| {
-        matches!(
-            state,
-            RunState::Waiting {
-                reason: haider_protocol::state::WaitReason::UsageLimit { .. }
-            }
-        )
-    };
     state(&store, &session, is_parked).await;
     // Operator-spawn establishes a real child while the parent is parked.
     let delegation = crate::delegation::DelegationHandle::new(hub.clone());
@@ -778,4 +789,276 @@ async fn recovered_reset_cancellation_during_resolution_prevents_resume() {
     assert_eq!(provider.requests().len(), 1);
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
+}
+
+struct AlternateLimitFactory {
+    provider: Arc<FakeProvider>,
+    usable: std::sync::atomic::AtomicBool,
+    rotation_reported: std::sync::atomic::AtomicBool,
+    observed_limits: std::sync::Mutex<Vec<Option<haider_provider::UsageLimitInfo>>>,
+}
+
+#[async_trait]
+impl ProviderFactory for AlternateLimitFactory {
+    fn parked_account_resume_cause(
+        &self,
+        metadata: &SessionMetadataV1,
+        account: &str,
+        parked_limit: Option<&haider_provider::UsageLimitInfo>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        self.observed_limits
+            .lock()
+            .expect("park contexts")
+            .push(parked_limit.cloned());
+        (metadata.account_alias.is_none()
+            && account == "blocked-account"
+            && self.usable.load(Ordering::Acquire))
+        .then_some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+    }
+
+    async fn resolve_for_turn(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let rotated = self.usable.load(Ordering::Acquire);
+        let mut resolved = LimitFactory(self.provider.clone(), false)
+            .resolve_for_turn(metadata)
+            .await?;
+        resolved.account_alias = Some(
+            if rotated {
+                "alternate-account"
+            } else {
+                "blocked-account"
+            }
+            .into(),
+        );
+        resolved.initial_rotation = (rotated
+            && !self.rotation_reported.swap(true, Ordering::AcqRel))
+        .then(|| haider_protocol::credential::RotationEvent {
+            provider: metadata.provider.clone(),
+            from: CredentialAlias::new("blocked-account"),
+            to: CredentialAlias::new("alternate-account"),
+            cause: haider_protocol::credential::RotationCause::RateLimit,
+        });
+        resolved.rotation_budget_consumed = rotated;
+        Ok(resolved)
+    }
+}
+
+#[tokio::test]
+async fn alternate_availability_wakes_live_and_recovered_parks_and_journals_rotation() {
+    for restart in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let mut store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let mut hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let provider = provider(18_000);
+        let factory = Arc::new(AlternateLimitFactory {
+            provider: provider.clone(),
+            usable: std::sync::atomic::AtomicBool::new(false),
+            rotation_reported: std::sync::atomic::AtomicBool::new(false),
+            observed_limits: std::sync::Mutex::new(Vec::new()),
+        });
+        let mut manager = manager_with_factory(&hub, factory.clone());
+        let (session, _) = start(&hub, &manager, root.path()).await;
+        state(&store, &session, is_parked).await;
+        assert_eq!(provider.requests().len(), 1);
+        if restart {
+            manager.shutdown().await.expect("shutdown");
+            hub.shutdown().await.expect("hub shutdown");
+            store.close().await.expect("close");
+            store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+            hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+            manager = manager_with_factory(&hub, factory.clone());
+            recover(&store, &manager).await;
+        }
+        factory.usable.store(true, Ordering::Release);
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            state(&store, &session, |state| *state == RunState::Done),
+        )
+        .await
+        .expect("alternate wakes before old reset");
+        let events = payloads(&store, &session).await;
+        let parked = events
+            .iter()
+            .find_map(|event| match event {
+                EventPayload::RunParked(parked) => Some(parked),
+                _ => None,
+            })
+            .expect("original park");
+        let observed = factory
+            .observed_limits
+            .lock()
+            .expect("park contexts")
+            .clone();
+        assert!(
+            !observed.is_empty(),
+            "park context was inspected restart={restart}"
+        );
+        assert!(
+            observed
+                .iter()
+                .all(|limit| limit.as_ref().is_some_and(|limit| {
+                    limit.window == parked.window && limit.resets_at_ms == parked.until_ms
+                })),
+            "live and recovered eligibility keep the original window restart={restart}"
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|p| matches!(
+                    p,
+                    EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+                        cause: haider_protocol::state::RunResumeCauseV1::AccountRotated,
+                        ..
+                    })
+                ))
+                .count(),
+            1,
+            "restart={restart}"
+        );
+        assert!(events.iter().any(|p| matches!(p, EventPayload::Rotation(rotation) if rotation.to.as_str() == "alternate-account")), "rotation journal restart={restart}");
+        assert_eq!(provider.requests().len(), 2);
+        manager.shutdown().await.expect("shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+struct NoFundingHttp;
+#[async_trait]
+impl crate::usage_report::UsageMeterHttp for NoFundingHttp {
+    async fn get(
+        &self,
+        _: &str,
+        _: &haider_accounts::SecretHandle,
+        _: &[(&'static str, &'static str)],
+        _: Option<&str>,
+    ) -> Result<(u16, Vec<u8>), haider_provider::MeterUnavailable> {
+        panic!("funding wake must never fetch a meter or consume endpoint")
+    }
+}
+
+struct FundingPreflightFactory(Arc<FakeProvider>);
+#[async_trait]
+impl ProviderFactory for FundingPreflightFactory {
+    async fn resolve_for_turn(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let mut resolved = LimitFactory(self.0.clone(), false)
+            .resolve_for_turn(metadata)
+            .await?;
+        resolved.account_alias = Some("synthetic-funded-recovery".into());
+        Ok(resolved)
+    }
+    fn limited_usage_limit(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        Some(haider_provider::UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: Some(
+                u64::try_from(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .expect("clock")
+                        .as_millis(),
+                )
+                .expect("time fits")
+                    + 18_000_000,
+            ),
+            source: haider_provider::UsageLimitSource::UsageMeter,
+            credit_offer: false,
+        })
+    }
+}
+
+#[tokio::test]
+async fn local_funding_wakes_live_and_recovered_preflight_without_a_meter_request() {
+    for restart in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let mut store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let mut hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let provider = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+            reason: haider_protocol::provider::FinishReason::EndTurn,
+        }]));
+        let factory = Arc::new(FundingPreflightFactory(provider.clone()));
+        let install_meter = |hub: &SessionHub| {
+            let meter = Arc::new(crate::usage_report::UsageReportService::new(
+                Arc::new(std::sync::Mutex::new(vec![])),
+                None,
+                Arc::new(NoFundingHttp),
+            ));
+            hub.install_usage_report(meter.clone())
+                .expect("install meter");
+            meter
+        };
+        let mut meter = install_meter(&hub);
+        let mut manager = manager_with_factory(&hub, factory.clone());
+        let (session, _) = start_with_provider(
+            &hub,
+            &manager,
+            root.path(),
+            haider_provider::HAIDER_CODE_PROVIDER_NAME,
+        )
+        .await;
+        state(&store, &session, is_parked).await;
+        assert!(provider.requests().is_empty());
+        if restart {
+            manager.shutdown().await.expect("shutdown");
+            hub.shutdown().await.expect("hub shutdown");
+            store.close().await.expect("close");
+            store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+            hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("new hub");
+            meter = install_meter(&hub);
+            manager = manager_with_factory(&hub, factory.clone());
+            recover(&store, &manager).await;
+        }
+        meter
+            .capture_haider_code_plan_status(
+                &store,
+                CredentialAlias::new("synthetic-funded-recovery"),
+                haider_protocol::usage::HaiderCodePlanSnapshotV1 {
+                    plan: None,
+                    plan_label: None,
+                    weekly_allowance: None,
+                    usage_credits_usd: Some(if restart { 0.0 } else { 5.0 }),
+                    auto_topup_enabled: Some(restart),
+                    hold: None,
+                    models_live: None,
+                    refresh_after_s: None,
+                    cached: Some(false),
+                },
+                crate::haider_code_plan::PlanMeterValues::default(),
+            )
+            .await
+            .expect("capture synthetic funding");
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            state(&store, &session, |state| *state == RunState::Done),
+        )
+        .await
+        .expect("funding wakes before five hours");
+        assert_eq!(provider.requests().len(), 1);
+        let events = payloads(&store, &session).await;
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(
+                    event,
+                    EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+                        cause: haider_protocol::state::RunResumeCauseV1::Reset,
+                        ..
+                    })
+                ))
+                .count(),
+            1
+        );
+        manager.shutdown().await.expect("shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+    }
 }

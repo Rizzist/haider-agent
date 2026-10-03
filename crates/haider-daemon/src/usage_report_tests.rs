@@ -288,7 +288,7 @@ async fn exhausted_haider_code_weekly_snapshot_supplies_reset_without_network_or
                     resets_at_ms: Some(now_ms + 300_000),
                     grace_until_ms: None,
                 }),
-                usage_credits_usd: Some(5.0),
+                usage_credits_usd: Some(0.0),
                 auto_topup_enabled: Some(false),
                 hold: None,
                 models_live: None,
@@ -310,7 +310,7 @@ async fn exhausted_haider_code_weekly_snapshot_supplies_reset_without_network_or
     assert_eq!(limit.window, "weekly");
     assert_eq!(limit.resets_at_ms, Some(now_ms + 300_000));
     assert_eq!(limit.source, haider_provider::UsageLimitSource::UsageMeter);
-    assert!(limit.credit_offer);
+    assert!(!limit.credit_offer);
     assert_eq!(
         http.calls(),
         0,
@@ -2432,4 +2432,299 @@ fn orchestration_usage_reconciles_source_attempts_wall_and_unique_cas() {
     assert_eq!(orchestration.unique_cas_bytes, 30);
     assert_eq!(orchestration.screenshot_count, 2);
     assert_eq!(orchestration.screenshot_bytes, 30);
+}
+
+#[tokio::test]
+async fn cached_quota_meter_rejects_stale_and_overage_funded_snapshots() {
+    let now = 1_777_075_200_000;
+    let clock = Arc::new(AtomicU64::new(now));
+    let http = Arc::new(StubHttp::new([]));
+    let service = service_with_clock(vec![], None, http.clone(), clock.clone());
+    let alias = CredentialAlias::new("synthetic-meter");
+    let (_root, store) = empty_store().await;
+    for (credits, topup, reset, age, cached, future_receipt, expected) in [
+        (0.0, false, now + 900_000, 0, false, false, true),
+        (0.0, false, now + 900_000, 300_000, false, false, true),
+        (0.0, false, now + 900_000, 300_001, false, false, false),
+        (0.0, false, now, 0, false, false, false),
+        (0.0, false, now - 1, 0, false, false, false),
+        (0.01, false, now + 900_000, 0, false, false, false),
+        (0.0, true, now + 900_000, 0, false, false, false),
+        (5.0, true, now + 900_000, 0, false, false, false),
+        (5.0, false, now + 900_000, 300_001, false, false, false),
+        (0.0, true, now + 900_000, 300_001, false, false, false),
+        (0.0, false, now + 900_000, 0, true, false, false),
+        (5.0, false, now + 900_000, 0, true, false, false),
+        (0.0, true, now + 900_000, 0, true, false, false),
+        (0.0, false, now + 900_000, 0, false, true, false),
+        (5.0, false, now + 900_000, 0, false, true, false),
+        (0.0, true, now + 900_000, 0, false, true, false),
+    ] {
+        clock.store(
+            if future_receipt { now + 1 } else { now - age },
+            Ordering::SeqCst,
+        );
+        service
+            .capture_haider_code_plan_status(
+                &store,
+                alias.clone(),
+                HaiderCodePlanSnapshotV1 {
+                    plan: None,
+                    plan_label: None,
+                    weekly_allowance: Some(HaiderCodeWeeklyAllowanceV1 {
+                        percent_remaining: Some(0.0),
+                        state: None,
+                        resets_at_ms: Some(reset),
+                        grace_until_ms: None,
+                    }),
+                    usage_credits_usd: Some(credits),
+                    auto_topup_enabled: Some(topup),
+                    hold: None,
+                    models_live: None,
+                    refresh_after_s: None,
+                    cached: Some(cached),
+                },
+                PlanMeterValues {
+                    weekly_percent_remaining: Some(0),
+                    credits: None,
+                    hold: None,
+                },
+            )
+            .await
+            .expect("capture synthetic meter");
+        clock.store(now, Ordering::SeqCst);
+        assert_eq!(
+            service.overage_funded("haider-code", &alias).await,
+            !cached && !future_receipt && age <= 300_000 && (credits > 0.0 || topup)
+        );
+        assert!(!service.overage_funded("openai-oauth", &alias).await);
+        assert_eq!(
+            service
+                .cached_limit("haider-code", &alias, "unknown", "fake-model")
+                .await
+                .is_some(),
+            expected,
+            "credits={credits} topup={topup} reset={reset} age={age} cached={cached} future_receipt={future_receipt}"
+        );
+    }
+    for provider in ["openai-oauth", "anthropic-oauth"] {
+        for (reset, fetched_at_ms, expected) in [
+            (now + 900_000, now, true),
+            (now, now, false),
+            (now - 1, now, false),
+            (now + 900_000, now - 300_001, false),
+            (now + 900_000, now + 1, false),
+        ] {
+            service.cache.lock().await.insert(
+                (provider.to_owned(), alias.clone()),
+                MeterCacheEntry {
+                    fetched_at_ms,
+                    outcome: Ok(MeterReading {
+                        windows: vec![UsageWindowV1 {
+                            window: "weekly".into(),
+                            utilization: 1.0,
+                            resets_at_ms: Some(reset),
+                            label: None,
+                        }],
+                        basis_points: vec![10_000],
+                        plan: None,
+                    }),
+                    fresh: false,
+                    token_identity: OpenAiTokenIdentity::default(),
+                },
+            );
+            assert_eq!(
+                service
+                    .cached_limit(provider, &alias, "unknown", "fake-model")
+                    .await
+                    .is_some(),
+                expected,
+                "{provider} reset={reset} fetched_at_ms={fetched_at_ms}"
+            );
+        }
+    }
+    assert_eq!(http.calls(), 0);
+}
+
+#[tokio::test]
+async fn haider_code_runtime_only_parks_genuine_quota_with_fresh_unfunded_meter() {
+    use haider_core::{HarnessActor, HarnessConfig, MemoryStore, SubmitTurn};
+    use haider_protocol::state::RunState;
+    use haider_provider::{FakeProvider, FakeStep, ProviderErrorKind};
+    use tokio::time::{Duration, timeout};
+
+    let now = super::system_now_ms();
+    let clock = Arc::new(AtomicU64::new(now));
+    let http = Arc::new(StubHttp::new([]));
+    let service = Arc::new(service_with_clock(
+        vec![],
+        None,
+        http.clone(),
+        clock.clone(),
+    ));
+    let alias = CredentialAlias::new("synthetic-meter-runtime");
+    let (_root, plan_store) = empty_store().await;
+    for (credits, topup, reset, age, cached, future_receipt, genuine_park) in [
+        (
+            0.0,
+            false,
+            now + 3 * 24 * 60 * 60 * 1_000,
+            0,
+            false,
+            false,
+            true,
+        ),
+        (
+            0.0,
+            false,
+            now + 3 * 24 * 60 * 60 * 1_000,
+            300_001,
+            false,
+            false,
+            false,
+        ),
+        (0.0, false, now - 1, 0, false, false, false),
+        (
+            5.0,
+            false,
+            now + 3 * 24 * 60 * 60 * 1_000,
+            0,
+            false,
+            false,
+            false,
+        ),
+        (
+            0.0,
+            true,
+            now + 3 * 24 * 60 * 60 * 1_000,
+            0,
+            false,
+            false,
+            false,
+        ),
+        (
+            0.0,
+            false,
+            now + 3 * 24 * 60 * 60 * 1_000,
+            0,
+            true,
+            false,
+            false,
+        ),
+        (
+            5.0,
+            false,
+            now + 3 * 24 * 60 * 60 * 1_000,
+            0,
+            true,
+            false,
+            false,
+        ),
+        (
+            0.0,
+            false,
+            now + 3 * 24 * 60 * 60 * 1_000,
+            0,
+            false,
+            true,
+            false,
+        ),
+    ] {
+        clock.store(
+            if future_receipt { now + 1 } else { now - age },
+            Ordering::SeqCst,
+        );
+        service
+            .capture_haider_code_plan_status(
+                &plan_store,
+                alias.clone(),
+                HaiderCodePlanSnapshotV1 {
+                    plan: None,
+                    plan_label: None,
+                    weekly_allowance: Some(HaiderCodeWeeklyAllowanceV1 {
+                        percent_remaining: Some(0.0),
+                        state: None,
+                        resets_at_ms: Some(reset),
+                        grace_until_ms: None,
+                    }),
+                    usage_credits_usd: Some(credits),
+                    auto_topup_enabled: Some(topup),
+                    hold: None,
+                    models_live: None,
+                    refresh_after_s: None,
+                    cached: Some(cached),
+                },
+                PlanMeterValues::default(),
+            )
+            .await
+            .expect("capture synthetic status");
+        clock.store(now, Ordering::SeqCst);
+        for (kind, retry_after_ms) in [
+            (ProviderErrorKind::RateLimited, Some(2_000)),
+            (ProviderErrorKind::RateLimited, None),
+            (ProviderErrorKind::QuotaExhausted, None),
+            (ProviderErrorKind::QuotaExhausted, Some(2_000)),
+            (ProviderErrorKind::QuotaExhausted, Some(60_000)),
+        ] {
+            let mut config = HarnessConfig::for_session(
+                SessionId::new("meter-runtime"),
+                DeviceId::new("synthetic"),
+                1,
+                1,
+            );
+            config.usage_scope.provider = "haider-code".into();
+            config.usage_scope.auth_scope = "api_key".into();
+            config.usage_account = Some(alias.clone());
+            config.usage_limit_meter = Some(service.clone());
+            let provider = Arc::new(FakeProvider::new(vec![FakeStep::Error {
+                kind,
+                message: "synthetic rejection".into(),
+                retry_after_ms,
+            }]));
+            let handle =
+                HarnessActor::spawn(config, provider.clone(), Arc::new(MemoryStore::new()));
+            let mut events = handle.subscribe();
+            let turn = handle
+                .submit_turn(SubmitTurn::new("quota class probe"))
+                .await
+                .expect("turn");
+            let decision = timeout(Duration::from_secs(2), async {
+                loop {
+                    match events
+                        .recv()
+                        .await
+                        .expect("event")
+                        .payload
+                        .decode_event()
+                        .expect("typed")
+                    {
+                        EventPayload::RunParked(_) => break "parked",
+                        EventPayload::RunState(RunState::Retrying { .. }) => break "retrying",
+                        EventPayload::RunState(RunState::Errored) => break "errored",
+                        _ => {}
+                    }
+                }
+            })
+            .await
+            .expect("bounded classification");
+            let expected = if kind == ProviderErrorKind::RateLimited {
+                "retrying"
+            } else if genuine_park && retry_after_ms.is_none() {
+                "parked"
+            } else {
+                "errored"
+            };
+            assert_eq!(
+                decision, expected,
+                "kind={kind:?} retry={retry_after_ms:?} credits={credits} topup={topup} reset={reset} age={age}"
+            );
+            turn.cancel();
+            timeout(Duration::from_millis(200), turn.wait())
+                .await
+                .expect("cancel promptly")
+                .expect("settled outcome");
+            assert_eq!(provider.requests().len(), 1, "no request while parked");
+        }
+    }
+    assert_eq!(http.calls(), 0, "classification never fetches a meter");
 }

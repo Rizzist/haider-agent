@@ -16050,6 +16050,7 @@ impl HubConnection {
             let mut state = None;
             let mut spec = None;
             let mut budget_exhausted = None;
+            let mut actual_route = None;
             loop {
                 let page = self
                     .hub
@@ -16091,6 +16092,20 @@ impl HubConnection {
                         ) => {}
                         None => {}
                     }
+                    if envelope.agent_id.is_none()
+                        && let Ok(EventPayload::Item(haider_protocol::item::ItemEvent::Completed {
+                            item,
+                            ..
+                        })) = envelope.payload.decode_event()
+                        && let Some(attempt) =
+                            haider_protocol::cache::ProviderViewAttemptV1::try_from_extension_item(
+                                &item,
+                            )
+                            .ok()
+                            .flatten()
+                    {
+                        actual_route = Some((attempt.view.provider, attempt.view.model));
+                    }
                     if let Ok(EventPayload::RunState(run_state)) = envelope.payload.decode_event() {
                         state = Some((run_state, envelope.seq));
                     }
@@ -16099,7 +16114,11 @@ impl HubConnection {
                     break;
                 }
             }
-            if let (Some((state, state_seq)), Some(spec)) = (state, spec) {
+            if let (Some((state, state_seq)), Some(mut spec)) = (state, spec) {
+                if let Some((provider, model)) = actual_route {
+                    spec.provider = provider;
+                    spec.model = model;
+                }
                 return Ok(Some(HeadlessRunLookup {
                     session_id,
                     run_id: run_id.clone(),

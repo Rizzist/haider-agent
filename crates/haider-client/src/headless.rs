@@ -1802,6 +1802,7 @@ struct HeadlessReducer {
     background_tasks: BTreeMap<String, (String, bool)>,
     event_count: usize,
     limit_waits: Vec<RunParkedV1>,
+    actual_route: Option<(String, String)>,
     budget_exhausted: Option<RunBudgetExhaustedV1>,
     deadline_exceeded: bool,
     /// Owner-local raw provider text removed from the last correlated
@@ -1829,6 +1830,7 @@ impl HeadlessReducer {
             background_tasks: BTreeMap::new(),
             event_count: 0,
             limit_waits: Vec::new(),
+            actual_route: None,
             budget_exhausted: None,
             deadline_exceeded: false,
             run_failed_raw_detail: None,
@@ -1871,6 +1873,19 @@ impl HeadlessReducer {
                 == Some("run_failed")
         {
             self.run_failed_raw_detail = stripped_raw_detail.map(|raw| (envelope.seq, raw));
+        }
+        if correlated
+            && envelope.agent_id.is_none()
+            && let Ok(EventPayload::Item(ItemEvent::Completed { item, .. })) =
+                envelope.payload.decode_event()
+            && let Some(attempt) =
+                haider_rpc::haider_protocol::cache::ProviderViewAttemptV1::try_from_extension_item(
+                    &item,
+                )
+                .ok()
+                .flatten()
+        {
+            self.actual_route = Some((attempt.view.provider, attempt.view.model));
         }
         if correlated {
             self.event_count = self.event_count.saturating_add(1);
@@ -5263,11 +5278,13 @@ fn finalize(
         background_tasks,
         event_count,
         limit_waits,
+        actual_route,
         budget_exhausted,
         run_failed_raw_detail,
         mut output,
         ..
     } = reducer;
+    let (provider, model) = actual_route.unwrap_or((provider, model));
     let retained_terminal_kind = terminal_envelope
         .as_ref()
         .and_then(|envelope| envelope.payload.get("terminal_kind"))

@@ -108,6 +108,12 @@ pub(super) async fn wait_for_recovered_limit_reset(
     let reprobe_at_ms = recovery_now_ms
         .saturating_add(60_000)
         .saturating_add(haider_protocol::state::limit_wait_jitter_ms(run_id));
+    let parked_limit = haider_provider::UsageLimitInfo {
+        window: window.clone(),
+        resets_at_ms: until_ms,
+        source: haider_provider::UsageLimitSource::Unknown,
+        credit_offer: false,
+    };
     let mut resume_cause = if until_ms.is_some() {
         haider_protocol::state::RunResumeCauseV1::Reset
     } else {
@@ -146,6 +152,24 @@ pub(super) async fn wait_for_recovered_limit_reset(
                 resume_cause = haider_protocol::state::RunResumeCauseV1::Switch;
                 break;
             }
+        }
+        if let Some(meter) = store.hub().usage_report_service().map_err(hub_error)?
+            && haider_core::UsageLimitMeter::overage_funded(
+                meter.as_ref(),
+                &provider,
+                &haider_protocol::ids::CredentialAlias::new(&account),
+            )
+            .await
+        {
+            resume_cause = haider_protocol::state::RunResumeCauseV1::Reset;
+            break;
+        }
+        let fresh = fresh_turn_metadata(store).await?;
+        if let Some(cause) =
+            factory.parked_account_resume_cause(&fresh, &account, Some(&parked_limit))
+        {
+            resume_cause = cause;
+            break;
         }
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -218,24 +242,21 @@ pub(super) async fn wait_for_recovered_limit_reset(
         }
         _ => return Ok(false),
     }
-    append_payloads(
-        store,
-        device_id,
-        run_id,
-        branch_id,
-        event_ids,
-        vec![
-            EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
-                cause: resume_cause,
-                until_ms,
-                window,
-                source,
-                provider,
-                account,
-            }),
-            EventPayload::RunState(RunState::Thinking),
-        ],
-    )
-    .await?;
+    let mut payloads = Vec::new();
+    if let Some(rotation) = resolved.initial_rotation {
+        payloads.push(EventPayload::Rotation(rotation));
+    }
+    payloads.extend([
+        EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+            cause: resume_cause,
+            until_ms,
+            window,
+            source,
+            provider,
+            account,
+        }),
+        EventPayload::RunState(RunState::Thinking),
+    ]);
+    append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
     Ok(true)
 }

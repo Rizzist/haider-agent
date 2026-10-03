@@ -4720,12 +4720,15 @@ pub(crate) fn local_reset_instant(timestamp_ms: u64) -> String {
     let weekday = format!("{:?}", local.weekday());
     let day = weekday.chars().take(3).collect::<String>();
     format!(
-        "{day} {:02} {} {} · {:02}:{:02} UTC{offset}",
+        "{day} {:02} {} {} · {:02}:{:02} UTC{}{:02}:{:02}",
         local.day(),
         calendar_month_name(local.month() as u32),
         local.year(),
         local.hour(),
         local.minute(),
+        if offset.is_negative() { "-" } else { "+" },
+        offset.whole_hours().unsigned_abs(),
+        offset.minutes_past_hour().unsigned_abs(),
     )
 }
 
@@ -4742,11 +4745,14 @@ fn local_reset_short_instant(timestamp_ms: u64) -> String {
         .unwrap_or(time::UtcOffset::UTC);
     let local = instant.to_offset(offset);
     format!(
-        "{} {:02} {:02}:{:02}",
-        calendar_month_name(local.month() as u32),
+        "{} {:02} {:02}:{:02} {}{:02}:{:02}",
+        &calendar_month_name(local.month() as u32)[..3],
         local.day(),
         local.hour(),
-        local.minute()
+        local.minute(),
+        if offset.is_negative() { "-" } else { "+" },
+        offset.whole_hours().unsigned_abs(),
+        offset.minutes_past_hour().unsigned_abs(),
     )
 }
 
