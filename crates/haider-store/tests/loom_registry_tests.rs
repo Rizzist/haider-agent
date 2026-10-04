@@ -854,6 +854,8 @@ fn migration_backfill_and_legacy_heal_preserve_the_pinned_digest() {
          DROP TRIGGER event_scopes_authority_inserted;
          DROP TRIGGER event_scopes_authority_deleted;
          DROP TABLE event_scopes_ready;
+         DROP TABLE session_read_live_tasks;
+         DROP TABLE session_read_footprints;
          DROP TABLE event_scopes;
          DELETE FROM schema_migrations WHERE version >= 21;
          PRAGMA user_version = 20;",
@@ -862,7 +864,7 @@ fn migration_backfill_and_legacy_heal_preserve_the_pinned_digest() {
     drop(raw);
 
     let store = Store::open(root.path()).expect("migrate legacy database");
-    assert_eq!(store.schema_version().expect("schema version"), 36);
+    assert_eq!(store.schema_version().expect("schema version"), 37);
     let legacy = store
         .loom_workflow("legacy-retained")
         .expect("read migrated current")

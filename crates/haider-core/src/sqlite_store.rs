@@ -385,6 +385,17 @@ impl SqliteStoreHandle {
         .await
     }
 
+    /// Reads head-fenced attach facts without an observe-cache replay.
+    pub async fn session_read_snapshot(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<haider_store::SessionReadSnapshot>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.session_read_snapshot(&session_id)))
+            .await
+    }
+
     /// Returns one durable most-recent-first page using the store's indexed
     /// head lookup. Summary hydration happens only for these bounded rows.
     pub async fn session_recency_page(

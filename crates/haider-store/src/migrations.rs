@@ -19,8 +19,8 @@ use crate::{StoreResult, now_ms, store_error, to_sqlite_integer};
 use haider_protocol::error::{ErrorCode, HaiderError};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 36;
-const LATEST_SCHEMA_VERSION: u32 = 36;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 37;
+const LATEST_SCHEMA_VERSION: u32 = 37;
 
 struct Migration {
     version: u32,
@@ -1045,6 +1045,24 @@ const MIGRATIONS: &[Migration] = &[
             DELETE FROM event_scopes_ready;
         ",
     },
+    Migration {
+        version: 37,
+        sql: "
+            CREATE TABLE session_read_live_tasks (
+                session_id TEXT NOT NULL,
+                task_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                PRIMARY KEY (session_id, task_id),
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            ) WITHOUT ROWID;
+            CREATE TABLE session_read_footprints (
+                session_id TEXT PRIMARY KEY,
+                footprint_json TEXT NOT NULL,
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            );
+            DELETE FROM event_scopes_ready;
+        ",
+    },
 ];
 
 // The direct schema for an empty profile. The equivalence pin in
@@ -1177,6 +1195,20 @@ CREATE TABLE event_scopes (
 
 CREATE TABLE event_scopes_ready (
                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
+            );
+
+CREATE TABLE session_read_live_tasks (
+                session_id TEXT NOT NULL,
+                task_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                PRIMARY KEY (session_id, task_id),
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            ) WITHOUT ROWID;
+
+CREATE TABLE session_read_footprints (
+                session_id TEXT PRIMARY KEY,
+                footprint_json TEXT NOT NULL,
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
             );
 
 CREATE TABLE graph_telemetry_dirty (

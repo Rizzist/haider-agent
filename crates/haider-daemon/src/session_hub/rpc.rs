@@ -1407,6 +1407,8 @@ struct ObserveFold {
 struct ObserveFoldSnapshot {
     pending_follow_ups: Vec<haider_protocol::completion::CompletionObligation>,
     head_seq: u64,
+    // Legacy replay oracle for the durable attach projection.
+    #[cfg(test)]
     running_tasks: Vec<haider_rpc::SessionReadTaskWire>,
     title: Option<String>,
     run_state: haider_rpc::ObserveRunStateWire,
@@ -1539,6 +1541,7 @@ impl ObserveFold {
                 .cloned()
                 .collect(),
             head_seq: self.head_seq,
+            #[cfg(test)]
             running_tasks: self
                 .running_tasks
                 .iter()
@@ -2134,6 +2137,7 @@ impl ObserveCacheState {
 #[allow(clippy::expect_used)]
 mod observe_cache_retention_tests {
     use super::*;
+    use crate::ConnectionTransport;
     use haider_protocol::envelope::{EventEnvelope, PromptRender, RenderTargets, SCHEMA_VERSION};
     use haider_protocol::ids::{DeviceId, EventId};
 
@@ -2210,6 +2214,127 @@ mod observe_cache_retention_tests {
             let snapshot = fold.snapshot(&session_id);
             assert_eq!(snapshot.head_seq, seq);
             assert_eq!(snapshot.running_tasks.len(), usize::from(seq == 2));
+        }
+    }
+
+    /// MUTATION: restoring cached_observe_snapshot in session.read rebuilds
+    /// terminal history after a cache eviction, rather than reading live facts.
+    #[tokio::test]
+    async fn session_read_snapshot_does_not_rebuild_evicted_observe_history() {
+        #[derive(Default)]
+        struct SnapshotSink(Mutex<Vec<WireFrame>>);
+        impl FrameSink for SnapshotSink {
+            fn try_send(&self, frame: WireFrame) -> Result<(), FrameSendError> {
+                self.0.lock().map_err(|_| FrameSendError)?.push(frame);
+                Ok(())
+            }
+        }
+        for terminal_runs in [10_u64, 100, 1000] {
+            let root = tempfile::tempdir().expect("snapshot profile");
+            let store = SqliteStoreHandle::open(root.path())
+                .await
+                .expect("snapshot store");
+            let hub =
+                SessionHub::new(store.clone(), SessionHubConfig::default()).expect("snapshot hub");
+            let session_id = SessionId::new("snapshot-evicted-observe");
+            hub.create_internal_session(SessionCreateCommand {
+                command_id: "snapshot-create".into(),
+                request_digest: "snapshot-digest".into(),
+                request_json: "{}".into(),
+                session_id: session_id.clone(),
+                cwd: root.path().to_string_lossy().into_owned(),
+                provider: "fake".into(),
+                model: "fake-model".into(),
+                max_tokens: 64,
+                max_tokens_source: None,
+                permission_overrides: None,
+                effort: None,
+                fast: false,
+                cache_policy: Default::default(),
+                system_prompt_version: crate::worker::SystemPromptBuilder::VERSION.into(),
+                event_id: EventId::new("snapshot-created"),
+                device_id: DeviceId::new("snapshot-device"),
+            })
+            .await
+            .expect("snapshot session");
+            let mut journal = Vec::new();
+            for index in 0..terminal_runs {
+                journal.push(EventEnvelope {
+                    schema_version: SCHEMA_VERSION,
+                    event_id: EventId::new(format!("snapshot-old-{index}")),
+                    seq: 0,
+                    session_id: session_id.clone(),
+                    branch_id: None,
+                    run_id: Some(RunId::new(format!("past-{index}"))),
+                    agent_id: None,
+                    device_id: DeviceId::new("snapshot-device"),
+                    authority_epoch: 1,
+                    worker_generation: store.worker_generation(),
+                    causation_id: None,
+                    correlation_id: None,
+                    committed_at_ms: 0,
+                    render: RenderTargets {
+                        ui: false,
+                        durable: true,
+                        prompt: PromptRender::Omit,
+                    },
+                    payload: serde_json::to_value(EventPayload::RunState(RunState::Done))
+                        .expect("done state")
+                        .into(),
+                });
+            }
+            store.append(&mut journal).await.expect("snapshot history");
+            let sink = Arc::new(SnapshotSink::default());
+            let capabilities = CapabilitySet::from([Capability::View, Capability::Control]);
+            let connection = hub
+                .open_connection(
+                    capabilities,
+                    sink.clone(),
+                    ConnectionTransport::LocalSameUid,
+                )
+                .expect("snapshot connection");
+            for _ in 0..3 {
+                hub.inner.observe_digests.remove(&session_id);
+                connection
+                    .session_read(
+                        RequestId::new("indexed-snapshot"),
+                        session_id.clone(),
+                        SeqRange {
+                            start_seq: 1,
+                            end_seq: 1,
+                        },
+                    )
+                    .await
+                    .expect("snapshot RPC");
+                assert!(
+                    !hub.inner.observe_digests.contains(&session_id),
+                    "{terminal_runs} terminal runs caused attach to rebuild observe history"
+                );
+                let frame = sink
+                    .0
+                    .lock()
+                    .expect("snapshot reply")
+                    .pop()
+                    .expect("snapshot response");
+                let WireFrame::Response {
+                    body: ResponseBody::SessionRead { result },
+                    ..
+                } = frame
+                else {
+                    panic!("session.read response");
+                };
+                assert_eq!(result.head_seq, terminal_runs + 1);
+                assert_eq!(result.envelopes.len(), 1);
+                assert!(
+                    result
+                        .running_tasks
+                        .expect("durable task snapshot")
+                        .is_empty()
+                );
+            }
+            connection.close().await.expect("close snapshot connection");
+            hub.shutdown().await.expect("shutdown snapshot hub");
+            store.close().await.expect("close snapshot store");
         }
     }
 
@@ -17924,13 +18049,23 @@ impl HubConnection {
             .take_while(|envelope| envelope.seq <= range.end_seq)
             .collect();
         let metadata = self.hub.inner.store.session_metadata(&session_id).await?;
-        let initial_model = metadata
-            .as_ref()
-            .map_or("", |metadata| metadata.model.as_str());
-        let snapshot = cached_observe_snapshot(&self.hub, &session_id, initial_model).await?;
-        // The fold may have advanced after the journal page was read. Its
-        // task state and cursor must travel together so an attach replays
-        // exactly the suffix following this durable snapshot.
+        let Some(snapshot) = self
+            .hub
+            .inner
+            .store
+            .session_read_snapshot(&session_id)
+            .await?
+        else {
+            return self.respond_error(
+                request_id,
+                ERROR_CODE_NOT_FOUND,
+                "session was not found",
+                false,
+                None,
+            );
+        };
+        // The durable projection may have advanced after the requested page.
+        // Its task facts and cursor come from the same locked store read.
         debug_assert!(snapshot.head_seq >= head);
         let head = snapshot.head_seq;
         self.send(WireFrame::Response {
@@ -17941,8 +18076,17 @@ impl HubConnection {
                     session_id,
                     range,
                     head_seq: head,
-                    latest_context_footprint: snapshot.footprint,
-                    running_tasks: Some(snapshot.running_tasks),
+                    latest_context_footprint: snapshot.latest_context_footprint,
+                    running_tasks: Some(
+                        snapshot
+                            .running_tasks
+                            .into_iter()
+                            .map(|(task, name)| haider_rpc::SessionReadTaskWire {
+                                task_id: haider_protocol::ids::TaskId::new(task),
+                                name,
+                            })
+                            .collect(),
+                    ),
                     envelopes,
                 },
             },

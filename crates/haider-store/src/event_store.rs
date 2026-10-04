@@ -24,6 +24,9 @@ use crate::usage_ledger::{
     UsageJournalReducer, UsageLedgerWriter, read_usage_day, slot_start_ms as usage_slot_start_ms,
 };
 use crate::{Cas, StoreResult, now_ms, store_error, to_sqlite_integer, validate_image_block};
+
+#[path = "session_read_snapshot.rs"]
+mod session_read_snapshot;
 use haider_protocol::agent::{AgentManifest, ChildReport, ReportVerification};
 use haider_protocol::branch::{BranchCreated, BranchDescriptor};
 use haider_protocol::cache::ProviderOperationEventPayload;
@@ -123,6 +126,7 @@ use rusqlite::{
     types::{Value as SqlValue, ValueRef},
 };
 use serde::Deserialize;
+pub use session_read_snapshot::SessionReadSnapshot;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read as _, Write as _};
@@ -26530,6 +26534,7 @@ fn insert_encoded_event(connection: &Connection, envelope: &RawEnvelope) -> Stor
 }
 
 fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreResult<()> {
+    session_read_snapshot::project_snapshot_facts(connection, envelope)?;
     let usage_run_id = (payload_kind(envelope) == "usage")
         .then(|| {
             envelope
@@ -26618,7 +26623,7 @@ fn backfill_event_scopes(connection: &Connection) -> StoreResult<()> {
         .map_err(map_sqlite_error)?;
     let rebuilt = (|| {
         connection
-            .execute("DELETE FROM event_scopes", [])
+            .execute_batch("DELETE FROM event_scopes; DELETE FROM session_read_live_tasks; DELETE FROM session_read_footprints;")
             .map_err(map_sqlite_error)?;
         let mut statement = connection
             .prepare_cached(
@@ -29680,6 +29685,190 @@ mod run_head_projection_tests {
         }
     }
 
+    fn snapshot_task_payload(task: &str, name: &str, completed: bool) -> serde_json::Value {
+        if completed {
+            serde_json::json!({"type":"task_completed","task":task,"name":name,
+                "state":{"state":"completed","exit_code":0},"elapsed_ms":1,
+                "output_bytes":0,"tail":"","truncated":false,"delivery":"delivered_queued"})
+        } else {
+            serde_json::json!({"type":"task_started","task":task,"name":name,
+                "command":"sleep 1","pid":42,"started_at_ms":1})
+        }
+    }
+
+    fn snapshot_footprint_payload(tokens: u64) -> serde_json::Value {
+        serde_json::json!({"type":"item","event":"completed","item_id":"footprint",
+            "item":{"item":"extension","kind":"context_footprint_v1",
+                "data":{"input_tokens":tokens,"output_tokens":0,"cached_input_tokens":0,
+                    "used_tokens":tokens,"reserved_output_tokens":0,"truth":"exact"}}})
+    }
+
+    #[test]
+    fn session_read_snapshot_reads_only_live_facts_after_reopen() {
+        for terminal_tasks in [10_u64, 100, 1000] {
+            let root = tempfile::tempdir().expect("snapshot root");
+            let store = Store::open(root.path()).expect("snapshot store");
+            let session = SessionId::new("run-head-session");
+            let mut journal = Vec::new();
+            let mut add = |payload| {
+                journal.push(raw_event(journal.len() as u64 + 1, None, None, payload));
+            };
+            for id in 0..terminal_tasks {
+                let task = format!("past-{id}");
+                add(snapshot_task_payload(&task, "finished", false));
+                add(snapshot_task_payload(&task, "finished", true));
+            }
+            add(snapshot_footprint_payload(12_000));
+            add(snapshot_task_payload("live-b", "second", false));
+            add(snapshot_task_payload("live-a", "first", false));
+            add(snapshot_task_payload(
+                "live-a",
+                "duplicate must not rename",
+                false,
+            ));
+            add(snapshot_task_payload("absent", "unknown completion", true));
+            add(serde_json::json!({"type":"task_started","task":"malformed"}));
+            add(
+                serde_json::json!({"type":"item","event":"completed","item_id":"large",
+                "item":{"item":"extension","kind":"provider_view_attempt_v1",
+                    "data":{"history":"x".repeat(terminal_tasks as usize * 1024)}}}),
+            );
+            add(snapshot_footprint_payload(18_000));
+            let head = journal.len() as u64;
+            let connection = Connection::open(store.database_path()).expect("snapshot database");
+            insert_journal(&connection, &journal);
+            drop(connection);
+            let verify = |selected: &Store| {
+                session_read_snapshot::SNAPSHOT_FACT_ROWS.with(|rows| rows.set(0));
+                let snapshot = selected
+                    .session_read_snapshot(&session)
+                    .expect("snapshot")
+                    .expect("session");
+                assert_eq!(snapshot.head_seq, head);
+                assert_eq!(
+                    snapshot.running_tasks.len(),
+                    2,
+                    "{terminal_tasks} completed tasks leaked into live snapshot"
+                );
+                assert_eq!(
+                    snapshot.running_tasks,
+                    vec![
+                        ("live-a".to_owned(), "first".to_owned()),
+                        ("live-b".to_owned(), "second".to_owned())
+                    ]
+                );
+                assert_eq!(
+                    snapshot
+                        .latest_context_footprint
+                        .expect("footprint")
+                        .used_tokens,
+                    18_000
+                );
+                assert_eq!(
+                    session_read_snapshot::SNAPSHOT_FACT_ROWS.with(std::cell::Cell::get),
+                    3,
+                    "{terminal_tasks} completed tasks inflated snapshot reads"
+                );
+                assert!(
+                    selected
+                        .session_read_snapshot(&SessionId::new("absent"))
+                        .expect("absent snapshot")
+                        .is_none()
+                );
+            };
+            verify(&store);
+            drop(store);
+            let reopened = Store::open(root.path()).expect("reopen snapshot");
+            verify(&reopened);
+        }
+    }
+
+    #[test]
+    fn v36_snapshot_upgrade_rebuilds_live_facts_and_reports_corrupt_footprint() {
+        let root = tempfile::tempdir().expect("snapshot upgrade root");
+        let store = Store::open(root.path()).expect("snapshot upgrade store");
+        let session = SessionId::new("run-head-session");
+        let journal = vec![
+            raw_event(
+                1,
+                None,
+                None,
+                snapshot_task_payload("old", "finished", false),
+            ),
+            raw_event(
+                2,
+                None,
+                None,
+                snapshot_task_payload("old", "finished", true),
+            ),
+            raw_event(
+                3,
+                None,
+                None,
+                snapshot_task_payload("live", "running", false),
+            ),
+            raw_event(4, None, None, snapshot_footprint_payload(42)),
+        ];
+        let path = store.database_path().to_path_buf();
+        let connection = Connection::open(&path).expect("snapshot upgrade database");
+        insert_journal(&connection, &journal);
+        drop(connection);
+        drop(store);
+        let connection = Connection::open(&path).expect("v36 database");
+        connection
+            .execute_batch(
+                "DROP TABLE session_read_live_tasks; DROP TABLE session_read_footprints;
+            DELETE FROM schema_migrations WHERE version = 37; PRAGMA user_version = 36;",
+            )
+            .expect("v36 schema");
+        drop(connection);
+        let upgraded = Store::open(root.path()).expect("snapshot upgrade");
+        assert_eq!(upgraded.schema_version().expect("schema"), 37);
+        let snapshot = upgraded
+            .session_read_snapshot(&session)
+            .expect("rebuilt snapshot")
+            .expect("session");
+        assert_eq!(
+            snapshot.running_tasks,
+            vec![("live".to_owned(), "running".to_owned())]
+        );
+        assert_eq!(
+            snapshot
+                .latest_context_footprint
+                .expect("footprint")
+                .used_tokens,
+            42
+        );
+        let connection = Connection::open(&path).expect("corrupt projection database");
+        connection
+            .execute(
+                "UPDATE session_read_footprints SET footprint_json = 'invalid'",
+                [],
+            )
+            .expect("damage footprint");
+        assert_eq!(
+            upgraded
+                .session_read_snapshot(&session)
+                .expect_err("corrupt projection")
+                .code,
+            ErrorCode::StoreCorrupt
+        );
+        connection
+            .execute("DELETE FROM event_scopes_ready", [])
+            .expect("invalidate projection");
+        let repaired = upgraded
+            .session_read_snapshot(&session)
+            .expect("repaired snapshot")
+            .expect("session");
+        assert_eq!(
+            repaired
+                .latest_context_footprint
+                .expect("repaired footprint")
+                .used_tokens,
+            42
+        );
+    }
+
     #[test]
     fn worker_command_reads_decode_only_target_provenance_items() {
         for terminal_runs in [10_u64, 100, 1000] {
@@ -29819,12 +30008,12 @@ mod run_head_projection_tests {
         connection
             .execute_batch(
                 "ALTER TABLE event_scopes DROP COLUMN user_command;
-            DELETE FROM schema_migrations WHERE version = 36; PRAGMA user_version = 35;",
+            DROP TABLE session_read_live_tasks; DROP TABLE session_read_footprints; DELETE FROM schema_migrations WHERE version >= 36; PRAGMA user_version = 35;",
             )
             .expect("restore v35 schema");
         drop(connection);
         let upgraded = Store::open(root.path()).expect("upgrade command scope");
-        assert_eq!(upgraded.schema_version().expect("command schema"), 36);
+        assert_eq!(upgraded.schema_version().expect("command schema"), 37);
         let rows = upgraded
             .run_user_command_events(
                 &SessionId::new("run-head-session"),
@@ -29861,13 +30050,14 @@ mod run_head_projection_tests {
             ALTER TABLE event_scopes DROP COLUMN usage_run_id;
             ALTER TABLE event_scopes DROP COLUMN budget_attempt;
             ALTER TABLE event_scopes DROP COLUMN user_command;
+            DROP TABLE session_read_live_tasks; DROP TABLE session_read_footprints;
             DELETE FROM schema_migrations WHERE version >= 35;
             PRAGMA user_version = 34;",
             )
             .expect("restore previous candidate schema");
         drop(connection);
         let upgraded = Store::open(root.path()).expect("upgrade v34 scope profile");
-        assert_eq!(upgraded.schema_version().expect("upgraded version"), 36);
+        assert_eq!(upgraded.schema_version().expect("upgraded version"), 37);
         let facts = upgraded
             .run_budget_events(&session, &RunId::new("legacy-run"), 0, 256)
             .expect("backfilled legacy usage correlation");
@@ -30559,6 +30749,8 @@ mod run_head_projection_tests {
              DROP TRIGGER event_scopes_authority_inserted;
              DROP TRIGGER event_scopes_authority_deleted;
              DROP TABLE event_scopes_ready;
+             DROP TABLE session_read_live_tasks;
+             DROP TABLE session_read_footprints;
              DROP TABLE event_scopes;
              DROP TABLE run_heads;
              DROP TABLE run_head_sessions;
@@ -30570,7 +30762,7 @@ mod run_head_projection_tests {
 
         for pass in 0..2 {
             let store = Store::open(root.path()).expect("migrate v22 store");
-            assert_eq!(store.schema_version().expect("schema version"), 36);
+            assert_eq!(store.schema_version().expect("schema version"), 37);
             let connection = store.connection().expect("migrated journal connection");
             assert_eq!(
                 load_projected_run_heads(&connection, &SessionId::new("run-head-session"))
