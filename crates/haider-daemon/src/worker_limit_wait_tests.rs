@@ -336,10 +336,10 @@ async fn payloads(store: &SqliteStoreHandle, session: &SessionId) -> Vec<EventPa
         .filter_map(|event| {
             if matches!(
                 event.payload.type_tag(),
-                Some("response_started" | "headless_run_configured")
+                Some("response_started" | "headless_run_configured" | "model_selected")
             ) {
-                // Streaming markers and headless admission facts use their
-                // own payload families rather than EventPayload variants.
+                // Streaming markers, headless admission facts and model
+                // selection facts use separate payload families.
                 None
             } else {
                 Some(event.payload.decode_event().expect("typed event"))
