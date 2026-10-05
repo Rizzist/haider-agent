@@ -334,8 +334,12 @@ async fn payloads(store: &SqliteStoreHandle, session: &SessionId) -> Vec<EventPa
         .expect("journal")
         .into_iter()
         .filter_map(|event| {
-            if event.payload.type_tag() == Some("response_started") {
-                // Streaming starts are opaque retraction markers, not EventPayload variants.
+            if matches!(
+                event.payload.type_tag(),
+                Some("response_started" | "headless_run_configured")
+            ) {
+                // Streaming markers and headless admission facts use their
+                // own payload families rather than EventPayload variants.
                 None
             } else {
                 Some(event.payload.decode_event().expect("typed event"))
