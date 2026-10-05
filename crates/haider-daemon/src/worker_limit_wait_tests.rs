@@ -411,6 +411,43 @@ async fn recover(store: &SqliteStoreHandle, manager: &WorkerManager) {
 }
 
 #[tokio::test]
+async fn budget_wait_retains_notification_when_another_supervisor_arm_wins() {
+    let exhausted = RunBudgetExhaustedV1 {
+        dimension: haider_protocol::headless::RunBudgetDimensionV1::Time,
+        limit: 100,
+        usage: HeadlessRunUsageV1 {
+            elapsed_ms: 100,
+            ..HeadlessRunUsageV1::default()
+        },
+        decision: None,
+    };
+    let (sender, notification) = oneshot::channel();
+    let mut receiver = Some(notification);
+    for _ in 0..2 {
+        tokio::select! {
+            biased;
+            _ = wait_for_budget(&mut receiver) => panic!("budget has not expired"),
+            () = std::future::ready(()) => {}
+        }
+        assert!(
+            receiver.is_some(),
+            "a competing arm must retain the budget wait"
+        );
+    }
+    sender
+        .send(exhausted.clone())
+        .expect("budget receiver retained");
+    let observed = tokio::time::timeout(Duration::from_secs(1), wait_for_budget(&mut receiver))
+        .await
+        .expect("retained notification wakes the supervisor");
+    assert_eq!(observed, exhausted);
+    assert!(
+        receiver.is_none(),
+        "consume the completed notification once"
+    );
+}
+
+#[tokio::test]
 async fn recovered_headless_park_keeps_model_selected_before_restart() {
     let root = tempfile::tempdir().expect("profile");
     let store = SqliteStoreHandle::open(root.path()).await.expect("store");

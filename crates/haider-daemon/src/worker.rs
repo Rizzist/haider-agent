@@ -12852,10 +12852,14 @@ fn missing_usage_budget_exhaustion(
 async fn wait_for_budget(
     receiver: &mut Option<oneshot::Receiver<RunBudgetExhaustedV1>>,
 ) -> RunBudgetExhaustedV1 {
-    if let Some(receiver) = receiver.take()
-        && let Ok(exhausted) = receiver.await
-    {
-        return exhausted;
+    if let Some(active_receiver) = receiver.as_mut() {
+        // Another supervisor select arm can win while this wait is pending.
+        // Keep the receiver in ActiveTurn until its notification completes.
+        let result = active_receiver.await;
+        *receiver = None;
+        if let Ok(exhausted) = result {
+            return exhausted;
+        }
     }
     std::future::pending().await
 }
