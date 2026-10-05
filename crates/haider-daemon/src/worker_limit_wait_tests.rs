@@ -264,6 +264,16 @@ async fn start_with_provider(
     cwd: &std::path::Path,
     provider_name: &str,
 ) -> (SessionId, RunId) {
+    start_with_headless(hub, manager, cwd, provider_name, None).await
+}
+
+async fn start_with_headless(
+    hub: &SessionHub,
+    manager: &WorkerManager,
+    cwd: &std::path::Path,
+    provider_name: &str,
+    headless: Option<HeadlessRunSpecV1>,
+) -> (SessionId, RunId) {
     let cwd = std::fs::canonicalize(cwd).expect("canonical workspace");
     let session = SessionId::new("limit-recovery-live");
     let run = RunId::new("limit-recovery-live-run");
@@ -275,7 +285,9 @@ async fn start_with_provider(
         cwd: cwd.to_string_lossy().into_owned(),
         provider: provider_name.into(),
         model: "fake-model".into(),
-        max_tokens: 4096,
+        max_tokens: headless
+            .as_ref()
+            .map_or(4096, |spec| spec.max_output_tokens),
         max_tokens_source: None,
         permission_overrides: None,
         effort: None,
@@ -287,11 +299,15 @@ async fn start_with_provider(
     })
     .await
     .expect("create");
+    let request_json = match headless {
+        Some(spec) => serde_json::json!({"headless": spec}).to_string(),
+        None => "{}".into(),
+    };
     let accepted = hub
         .accept_internal_turn(haider_core::TurnAcceptCommand {
             command_id: "limit-accept".into(),
-            request_digest: "accept-digest".into(),
-            request_json: "{}".into(),
+            request_digest: blake3::hash(request_json.as_bytes()).to_hex().to_string(),
+            request_json,
             session_id: session.clone(),
             worker_generation: hub.worker_generation(),
             run_id: run.clone(),
@@ -388,6 +404,69 @@ async fn recover(store: &SqliteStoreHandle, manager: &WorkerManager) {
         .recover_limit_wait(wait)
         .await
         .expect("rearm");
+}
+
+#[tokio::test]
+async fn recovered_headless_park_keeps_model_selected_before_restart() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let provider = provider(18_000);
+    let first = manager(&hub, &provider);
+    let spec: HeadlessRunSpecV1 = serde_json::from_value(serde_json::json!({
+        "cwd": root.path(), "provider": "fake", "model": "fake-model",
+        "max_output_tokens": 1234, "permission_overrides": {}, "budget": {}
+    }))
+    .expect("headless specification");
+    let (session, _) = start_with_headless(&hub, &first, root.path(), "fake", Some(spec)).await;
+    state(&store, &session, is_parked).await;
+    // Stop the worker before changing the durable selection, so that only
+    // recovery can observe it and the original reset cannot win the race.
+    first.shutdown().await.expect("shutdown");
+    hub.select_session_model(haider_store::SessionSelectModelCommand {
+        command_id: "parked-selection".into(),
+        request_digest: "parked-selection-digest".into(),
+        request_json: "{}".into(),
+        session_id: session.clone(),
+        worker_generation: store.worker_generation(),
+        provider: "fake".into(),
+        model: "selected-while-parked".into(),
+        output_budget: None,
+        expected_pair: None,
+        event_id: EventId::new("parked-model-selected"),
+        device_id: DeviceId::new("limit-device"),
+    })
+    .await
+    .expect("select model while parked");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("new hub");
+    let second = manager(&hub, &provider);
+    recover(&store, &second).await;
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        state(&store, &session, |state| *state == RunState::Done),
+    )
+    .await
+    .expect("changed selection wakes before the original five-hour reset");
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].model, "fake-model");
+    assert_eq!(requests[0].max_tokens, 1234);
+    assert_eq!(requests[1].model, "selected-while-parked");
+    assert_eq!(requests[1].max_tokens, 1234);
+    assert_eq!(
+        payloads(&store, &session)
+            .await
+            .iter()
+            .filter(|payload| matches!(payload, EventPayload::RunResumed(_)))
+            .count(),
+        1
+    );
+    second.shutdown().await.expect("shutdown");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
 }
 
 #[tokio::test]
