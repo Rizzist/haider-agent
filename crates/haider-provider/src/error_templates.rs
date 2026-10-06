@@ -820,7 +820,7 @@ fn alternation(options: &[&str]) -> String {
 
 /// Gemini quota metrics that may appear in a `{quota_lines}` slot. Source:
 /// Gemini API rate-limit docs and google-gemini/gemini-cli#13112.
-const GEMINI_QUOTA_METRICS: &[&str] = &[
+pub(crate) const GEMINI_QUOTA_METRICS: &[&str] = &[
     "generativelanguage.googleapis.com/generate_content_free_tier_requests",
     "generativelanguage.googleapis.com/generate_content_free_tier_input_token_count",
     "generativelanguage.googleapis.com/generate_content_paid_tier_requests",

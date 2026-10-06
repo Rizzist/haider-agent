@@ -95,6 +95,8 @@ fn canonical_mail_spans_replace_the_original_encoding() {
         "robin.qr6mail at synthetic.example ()",
         "robin.qr6mail at SYNTHETIC.EXAMPLE ()",
         "robin.qr6mail at synthetic.example:25",
+        "robin.qr6mail at synthetic.example (notes.rs:12)",
+        "robin.quill at synthetic.example",
         "robin.qr6mail\u{2028}@\u{2029}synthetic.example",
         "robin.qr6mail\u{2028}at\u{2029}synthetic.example",
         r"robin.qr6mail\u2028at\u2029synthetic.example",
@@ -182,6 +184,17 @@ fn explicit_labels_require_secret_shape_and_cover_encodings() {
         }
     }
     for classify in CLASSIFIERS {
+        let key = "sk-ant-api03-AbCdEfGhIj\u{200b}KlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl";
+        let output = local(classify, &format!("Denied {key} for request"));
+        assert!(
+            !output.contains("AbCdEfGh") && !output.contains("0123456789"),
+            "{output}"
+        );
+        let output = local(
+            classify,
+            "Credential Authorization: Bearer opaque-provider-token-value was rejected",
+        );
+        assert!(!output.contains("opaque-provider-token-value"), "{output}");
         for label in [
             "ｔｏｋｅｎ＝",
             "to&#107;en=",
@@ -296,6 +309,8 @@ fn explicit_labels_require_secret_shape_and_cover_encodings() {
 #[test]
 fn diagnostic_shapes_do_not_restore_entropy() {
     for input in [
+        "Failed at java.base/synthetic.Xk9mQ2vL7pR4sT1vW5yZ8aB3cG.run(Test.java:288)",
+        "at node:internal/deps/undici/undici/Xk9mQ2vL7pR4sT1vW5yZ8aB3cG:13502:13",
         "Session expired at sess_Xk9mQ2vL7pR4sT1vW5yZ8aB (re-authenticate)",
         "Callback failed at Xk9mQ2vL7pR4sT1vW5yZ8aB3cD (timeout)",
         "Invoke hooks.Xk9mQ2vL7pR4sT1vW5yZ8aB3cF() failed",
@@ -312,6 +327,20 @@ fn diagnostic_shapes_do_not_restore_entropy() {
             "Internal server error (request_id: req_482913750264)",
             "Internal server error (request_id: req_Xk9mQ2vL7pR4s482913750264)",
             "Payload Too Large at api.example.com",
+            "Contact support at help.openai.com",
+            "Look at this dot com bubble",
+            "Error at line dot py",
+            "Request qadv6 timed out at api.example.com after 30s",
+            "Rate limited at api dot com",
+            "at java.base/sun.nio.ch.NioSocketImpl.timedRead(NioSocketImpl.java:288)",
+            "at java.base/java.lang.Exception.<init>(Exception.java:24)",
+            "at java.base/java.lang.Thread.run(Unknown Source)",
+            "at java.base/java.lang.Thread.run(Native Method)",
+            "at node:internal/deps/undici/undici:13502:13",
+            "at node:internal/process/task_queues:105:5",
+            "Model claude-opus-4-1-20250805 exceeded output capacity",
+            "Detail type.googleapis.com/google.rpc.BadRequest",
+            "Metric generativelanguage.googleapis.com/generate_content_free_tier_requests",
             "DeepSeek Reasoner at api.deepseek.com",
             "httpx.ReadTimeout at api.openai.com",
             "Account Suspended qr6code at api.example.com",
@@ -327,6 +356,8 @@ fn diagnostic_shapes_do_not_restore_entropy() {
 fn numeric_and_url_variants_share_the_boundary() {
     for input in [
         "Project 482913750264 has billing disabled",
+        "Model claude-opus-4-1-20250805482913750264 failed",
+        "at node:internal/process/task_queues:482913750264:5",
         "Project ４８２９１３７５０２６４ has billing disabled",
         "Project 482 913 750 264 has billing disabled",
         "Project 482 - 913 / 750 + 264 has billing disabled",
@@ -349,10 +380,10 @@ fn numeric_and_url_variants_share_the_boundary() {
                 .collect::<String>()
         };
         let benign = encode("Fetch https://api.anthropic.com/v1/messages failed");
-        let secret = encode("Fetch https://files.example.com/d/qrsixprivate failed");
+        let secret = encode("Fetch https://files.example.com/download/qrsixprivate failed");
         let expected = format!(
             "{}[REDACTED:high_entropy]{}",
-            encode("Fetch https://files.example.com/d/"),
+            encode("Fetch https://files.example.com/download/"),
             encode(" failed")
         );
         for classify in CLASSIFIERS {
@@ -376,6 +407,11 @@ fn numeric_and_url_variants_share_the_boundary() {
     }
     for input in [
         "Read https://ai.dev/usage?tab=Qr6Secret8 failed",
+        "at java.base/java.lang.Thread.run(Thread.java:288)/Qr6Secret8 failed",
+        "at synthetic.base/java.lang.Thread.run(Thread.java:288)/Qr6Secret8 failed",
+        "Read type.googleapis.com/google.rpc.BadRequest/Qr6Secret8 failed",
+        "Read type.googleapis.com/google.rpc.Qr6Secret8 failed",
+        "Read generativelanguage.googleapis.com/generate_content_free_tier_requests/Qr6Secret8 failed",
         "Read https://tenant.googleapis.com/v1beta/models/gemini-2.5-pro?alt=Qr6Secret8 failed",
         "Read https://synthetic.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=Qr6Secret8 failed",
         "Read https://platform.openai.com/account/api-keys/Qr6Secret8 failed",
@@ -409,9 +445,14 @@ fn real_provider_prose_negative_controls_are_exact() {
         serde_json::from_str(include_str!("fixtures/local_redact_round6_controls.json"))
             .expect("controls");
     for row in rows {
-        let input = row["input"].as_str().expect("input");
+        // Prefix prevents a known shareable template from intentionally
+        // rendering only a help-link origin instead of retaining raw prose.
+        let input = format!(
+            "Provider diagnostic: {}",
+            row["input"].as_str().expect("input")
+        );
         for classify in CLASSIFIERS {
-            assert_eq!(local(classify, input), input, "{}", row["name"]);
+            assert_eq!(local(classify, &input), input, "{}", row["name"]);
         }
     }
 }

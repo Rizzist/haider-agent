@@ -94,9 +94,8 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 
 #[allow(clippy::expect_used)]
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    // A spaced personal name is also a common spoken local part. The
-    // two-word arm excludes punctuation so `for robin.quill at ...` starts at
-    // `robin.quill`, rather than swallowing the preceding diagnostic word.
+    // Explicit mail context can introduce a spaced local part. Punctuation
+    // makes a dotted local begin at its own address atom.
     let local_at = r"(?P<local>(?:[\p{L}\p{N}\p{M}]+[ \t]+){1,2}[\p{L}\p{N}\p{M}]+|[\p{L}\p{N}\p{M}._%+-]+)(?:[ \t]+(?i:at)[ \t]+|[ \t]*-(?i:at)-[ \t]*)";
     let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|[ \t]+[.．。][ \t]*))+{SPOKEN_TLD}\b");
     // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
@@ -201,12 +200,9 @@ fn secret_shaped(value: &str) -> bool {
                 .trim_end_matches([
                     '.', ',', ':', ';', '!', '?', '(', ')', '[', ']', '{', '}', '<', '>', '"', '\'',
                 ]);
-            part.split('-').all(|word| {
-                !word.is_empty()
-                    && (dictionary_word(word)
-                        || word.bytes().all(|byte| byte.is_ascii_digit())
-                            && value.contains(char::is_whitespace))
-            })
+            dictionary_word(part)
+                || part.bytes().all(|byte| byte.is_ascii_digit())
+                    && value.contains(char::is_whitespace)
         });
     value.chars().count() >= 8
         && !dictionary
@@ -348,11 +344,11 @@ fn credential_value(value: &str) -> String {
         }
         if value.starts_with('\\') {
             let wrapped = format!("\"{value}\"");
-            if let Ok(decoded) = serde_json::from_str::<String>(&wrapped) {
-                if decoded != value {
-                    value = decoded;
-                    continue;
-                }
+            if let Ok(decoded) = serde_json::from_str::<String>(&wrapped)
+                && decoded != value
+            {
+                value = decoded;
+                continue;
             }
         }
         return value
@@ -368,6 +364,10 @@ static BENIGN_STACK_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"node:internal/[A-Za-z0-9._/-]+(?::[0-9]+){0,2}")
         .expect("static Node internal stack path")
 });
+
+#[allow(clippy::expect_used)]
+static PUBLIC_MODEL_ATOM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[A-Za-z0-9][A-Za-z0-9_.-]*").expect("public model atom"));
 
 #[allow(clippy::expect_used)]
 static SCANNER_CONTEXT: LazyLock<Regex> = LazyLock::new(|| {
@@ -386,6 +386,21 @@ static SCANNER_CONTEXT: LazyLock<Regex> = LazyLock::new(|| {
 pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
     let clean = text.replace(['\u{e002}', '\u{e003}'], MASKED_URL_ATOM);
     let mut values = Vec::new();
+    let clean = PUBLIC_MODEL_ATOM
+        .replace_all(&clean, |caps: &regex::Captures<'_>| {
+            let found = &caps[0];
+            let end = caps.get(0).map_or(0, |found| found.end());
+            if !crate::local_diagnostics::public_model(found)
+                || clean[end..]
+                    .starts_with(|ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-'))
+            {
+                return found.to_owned();
+            }
+            let marker = format!("\u{e002}{}\u{e003}", values.len());
+            values.push(found.to_owned());
+            marker
+        })
+        .into_owned();
     let shielded = SCANNER_CONTEXT
         .replace_all(&clean, |caps: &regex::Captures<'_>| {
             let found = caps.get(0).map_or("", |found| found.as_str());
@@ -823,6 +838,7 @@ fn public_diagnostic_route(host: &str, path: &str) -> bool {
         ("console.groq.com", "/settings/billing"),
     ]
     .contains(&(host, path))
+        || crate::local_diagnostics::public_route(host, path)
 }
 
 /// Only documented protocol/UI metadata is public; every other query value
@@ -839,27 +855,28 @@ fn public_query_value(host: &str, path: &str, key: &str, value: &str) -> bool {
             && url_date(value)
 }
 
-fn benign_stack_path(text: &str, start: usize, end: usize) -> bool {
+fn benign_stack_path(text: &str, start: usize, end: usize) -> Option<usize> {
     if text[end..]
         .chars()
         .next()
         .is_some_and(|c| c.is_alphanumeric() || matches!(c, '/' | '?' | '#' | ':' | '@' | '%'))
     {
-        return false;
+        return None;
     }
-    let Some(mut path) = text[start..end].strip_prefix("node:internal/") else {
-        return false;
-    };
+    let mut path = text[start..end].strip_prefix("node:")?;
     for _ in 0..2 {
         let Some((rest, number)) = path.rsplit_once(':') else {
             break;
         };
-        if !number.bytes().all(|b| b.is_ascii_digit()) {
-            return false;
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
         }
         path = rest;
     }
-    !path.is_empty() && path.split('/').all(|part| url_segment(part, false, ""))
+    let known = crate::local_diagnostics::node_internal(path);
+    // The module constant is public. Line/column numbers still pass through
+    // the prose digit rule, so a numeric suffix cannot acquire this exemption.
+    known.then_some(start + "node:".len() + path.len())
 }
 
 /// Sanitize each network URL before the generic scanner sees it. The sentinel
@@ -879,6 +896,9 @@ pub(crate) fn shield_benign_uris(
         .find_iter(text)
         .chain(SCHEMELESS_URL.find_iter(text))
     {
+        if crate::local_diagnostics::jdk_frame(text, found.start()) {
+            continue;
+        }
         let end = canonical.map_or(found.end(), |view| {
             view.original_token_end(found.start(), found.end())
         });
@@ -902,8 +922,8 @@ pub(crate) fn shield_benign_uris(
         }
     }
     for found in BENIGN_STACK_PATH.find_iter(text) {
-        if benign_stack_path(text, found.start(), found.end()) {
-            spans.push((found.start(), found.end(), found.as_str().to_owned()));
+        if let Some(end) = benign_stack_path(text, found.start(), found.end()) {
+            spans.push((found.start(), end, text[found.start()..end].to_owned()));
         }
     }
     for found in ROUTING_ADDRESS.find_iter(text) {
@@ -1059,9 +1079,8 @@ fn replace_matches(text: &str, regex: &Regex) -> String {
     output
 }
 
-/// Grammar words and diagnostic verbs cannot be a spoken local part. A
-/// personal name may be two or three words; a single word needs a mailbox
-/// character or a spelled-domain form with mailbox context.
+/// Grammar words and diagnostic verbs do not establish a spoken mailbox.
+/// Match address syntax or explicit mail context, rather than personal names.
 const SPOKEN_STOPWORDS: &[&str] = &[
     "a",
     "an",
@@ -1255,7 +1274,9 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 "email" | "mail"
             )
         });
-    if !(known_mail_host || spelled || mail_label || local.as_str().contains('+'))
+    let dotted_local =
+        local.as_str().contains('.') && !local.as_str().contains(char::is_whitespace);
+    if !(known_mail_host || spelled || mail_label || dotted_local || local.as_str().contains('+'))
         && let Some(arguments) = tail
             .trim_start()
             .strip_prefix('(')
@@ -1270,6 +1291,16 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .unwrap_or_default()
         .to_ascii_lowercase();
     let local_text = local.as_str();
+    // An ordinary phrase before "at" remains diagnostic prose, even when the
+    // destination uses spelled dots. An explicit mail field or mailbox host
+    // supplies independent address evidence.
+    if !mail_label
+        && !known_mail_host
+        && !local_text.contains(['.', '+'])
+        && local_text.split_whitespace().all(dictionary_word)
+    {
+        return None;
+    }
     let starts = std::iter::once(0).chain(
         local_text
             .char_indices()
@@ -1299,7 +1330,6 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 .as_deref()
                 .is_some_and(|cue| matches!(cue, "email" | "mail"))
                 || known_mail_host
-                || spelled
                 || plus_tag;
             let first_word = words.first()?.to_ascii_lowercase();
             if words.len() > 1 && matches!(first_word.as_str(), "email" | "mail")
@@ -1360,7 +1390,8 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             {
                 return None;
             }
-            let digit_local = !diagnostic_phrase
+            let digit_local = words.len() == 1
+                && !diagnostic_phrase
                 && candidate.chars().any(|ch| ch.is_ascii_digit())
                 && candidate.chars().next().is_some_and(char::is_lowercase)
                 && words
@@ -1379,7 +1410,12 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             {
                 return None;
             }
-            (cue.is_some() || known_mail_host || spelled || digit_local || plus_tag)
+            let dotted_local = words.len() == 1
+                && candidate.contains('.')
+                && candidate.split('.').all(|part| {
+                    !part.is_empty() && part.chars().all(|ch| ch.is_lowercase() || ch.is_numeric())
+                });
+            (cue.is_some() || known_mail_host || spelled || digit_local || dotted_local || plus_tag)
                 .then_some(local.start() + offset)
         })
 }

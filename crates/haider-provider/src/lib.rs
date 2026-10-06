@@ -29,6 +29,7 @@ mod error_templates;
 mod gemini;
 mod idle;
 mod local_canonical;
+mod local_diagnostics;
 mod local_redact;
 #[cfg(test)]
 mod local_redact_tests;
