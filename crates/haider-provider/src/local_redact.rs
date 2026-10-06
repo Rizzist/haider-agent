@@ -452,7 +452,7 @@ pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
 
 #[allow(clippy::expect_used)]
 static PROSE_DIGITS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\p{Nd}+(?:[ .,:/_+~-]+\p{Nd}+)*").expect("prose numeric run"));
+    LazyLock::new(|| Regex::new(r"\p{Nd}+(?:[\s.,:/_+~-]+\p{Nd}+)*").expect("prose numeric run"));
 
 /// URL hosts/ports have already been shielded. Nine or more digits in prose
 /// are personal identifiers; validated dates/times retain their diagnostics.
