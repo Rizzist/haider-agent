@@ -162,7 +162,7 @@ const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 
 #[allow(clippy::expect_used)]
 static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b((?:(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Bearer|Basic)\s+)?|(?:Token|Bearer|Basic) ))"#)
+    Regex::new(r#"(?i)\b((?:(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Token|Bearer|Basic)\s+)?|(?:Token|Bearer|Basic) ))"#)
         .expect("explicitly labeled credential")
 });
 
