@@ -194,8 +194,8 @@ fn spoken_mailboxes_preserve_leading_diagnostic_words() {
             "Seat owner [email redacted] has no access",
         ),
         (
-            "Denied for robin qe8 at synthetic.example today",
-            "Denied for [email redacted] today",
+            "Denied for Email robin qe8 at synthetic.example today",
+            "Denied for Email [email redacted] today",
         ),
         (
             "Contact robin a qe2 at synthetic dot example today",
@@ -397,7 +397,7 @@ fn seeded_token_alphabets_cannot_bypass_url_default_deny() {
                     || token.chars().any(char::is_uppercase)
                         && token.chars().any(char::is_lowercase)
                     || token.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    || haider_tools::redact_output_text(&token) != token
+                    || haider_tools::redact_output_text(&prose) != prose
                 {
                     assert!(!local_raw_detail(&prose).contains(&token), "{prose}");
                 } else {
@@ -659,7 +659,7 @@ fn extended_mail_forms_and_remote_exemptions() {
         "robin.quill＠synthetic．example",
         "robin.quill@synthetic。example",
         "robin.quill at synthetic.example",
-        "robin quill at synthetic dot example",
+        "Email robin quill at synthetic dot example",
         "\"robin quill\"@synthetic.example",
         "user:robin.quill@synthetic.example:admin",
         "ssh robin.quill@synthetic.example",

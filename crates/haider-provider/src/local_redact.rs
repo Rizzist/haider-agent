@@ -430,6 +430,26 @@ pub(crate) fn restore_scanner_context(mut text: String, values: &[String]) -> St
     text
 }
 
+/// Scan opaque identifier components before a composite source path can
+/// receive the shared scanner's filename exemption. The shared classifier
+/// still owns entropy and conventional identifier recognition.
+pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
+    #[allow(clippy::expect_used)]
+    static ATOMS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"[A-Za-z0-9_+~-]{16,}={0,2}").expect("diagnostic identifier atoms")
+    });
+    ATOMS
+        .replace_all(text, |caps: &regex::Captures<'_>| {
+            let atom = &caps[0];
+            if secret_shaped(atom) {
+                haider_tools::redact_output_text(atom)
+            } else {
+                atom.to_owned()
+            }
+        })
+        .into_owned()
+}
+
 #[allow(clippy::expect_used)]
 static PROSE_DIGITS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\p{Nd}+(?:[ .,:/_+~-]+\p{Nd}+)*").expect("prose numeric run"));
@@ -1164,6 +1184,17 @@ const SPOKEN_STOPWORDS: &[&str] = &[
     "unprocessable",
     "circuit",
     "claude",
+    "http",
+    "https",
+    "tls",
+    "ssl",
+    "smtp",
+    "ssh",
+    "grpc",
+    "rpc",
+    "dns",
+    "tcp",
+    "udp",
 ];
 
 const SOURCE_EXTENSIONS: &[&str] = &[
@@ -1278,9 +1309,13 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 "email" | "mail"
             )
         });
-    let dotted_local =
-        local.as_str().contains('.') && !local.as_str().contains(char::is_whitespace);
-    if !(known_mail_host || spelled || mail_label || dotted_local || local.as_str().contains('+'))
+    let contact_label = text[..local.start()]
+        .split_whitespace()
+        .rev()
+        .take(3)
+        .chain(local.as_str().split_whitespace().take(1))
+        .any(|word| word.trim_end_matches(':').eq_ignore_ascii_case("contact"));
+    if !(known_mail_host || spelled || mail_label || local.as_str().contains('+'))
         && let Some(arguments) = tail
             .trim_start()
             .strip_prefix('(')
@@ -1295,11 +1330,32 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .unwrap_or_default()
         .to_ascii_lowercase();
     let local_text = local.as_str();
+    // A registered source suffix followed by a numeric line is a source
+    // location when its filename has ordinary word evidence. Explicit mail
+    // fields and obfuscated domains still establish an address.
+    if !(known_mail_host || spelled || mail_label)
+        && SOURCE_EXTENSIONS.contains(&tld.as_str())
+        && domain
+            .rsplit_once('.')
+            .is_some_and(|(stem, _)| dictionary_word(stem))
+        && tail.strip_prefix(':').is_some_and(|line| {
+            let numbers = line
+                .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';' | ')'))
+                .next()
+                .unwrap_or_default();
+            numbers.split(':').all(|number| {
+                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
+    {
+        return None;
+    }
     // An ordinary phrase before "at" remains diagnostic prose, even when the
     // destination uses spelled dots. An explicit mail field or mailbox host
     // supplies independent address evidence.
     if !mail_label
         && !known_mail_host
+        && !(spelled && contact_label)
         && !local_text.contains(['.', '+'])
         && local_text.split_whitespace().all(dictionary_word)
     {
@@ -1425,13 +1481,40 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
 }
 
 fn source_frame(domain: &str, arguments: &str, touching_call: bool) -> bool {
+    if !touching_call
+        || domain.split('.').count() < 3
+        || !domain
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '_' | '$'))
+    {
+        return false;
+    }
     if arguments.is_empty() {
-        return touching_call && domain.split('.').count() >= 3;
+        return true;
     }
     let Some((file, line)) = arguments.rsplit_once(':') else {
         return false;
     };
+    let file = file
+        .rsplit_once(':')
+        .filter(|(_, column)| {
+            !column.is_empty() && column.bytes().all(|byte| byte.is_ascii_digit())
+        })
+        .map_or(file, |(file, _)| file);
+    let file = if file.as_bytes().get(1) == Some(&b':')
+        && file
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic())
+    {
+        &file[2..]
+    } else {
+        file
+    };
     !file.contains("//")
+        && file
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, '/' | '\\' | '.' | '_' | '-' | '$'))
         && !line.is_empty()
         && line.bytes().all(|b| b.is_ascii_digit())
         && file.split(':').next().is_some_and(|file| {

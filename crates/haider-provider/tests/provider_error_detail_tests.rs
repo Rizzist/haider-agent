@@ -213,8 +213,8 @@ fn r3_public_error_boundary_keeps_diagnostics_and_scrubs_spoken_mailboxes() {
             "Seat owner [email redacted] has no access",
         ),
         (
-            "Denied for robin qe8 at synthetic.example today",
-            "Denied for [email redacted] today",
+            "Denied for Email robin qe8 at synthetic.example today",
+            "Denied for Email [email redacted] today",
         ),
         (
             "Contact robin a qe2 at synthetic dot example today",

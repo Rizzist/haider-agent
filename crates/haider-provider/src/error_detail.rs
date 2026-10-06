@@ -104,7 +104,8 @@ fn scan_local_detail(
     // only a prefix and leave its now-unrecognizable suffix behind.
     let credentials = redact_credentials(&context).unwrap_or_else(|| REDACTED.to_owned());
     let digits = crate::local_redact::redact_prose_digits(&credentials);
-    let redacted = haider_tools::redact_output_text(&digits);
+    let atoms = crate::local_redact::redact_diagnostic_atoms(&digits);
+    let redacted = haider_tools::redact_output_text(&atoms);
     let redacted = crate::local_redact::restore_scanner_context(redacted, &values);
     let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);
     crate::local_redact::redact_local_personal_data(&redacted)

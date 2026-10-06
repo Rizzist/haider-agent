@@ -97,6 +97,8 @@ fn canonical_mail_spans_replace_the_original_encoding() {
         "robin.qr6mail at synthetic.example:25",
         "robin.qr6mail at synthetic.example (notes.rs:12)",
         "robin.quill at synthetic.example",
+        "robin.qr6mail at ns.app.call(file.js:word:2)",
+        "robin.qr6mail at notes.rs:12oops",
         "robin.qr6mail\u{2028}@\u{2029}synthetic.example",
         "robin.qr6mail\u{2028}at\u{2029}synthetic.example",
         r"robin.qr6mail\u2028at\u2029synthetic.example",
@@ -116,6 +118,26 @@ fn canonical_mail_spans_replace_the_original_encoding() {
     }
     for (input, expected) in [
         ("Email response.py at gmail.com", "Email [email redacted]"),
+        (
+            "Contact jo at synthetic dot com",
+            "Contact [email redacted]",
+        ),
+        (
+            "Contact ROBIN AT SYNTHETIC DOT COM",
+            "Contact [email redacted]",
+        ),
+        (
+            "Email robin quill at synthetic dot example",
+            "Email [email redacted]",
+        ),
+        (
+            "Email qorobin at handler.rs:12",
+            "Email [email redacted]:12",
+        ),
+        (
+            "Email robin.qo12 at ns.app.call(file.js:1:2)",
+            "Email [email redacted](file.js:1:2)",
+        ),
         (
             "Email robin.alex.Exception at synthetic.example",
             "Email [email redacted]",
@@ -355,10 +377,17 @@ fn diagnostic_shapes_do_not_restore_entropy() {
         "Callback failed at Xk9mQ2vL7pR4sT1vW5yZ8aB3cD (timeout)",
         "Invoke hooks.Xk9mQ2vL7pR4sT1vW5yZ8aB3cF() failed",
         "Raised qo.Xk9mQ2vL7pR4sT1vW5yZ8aB3cGError",
+        "token rejected at Xk9mQ2vL7pR4sT1vW5yZ8qo15 (expired)",
+        "Callback failed at qwmzkxtrplvbnfdcisjhaoeuygzrqwmz (timeout)",
         "Callback failed at Xk9mQ2vL7pR4sT1vW5yZ8\u{034f}aB3cD (timeout)",
     ] {
         for classify in CLASSIFIERS {
-            assert!(!local(classify, input).contains("Xk9mQ2vL7pR4s"), "{input}");
+            let output = local(classify, input);
+            assert!(!output.contains("Xk9mQ2vL7pR4s"), "{input}: {output}");
+            assert!(
+                !output.contains("qwmzkxtrplvbnfdcisjhaoeuygzrqwmz"),
+                "{input}: {output}"
+            );
         }
     }
     for classify in CLASSIFIERS {
@@ -368,6 +397,13 @@ fn diagnostic_shapes_do_not_restore_entropy() {
             "Internal server error (request_id: req_Xk9mQ2vL7pR4s482913750264)",
             "Payload Too Large at api.example.com",
             "Contact support at help.openai.com",
+            "HTTP AT api DOT com",
+            "TLS at api dot com",
+            "RPC at api dot com",
+            "Contact robin.qo12 at ns.app.call(file.js:1:2)",
+            r"Contact robin.qo12 at ns.app.call(C:\sourceile.js:12:3)",
+            "Contact qorobin at handler.rs:12",
+            "github.com/org/mod@v1.2.3",
             "Look at this dot com bubble",
             "Error at line dot py",
             "Request qadv6 timed out at api.example.com after 30s",
