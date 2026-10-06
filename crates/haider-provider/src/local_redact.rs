@@ -253,13 +253,15 @@ pub(crate) fn redact_labeled_tokens(text: &str) -> String {
         let semantic = credential_value(value);
         output.push_str(&text[cursor..start]);
         if value.contains(['\u{e000}', '\u{e001}']) || !secret_shaped(&semantic) {
-            output.push_str(value);
+            // A harmless value can itself introduce a later assignment or
+            // auth scheme. Resume at its start so no such label is skipped.
+            cursor = start;
         } else {
             output.push_str(quote);
             output.push_str(MASKED_URL_ATOM);
             output.push_str(quote);
+            cursor = end;
         }
-        cursor = end;
     }
     output.push_str(&text[cursor..]);
     output

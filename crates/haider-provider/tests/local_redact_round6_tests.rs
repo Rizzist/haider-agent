@@ -160,7 +160,7 @@ fn explicit_labels_require_secret_shape_and_cover_encodings() {
             "YWJjOjEyMw==",
             "RequestLimit",
         ] {
-            for prefix in ["", "Authorization: ", "Rejected "] {
+            for prefix in ["", "Authorization: ", "Authorization: Token ", "Rejected "] {
                 for classify in CLASSIFIERS {
                     let input = format!("{prefix}{scheme} {value}; retry.");
                     assert_eq!(
