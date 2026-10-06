@@ -440,8 +440,13 @@ pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let atom = &caps[0];
             if secret_shaped(atom) {
-                // Keep prose context: a complete standalone word can trigger
-                // the shared scanner's key-material fallback without entropy.
+                // Retain the key-material fallback for opaque numeric atoms,
+                // including short components inside composite source paths.
+                if atom.bytes().any(|byte| byte.is_ascii_digit()) {
+                    return haider_tools::redact_output_text(atom);
+                }
+                // Alphabetic type names need prose context rather than the
+                // shared scanner's standalone key-material fallback.
                 let redacted = haider_tools::redact_output_text(&format!("at {atom}"));
                 redacted
                     .strip_prefix("at ")

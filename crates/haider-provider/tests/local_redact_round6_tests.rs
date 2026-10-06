@@ -406,16 +406,22 @@ fn diagnostic_shapes_do_not_restore_entropy() {
         "Invoke hooks.Xk9mQ2vL7pR4sT1vW5yZ8aB3cF() failed",
         "Raised qo.Xk9mQ2vL7pR4sT1vW5yZ8aB3cGError",
         "token rejected at Xk9mQ2vL7pR4sT1vW5yZ8qo15 (expired)",
+        "Rejected at Qr8sT9vW2xY3zA4b (expired)",
+        "Raised hooks.Qr8sT9vW2xY3zA4b() failed",
+        "Rejected at Qr８sT９vW２xY３zA４b (expired)",
         "Callback failed at qwmzkxtrplvbnfdcisjhaoeuygzrqwmz (timeout)",
         "Callback failed at Xk9mQ2vL7pR4sT1vW5yZ8\u{034f}aB3cD (timeout)",
     ] {
         for classify in CLASSIFIERS {
             let output = local(classify, input);
-            assert!(!output.contains("Xk9mQ2vL7pR4s"), "{input}: {output}");
-            assert!(
-                !output.contains("qwmzkxtrplvbnfdcisjhaoeuygzrqwmz"),
-                "{input}: {output}"
-            );
+            for marker in [
+                "Xk9mQ2vL7pR4s",
+                "qwmzkxtrplvbnfdcisjhaoeuygzrqwmz",
+                "Qr8sT9vW",
+                "Qr８sT９vW",
+            ] {
+                assert!(!output.contains(marker), "{input}: {output}");
+            }
         }
     }
     for classify in CLASSIFIERS {
