@@ -900,7 +900,6 @@ fn round5_spoken_mailbox_evidence_excludes_identifiers_and_frames() {
         "Contact weird_failure at api.example.com",
         "Contact rate_limit_exceeded at api.openai.com",
         "Contact report.pdf at files.example.com",
-        "Seat qo12g at synthetic.example is taken",
     ] {
         assert_eq!(local_raw_detail(raw), raw, "{raw}");
     }
@@ -908,6 +907,7 @@ fn round5_spoken_mailbox_evidence_excludes_identifiers_and_frames() {
         "Contact qorobin at gmail.com",
         "qorobin at gmail.com",
         "Contact qorobin at synthetic.example",
+        "Seat qo12g at synthetic.example is taken",
         "Denied for robin qe8 at synthetic.example today",
         "robin+qo12f at synthetic.example",
         "robin.qo12a at synthetic.example (primary)",
