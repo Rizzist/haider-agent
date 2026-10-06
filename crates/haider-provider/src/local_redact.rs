@@ -1,5 +1,5 @@
 //! Personal-data redaction for owner-local provider prose (lane
-//! 973-provider-error-detail-fixes, orchestrator ruling 2026-09-26 17:44).
+//! 973-provider-error-detail-fixes, orchestrator ruling 2026-10-04).
 //!
 //! Unknown provider text is withheld from every shareable surface, but it is
 //! still shown to the owner (TUI, CLI print, owner-UID watch stream) and kept
@@ -11,7 +11,8 @@
 //!   are exempt only under the narrow rules next to [`remote_target`].
 //! - **URL capabilities** are masked per segment before the shared scanner.
 //!   Only bundled dictionary words, bounded versions/IDs and documented public
-//!   model/package atoms survive. Userinfo, query values and fragments never do.
+//!   model/package atoms survive. Userinfo, capabilities in query values and
+//!   fragments are masked; exact documented protocol/UI metadata stays public.
 //! - **Echoed request data** ([`omit_structured_echo`]). A JSON-like span is
 //!   omitted when a quoted or unquoted key names request content (or a Haider error-wire
 //!   field), or its length reaches 256 characters. Short diagnostic objects
@@ -64,15 +65,15 @@ const REQUEST_KEYS: &[&str] = &[
     "explanation",
 ];
 
-const ATOM: &str = r"[\p{L}\p{N}!#$%*+^_~-]+";
+const ATOM: &str = r"[\p{L}\p{N}\p{M}!#$%*+^_~-]+";
 const OPEN: &str = r"[\[({<]";
 const CLOSE: &str = r"[\])}>]";
-const LABEL: &str = r"[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?";
-const TLD: &str = r"\p{L}[\p{L}\p{N}-]{0,61}[\p{L}\p{N}]";
+const LABEL: &str = r"[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}-]{0,61}[\p{L}\p{N}\p{M}])?";
+const TLD: &str = r"\p{L}[\p{L}\p{N}\p{M}-]{0,61}[\p{L}\p{N}\p{M}]";
 // Spoken forms use unbounded label repetition: counted Unicode repetitions
 // make the combined spoken pattern exceed regex's compiled-size limit.
-const SPOKEN_LABEL: &str = r"[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?";
-const SPOKEN_TLD: &str = r"\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}]";
+const SPOKEN_LABEL: &str = r"[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?";
+const SPOKEN_TLD: &str = r"\p{L}[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}]";
 
 fn dot_separator() -> String {
     // Whitespace before a real dot establishes obfuscation. Letting a plain
@@ -86,7 +87,7 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let at = format!(
         r"(?:@|＠|﹫|(?i:%40|&#(?:0*64|x0*40);|&commat;)|{OPEN}[ \t]*(?i:at)[ \t]*{CLOSE})"
     );
-    let local = format!(r#"(?:{ATOM}(?:{dot}{ATOM})*|"[^"\r\n]{{1,64}}")"#);
+    let local = format!(r#"(?:{ATOM}(?:{dot}{ATOM})*|"(?:\\.|[^"\\\r\n]){{1,64}}")"#);
     let pattern = format!(r"{local}[ \t]*{at}[ \t]*(?:{LABEL}{dot})+{TLD}");
     Regex::new(&pattern).expect("static email pattern")
 });
@@ -96,7 +97,7 @@ static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     // A spaced personal name is also a common spoken local part. The
     // two-word arm excludes punctuation so `for robin.quill at ...` starts at
     // `robin.quill`, rather than swallowing the preceding diagnostic word.
-    let local_at = r"(?P<local>(?:[\p{L}\p{N}]+[ \t]+){1,2}[\p{L}\p{N}]+|[\p{L}\p{N}._%+-]+)(?:[ \t]+(?i:at)[ \t]+|[ \t]*-(?i:at)-[ \t]*)";
+    let local_at = r"(?P<local>(?:[\p{L}\p{N}\p{M}]+[ \t]+){1,2}[\p{L}\p{N}\p{M}]+|[\p{L}\p{N}\p{M}._%+-]+)(?:[ \t]+(?i:at)[ \t]+|[ \t]*-(?i:at)-[ \t]*)";
     let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|[ \t]+[.．。][ \t]*))+{SPOKEN_TLD}\b");
     // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
     // such as "at position dot notation" and "at line dot py".
@@ -140,7 +141,19 @@ fn personal_remote_address(found: &str) -> bool {
 
 #[allow(clippy::expect_used)]
 static NETWORK_URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i:https?|ftps?|sftp|git|wss?)://[^\s<>"']+"#).expect("network URL")
+    Regex::new(r#"(?i:https?|ftps?|sftp|git|wss?|s3|gs)://[^\s<>"']+"#).expect("network URL")
+});
+
+#[allow(clippy::expect_used)]
+static SCHEMELESS_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?::[0-9]+)?/[^\s<>"']+"#)
+        .expect("schemeless host/path URL")
+});
+
+#[allow(clippy::expect_used)]
+static ROUTING_ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9][A-Za-z0-9._-]*)(?::[0-9]{1,5})?")
+        .expect("bare routing address")
 });
 
 static URL_WORDS: LazyLock<HashSet<&'static str>> =
@@ -150,59 +163,204 @@ const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 
 #[allow(clippy::expect_used)]
 static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b((?:api\s+key|token|key|secret|password|bearer|credential)["']?[:=\s]+)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"'<>\[\]{}(),;\u{e000}\u{e001}]+)"#)
+    Regex::new(r#"(?i)\b((?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Bearer|Basic)\s+)?)"#)
         .expect("explicitly labeled credential")
 });
 
-/// A credential label supplies evidence independent of the value's entropy.
-/// Ordinary status words after a whitespace-only separator remain diagnostics.
-pub(crate) fn redact_labeled_tokens(text: &str) -> String {
-    LABELED_TOKEN
-        .replace_all(text, |caps: &regex::Captures<'_>| {
-            let prefix = &caps[1];
-            let value = &caps[2];
-            // URLs have already been sanitized. Preserve their protected
-            // host rendering even when a label precedes a quoted URL.
-            if value.contains(['\u{e000}', '\u{e001}']) {
-                return caps[0].to_owned();
-            }
-            if !prefix.contains([':', '='])
-                && matches!(
-                    value.to_ascii_lowercase().as_str(),
-                    "expired"
-                        | "invalid"
-                        | "rejected"
-                        | "missing"
-                        | "required"
-                        | "revoked"
-                        | "not"
-                        | "is"
-                        | "was"
-                        | "has"
-                        | "at"
-                        | "for"
-                        | "in"
-                        | "and"
-                        | "a"
-                        | "an"
-                        | "the"
-                        | "to"
-                        | "with"
-                        | "from"
-                )
-            {
-                return caps[0].to_owned();
-            }
-            let quote = if value.starts_with('"') {
-                "\""
-            } else if value.starts_with('\'') {
-                "'"
-            } else {
-                ""
-            };
-            format!("{prefix}{quote}{MASKED_URL_ATOM}{quote}")
+// Public-domain Webster's Second word list shipped by BSD/macOS, lowercased
+// and sorted. Used only for labelled-value evidence, never URL exemptions.
+static ENGLISH_WORDS: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| include_str!("english_words.txt").lines().collect());
+
+fn dictionary_word(word: &str) -> bool {
+    let lower = word.replace('\u{2019}', "'").to_ascii_lowercase();
+    ENGLISH_WORDS.binary_search(&lower.as_str()).is_ok()
+        || ["n't", "'t", "'s", "'re", "'ve", "'d", "'ll", "'m"]
+            .iter()
+            .any(|suffix| lower.strip_suffix(suffix).is_some_and(dictionary_word))
+        || ["s", "es", "ed", "ing"].iter().any(|suffix| {
+            lower.strip_suffix(suffix).is_some_and(|stem| {
+                ENGLISH_WORDS.binary_search(&stem).is_ok()
+                    || ENGLISH_WORDS
+                        .binary_search(&format!("{stem}e").as_str())
+                        .is_ok()
+            })
         })
-        .into_owned()
+}
+
+fn secret_shaped(value: &str) -> bool {
+    let value = value
+        .trim_matches(['\'', '"'])
+        .trim_end_matches(['.', ':', ';', ',']);
+    // Whitespace phrases and hyphenated words have ordinary English grammar.
+    // Arbitrary punctuation between dictionary words remains secret evidence.
+    let dictionary = value.chars().any(char::is_alphabetic)
+        && value.split_whitespace().all(|part| {
+            let part = part
+                .trim_start_matches(['(', '[', '{', '<', '"', '\''])
+                .trim_end_matches([
+                    '.', ',', ':', ';', '!', '?', '(', ')', '[', ']', '{', '}', '<', '>', '"', '\'',
+                ]);
+            part.split('-').all(|word| {
+                !word.is_empty()
+                    && (dictionary_word(word)
+                        || word.bytes().all(|byte| byte.is_ascii_digit())
+                            && value.contains(char::is_whitespace))
+            })
+        });
+    value.chars().count() >= 8
+        && !dictionary
+        && !masked_credential_hint(value)
+        && !matches!(value, MASKED_URL_ATOM | "[REDACTED]")
+        && (value.chars().any(char::is_numeric)
+            || value.chars().any(char::is_uppercase) && value.chars().any(char::is_lowercase)
+            || value
+                .chars()
+                .any(|ch| !ch.is_alphanumeric() && !ch.is_whitespace()))
+}
+
+/// Provider key hints reveal at most a short suffix after a run of mask
+/// characters. An arbitrary credential containing `*` receives no exemption.
+pub(crate) fn masked_credential_hint(value: &str) -> bool {
+    let value = value
+        .trim_matches(['\'', '"'])
+        .trim_end_matches(['.', ',', ';']);
+    let Some((prefix, rest)) = value.split_once("****") else {
+        return false;
+    };
+    let hint = rest.trim_start_matches('*');
+    matches!(
+        prefix.to_ascii_lowercase().as_str(),
+        "" | "sk-" | "sk-proj-" | "sk-ant-api03-" | "xai-"
+    ) && hint.len() <= 8
+        && hint.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+/// Explicit assignments require a credential-shaped value. Status words and
+/// ordinary auth prose carry no secret evidence merely because of a label.
+pub(crate) fn redact_labeled_tokens(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(caps) = LABELED_TOKEN.captures(&text[cursor..]) {
+        let Some(prefix) = caps.get(1) else { break };
+        let start = cursor + prefix.end();
+        let (length, quote) = labeled_value(&text[start..]);
+        if length == 0 {
+            output.push_str(&text[cursor..start]);
+            cursor = start;
+            continue;
+        }
+        let end = start + length;
+        let value = &text[start..end];
+        let semantic = credential_value(value);
+        output.push_str(&text[cursor..start]);
+        if value.contains(['\u{e000}', '\u{e001}']) || !secret_shaped(&semantic) {
+            output.push_str(value);
+        } else {
+            output.push_str(quote);
+            output.push_str(MASKED_URL_ATOM);
+            output.push_str(quote);
+        }
+        cursor = end;
+    }
+    output.push_str(&text[cursor..]);
+    output
+}
+
+/// A string may itself be JSON-escaped. Its quote delimiter has N preceding
+/// backslashes; escaped value quotes have a different backslash parity.
+fn labeled_value(text: &str) -> (usize, &str) {
+    if text.starts_with(['[', '(', '{', '<']) {
+        let mut stack = Vec::new();
+        let mut quote = None;
+        let mut escaped = false;
+        for (offset, ch) in text.char_indices() {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if let Some(delimiter) = quote {
+                if ch == delimiter {
+                    quote = None;
+                }
+            } else if matches!(ch, '"' | '\'') {
+                quote = Some(ch);
+            } else if let Some(close) = match ch {
+                '[' => Some(']'),
+                '(' => Some(')'),
+                '{' => Some('}'),
+                '<' => Some('>'),
+                _ => None,
+            } {
+                stack.push(close);
+            } else if stack.last() == Some(&ch) {
+                stack.pop();
+                if stack.is_empty() {
+                    let end = offset + ch.len_utf8();
+                    // A marker-shaped prefix does not exempt its contiguous
+                    // suffix from the labelled-value rule.
+                    return (end + unquoted_value_end(&text[end..]), "");
+                }
+            }
+        }
+        return (text.len(), "");
+    }
+    let slashes = text.bytes().take_while(|byte| *byte == b'\\').count();
+    let quote = text.as_bytes().get(slashes).copied();
+    if let Some(quote @ (b'"' | b'\'')) = quote {
+        let delimiter = &text[..slashes + 1];
+        let mut run = 0;
+        for (offset, byte) in text.bytes().enumerate().skip(slashes + 1) {
+            if byte == quote && run % (2 * (slashes + 1)) == slashes {
+                return (offset + 1, delimiter);
+            }
+            run = if byte == b'\\' { run + 1 } else { 0 };
+        }
+        return (text.len(), delimiter);
+    }
+    (unquoted_value_end(text), "")
+}
+
+fn unquoted_value_end(text: &str) -> usize {
+    text.find(|ch: char| {
+        ch.is_whitespace()
+            || matches!(
+                ch,
+                '<' | '>' | '}' | '{' | '(' | ')' | ',' | ';' | '\u{e000}' | '\u{e001}'
+            )
+    })
+    .unwrap_or(text.len())
+}
+
+fn credential_value(value: &str) -> String {
+    let mut value = value.to_owned();
+    // Unwrap nested JSON quoting only for shape evidence. Provenance remains
+    // attached to the complete original value in the canonical scanner.
+    for _ in 0..8 {
+        if value.starts_with('"') {
+            if let Ok(decoded) = serde_json::from_str::<String>(&value) {
+                return decoded;
+            }
+            return value
+                .trim_matches('"')
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\");
+        }
+        if value.starts_with('\\') {
+            let wrapped = format!("\"{value}\"");
+            if let Ok(decoded) = serde_json::from_str::<String>(&wrapped) {
+                if decoded != value {
+                    value = decoded;
+                    continue;
+                }
+            }
+        }
+        return value
+            .trim_matches('\'')
+            .replace("\\'", "'")
+            .replace("\\\\", "\\");
+    }
+    value
 }
 
 #[allow(clippy::expect_used)]
@@ -212,66 +370,84 @@ static BENIGN_STACK_PATH: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 #[allow(clippy::expect_used)]
-static DIAGNOSTIC_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\p{L}_$][\p{L}\p{N}_.$]*(?:::[\p{L}_$][\p{L}\p{N}_.$]*)*")
-        .expect("qualified diagnostic identifier")
+static SCANNER_CONTEXT: LazyLock<Regex> = LazyLock::new(|| {
+    // req_ is a public troubleshooting ID documented by Anthropic's Errors
+    // reference and OpenAI's Batch response schema:
+    // https://platform.claude.com/docs/en/api/errors
+    // https://platform.openai.com/docs/api-reference/batch/object
+    // No sess_ or msg_ exemption: neither is a public request/trace ID there.
+    Regex::new(r"\breq_[A-Za-z0-9_-]{1,124}|(?i:\b(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?|basic)\b)")
+        .expect("public request IDs and credential labels")
 });
 
-/// Preserve exception types and callable frame identifiers from the entropy
-/// heuristic, while retaining every other result of the shared secret scanner.
-pub(crate) fn redact_diagnostic_output(text: &str) -> String {
-    const OPEN: char = '\u{e002}';
-    const CLOSE: char = '\u{e003}';
-    let cleaned = text.replace([OPEN, CLOSE], MASKED_URL_ATOM);
-    let baseline = haider_tools::redact_output_text(&cleaned);
+/// The local assignment policy above owns label evidence. Shield label words
+/// from the shared scanner's stricter process-output assignment policy, while
+/// continuing to scan every value for known credentials and entropy.
+pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
+    let clean = text.replace(['\u{e002}', '\u{e003}'], MASKED_URL_ATOM);
     let mut values = Vec::new();
-    let shielded = DIAGNOSTIC_IDENTIFIER.replace_all(&cleaned, |caps: &regex::Captures<'_>| {
-        let Some(found) = caps.get(0) else {
-            return caps[0].to_owned();
-        };
-        let value = found.as_str();
-        let identifier = value.trim_end_matches('.');
-        let qualified = identifier.contains('.') || identifier.contains("::");
-        let type_name = identifier.rsplit(['.', ':']).next().unwrap_or_default();
-        let exception_type = qualified
-            && type_name.chars().next().is_some_and(char::is_uppercase)
-            && (type_name.ends_with("Exception") || type_name.ends_with("Error"));
-        let lead = cleaned[..found.start()].split_whitespace().next_back();
-        let frame = (qualified || lead == Some("at"))
-            && cleaned[found.end()..].trim_start().starts_with('(');
-        if !exception_type && !frame {
-            return value.to_owned();
-        }
-        let rendering = haider_tools::redact_output_text(value);
-        // Known-format credentials must never receive this exemption, even
-        // if their spelling also resembles a diagnostic identifier.
-        if rendering == value
-            || !rendering.contains(MASKED_URL_ATOM)
-            || rendering.replace(MASKED_URL_ATOM, "").contains("[REDACTED")
-        {
-            return value.to_owned();
-        }
-        let marker = format!("{OPEN}{}{CLOSE}", values.len());
-        values.push((marker.clone(), value.to_owned(), rendering));
-        marker
-    });
-    if values.is_empty() {
-        return baseline;
+    let shielded = SCANNER_CONTEXT
+        .replace_all(&clean, |caps: &regex::Captures<'_>| {
+            let found = caps.get(0).map_or("", |found| found.as_str());
+            let end = caps.get(0).map_or(0, |found| found.end());
+            if found.starts_with("req_")
+                && clean[end..]
+                    .starts_with(|ch: char| ch.is_alphanumeric() || ch == '_' || ch == '-')
+            {
+                return found.to_owned();
+            }
+            let marker = format!("\u{e002}{}\u{e003}", values.len());
+            values.push(found.to_owned());
+            marker
+        })
+        .into_owned();
+    (shielded, values)
+}
+
+pub(crate) fn restore_scanner_context(mut text: String, values: &[String]) -> String {
+    for (index, value) in values.iter().enumerate() {
+        text = text.replace(&format!("\u{e002}{index}\u{e003}"), value);
     }
-    let mut output = haider_tools::redact_output_text(&shielded);
-    let mut restored_markers = output.clone();
-    for (marker, _, rendering) in &values {
-        restored_markers = restored_markers.replace(marker, rendering);
-    }
-    // The full rendering must agree with the original scan. If shielding
-    // changes any credential-context decision, discard all exemptions.
-    if restored_markers != baseline {
-        return baseline;
-    }
-    for (marker, value, _) in values {
-        output = output.replace(&marker, &value);
-    }
-    output
+    text
+}
+
+#[allow(clippy::expect_used)]
+static PROSE_DIGITS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\p{Nd}+(?:[ .,:/_+~-]+\p{Nd}+)*").expect("prose numeric run"));
+
+/// URL hosts/ports have already been shielded. Nine or more digits in prose
+/// are personal identifiers; validated dates/times retain their diagnostics.
+pub(crate) fn redact_prose_digits(text: &str) -> String {
+    PROSE_DIGITS
+        .replace_all(text, |caps: &regex::Captures<'_>| {
+            let value = &caps[0];
+            let start = caps.get(0).map_or(0, |found| found.start());
+            let end = start + value.len();
+            let timestamp = value.contains('.') && text[end..].starts_with("s")
+                || text[..start].ends_with('T') && value.contains(':')
+                || text[end..].starts_with('T') && url_date(value);
+            if value.chars().filter(|ch| ch.is_numeric()).count() >= 9
+                && !timestamp
+                && !prose_timestamp(value)
+            {
+                MASKED_URL_ATOM.to_owned()
+            } else {
+                value.to_owned()
+            }
+        })
+        .into_owned()
+}
+
+fn prose_timestamp(value: &str) -> bool {
+    let Some((date, time)) = value.split_once(' ') else {
+        return false;
+    };
+    url_date(date)
+        && time.split(':').count() == 3
+        && time.split(':').enumerate().all(|(i, part)| {
+            let limit = if i == 0 { 24 } else { 60 };
+            part.len() == 2 && part.parse::<u8>().is_ok_and(|number| number < limit)
+        })
 }
 
 /// Only dictionary words and narrowly specified public identifiers can be
@@ -503,6 +679,7 @@ fn known_api_version_index(path: &str) -> Option<usize> {
         "/v1/moderations",
         "/v2/rerank",
         "/v1beta/models",
+        "/v1/projects",
     ]
     .into_iter()
     .any(|prefix| {
@@ -515,7 +692,9 @@ fn known_api_version_index(path: &str) -> Option<usize> {
 
 fn sanitize_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
-        return MASKED_URL_ATOM.to_owned();
+        return sanitize_url(&format!("https://{url}"))
+            .trim_start_matches("https://")
+            .to_owned();
     };
     let boundary = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..boundary];
@@ -559,13 +738,29 @@ fn sanitize_url(url: &str) -> String {
     }
     let path_end = suffix.find(['?', '#']).unwrap_or(suffix.len());
     let path = &suffix[..path_end];
-    let excessive_digits = url_digit_budget_exceeded(suffix);
+    let budget_suffix = suffix
+        .split_once('?')
+        .map_or(suffix.to_owned(), |(path, query)| {
+            let query = query
+                .split('&')
+                .filter(|pair| {
+                    !pair.split_once('=').is_some_and(|(key, value)| {
+                        public_query_value(&host_lower, path, key, value)
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            format!("{path}?{query}")
+        });
+    let budget = format!("{}{budget_suffix}", port.unwrap_or_default());
+    let excessive_digits = url_digit_budget_exceeded(&budget);
     let api_version = known_api_version_index(path);
     for (index, segment) in path.split('/').enumerate() {
         if index > 0 {
             result.push('/');
         }
         if api_version == Some(index)
+            || public_diagnostic_route(&host_lower, path)
             || !(excessive_digits && segment.bytes().any(|b| b.is_ascii_digit()))
                 && url_segment(segment, public, &host_lower)
         {
@@ -582,10 +777,14 @@ fn sanitize_url(url: &str) -> String {
             if index > 0 {
                 result.push('&');
             }
-            let Some((key, _value)) = pair.split_once('=') else {
+            let Some((key, value)) = pair.split_once('=') else {
                 result.push_str(MASKED_URL_ATOM);
                 continue;
             };
+            if public_query_value(&host_lower, path, key, value) {
+                result.push_str(pair);
+                continue;
+            }
             if !(excessive_digits && key.bytes().any(|b| b.is_ascii_digit()))
                 && url_segment(key, public, &host_lower)
             {
@@ -605,6 +804,39 @@ fn sanitize_url(url: &str) -> String {
         result.push_str(MASKED_URL_ATOM);
     }
     result
+}
+
+/// Exact public diagnostic routes contain no caller-selected capability.
+/// Keep the complete route, without granting any variable path extension.
+fn public_diagnostic_route(host: &str, path: &str) -> bool {
+    [
+        ("www.anthropic.com", "/contact-sales"),
+        (
+            "developers.google.com",
+            "/identity/sign-in/web/devconsole-project",
+        ),
+        ("developers.google.com", "/identity/protocols/oauth2"),
+        ("ai.google.dev", "/gemini-api/docs/rate-limits"),
+        ("openrouter.ai", "/docs/provider-routing"),
+        ("platform.openai.com", "/account/api-keys"),
+        ("platform.openai.com", "/account/rate-limits"),
+        ("console.groq.com", "/settings/billing"),
+    ]
+    .contains(&(host, path))
+}
+
+/// Only documented protocol/UI metadata is public; every other query value
+/// still receives a mask. Fixed metadata contributes no capability digits.
+fn public_query_value(host: &str, path: &str, key: &str, value: &str) -> bool {
+    host == "ai.dev" && path == "/usage" && key == "tab" && value == "rate-limit"
+        || host.ends_with(".googleapis.com")
+            && path.starts_with("/v1beta/models/")
+            && key == "alt"
+            && value == "sse"
+        || host.ends_with(".openai.azure.com")
+            && path.starts_with("/openai/deployments/")
+            && key == "api-version"
+            && url_date(value)
 }
 
 fn benign_stack_path(text: &str, start: usize, end: usize) -> bool {
@@ -633,15 +865,25 @@ fn benign_stack_path(text: &str, start: usize, end: usize) -> bool {
 /// Sanitize each network URL before the generic scanner sees it. The sentinel
 /// protects only the sanitized rendering; input copies of either sentinel
 /// are removed before placeholders are generated.
-pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
+pub(crate) fn shield_benign_uris(
+    text: &str,
+    canonical: Option<&crate::local_canonical::CanonicalText<'_>>,
+) -> (String, Vec<String>) {
     const OPEN: char = '\u{e000}';
     const CLOSE: char = '\u{e001}';
-    let cleaned = text.replace([OPEN, CLOSE], "[REDACTED]");
-    let text = cleaned.as_str();
+    // Keep input offsets until the spans are collected: canonical provenance
+    // refers to this spelling. Remove untrusted sentinel copies only while
+    // constructing the output and each sanitized URL value.
     let mut spans = Vec::new();
-    for found in NETWORK_URL.find_iter(text) {
-        let url = found.as_str();
-        let trimmed = url.trim_end_matches(['.', ',', ';', ')']);
+    for found in NETWORK_URL
+        .find_iter(text)
+        .chain(SCHEMELESS_URL.find_iter(text))
+    {
+        let end = canonical.map_or(found.end(), |view| {
+            view.original_token_end(found.start(), found.end())
+        });
+        let url = &text[found.start()..end];
+        let trimmed = url.trim_end_matches(['.', ',', ';', ')', ':']);
         let bare_ipv6 = trimmed
             .split_once("://")
             .and_then(|(_, rest)| rest.strip_prefix('[')?.strip_suffix(']'))
@@ -655,13 +897,30 @@ pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
             spans.push((
                 found.start(),
                 found.start() + trimmed.len(),
-                sanitize_url(trimmed),
+                sanitize_url(&trimmed.replace([OPEN, CLOSE], "[REDACTED]")),
             ));
         }
     }
     for found in BENIGN_STACK_PATH.find_iter(text) {
         if benign_stack_path(text, found.start(), found.end()) {
             spans.push((found.start(), found.end(), found.as_str().to_owned()));
+        }
+    }
+    for found in ROUTING_ADDRESS.find_iter(text) {
+        let value = found.as_str().trim_end_matches('.');
+        if text[found.end()..].starts_with(|ch: char| ch.is_alphanumeric() || ch == ':') {
+            continue;
+        }
+        let host = if value.starts_with('[') {
+            value.split_once(']').map_or(value, |(host, _)| &host[1..])
+        } else {
+            value.rsplit_once(':').map_or(value, |(host, _)| host)
+        };
+        // A parsed IP is unambiguous routing information. Do not grant a DNS
+        // exemption here: file:line syntax could otherwise restore a secret
+        // in a filename. DNS authorities are protected by the URL parser.
+        if host.parse::<std::net::IpAddr>().is_ok() {
+            spans.push((found.start(), found.start() + value.len(), value.to_owned()));
         }
     }
     spans.sort_unstable();
@@ -672,14 +931,14 @@ pub(crate) fn shield_benign_uris(text: &str) -> (String, Vec<String>) {
         if start < cursor {
             continue;
         }
-        output.push_str(&text[cursor..start]);
+        output.push_str(&text[cursor..start].replace([OPEN, CLOSE], "[REDACTED]"));
         output.push(OPEN);
         output.push_str(&values.len().to_string());
         output.push(CLOSE);
         values.push(sanitized);
         cursor = end;
     }
-    output.push_str(&text[cursor..]);
+    output.push_str(&text[cursor..].replace([OPEN, CLOSE], "[REDACTED]"));
     (output, values)
 }
 
@@ -965,18 +1224,6 @@ const SOURCE_EXTENSIONS: &[&str] = &[
     "mp3",
 ];
 
-const MAILBOX_CONTEXT: &[&str] = &[
-    "contact", "owner", "email", "mail", "seat", "account", "user", "customer",
-];
-
-fn mailbox_context_before(text: &str) -> bool {
-    text.split_whitespace().next_back().is_some_and(|word| {
-        MAILBOX_CONTEXT
-            .iter()
-            .any(|context| word.trim_end_matches(':').eq_ignore_ascii_case(context))
-    })
-}
-
 fn host_identifier(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     [
@@ -993,169 +1240,165 @@ fn host_identifier(value: &str) -> bool {
 fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize> {
     let found = caps.get(0)?;
     let local = caps.name("local")?;
-    let domain = caps.name("domain")?;
-    let spelled = domain.as_str().to_ascii_lowercase().contains(" dot ");
+    let domain = caps.name("domain")?.as_str();
+    let spelled = domain.to_ascii_lowercase().contains(" dot ");
     let tail = &text[found.end()..];
-    if tail.starts_with(':') && tail.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
-        return None;
-    }
-    // Function calls with no arguments or source locations are frames in any
-    // language. Parenthetical mailbox prose such as `(primary)` still works.
-    if let Some(arguments) = tail
-        .trim_start()
-        .strip_prefix('(')
-        .and_then(|rest| rest.split_once(')').map(|(arguments, _)| arguments))
-        && (arguments.is_empty() || arguments.contains([':', '/', '\\']))
+    let known_mail_host = MAIL_DOMAINS.contains(&domain.to_ascii_lowercase().as_str());
+    let mail_label = text[..local.start()]
+        .split_whitespace()
+        .rev()
+        .take(3)
+        .chain(local.as_str().split_whitespace().take(1))
+        .any(|word| {
+            matches!(
+                word.trim_end_matches(':').to_ascii_lowercase().as_str(),
+                "email" | "mail"
+            )
+        });
+    if !(known_mail_host || spelled || mail_label || local.as_str().contains('+'))
+        && let Some(arguments) = tail
+            .trim_start()
+            .strip_prefix('(')
+            .and_then(|rest| rest.split_once(')').map(|(arguments, _)| arguments))
+        && source_frame(domain, arguments, tail.starts_with('('))
     {
         return None;
     }
     let tld = domain
-        .as_str()
         .rsplit(['.', '．', '。', ' '])
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    // The regex can capture context plus a two-word mailbox (e.g. "Contact
-    // robin qe8"). Try the longest valid suffix first, then drop leading
-    // grammar words. This preserves the prose while still removing the mail.
-    // Spaces in this capture are ASCII by the regex, so these byte offsets
-    // are valid UTF-8 boundaries even when a name contains Unicode letters.
     let local_text = local.as_str();
-    let mut starts = vec![0];
-    for (index, pair) in local_text.as_bytes().windows(2).enumerate() {
-        if matches!(pair[0], b' ' | b'\t') && !matches!(pair[1], b' ' | b'\t') {
-            starts.push(index + 1);
-        }
-    }
-    starts.into_iter().find_map(|offset| {
-        let candidate = &local_text[offset..];
-        let words: Vec<_> = candidate.split_whitespace().collect();
-        let first = words.first()?.to_ascii_lowercase();
-        let last = words.last()?.to_ascii_lowercase();
-        if SPOKEN_STOPWORDS.contains(&first.as_str()) || SPOKEN_STOPWORDS.contains(&last.as_str()) {
-            return None;
-        }
-        let lead = text[..local.start() + offset]
-            .split_whitespace()
-            .next_back()
-            .unwrap_or_default()
-            .trim_end_matches(':')
-            .to_ascii_lowercase();
-        let lower_candidate = candidate.to_ascii_lowercase();
-        let model_or_status = [
-            "gpt", "claude", "gemini", "llama", "qwen", "mistral", "http", "error", "status",
-        ]
-        .iter()
-        .any(|prefix| lower_candidate.starts_with(prefix))
-            && candidate.chars().any(|c| c.is_ascii_digit());
-        let snake_code = candidate.contains('_')
-            && (candidate
-                .bytes()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-                || candidate
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b == b'_'));
-        let diagnostic_identifier = model_or_status
-            || host_identifier(candidate)
-            || snake_code
-            || matches!(
-                lead.as_str(),
-                "model" | "models" | "version" | "release" | "http" | "status" | "code"
-            )
-            || candidate.bytes().all(|b| b.is_ascii_digit())
-            || candidate.bytes().next().is_some_and(|b| b.is_ascii_digit())
-            || version_atom(candidate)
-            || lower_candidate.starts_with('v') && candidate.contains('.')
-            || candidate
-                .split('-')
-                .skip(1)
-                .any(|part| part.bytes().next().is_some_and(|b| b.is_ascii_digit()));
-        let email_label = text[..local.start() + offset]
-            .split_whitespace()
-            .rev()
-            .take(3)
-            .any(|word| {
-                matches!(
-                    word.trim_end_matches(':').to_ascii_lowercase().as_str(),
-                    "email" | "mail"
-                )
+    let starts = std::iter::once(0).chain(
+        local_text
+            .char_indices()
+            .filter(|(_, ch)| ch.is_whitespace())
+            .map(|(index, ch)| index + ch.len_utf8()),
+    );
+    starts
+        .filter(|offset| *offset < local_text.len())
+        .find_map(|offset| {
+            let candidate = &local_text[offset..];
+            let words: Vec<_> = candidate.split_whitespace().collect();
+            let before = &text[..local.start() + offset];
+            let cue = before.split_whitespace().rev().take(3).find_map(|word| {
+                let lower = word.trim_end_matches(':').to_ascii_lowercase();
+                matches!(lower.as_str(), "email" | "mail" | "contact").then_some(lower)
             });
-        let mailbox_context =
-            email_label || mailbox_context_before(&text[..local.start() + offset]);
-        let name_word = |word: &str| {
-            let lower = word.to_ascii_lowercase();
-            !URL_WORDS.contains(lower.as_str())
-                && !SPOKEN_STOPWORDS.contains(&lower.as_str())
-                && !host_identifier(word)
-                && word.chars().next().is_some_and(char::is_alphabetic)
-                && word.chars().all(char::is_alphanumeric)
-        };
-        let qualified = candidate.split(['.', '_', '-']).collect::<Vec<_>>();
-        let file_local = candidate.rsplit_once('.').is_some_and(|(_, extension)| {
-            SOURCE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-        });
-        let (namespace, type_name) = candidate.rsplit_once('.').unwrap_or(("", candidate));
-        // "alex.Exception" with a mail cue is a supported mailbox form.
-        // Compound type names and capitalized namespaces stay diagnostic.
-        let mailbox_word = mailbox_context
-            && matches!(type_name, "Exception" | "Error")
-            && namespace.chars().next().is_some_and(char::is_lowercase)
-            && namespace.chars().all(char::is_alphabetic);
-        let exception_local =
-            (type_name.ends_with("Exception") || type_name.ends_with("Error")) && !mailbox_word;
-        let qualified_name = words.len() == 1
-            && qualified.len() >= 2
-            && qualified.iter().all(|part| {
-                name_word(part) || mailbox_context && matches!(*part, "Exception" | "Error")
-            })
-            && (candidate.contains('.') || mailbox_context);
-        let name_words = words.iter().enumerate().all(|(index, word)| {
-            name_word(word)
-                || index > 0
-                    && index + 1 < words.len()
-                    && word.chars().count() == 1
-                    && word.chars().all(char::is_alphabetic)
-        });
-        let name_with_code =
-            words.len() > 1 && name_words && candidate.chars().any(|c| c.is_ascii_digit());
-        let personal_name = words.len() >= 2
-            && name_words
-            && words
-                .iter()
-                .all(|word| word.chars().all(char::is_alphabetic))
-            && (mailbox_context
-                || spelled
-                || words
-                    .iter()
-                    .all(|word| word.chars().next().is_some_and(char::is_uppercase)));
-        let known_mail_host = MAIL_DOMAINS.contains(&domain.as_str().to_ascii_lowercase().as_str());
-        let single_name = words.len() == 1
-            && name_word(candidate)
-            && (mailbox_context || known_mail_host || spelled)
-            && (mailbox_context || candidate.chars().all(char::is_alphabetic));
-        let plus_tag = words.len() == 1
-            && candidate
+            let lead = before
+                .split_whitespace()
+                .next_back()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let lower = candidate.to_ascii_lowercase();
+            let plus_tag = candidate
                 .split_once('+')
-                .is_some_and(|(name, tag)| name_word(name) && !tag.is_empty());
-        // Spelled domains disambiguate country suffixes from source files.
-        // Literal dots need a mail label or a plausible personal/account name.
-        // A bare code plus a filename ("Contact qe5 at utils.py") stays diagnostic.
-        let source_suffix_mail = email_label
-            || mailbox_context
-                && (qualified_name
-                    || name_with_code
-                    || personal_name
-                    || plus_tag
-                    || single_name && !candidate.chars().any(|c| c.is_ascii_digit()));
-        if SOURCE_EXTENSIONS.contains(&tld.as_str()) && !spelled && !source_suffix_mail {
-            return None;
-        }
-        let local_evidence = !diagnostic_identifier
-            && !file_local
-            && !exception_local
-            && (qualified_name || name_with_code || personal_name || single_name || plus_tag);
-        local_evidence.then_some(local.start() + offset)
-    })
+                .is_some_and(|(name, tag)| !name.is_empty() && !tag.is_empty());
+            let strong_mail = cue
+                .as_deref()
+                .is_some_and(|cue| matches!(cue, "email" | "mail"))
+                || known_mail_host
+                || spelled
+                || plus_tag;
+            let first_word = words.first()?.to_ascii_lowercase();
+            if words.len() > 1 && matches!(first_word.as_str(), "email" | "mail")
+                || SPOKEN_STOPWORDS.contains(&first_word.as_str())
+                    && (words.len() > 1 || !strong_mail)
+            {
+                return None;
+            }
+            // An opaque digit-bearing code after an English diagnostic phrase
+            // is not mailbox evidence by itself. Explicit mail cues/domains,
+            // tags and spelled dots still take precedence.
+            let preceding_words = before.split_whitespace().rev().take(2).collect::<Vec<_>>();
+            let diagnostic_phrase = preceding_words.len() == 2
+                && preceding_words.iter().all(|word| {
+                    let word = word.trim_matches(|ch: char| !ch.is_alphanumeric());
+                    word.chars().next().is_some_and(char::is_uppercase) && dictionary_word(word)
+                });
+            let model = [
+                "gpt", "claude", "gemini", "llama", "qwen", "mistral", "http", "status",
+            ]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
+                && candidate.chars().any(char::is_numeric);
+            let version = version_atom(candidate)
+                || lower.starts_with('v') && candidate.contains('.')
+                || candidate
+                    .split('-')
+                    .skip(1)
+                    .any(|part| part.bytes().next().is_some_and(|b| b.is_ascii_digit()));
+            let snake_code = candidate.contains('_')
+                && candidate
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                || candidate.contains('_')
+                    && candidate
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b == b'_');
+            let file_local = candidate.rsplit_once('.').is_some_and(|(_, extension)| {
+                SOURCE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+            });
+            let (namespace, type_name) = candidate.rsplit_once('.').unwrap_or(("", candidate));
+            let exception = (type_name.ends_with("Exception") || type_name.ends_with("Error"))
+                && !(cue.is_some()
+                    && matches!(type_name, "Exception" | "Error")
+                    && namespace.chars().all(char::is_alphabetic)
+                    && namespace.chars().next().is_some_and(char::is_lowercase));
+            if !strong_mail
+                && (model
+                    || version
+                    || snake_code
+                    || file_local
+                    || exception
+                    || host_identifier(candidate)
+                    || matches!(
+                        lead.as_str(),
+                        "model" | "models" | "version" | "release" | "http" | "status" | "code"
+                    ))
+            {
+                return None;
+            }
+            let digit_local = !diagnostic_phrase
+                && candidate.chars().any(|ch| ch.is_ascii_digit())
+                && candidate.chars().next().is_some_and(char::is_lowercase)
+                && words
+                    .iter()
+                    .all(|word| word.chars().next().is_some_and(char::is_lowercase));
+            // A source suffix needs explicit mail evidence: a spelled domain,
+            // email/mail cue, or contact plus an alphabetic/dotted/tagged local.
+            if SOURCE_EXTENSIONS.contains(&tld.as_str())
+                && !spelled
+                && !(cue.as_deref().is_some_and(|cue| cue != "contact")
+                    || cue.is_some()
+                        && (candidate.chars().all(char::is_alphabetic)
+                            || candidate.contains('.')
+                            || plus_tag
+                            || words.len() > 1))
+            {
+                return None;
+            }
+            (cue.is_some() || known_mail_host || spelled || digit_local || plus_tag)
+                .then_some(local.start() + offset)
+        })
+}
+
+fn source_frame(domain: &str, arguments: &str, touching_call: bool) -> bool {
+    if arguments.is_empty() {
+        return touching_call && domain.split('.').count() >= 3;
+    }
+    let Some((file, line)) = arguments.rsplit_once(':') else {
+        return false;
+    };
+    !file.contains("//")
+        && !line.is_empty()
+        && line.bytes().all(|b| b.is_ascii_digit())
+        && file.split(':').next().is_some_and(|file| {
+            file.rsplit_once('.').is_some_and(|(_, extension)| {
+                SOURCE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+            })
+        })
 }
 
 fn replace_spoken_matches(text: &str) -> String {
@@ -1238,16 +1481,7 @@ fn structure_end(text: &str, open: usize) -> usize {
 /// colon or assignment operator. Inspect keys at every nesting level, never values such as
 /// Pydantic's `loc` tuple.
 fn contains_request_key(span: &str) -> bool {
-    // Some providers quote their rendered JSON a second time. Unescape just
-    // the quotes for this key scan; the original span is retained or omitted.
-    let mut scan = span.to_owned();
-    for _ in 0..4 {
-        let next = scan.replace("\\\"", "\"");
-        if next == scan {
-            break;
-        }
-        scan = next;
-    }
+    let scan = crate::local_canonical::CanonicalText::new(span).text;
     let mut chars = scan.char_indices().peekable();
     while let Some((_, ch)) = chars.next() {
         if ch != '\'' && ch != '"' {

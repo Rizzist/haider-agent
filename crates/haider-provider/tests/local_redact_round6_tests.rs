@@ -1,0 +1,417 @@
+#![allow(clippy::expect_used)]
+//! Round-6 canonical boundary: all examples use synthetic values, replayed
+//! through real provider classifiers rather than private regex helpers.
+
+use haider_provider::{
+    ProviderError, replay_anthropic_http_error, replay_gemini_http_error, replay_openai_http_error,
+};
+
+type Classifier = fn(u16, Option<&str>, &[u8]) -> ProviderError;
+const CLASSIFIERS: [Classifier; 3] = [
+    replay_anthropic_http_error,
+    replay_gemini_http_error,
+    replay_openai_http_error,
+];
+
+fn local(classify: Classifier, text: &str) -> String {
+    let body = serde_json::json!({"error":{"type":"permission_error","message":text}}).to_string();
+    let error = classify(403, None, body.as_bytes());
+    let mut shareable = error.presentation.clone();
+    shareable.strip_local_only();
+    assert!(
+        !serde_json::to_string(&shareable)
+            .expect("json")
+            .contains("provider_raw_detail")
+    );
+    error
+        .provider_raw_detail
+        .unwrap_or(error.presentation.detail)
+}
+
+#[test]
+fn canonical_mail_spans_replace_the_original_encoding() {
+    for at in [
+        "@", "\\x40", "\\u0040", "%40", "%2540", "%252540", "&#64;", "&#x40;", "&#x40", "&commat;",
+        "＠",
+    ] {
+        for domain in [
+            "synthetic.example",
+            "syn\u{034f}thetic.example",
+            "syn\u{fe0f}thetic.example",
+            "syn\u{e0020}thetic.example",
+            "synthe\u{301}tic.example",
+            "syntheq\u{301}tic.example",
+        ] {
+            let input =
+                format!("Denied cafe\u{301}\\u0020for jose\u{301}.qr6mail{at}{domain}; retry.");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    "Denied cafe\u{301}\\u0020for [email redacted]; retry.",
+                    "{input}"
+                );
+            }
+        }
+    }
+    for at in [r"\\u0040", r"\\x40", r"\u005Cu0040", r"\x5Cx40"] {
+        let input = format!(r#"Denied "robin.qr6mail{at}synthetic.example"; retry."#);
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, &input),
+                r#"Denied "[email redacted]"; retry."#
+            );
+        }
+    }
+    for classify in CLASSIFIERS {
+        let input = r#"Denied "jose\\xCC\\x81.qr6mail@synthetic.example"; retry."#;
+        assert_eq!(
+            local(classify, input),
+            r#"Denied "[email redacted]"; retry."#
+        );
+    }
+    for prefix in ["%", r"\x", r"\u00"] {
+        let encode = |text: &str| {
+            text.bytes()
+                .map(|byte| format!("{prefix}{byte:02x}"))
+                .collect::<String>()
+        };
+        let input = encode("Denied for robin.qr6mail@synthetic.example; retry.");
+        let expected = format!(
+            "{}[email redacted]{}",
+            encode("Denied for "),
+            encode("; retry.")
+        );
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, &input), expected, "{input}");
+        }
+    }
+    for address in [
+        "robin%2Eqr6mail%2540synthetic%2Eexample",
+        "robin.qr6mail (at) synthetic (dot) example",
+        "robin.qr6mail [at] synthetic [dot] example",
+        "robin.qr6mail at synthetic dot example",
+        "robin.qr6mail at synthetic.example (mon-fri 9:00-17:00)",
+        "robin.qr6mail at synthetic.example (https://synthetic.example/)",
+        "robin.qr6mail at synthetic.example ()",
+        "robin.qr6mail at SYNTHETIC.EXAMPLE ()",
+        "robin.qr6mail at synthetic.example:25",
+        "robin.qr6mail\u{2028}@\u{2029}synthetic.example",
+        "robin.qr6mail\u{2028}at\u{2029}synthetic.example",
+        r"robin.qr6mail\u2028at\u2029synthetic.example",
+    ] {
+        for classify in CLASSIFIERS {
+            let output = local(classify, &format!("Contact {address}"));
+            assert!(!output.contains("qr6mail"), "{output}");
+        }
+    }
+    for classify in CLASSIFIERS {
+        let input = r#"Contact "robin\"qr6mail"@synthetic.example"#;
+        assert_eq!(
+            local(classify, input),
+            "Contact [email redacted]",
+            "{input}"
+        );
+    }
+    for (input, expected) in [
+        ("Email response.py at gmail.com", "Email [email redacted]"),
+        (
+            "Email robin.alex.Exception at synthetic.example",
+            "Email [email redacted]",
+        ),
+        ("Contact worker3 at gmail.com", "Contact [email redacted]"),
+        ("Mail gpt4 at synthetic.example", "Mail [email redacted]"),
+        (
+            "Email WEIRD_FAILURE at synthetic.example",
+            "Email [email redacted]",
+        ),
+        ("Mail Robin Quill at gmail.com", "Mail [email redacted]"),
+        (
+            "Email account at synthetic.example",
+            "Email [email redacted]",
+        ),
+        ("error at gmail.com", "[email redacted]"),
+        (
+            "Email account at mail.synthetic.example()",
+            "Email [email redacted]()",
+        ),
+        (
+            "Email response.py at synthetic.example (notes.rs:12)",
+            "Email [email redacted] (notes.rs:12)",
+        ),
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), expected, "{input}");
+        }
+    }
+}
+
+#[test]
+fn explicit_labels_require_secret_shape_and_cover_encodings() {
+    for label in [
+        "key",
+        "keys",
+        "token",
+        "tokens",
+        "secret",
+        "secrets",
+        "password",
+        "passwords",
+        "credential",
+        "credentials",
+        "auth",
+        "auths",
+        "bearer",
+        "bearers",
+        "api_key",
+        "x-api-key",
+        "x_api_key",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "secret_key",
+        "secret-key",
+        "private_key",
+    ] {
+        for separator in ["=", ": ", " is "] {
+            for classify in CLASSIFIERS {
+                let input = format!("Rejected {label}{separator}Qr6Secret8 for request");
+                let output = local(classify, &input);
+                assert!(!output.contains("Qr6Secret8"), "{input}: {output}");
+                assert!(output.ends_with(" for request"), "{output}");
+            }
+        }
+    }
+    for classify in CLASSIFIERS {
+        for label in [
+            "ｔｏｋｅｎ＝",
+            "to&#107;en=",
+            "tok%2565n=",
+            r"\u0074oken=",
+            r"password\u0020is\u0020",
+        ] {
+            let input = format!("Rejected {label}Qr6Secret8 for request");
+            assert_eq!(
+                local(classify, &input),
+                format!("Rejected {label}[REDACTED:high_entropy] for request")
+            );
+        }
+        assert!(!local(classify, "Rejected token=[Qr6Secret8]").contains("Qr6Secret8"));
+        assert!(
+            !local(classify, "Rejected token=[REDACTED:unknown]Qr6Secret8").contains("Qr6Secret8")
+        );
+        let input = r#"Rejected {\"token\": \"Qr6Secret8\"}"#;
+        assert_eq!(
+            local(classify, input),
+            r#"Rejected {\"token\": \"[REDACTED:high_entropy]\"}"#
+        );
+        for input in [
+            r#"Rejected {"password":"abc\"Qr6Secret8"} for request"#,
+            r#"Rejected {"password":"abc\u0022Qr6Secret8"} for request"#,
+            r#"Rejected {"password":"abc\x22Qr6Secret8"} for request"#,
+            r#"Rejected {"password":"abc&quot;Qr6Secret8"} for request"#,
+            r#"Rejected {\"password\":\"abc\\\"Qr6Secret8\"} for request"#,
+            r#"Rejected password="abc\"Qr6Secret8" for request"#,
+            r#"Rejected password="abc\"Qr6Secret8"#,
+            r#"Rejected password="Qr6Secret8\"#,
+            "Rejected password=Alpha+Beta",
+            "Rejected password=Omega$Gamma",
+            "Rejected password=correct$horse%battery^staple",
+        ] {
+            let output = local(classify, input);
+            for secret in ["Qr6Secret8", "Alpha+Beta", "Omega$Gamma", "correct$horse"] {
+                assert!(!output.contains(secret), "{input}: {output}");
+            }
+            assert!(output.contains("[REDACTED:"), "{input}: {output}");
+        }
+        for value in [
+            "(Qr6Secret8)",
+            "{Qr6Secret8}",
+            "<Qr6Secret8>",
+            "[Qr6Secret8]",
+            "[[Qr6Secret8]]",
+            "(Qr6Secret8",
+        ] {
+            let input = format!("Rejected password={value}");
+            assert!(!local(classify, &input).contains("Qr6Secret8"), "{input}");
+        }
+        for value in ["(Subscription)", "[Subscription]"] {
+            let input = format!("Rejected password={value}");
+            assert_eq!(local(classify, &input), input);
+        }
+        for escape in [r#"\""#, r"\u0022", r"\x22", "&quot;"] {
+            let input = format!(r#"Rejected {{"password":"abc{escape}Qr6Secret8"}} for request"#);
+            assert_eq!(
+                local(classify, &input),
+                r#"Rejected {"password":"[REDACTED:high_entropy]"} for request"#
+            );
+        }
+        for value in [
+            "=abcdefgh",
+            ":abcdefgh",
+            "::abcdefgh",
+            ":Subscription",
+            "=required",
+        ] {
+            let input = format!("password={value}");
+            assert_eq!(local(classify, &input), "password=[REDACTED:high_entropy]");
+        }
+        let input = r#"password="Qr6Secret8" token="Qr6Secret9""#;
+        let output = local(classify, input);
+        assert!(!output.contains("Qr6Secret"), "{output}");
+        for input in [
+            r#"password="a\"b1234""#,
+            "password=well-known",
+            r#"password="Please \"wait\" 5 seconds""#,
+            r#"password="Please don't wait""#,
+        ] {
+            assert_eq!(local(classify, input), input, "{input}");
+        }
+        for input in [
+            "API key expired. Please renew the API key.",
+            "The security token included in the request is invalid.",
+            "OAuth token has expired. Please obtain a new token or refresh your existing token.",
+            "Access denied due to invalid subscription key or wrong API endpoint.",
+            "Incorrect API key provided: xai-****qr6.",
+            "Your api key: ****abcd is invalid",
+            "Incorrect API key: SK-PROJ-****QR6",
+            "Incorrect API key provided: sk-proj-********************************************qr6. Please renew.",
+            "Invalid bearer token",
+            "password=abc",
+            "password=abc1234",
+            "secret_key=required",
+            "private_key=Subscription",
+            "Token RequestLimit was exceeded",
+            "Invalid credential ResponseBody",
+            "password: \"Please wait 5 seconds\"",
+            "key: Subscription",
+            "token is required",
+            "tokens: requested",
+            "password: common English phrase",
+        ] {
+            assert_eq!(local(classify, input), input, "{input}");
+        }
+    }
+}
+
+#[test]
+fn diagnostic_shapes_do_not_restore_entropy() {
+    for input in [
+        "Session expired at sess_Xk9mQ2vL7pR4sT1vW5yZ8aB (re-authenticate)",
+        "Callback failed at Xk9mQ2vL7pR4sT1vW5yZ8aB3cD (timeout)",
+        "Invoke hooks.Xk9mQ2vL7pR4sT1vW5yZ8aB3cF() failed",
+        "Raised qo.Xk9mQ2vL7pR4sT1vW5yZ8aB3cGError",
+        "Callback failed at Xk9mQ2vL7pR4sT1vW5yZ8\u{034f}aB3cD (timeout)",
+    ] {
+        for classify in CLASSIFIERS {
+            assert!(!local(classify, input).contains("Xk9mQ2vL7pR4s"), "{input}");
+        }
+    }
+    for classify in CLASSIFIERS {
+        for input in [
+            "Internal server error (request_id: req_011CUoQ8n7GZmxk1QzWkJ7Ve)",
+            "Internal server error (request_id: req_482913750264)",
+            "Internal server error (request_id: req_Xk9mQ2vL7pR4s482913750264)",
+            "Payload Too Large at api.example.com",
+            "DeepSeek Reasoner at api.deepseek.com",
+            "httpx.ReadTimeout at api.openai.com",
+            "Account Suspended qr6code at api.example.com",
+            "Quota Exhausted qr8code at synthetic.example",
+            "Payload Too Large qr8code at api.example.com",
+        ] {
+            assert_eq!(local(classify, input), input);
+        }
+    }
+}
+
+#[test]
+fn numeric_and_url_variants_share_the_boundary() {
+    for input in [
+        "Project 482913750264 has billing disabled",
+        "Project ４８２９１３７５０２６４ has billing disabled",
+        "Project 482 913 750 264 has billing disabled",
+        "Project 482 - 913 / 750 + 264 has billing disabled",
+        "Fetch files.example.com/d/482/913/750/264 failed",
+        "Fetch https:\\/\\/files.example.com\\/d\\/482\\/913\\/750\\/264 failed",
+        "Read s3://synthetic/d/482/913/750/264 failed",
+        "Read gs://synthetic/d/482/913/750/264 failed",
+        "Fetch https://files.example.com:48291/d/750/264 failed",
+        "Fetch https://files.example.com:482913750264/d/report failed",
+    ] {
+        for classify in CLASSIFIERS {
+            let output = local(classify, input);
+            assert!(!output.contains("750"), "{input}: {output}");
+        }
+    }
+    for prefix in ["%", r"\x", r"\u00"] {
+        let encode = |text: &str| {
+            text.bytes()
+                .map(|byte| format!("{prefix}{byte:02x}"))
+                .collect::<String>()
+        };
+        let benign = encode("Fetch https://api.anthropic.com/v1/messages failed");
+        let secret = encode("Fetch https://files.example.com/d/qrsixprivate failed");
+        let expected = format!(
+            "{}[REDACTED:high_entropy]{}",
+            encode("Fetch https://files.example.com/d/"),
+            encode(" failed")
+        );
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, &benign), benign);
+            assert_eq!(local(classify, &secret), expected);
+        }
+    }
+    for separator in ["%20", "%22", "%3c", r"\x20", r"\u0020", "&#32;"] {
+        for scheme in ["https", "s3", "gs"] {
+            for classify in CLASSIFIERS {
+                let input =
+                    format!("Read {scheme}://files.example.com/d/qrsix{separator}private failed");
+                let output = local(classify, &input);
+                assert!(
+                    !output.contains("qrsix") && !output.contains("private"),
+                    "{input}: {output}"
+                );
+                assert!(output.ends_with(" failed"), "{output}");
+            }
+        }
+    }
+    for input in [
+        "Read https://ai.dev/usage?tab=Qr6Secret8 failed",
+        "Read https://tenant.googleapis.com/v1beta/models/gemini-2.5-pro?alt=Qr6Secret8 failed",
+        "Read https://synthetic.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=Qr6Secret8 failed",
+        "Read https://platform.openai.com/account/api-keys/Qr6Secret8 failed",
+        "Read http://host.example:Qr6Secret8/v1/messages failed",
+    ] {
+        for classify in CLASSIFIERS {
+            let output = local(classify, input);
+            assert!(!output.contains("Qr6Secret8"), "{output}");
+            assert!(output.ends_with(" failed"), "{output}");
+        }
+    }
+    for input in [
+        "error sending request for url (https://api.anthropic.com/v1/messages): operation timed out",
+        "error sending request for url (http://localhost:11434/api/chat): Connection refused",
+        "HTTP 503; retry at 2026-10-06T12:34:56Z",
+        "Please retry in 41.866419744s.",
+        "Port localhost:11434 refused",
+        "Port 192.168.100.100:11434 refused",
+        "Port service1234.provider5678.example:11434 refused",
+        "Read https://synthetic.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21 failed",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input);
+        }
+    }
+}
+
+#[test]
+fn real_provider_prose_negative_controls_are_exact() {
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/local_redact_round6_controls.json"))
+            .expect("controls");
+    for row in rows {
+        let input = row["input"].as_str().expect("input");
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input, "{}", row["name"]);
+        }
+    }
+}

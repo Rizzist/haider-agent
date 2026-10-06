@@ -75,24 +75,35 @@ pub(crate) fn classify_provider_prose_with(
 pub(crate) fn local_raw_detail(raw: &str) -> String {
     // Strip invisible separators before either secret scanner sees the text.
     let neutral = haider_protocol::error::neutralize_local_text(raw);
+    let canonical = crate::local_canonical::CanonicalText::new(&neutral);
     // A second, flattened scan retains the old whitespace boundary. If a
-    // value split across stack-line whitespace is sensitive, use that fully
-    // redacted flat rendering; otherwise preserve the diagnostic frame layout.
-    let flat = neutral.replace(['\n', '\t'], " ");
-    if flat != neutral {
-        let flat_redacted = scan_local_detail(&flat);
+    // value split across stack-line whitespace is sensitive, project its
+    // replacements back while preserving the diagnostic frame layout.
+    let flat = canonical.text.replace(['\n', '\t'], " ");
+    if flat != canonical.text {
+        let flat_redacted = scan_local_detail(&flat, &canonical);
         if flat_redacted != flat {
-            return flat_redacted;
+            return canonical.project(&flat, &flat_redacted);
         }
     }
-    scan_local_detail(&neutral)
+    canonical.project(
+        &canonical.text,
+        &scan_local_detail(&canonical.text, &canonical),
+    )
 }
 
-fn scan_local_detail(neutral: &str) -> String {
-    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(neutral);
-    let labeled_tokens = crate::local_redact::redact_labeled_tokens(&shielded);
-    let redacted = crate::local_redact::redact_diagnostic_output(&labeled_tokens);
+fn scan_local_detail(
+    neutral: &str,
+    canonical: &crate::local_canonical::CanonicalText<'_>,
+) -> String {
+    let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(neutral, Some(canonical));
+    let mail = crate::local_redact::redact_email_addresses(&shielded);
+    let labeled_tokens = crate::local_redact::redact_labeled_tokens(&mail);
+    let (context, values) = crate::local_redact::shield_scanner_context(&labeled_tokens);
+    let digits = crate::local_redact::redact_prose_digits(&context);
+    let redacted = haider_tools::redact_output_text(&digits);
     let redacted = redact_credentials(&redacted).unwrap_or_else(|| REDACTED.to_owned());
+    let redacted = crate::local_redact::restore_scanner_context(redacted, &values);
     let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);
     crate::local_redact::redact_local_personal_data(&redacted)
 }
@@ -425,7 +436,9 @@ fn consume_credential_value(
         let jwt_separator = value.rmatch_indices('.').nth(1).map(|(offset, _)| offset);
         value.char_indices().find_map(|(start, _)| {
             let token = &value[start..];
-            ((token.starts_with("sk-") && token.len() >= 12)
+            ((token.starts_with("sk-")
+                && token.len() >= 12
+                && !crate::local_redact::masked_credential_hint(token))
                 || (token.starts_with("sess-") && token.len() >= 16)
                 || (token.starts_with("akia")
                     && token[4..]

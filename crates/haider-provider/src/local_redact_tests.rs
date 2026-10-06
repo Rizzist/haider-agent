@@ -83,13 +83,16 @@ fn url_shield_rejects_segmented_random_material() {
         let output = local_raw_detail(&raw);
         assert!(!output.contains(secret), "{name}: {output}");
     }
-    let (shielded, values) =
-        shield_benign_uris("See https://docs.example.com/issues/123456789012345678901234567890");
+    let (shielded, values) = shield_benign_uris(
+        "See https://docs.example.com/issues/123456789012345678901234567890",
+        None,
+    );
     assert!(
         !values.join("").contains("123456789012345678901234567890"),
         "{shielded}"
     );
-    let (shielded, values) = shield_benign_uris("See https://docs.example.com/errors/api123456789");
+    let (shielded, values) =
+        shield_benign_uris("See https://docs.example.com/errors/api123456789", None);
     assert!(!values.join("").contains("api123456789"), "{shielded}");
 }
 
