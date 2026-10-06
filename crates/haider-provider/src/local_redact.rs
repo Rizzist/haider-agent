@@ -1315,7 +1315,14 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .take(3)
         .chain(local.as_str().split_whitespace().take(1))
         .any(|word| word.trim_end_matches(':').eq_ignore_ascii_case("contact"));
-    if !(known_mail_host || spelled || mail_label || local.as_str().contains('+'))
+    let dotted_local =
+        local.as_str().contains('.') && !local.as_str().contains(char::is_whitespace);
+    if !(known_mail_host
+        || spelled
+        || mail_label
+        || contact_label
+        || dotted_local
+        || local.as_str().contains('+'))
         && let Some(arguments) = tail
             .trim_start()
             .strip_prefix('(')
@@ -1330,26 +1337,6 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .unwrap_or_default()
         .to_ascii_lowercase();
     let local_text = local.as_str();
-    // A registered source suffix followed by a numeric line is a source
-    // location when its filename has ordinary word evidence. Explicit mail
-    // fields and obfuscated domains still establish an address.
-    if !(known_mail_host || spelled || mail_label)
-        && SOURCE_EXTENSIONS.contains(&tld.as_str())
-        && domain
-            .rsplit_once('.')
-            .is_some_and(|(stem, _)| dictionary_word(stem))
-        && tail.strip_prefix(':').is_some_and(|line| {
-            let numbers = line
-                .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';' | ')'))
-                .next()
-                .unwrap_or_default();
-            numbers.split(':').all(|number| {
-                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-            })
-        })
-    {
-        return None;
-    }
     // An ordinary phrase before "at" remains diagnostic prose, even when the
     // destination uses spelled dots. An explicit mail field or mailbox host
     // supplies independent address evidence.

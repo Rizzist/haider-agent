@@ -890,7 +890,7 @@ fn round5_spoken_mailbox_evidence_excludes_identifiers_and_frames() {
         "System.InvalidOperationException: qo12k5\n   at MyApp.Program.Main() in /app/Program.cs:line 12",
         "Robin Qoquill at MyApp.Program.Main() in /app/Program.cs:line 12",
         "Robin Qoquill at com.example.run(Client.java:88)",
-        "Contact robin.qo12 at ns.app.call(file.js:1:2)",
+        "Stack trace:\n   at ns.app.call(file.js:1:2)",
         "Model robin.qo12 at synthetic.example is unavailable",
         "Look at this dot com bubble",
         "Contact worker3 at api.example.com",
@@ -911,6 +911,7 @@ fn round5_spoken_mailbox_evidence_excludes_identifiers_and_frames() {
         "Denied for robin qe8 at synthetic.example today",
         "robin+qo12f at synthetic.example",
         "robin.qo12a at synthetic.example (primary)",
+        "Contact robin.qo12 at ns.app.call(file.js:1:2)",
     ] {
         assert!(local_raw_detail(raw).contains(EMAIL_REDACTED), "{raw}");
     }

@@ -98,6 +98,9 @@ fn canonical_mail_spans_replace_the_original_encoding() {
         "robin.qr6mail at synthetic.example (notes.rs:12)",
         "robin.quill at synthetic.example",
         "robin.qr6mail at ns.app.call(file.js:word:2)",
+        "robin.qr6mail at ns.app.call(file.js:1:2)",
+        "robin.qr6mail at mail.sub.synthetic.example(notes.rs:12)",
+        r"robin.qr6mail at ns.app.call(C:\source\file.js:12:3)",
         "robin.qr6mail at notes.rs:12oops",
         "robin.qr6mail\u{2028}@\u{2029}synthetic.example",
         "robin.qr6mail\u{2028}at\u{2029}synthetic.example",
@@ -133,6 +136,18 @@ fn canonical_mail_spans_replace_the_original_encoding() {
         (
             "Email qorobin at handler.rs:12",
             "Email [email redacted]:12",
+        ),
+        (
+            "Contact qorobin at handler.rs:12",
+            "Contact [email redacted]:12",
+        ),
+        (
+            "Contact qe8 at ns.app.call(file.js:1:2)",
+            "Contact [email redacted](file.js:1:2)",
+        ),
+        (
+            "qe8 at synthetic.example(file.js:12)",
+            "[email redacted](file.js:12)",
         ),
         (
             "Email robin.qo12 at ns.app.call(file.js:1:2)",
@@ -400,9 +415,9 @@ fn diagnostic_shapes_do_not_restore_entropy() {
             "HTTP AT api DOT com",
             "TLS at api dot com",
             "RPC at api dot com",
-            "Contact robin.qo12 at ns.app.call(file.js:1:2)",
-            r"Contact robin.qo12 at ns.app.call(C:\sourceile.js:12:3)",
-            "Contact qorobin at handler.rs:12",
+            "Stack trace:\n   at ns.app.call(file.js:1:2)",
+            r"Stack trace: at ns.app.call(C:\sourceile.js:12:3)",
+            "Error at handler.rs:12",
             "github.com/org/mod@v1.2.3",
             "Look at this dot com bubble",
             "Error at line dot py",
