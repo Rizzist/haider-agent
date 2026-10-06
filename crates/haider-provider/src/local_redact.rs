@@ -1134,6 +1134,7 @@ const SPOKEN_STOPWORDS: &[&str] = &[
     "error",
     "exception",
     "request",
+    "quota",
     "connection",
     "is",
     "was",
@@ -1342,12 +1343,12 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .unwrap_or_default()
         .to_ascii_lowercase();
     let local_text = local.as_str();
-    // An ordinary phrase before "at" remains diagnostic prose, even when the
-    // destination uses spelled dots. An explicit mail field or mailbox host
-    // supplies independent address evidence.
+    // An ordinary phrase before "at" remains diagnostic prose. A spelled
+    // domain supplies address evidence for a single local atom; a mail field
+    // or contact cue can also establish a multiword local.
     if !mail_label
         && !known_mail_host
-        && !(spelled && contact_label)
+        && !(spelled && (contact_label || local_text.split_whitespace().count() == 1))
         && !local_text.contains(['.', '+'])
         && local_text.split_whitespace().all(dictionary_word)
     {

@@ -121,6 +121,8 @@ fn canonical_mail_spans_replace_the_original_encoding() {
     }
     for (input, expected) in [
         ("Email response.py at gmail.com", "Email [email redacted]"),
+        ("jo at synthetic dot com", "[email redacted]"),
+        ("ROBIN AT SYNTHETIC DOT COM", "[email redacted]"),
         (
             "Contact jo at synthetic dot com",
             "Contact [email redacted]",
@@ -418,6 +420,7 @@ fn diagnostic_shapes_do_not_restore_entropy() {
             "Contact support at help.openai.com",
             "HTTP AT api DOT com",
             "TLS at api dot com",
+            "quota at api dot com",
             "RPC at api dot com",
             "Stack trace:\n   at ns.app.call(file.js:1:2)",
             r"Stack trace: at ns.app.call(C:\sourceile.js:12:3)",
