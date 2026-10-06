@@ -150,6 +150,10 @@ fn canonical_mail_spans_replace_the_original_encoding() {
             "[email redacted](file.js:12)",
         ),
         (
+            "qe8 at mail.sub.synthetic.example(notes.rs:12)",
+            "[email redacted](notes.rs:12)",
+        ),
+        (
             "Email robin.qo12 at ns.app.call(file.js:1:2)",
             "Email [email redacted](file.js:1:2)",
         ),

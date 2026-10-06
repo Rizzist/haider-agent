@@ -1317,11 +1317,16 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .any(|word| word.trim_end_matches(':').eq_ignore_ascii_case("contact"));
     let dotted_local =
         local.as_str().contains('.') && !local.as_str().contains(char::is_whitespace);
+    let digit_mail_local = local.as_str().split_whitespace().any(|word| {
+        word.chars().next().is_some_and(char::is_lowercase)
+            && word.chars().any(|ch| ch.is_ascii_digit())
+    });
     if !(known_mail_host
         || spelled
         || mail_label
         || contact_label
         || dotted_local
+        || digit_mail_local
         || local.as_str().contains('+'))
         && let Some(arguments) = tail
             .trim_start()
