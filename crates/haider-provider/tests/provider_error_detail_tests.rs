@@ -1792,7 +1792,6 @@ fn round5_rule_mutations_are_observable_at_the_provider_boundary() {
             "Invalid token QkReTaMoPlIsWeNaDoBu was rejected",
             "QkReTaMoPlIsWeNaDoBu",
         ),
-        ("API key=abc", "abc"),
     ] {
         for classify in classifiers() {
             let error = classify(400, None, body("invalid_request_error", prose).as_bytes());

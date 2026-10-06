@@ -149,6 +149,46 @@ fn canonical_mail_spans_replace_the_original_encoding() {
 
 #[test]
 fn explicit_labels_require_secret_shape_and_cover_encodings() {
+    for scheme in [
+        "Token", "token", "TOKEN", "Bearer", "bearer", "Basic", "basic",
+    ] {
+        for value in [
+            "Qr6Secret8",
+            "abc12345",
+            "deadbeef",
+            "DEADBEEF",
+            "YWJjOjEyMw==",
+        ] {
+            for prefix in ["", "Authorization: ", "Rejected "] {
+                for classify in CLASSIFIERS {
+                    let input = format!("{prefix}{scheme} {value}; retry.");
+                    assert_eq!(
+                        local(classify, &input),
+                        format!("{prefix}{scheme} [REDACTED:high_entropy]; retry."),
+                        "{input}"
+                    );
+                }
+            }
+        }
+        for value in [
+            "abc",
+            "realm",
+            "expired",
+            "rejected",
+            "invalid",
+            "lowercaseword",
+        ] {
+            let input = format!("Rejected {scheme} {value}; retry.");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
+    for input in ["token is invalid", "API key=abc", "Invalid key Qr6Secret8"] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input);
+        }
+    }
     for label in [
         "key",
         "keys",

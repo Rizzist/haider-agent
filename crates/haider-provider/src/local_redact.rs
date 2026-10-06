@@ -162,7 +162,7 @@ const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 
 #[allow(clippy::expect_used)]
 static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b((?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Bearer|Basic)\s+)?)"#)
+    Regex::new(r#"(?i)\b((?:(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Bearer|Basic)\s+)?|(?:Token|Bearer|Basic) ))"#)
         .expect("explicitly labeled credential")
 });
 
@@ -191,7 +191,7 @@ fn secret_shaped(value: &str) -> bool {
     let value = value
         .trim_matches(['\'', '"'])
         .trim_end_matches(['.', ':', ';', ',']);
-    // Whitespace phrases and hyphenated words have ordinary English grammar.
+    // Whitespace phrases and registered hyphenated words have English grammar.
     // Arbitrary punctuation between dictionary words remains secret evidence.
     let dictionary = value.chars().any(char::is_alphabetic)
         && value.split_whitespace().all(|part| {
@@ -209,6 +209,7 @@ fn secret_shaped(value: &str) -> bool {
         && !masked_credential_hint(value)
         && !matches!(value, MASKED_URL_ATOM | "[REDACTED]")
         && (value.chars().any(char::is_numeric)
+            || value.bytes().all(|byte| byte.is_ascii_hexdigit())
             || value.chars().any(char::is_uppercase) && value.chars().any(char::is_lowercase)
             || value
                 .chars()
