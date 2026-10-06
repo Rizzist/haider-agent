@@ -1178,7 +1178,8 @@ fn is_code_identifier(value: &str) -> bool {
 }
 
 /// One separator-free identifier segment. Camel humps need a real lowercase
-/// tail after a single capital, acronym runs need two capitals, and digits
+/// tail after a single capital (or a familiar two-letter source word),
+/// acronym runs need two capitals, and digits
 /// may appear only as one short trailing run ("Tests", "wordfreq",
 /// "HTTPServer", "URLs", "sha256"). Returns the number of words spelled, or
 /// `None` when the segment does not scan as words.
@@ -1216,6 +1217,50 @@ fn segment_camel_words(segment: &str) -> Option<usize> {
             (2..=MAX_ACRONYM_WORD_BYTES, tail) if tail >= 2 => 2,
             (2..=MAX_ACRONYM_WORD_BYTES, _) => 1,
             (0 | 1, tail) if tail >= 2 => 1,
+            // Familiar words and source abbreviations can have a one-letter
+            // lowercase tail.
+            // Arbitrary alternating-case pairs remain opaque token evidence.
+            (1, 1)
+                if matches!(
+                    &bytes[index..index + 2],
+                    b"Am"
+                        | b"An"
+                        | b"As"
+                        | b"At"
+                        | b"Be"
+                        | b"By"
+                        | b"Db"
+                        | b"Do"
+                        | b"Go"
+                        | b"He"
+                        | b"Id"
+                        | b"If"
+                        | b"In"
+                        | b"Io"
+                        | b"Ip"
+                        | b"Is"
+                        | b"It"
+                        | b"Me"
+                        | b"My"
+                        | b"No"
+                        | b"Of"
+                        | b"Ok"
+                        | b"On"
+                        | b"Or"
+                        | b"Os"
+                        | b"Rx"
+                        | b"So"
+                        | b"To"
+                        | b"Tv"
+                        | b"Tx"
+                        | b"Ui"
+                        | b"Up"
+                        | b"Us"
+                        | b"We"
+                ) =>
+            {
+                1
+            }
             // A single trailing capital ("optionA"), never a leading one.
             (1, 0) if index > 0 && index + 1 == bytes.len() => 1,
             _ => return None,

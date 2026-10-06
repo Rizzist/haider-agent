@@ -122,6 +122,53 @@ fn canonical_mail_spans_replace_the_original_encoding() {
             "{input}"
         );
     }
+    // Full local spans include every ASCII atext punctuation character.
+    for punct in "!#$%&'*+/=?^_`{|}~-".chars() {
+        for separator in [
+            "@", "(at)", "[at]", r"\x40", "%2540", "&commat;", " at ", "-at-",
+        ] {
+            let input = format!("Contact pre{punct}post{separator}synthetic.example");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    "Contact [email redacted]",
+                    "{input}"
+                );
+            }
+        }
+    }
+    for tld in ["technology", "internal", "рф", "xn--p1ai"] {
+        for separator in [" at ", "-at-"] {
+            for gap in [" ", "\t", "\n"] {
+                let input = format!("Contact qe8{separator}synthetic{gap}dot{gap}{tld}");
+                for classify in CLASSIFIERS {
+                    assert_eq!(
+                        local(classify, &input),
+                        "Contact [email redacted]",
+                        "{input}"
+                    );
+                    let bare = format!("jo{separator}synthetic{gap}dot{gap}{tld}");
+                    assert_eq!(local(classify, &bare), "[email redacted]", "{bare}");
+                }
+            }
+        }
+    }
+    for prefix in ["Contact", "Email"] {
+        let input = format!("{prefix} value at position dot notation");
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, &input),
+                format!("{prefix} [email redacted]"),
+                "{input}"
+            );
+        }
+    }
+    for local_part in ["jo", "robin", "qe8", "value", "Value"] {
+        let input = format!("{local_part} at position dot notation");
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, &input), "[email redacted]", "{input}");
+        }
+    }
     for (input, expected) in [
         ("Email response.py at gmail.com", "Email [email redacted]"),
         ("jo at synthetic dot com", "[email redacted]"),
@@ -398,10 +445,31 @@ fn explicit_labels_require_secret_shape_and_cover_encodings() {
 
 #[test]
 fn diagnostic_shapes_do_not_restore_entropy() {
+    // Composite identifiers cannot lend their word shape to opaque payloads.
+    for prefix in ["msg", "trace", "account", "callback"] {
+        for separator in ["_", "-", ".", "::"] {
+            let input = format!(
+                "Callback failed at {prefix}{separator}qwmzkxtrplvbnfdcisjhaoeuygzrqwmz (timeout)"
+            );
+            for classify in CLASSIFIERS {
+                assert!(
+                    !local(classify, &input).contains("qwmzkxtrplvbnfdcisjhaoeuygzrqwmz"),
+                    "{input}"
+                );
+            }
+        }
+    }
     for input in [
         "Failed at java.base/synthetic.Xk9mQ2vL7pR4sT1vW5yZ8aB3cG.run(Test.java:288)",
         "at node:internal/deps/undici/undici/Xk9mQ2vL7pR4sT1vW5yZ8aB3cG:13502:13",
         "Session expired at sess_Xk9mQ2vL7pR4sT1vW5yZ8aB (re-authenticate)",
+        "Session expired at sess_qwmzkxtrplvbnfdcisjhaoeuygzrqwmz (re-authenticate)",
+        r"Session expired at s\x65ss_qwmzkxtrplvbnfdcisjhaoeuygzrqwmz (re-authenticate)",
+        "Session expired at SESS_qwmzkxtrplvbnfdcisjhaoeuygzrqwmz (re-authenticate)",
+        "Session expired at sess_qr6secret88 (re-authenticate)",
+        r"Session expired at s\x65ss_qr6secret88 (re-authenticate)",
+        "Session expired at SESS_qr6secret88 (re-authenticate)",
+        "Raised ToAbCdEfGhIjKlMnOpQrStUvWxYz() failed",
         "Callback failed at Xk9mQ2vL7pR4sT1vW5yZ8aB3cD (timeout)",
         "Invoke hooks.Xk9mQ2vL7pR4sT1vW5yZ8aB3cF() failed",
         "Raised qo.Xk9mQ2vL7pR4sT1vW5yZ8aB3cGError",
@@ -417,10 +485,26 @@ fn diagnostic_shapes_do_not_restore_entropy() {
             for marker in [
                 "Xk9mQ2vL7pR4s",
                 "qwmzkxtrplvbnfdcisjhaoeuygzrqwmz",
+                "qr6secret88",
                 "Qr8sT9vW",
                 "Qr８sT９vW",
+                "ToAbCdEfGhIjKlMnOpQrStUvWxYz",
             ] {
                 assert!(!output.contains(marker), "{input}: {output}");
+            }
+        }
+    }
+    for word in [
+        "Am", "An", "As", "At", "Be", "By", "Db", "Do", "Go", "He", "Id", "If", "In", "Io", "Ip",
+        "Is", "It", "Me", "My", "No", "Of", "Ok", "On", "Or", "Os", "Rx", "So", "To", "Tv", "Tx",
+        "Ui", "Up", "Us", "We",
+    ] {
+        for input in [
+            format!("Contact {word}App.InvalidOperationException at api.example.com"),
+            format!("Contact App.Convert{word}DictionaryException at api.example.com"),
+        ] {
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
             }
         }
     }
@@ -444,6 +528,10 @@ fn diagnostic_shapes_do_not_restore_entropy() {
             "System.InvalidOperationException: qo12k5\n   at MyApp.Program.Main() in /app/Program.cs:line 12",
             "java.lang.IllegalStateException: qo9k3\n\tat com.example.net.Client.send(Client.java:88)",
             "Look at this dot com bubble",
+            "Invalid value at position dot notation",
+            "Invalid value at path dot notation",
+            "Invalid value at property dot notation",
+            "Invalid value at member dot notation",
             "Error at line dot py",
             "Request qadv6 timed out at api.example.com after 30s",
             "Rate limited at api dot com",
@@ -471,6 +559,7 @@ fn diagnostic_shapes_do_not_restore_entropy() {
 fn numeric_and_url_variants_share_the_boundary() {
     for input in [
         "Project 482913750264 has billing disabled",
+        "Fetch registry.io/team/app@sha256:0123456789abcdef failed",
         "Model claude-opus-4-1-20250805482913750264 failed",
         "at node:internal/process/task_queues:482913750264:5",
         "Project ４８２９１３７５０２６４ has billing disabled",
@@ -490,6 +579,7 @@ fn numeric_and_url_variants_share_the_boundary() {
         for classify in CLASSIFIERS {
             let output = local(classify, input);
             assert!(!output.contains("750"), "{input}: {output}");
+            assert!(!output.contains("0123456789"), "{input}: {output}");
         }
     }
     for prefix in ["%", r"\x", r"\u00"] {

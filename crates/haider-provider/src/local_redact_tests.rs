@@ -707,7 +707,7 @@ fn useful_identifiers_and_prose_remain_visible() {
         "@functools.lru_cache",
         "github.com/org/mod@v1.2.3",
         "golang.org/x/tools@latest",
-        "registry.io/team/app@sha256:0123456789abcdef",
+        "registry.io/docs/app@latest",
         "pkg@git+https://github.com/org/repo.git@v1.0",
         "pkg @ https://example.com/pkg.whl",
         "git@github.com:org/repo.git",

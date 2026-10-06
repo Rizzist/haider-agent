@@ -432,7 +432,8 @@ fn consume_credential_value(
             ((token.starts_with("sk-")
                 && token.len() >= 12
                 && !crate::local_redact::masked_credential_hint(token))
-                || (token.starts_with("sess-") && token.len() >= 16)
+                || ((token.starts_with("sess-") || token.starts_with("sess_"))
+                    && token.len() >= 16)
                 || (token.starts_with("akia")
                     && token[4..]
                         .bytes()

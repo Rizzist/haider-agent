@@ -664,6 +664,14 @@ fn identifier_false_positive_corpus_survives_standard_redaction() {
         "com.example.wordfreq.CliSmokeTests",
         "process_exec_output_redaction_v2",
         "normalize_URLs_and_paths_helper",
+        "MyApp.InvalidOperationException",
+        "ToApp.InvalidOperationException",
+        "ByApp.InvalidOperationException",
+        "App.ConvertToDictionaryException",
+        "DbContextOptionsBuilder",
+        "IoStream.InvalidOperationException",
+        "App.ConvertIdValueException",
+        "UiDispatcher.InvalidOperationException",
     ] {
         for (mode, output) in [
             ("standard", super::redact_output_text(value)),
@@ -684,6 +692,7 @@ fn identifier_false_positive_corpus_survives_standard_redaction() {
     for value in [
         "aB3d_E5fG7_hI9jK1mN3pQ5rS7tU9vW1",
         "qwertyuiopasdfghjklzxcvbnmqw",
+        "ToAbCdEfGhIjKlMnOpQrStUvWxYz",
         "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Pq8St9Uv0",
         "test-aB3dE5fG7hI9jK1mN3pQ5rS7tU9",
         "c2stYWJjZGVmZ2hpamtsbW5vcFFSU1RVVg",

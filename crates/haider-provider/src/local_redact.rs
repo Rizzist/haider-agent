@@ -65,7 +65,7 @@ const REQUEST_KEYS: &[&str] = &[
     "explanation",
 ];
 
-const ATOM: &str = r"[\p{L}\p{N}\p{M}!#$%*+^_~-]+";
+const ATOM: &str = r"[\p{L}\p{N}\p{M}!#$%&'*+/=?^_`{|}~-]+";
 const OPEN: &str = r"[\[({<]";
 const CLOSE: &str = r"[\])}>]";
 const LABEL: &str = r"[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}-]{0,61}[\p{L}\p{N}\p{M}])?";
@@ -94,13 +94,14 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     // Explicit mail context can introduce a spaced local part. Punctuation
     // makes a dotted local begin at its own address atom.
-    let local_at = r"(?P<local>(?:[\p{L}\p{N}\p{M}]+\s+){1,2}[\p{L}\p{N}\p{M}]+|[\p{L}\p{N}\p{M}._%+-]+)(?:\s+(?i:at)\s+|\s*-(?i:at)-\s*)";
-    let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|\s+[.．。]\s*))+{SPOKEN_TLD}\b");
-    // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
-    // such as "at position dot notation" and "at line dot py".
-    let spoken_dot = format!(
-        r"{SPOKEN_LABEL}(?:\s+(?i:dot)\s+{SPOKEN_LABEL})*\s+(?i:dot)\s+(?i:com|org|net|edu|gov|io|ai|dev|app|me|info|biz|example|test|invalid|co|uk|de|[a-z]{{2}})\b"
+    let local_at = format!(
+        r"(?P<local>(?:[\p{{L}}\p{{N}}\p{{M}}]+\s+){{1,2}}[\p{{L}}\p{{N}}\p{{M}}]+|{ATOM}(?:[.．。]{ATOM})*)(?:\s+(?i:at)\s+|\s*-(?i:at)-\s*)"
     );
+    let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|\s+[.．。]\s*))+{SPOKEN_TLD}\b");
+    // Literal and spelled dots share the same Unicode domain grammar.
+    // Source/prose evidence is handled after canonical matching.
+    let spoken_dot =
+        format!(r"{SPOKEN_LABEL}(?:\s+(?i:dot)\s+{SPOKEN_LABEL})*\s+(?i:dot)\s+{SPOKEN_TLD}\b");
     let pattern = format!("{local_at}(?P<domain>{real_dot}|{spoken_dot})");
     Regex::new(&pattern).expect("static spoken email pattern")
 });
@@ -374,9 +375,8 @@ static PUBLIC_MODEL_ATOM: LazyLock<Regex> =
 #[allow(clippy::expect_used)]
 static SCANNER_CONTEXT: LazyLock<Regex> = LazyLock::new(|| {
     // req_ is a public troubleshooting ID documented by Anthropic's Errors
-    // reference and OpenAI's Batch response schema:
+    // reference:
     // https://platform.claude.com/docs/en/api/errors
-    // https://platform.openai.com/docs/api-reference/batch/object
     // No sess_ or msg_ exemption: neither is a public request/trace ID there.
     Regex::new(r"\breq_[A-Za-z0-9_-]{1,124}|(?i:\b(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?|basic)\b)")
         .expect("public request IDs and credential labels")
@@ -434,24 +434,15 @@ pub(crate) fn restore_scanner_context(mut text: String, values: &[String]) -> St
 pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
     #[allow(clippy::expect_used)]
     static ATOMS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"[A-Za-z0-9_+~-]{16,}={0,2}").expect("diagnostic identifier atoms")
+        Regex::new(r"[A-Za-z0-9+~]{16,}={0,2}").expect("diagnostic identifier atoms")
     });
     ATOMS
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let atom = &caps[0];
-            if secret_shaped(atom) {
-                // Retain the key-material fallback for opaque numeric atoms,
-                // including short components inside composite source paths.
-                if atom.bytes().any(|byte| byte.is_ascii_digit()) {
-                    return haider_tools::redact_output_text(atom);
-                }
-                // Alphabetic type names need prose context rather than the
-                // shared scanner's standalone key-material fallback.
-                let redacted = haider_tools::redact_output_text(&format!("at {atom}"));
-                redacted
-                    .strip_prefix("at ")
-                    .unwrap_or(MASKED_URL_ATOM)
-                    .to_owned()
+            // The shared prose entropy scan starts at 26 bytes. Shorter
+            // secret-shaped atoms retain its standalone key-material check.
+            if secret_shaped(atom) || atom.len() >= 26 {
+                haider_tools::redact_output_text(atom)
             } else {
                 atom.to_owned()
             }
@@ -1306,7 +1297,9 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     let found = caps.get(0)?;
     let local = caps.name("local")?;
     let domain = caps.name("domain")?.as_str();
-    let spelled = domain.to_ascii_lowercase().contains(" dot ");
+    let spelled = domain
+        .split_whitespace()
+        .any(|word| word.eq_ignore_ascii_case("dot"));
     let tail = &text[found.end()..];
     let known_mail_host = MAIL_DOMAINS.contains(&domain.to_ascii_lowercase().as_str());
     let mail_label = text[..local.start()]
