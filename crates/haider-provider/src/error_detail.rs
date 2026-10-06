@@ -76,16 +76,6 @@ pub(crate) fn local_raw_detail(raw: &str) -> String {
     // Strip invisible separators before either secret scanner sees the text.
     let neutral = haider_protocol::error::neutralize_local_text(raw);
     let canonical = crate::local_canonical::CanonicalText::new(&neutral);
-    // A second, flattened scan retains the old whitespace boundary. If a
-    // value split across stack-line whitespace is sensitive, project its
-    // replacements back while preserving the diagnostic frame layout.
-    let flat = canonical.text.replace(['\n', '\t'], " ");
-    if flat != canonical.text {
-        let flat_redacted = scan_local_detail(&flat, &canonical);
-        if flat_redacted != flat {
-            return canonical.project(&flat, &flat_redacted);
-        }
-    }
     canonical.project(
         &canonical.text,
         &scan_local_detail(&canonical.text, &canonical),

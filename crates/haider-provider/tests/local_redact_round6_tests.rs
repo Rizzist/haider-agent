@@ -103,6 +103,9 @@ fn canonical_mail_spans_replace_the_original_encoding() {
         r"robin.qr6mail at ns.app.call(C:\source\file.js:12:3)",
         "robin.qr6mail at notes.rs:12oops",
         "robin.qr6mail\u{2028}@\u{2029}synthetic.example",
+        "robin.qr6mail\n@\nsynthetic.example",
+        r"robin.qr6mail\n@\nsynthetic.example",
+        "robin.qr6mail\nat\nsynthetic.example",
         "robin.qr6mail\u{2028}at\u{2029}synthetic.example",
         r"robin.qr6mail\u2028at\u2029synthetic.example",
     ] {
@@ -146,6 +149,10 @@ fn canonical_mail_spans_replace_the_original_encoding() {
         (
             "Contact qe8 at ns.app.call(file.js:1:2)",
             "Contact [email redacted](file.js:1:2)",
+        ),
+        (
+            "Contact qe8\n   at mail.sub.synthetic.example(notes.rs:12)",
+            "Contact [email redacted](notes.rs:12)",
         ),
         (
             "qe8 at synthetic.example(file.js:12)",
@@ -423,9 +430,13 @@ fn diagnostic_shapes_do_not_restore_entropy() {
             "quota at api dot com",
             "RPC at api dot com",
             "Stack trace:\n   at ns.app.call(file.js:1:2)",
-            r"Stack trace: at ns.app.call(C:\sourceile.js:12:3)",
+            r"Stack trace: at ns.app.call(C:\source\file.js:12:3)",
             "Error at handler.rs:12",
             "github.com/org/mod@v1.2.3",
+            "golang.org/x/tools@latest",
+            "Contact MyApp.InvalidOperationException at api.example.com",
+            "System.InvalidOperationException: qo12k5\n   at MyApp.Program.Main() in /app/Program.cs:line 12",
+            "java.lang.IllegalStateException: qo9k3\n\tat com.example.net.Client.send(Client.java:88)",
             "Look at this dot com bubble",
             "Error at line dot py",
             "Request qadv6 timed out at api.example.com after 30s",
@@ -514,6 +525,7 @@ fn numeric_and_url_variants_share_the_boundary() {
         "Read type.googleapis.com/google.rpc.BadRequest/Qr6Secret8 failed",
         "Read type.googleapis.com/google.rpc.Qr6Secret8 failed",
         "Read generativelanguage.googleapis.com/generate_content_free_tier_requests/Qr6Secret8 failed",
+        "Read golang.org/x/Qr6Secret8@latest failed",
         "Read https://tenant.googleapis.com/v1beta/models/gemini-2.5-pro?alt=Qr6Secret8 failed",
         "Read https://synthetic.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=Qr6Secret8 failed",
         "Read https://platform.openai.com/account/api-keys/Qr6Secret8 failed",

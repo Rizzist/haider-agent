@@ -78,17 +78,15 @@ const SPOKEN_TLD: &str = r"\p{L}[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}]";
 fn dot_separator() -> String {
     // Whitespace before a real dot establishes obfuscation. Letting a plain
     // trailing period consume following spaces would eat the next sentence.
-    format!(r"(?:[.．。]|[ \t]+[.．。][ \t]*|[ \t]*{OPEN}[ \t]*(?i:dot)[ \t]*{CLOSE}[ \t]*)")
+    format!(r"(?:[.．。]|\s+[.．。]\s*|\s*{OPEN}\s*(?i:dot)\s*{CLOSE}\s*)")
 }
 
 #[allow(clippy::expect_used)]
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let dot = dot_separator();
-    let at = format!(
-        r"(?:@|＠|﹫|(?i:%40|&#(?:0*64|x0*40);|&commat;)|{OPEN}[ \t]*(?i:at)[ \t]*{CLOSE})"
-    );
+    let at = format!(r"(?:@|＠|﹫|(?i:%40|&#(?:0*64|x0*40);|&commat;)|{OPEN}\s*(?i:at)\s*{CLOSE})");
     let local = format!(r#"(?:{ATOM}(?:{dot}{ATOM})*|"(?:\\.|[^"\\\r\n]){{1,64}}")"#);
-    let pattern = format!(r"{local}[ \t]*{at}[ \t]*(?:{LABEL}{dot})+{TLD}");
+    let pattern = format!(r"{local}\s*{at}\s*(?:{LABEL}{dot})+{TLD}");
     Regex::new(&pattern).expect("static email pattern")
 });
 
@@ -96,12 +94,12 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     // Explicit mail context can introduce a spaced local part. Punctuation
     // makes a dotted local begin at its own address atom.
-    let local_at = r"(?P<local>(?:[\p{L}\p{N}\p{M}]+[ \t]+){1,2}[\p{L}\p{N}\p{M}]+|[\p{L}\p{N}\p{M}._%+-]+)(?:[ \t]+(?i:at)[ \t]+|[ \t]*-(?i:at)-[ \t]*)";
-    let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|[ \t]+[.．。][ \t]*))+{SPOKEN_TLD}\b");
+    let local_at = r"(?P<local>(?:[\p{L}\p{N}\p{M}]+\s+){1,2}[\p{L}\p{N}\p{M}]+|[\p{L}\p{N}\p{M}._%+-]+)(?:\s+(?i:at)\s+|\s*-(?i:at)-\s*)";
+    let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|\s+[.．。]\s*))+{SPOKEN_TLD}\b");
     // A spelled-out dot needs a plausible TLD to avoid ordinary diagnostics
     // such as "at position dot notation" and "at line dot py".
     let spoken_dot = format!(
-        r"{SPOKEN_LABEL}(?:[ \t]+(?i:dot)[ \t]+{SPOKEN_LABEL})*[ \t]+(?i:dot)[ \t]+(?i:com|org|net|edu|gov|io|ai|dev|app|me|info|biz|example|test|invalid|co|uk|de|[a-z]{{2}})\b"
+        r"{SPOKEN_LABEL}(?:\s+(?i:dot)\s+{SPOKEN_LABEL})*\s+(?i:dot)\s+(?i:com|org|net|edu|gov|io|ai|dev|app|me|info|biz|example|test|invalid|co|uk|de|[a-z]{{2}})\b"
     );
     let pattern = format!("{local_at}(?P<domain>{real_dot}|{spoken_dot})");
     Regex::new(&pattern).expect("static spoken email pattern")
@@ -442,7 +440,13 @@ pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let atom = &caps[0];
             if secret_shaped(atom) {
-                haider_tools::redact_output_text(atom)
+                // Keep prose context: a complete standalone word can trigger
+                // the shared scanner's key-material fallback without entropy.
+                let redacted = haider_tools::redact_output_text(&format!("at {atom}"));
+                redacted
+                    .strip_prefix("at ")
+                    .unwrap_or(MASKED_URL_ATOM)
+                    .to_owned()
             } else {
                 atom.to_owned()
             }
@@ -800,6 +804,7 @@ fn sanitize_url(url: &str) -> String {
         }
         if api_version == Some(index)
             || public_diagnostic_route(&host_lower, path)
+            || host_lower == "golang.org" && index == 1 && segment == "x"
             || !(excessive_digits && segment.bytes().any(|b| b.is_ascii_digit()))
                 && url_segment(segment, public, &host_lower)
         {
@@ -1318,10 +1323,12 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .any(|word| word.trim_end_matches(':').eq_ignore_ascii_case("contact"));
     let dotted_local =
         local.as_str().contains('.') && !local.as_str().contains(char::is_whitespace);
-    let digit_mail_local = local.as_str().split_whitespace().any(|word| {
-        word.chars().next().is_some_and(char::is_lowercase)
-            && word.chars().any(|ch| ch.is_ascii_digit())
-    });
+    let inline_local = !text[local.end()..caps.name("domain")?.start()].contains('\n');
+    let digit_mail_local = inline_local
+        && local.as_str().split_whitespace().any(|word| {
+            word.chars().next().is_some_and(char::is_lowercase)
+                && word.chars().any(|ch| ch.is_ascii_digit())
+        });
     if !(known_mail_host
         || spelled
         || mail_label
