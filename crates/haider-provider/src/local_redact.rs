@@ -233,8 +233,9 @@ pub(crate) fn masked_credential_hint(value: &str) -> bool {
         && hint.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
-/// Explicit assignments require a credential-shaped value. Status words and
-/// ordinary auth prose carry no secret evidence merely because of a label.
+/// Explicit assignments and single-space HTTP auth schemes require a
+/// credential-shaped value. Status words and ordinary auth prose carry no
+/// secret evidence merely because of a label.
 pub(crate) fn redact_labeled_tokens(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;

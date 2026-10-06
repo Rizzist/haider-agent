@@ -397,6 +397,7 @@ fn seeded_token_alphabets_cannot_bypass_url_default_deny() {
                     || token.chars().any(char::is_uppercase)
                         && token.chars().any(char::is_lowercase)
                     || token.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    || haider_tools::redact_output_text(&token) != token
                 {
                     assert!(!local_raw_detail(&prose).contains(&token), "{prose}");
                 } else {

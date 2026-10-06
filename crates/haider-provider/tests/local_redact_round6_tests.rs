@@ -158,6 +158,7 @@ fn explicit_labels_require_secret_shape_and_cover_encodings() {
             "deadbeef",
             "DEADBEEF",
             "YWJjOjEyMw==",
+            "RequestLimit",
         ] {
             for prefix in ["", "Authorization: ", "Rejected "] {
                 for classify in CLASSIFIERS {
@@ -333,7 +334,6 @@ fn explicit_labels_require_secret_shape_and_cover_encodings() {
             "password=abc1234",
             "secret_key=required",
             "private_key=Subscription",
-            "Token RequestLimit was exceeded",
             "Invalid credential ResponseBody",
             "password: \"Please wait 5 seconds\"",
             "key: Subscription",
