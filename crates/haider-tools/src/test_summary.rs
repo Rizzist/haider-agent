@@ -154,8 +154,9 @@ pub fn summarize_test_output(output: &str) -> TestRunSummary {
     let stripped = strip_ansi(output);
     for spec in TEST_OUTPUT_PARSERS {
         if (spec.detect)(&stripped)
-            && let Some(parsed) = (spec.parse)(&stripped)
+            && let Some(mut parsed) = (spec.parse)(&stripped)
         {
+            add_public_failure_context(&mut parsed);
             return TestRunSummary {
                 format: spec.format,
                 counts: parsed.counts,
@@ -164,6 +165,28 @@ pub fn summarize_test_output(output: &str) -> TestRunSummary {
         }
     }
     TestRunSummary::unknown()
+}
+
+// Context belongs in public summaries, not in the parser's stdout data.
+// Keeping it separate prevents identity-only entries from outranking real
+// bodies and keeps quoted copies of a binary header intact.
+fn add_public_failure_context(parsed: &mut ParsedTestOutput) {
+    if parsed.failure_binaries.is_empty() {
+        return;
+    }
+    let mut name_counts = HashMap::new();
+    for failure in &parsed.failures {
+        *name_counts.entry(failure.name.clone()).or_insert(0) += 1;
+    }
+    for (failure, binary) in parsed.failures.iter_mut().zip(&parsed.failure_binaries) {
+        if name_counts
+            .get(&failure.name)
+            .is_some_and(|count| *count > 1)
+            && let Some(binary) = binary
+        {
+            failure.detail = format!("{binary}\n{}", failure.detail);
+        }
+    }
 }
 
 // ---------------------------------------------------------------- cargo test
@@ -389,19 +412,6 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             .unwrap_or_default();
         failures.push(TestFailure { name, detail });
         failure_binaries.push(binaries[suite].clone());
-    }
-    let mut name_counts = HashMap::new();
-    for failure in &failures {
-        *name_counts.entry(failure.name.clone()).or_insert(0) += 1;
-    }
-    for (failure, binary) in failures.iter_mut().zip(&failure_binaries) {
-        if name_counts
-            .get(&failure.name)
-            .is_some_and(|count| *count > 1)
-            && let Some(binary) = binary
-        {
-            failure.detail = format!("{binary}\n{}", failure.detail);
-        }
     }
     if !(any_summary
         || !failures.is_empty()

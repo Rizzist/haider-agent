@@ -702,9 +702,6 @@ fn compact_failures(
             .lines()
             .filter(|line| !line.trim().is_empty())
         {
-            if parsed.failure_binaries.get(n).and_then(Option::as_deref) == Some(line) {
-                continue;
-            }
             let trimmed = line.trim_start();
             if trimmed.starts_with("left:") || trimmed.starts_with("right:") {
                 in_value = true;
@@ -1026,14 +1023,6 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         }
         lines.push(format!("---- {} stdout ----", failure.name));
         for line in failure.detail.lines() {
-            if parsed
-                .failure_binaries
-                .get(failure_number)
-                .and_then(Option::as_deref)
-                == Some(line)
-            {
-                continue;
-            }
             if line.trim().is_empty() {
                 in_panic_message = false;
                 continue;

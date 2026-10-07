@@ -201,6 +201,17 @@ fn quoted_failure_status_and_binary_headers_do_not_change_outer_accounting() {
         }
         assert!(view.contains("repair actual"));
     }
+    let raw = fixture("n17-quoted-own-binary.log");
+    let header = "     Running tests/a.rs (target/debug/deps/a-0123456789abcdef)";
+    let summary = summarize_test_output(&raw);
+    assert_eq!(summary.failures.len(), 2);
+    assert_eq!(summary.failures[0].detail.matches(header).count(), 2);
+    assert!(!summary.failures[0].detail.contains("repair b"));
+    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("quoted digest");
+    for view in [reduce_tool_output("process_exec", &raw, true).text, digest] {
+        assert!(view.contains(&format!("---- same stdout ----\n{header}\n")));
+        assert!(view.contains("repair a") && view.contains("repair b"));
+    }
 }
 
 #[test]
@@ -227,6 +238,30 @@ fn long_snapshot_values_are_excerpted_in_the_compact_view() {
     let (digest, _) = task_completion_digest(statuses.as_bytes(), true).expect("partial digest");
     assert!(digest.contains("bodies shown for 0 of 200"));
     assert!(digest.contains("more omitted; page with task_output"));
+    // Repeated names need binary context even without framed stdout. That
+    // metadata is an identity, never a body that may outrank a real failure.
+    let raw = fixture("n16-partial-repeated-binaries.log");
+    let summary = summarize_test_output(&raw);
+    assert_eq!(summary.counts.expect("all reported suites").failed, 801);
+    assert_eq!(summary.failures.len(), 801);
+    let foreground = assert_caps(&raw);
+    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("partial suites");
+    for view in [foreground, digest] {
+        assert!(view.contains("bodies shown for 1 of 801"));
+        assert!(view.contains("actual-body-first"));
+        assert!(view.contains("tests/real.rs:7:5"));
+        let shown = view
+            .lines()
+            .filter(|line| line.starts_with("test ") && line.ends_with(" ... FAILED"))
+            .count();
+        let omitted: usize = view
+            .lines()
+            .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
+            .expect("omitted")
+            .parse()
+            .expect("count");
+        assert_eq!(shown + omitted, 801);
+    }
 }
 
 #[test]
