@@ -322,16 +322,15 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         if let Some(name) = line
             .strip_prefix("test ")
             .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+            && current.is_none()
         {
-            if current.is_none() {
-                // Child tests may print without a newline while their parent
-                // prints its status. The final status belongs to the last
-                // test prefix, within the same explicitly named binary.
-                names.push((
-                    suite,
-                    name.rsplit(" ... test ").next().unwrap_or(name).to_owned(),
-                ));
-            }
+            // Child tests may print without a newline while their parent
+            // prints its status. The final status belongs to the last
+            // test prefix, within the same explicitly named binary.
+            names.push((
+                suite,
+                name.rsplit(" ... test ").next().unwrap_or(name).to_owned(),
+            ));
         }
         if let Some(inner) = line
             .strip_prefix("---- ")
