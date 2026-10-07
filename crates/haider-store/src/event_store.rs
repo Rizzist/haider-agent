@@ -18924,6 +18924,8 @@ fn legacy_projected_turn_ordinal(
         .map_err(map_sqlite_error)?;
     let mut seen = HashSet::<RunId>::new();
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        LEGACY_ORDINAL_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
         let envelope = decode_envelope_column(connection, row, 0).map_err(|error| {
             corrupt(format!(
                 "invalid envelope while resolving turn ordinal for session {session_id}: {error}"
@@ -19148,6 +19150,7 @@ fn decode_stored_run_head(
 #[cfg(test)]
 thread_local! {
     static RUN_HEAD_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static LEGACY_ORDINAL_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static TREE_HEAD_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WORKER_RUN_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static HEADLESS_STATUS_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

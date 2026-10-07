@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "turn_ordinal_call_site_tests.rs"]
+mod turn_ordinal_call_site_tests;
+
 fn raw_event(
     seq: u64,
     run_id: Option<&str>,
