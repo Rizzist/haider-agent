@@ -5004,12 +5004,18 @@ fn scoped(
 }
 
 /// One bounded user-role prompt notice for a background task fact. Every
-/// interpolated field is already bounded at journal time; the tail is
-/// re-clamped here defensively so the notice can never outgrow the fact.
+/// interpolated field is bounded at journal time. Clamp the complete notice,
+/// including metadata and paging, so old or oversized facts obey 4 KiB too.
 ///
 /// Public because the daemon's steer delivery reuses the SAME text: the
 /// mid-turn injection and the next-turn prompt notice must never diverge.
 pub fn task_event_notice(event: &TaskEventPayload) -> String {
+    let text = task_event_notice_text(event);
+    haider_tools::elide_text_head_tail(&text, TASK_TAIL_BYTES, "background_task_notice")
+        .map_or(text, |elided| elided.text)
+}
+
+fn task_event_notice_text(event: &TaskEventPayload) -> String {
     match event {
         TaskEventPayload::TaskStarted(started) => format!(
             "[background task started] {} ({}) — {}",
@@ -5029,8 +5035,8 @@ pub fn task_event_notice(event: &TaskEventPayload) -> String {
             // A fact journaled with a digest renders it: the event arrives
             // with outcome + the single-consumer reduced view + byte counts
             // + the paging handle (972 cross-report finding #1). Legacy
-            // digest-less facts keep their historical tail rendering
-            // byte-identically for replay.
+            // digest-less facts keep their historical tail rendering when
+            // the complete notice fits the hard ceiling.
             if let Some(digest) = completed.output_digest.as_deref() {
                 let digest = haider_tools::elide_text_head_tail(
                     digest,

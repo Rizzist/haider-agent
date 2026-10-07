@@ -1,5 +1,8 @@
 #![allow(clippy::expect_used)]
 
+#[path = "support/rust_output_budget.rs"]
+mod budget;
+
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, capture_paging_hint, reduce_tool_output, summarize_test_output,
 };
@@ -98,17 +101,24 @@ fn v2_giant_linker_and_type_keep_headlines_locations_and_later_small_error() {
 }
 
 #[test]
-fn v2_over_cap_indexes_every_error_headline_and_primary_location() {
+fn v2_over_cap_prioritizes_whole_bodies_then_a_bounded_identity_index() {
     let raw = (0..300).map(|n| format!("error[E0308]: mismatch {n}\n  --> src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
     let reduced = reduce_tool_output("process_exec", &raw, true);
-    for n in 0..300 {
-        assert!(
-            reduced
-                .text
-                .contains(&format!("error[E0308]: mismatch {n}\n"))
-        );
-        assert!(reduced.text.contains(&format!("--> src/lib.rs:{n}:2\n")));
-    }
+    let shown = reduced
+        .text
+        .lines()
+        .filter(|line| line.starts_with("error[E0308]: mismatch"))
+        .count();
+    let omitted: usize = reduced
+        .text
+        .lines()
+        .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
+        .expect("bounded index omission")
+        .parse()
+        .expect("exact count");
+    assert_eq!(shown + omitted, 300);
+    assert!(reduced.text.contains("error[E0308]: mismatch 0\n"));
+    assert!(reduced.text.contains("--> src/lib.rs:0:2\n"));
     assert!(reduced.text.contains("headline/location index retained"));
     assert!(reduced.text.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
 }
@@ -117,7 +127,22 @@ fn v2_over_cap_indexes_every_error_headline_and_primary_location() {
 fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
     let raw = fixture("59-gen-many-fail-tests.log");
     let reduced = reduce_tool_output("process_exec", &raw, true);
-    for n in 0..400 {
+    let shown = reduced
+        .text
+        .lines()
+        .filter(|line| {
+            line.starts_with("test tests::failing_case_") && line.ends_with(" ... FAILED")
+        })
+        .count();
+    let omitted: usize = reduced
+        .text
+        .lines()
+        .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
+        .expect("bounded failure index omission")
+        .parse()
+        .expect("exact count");
+    assert_eq!(shown + omitted, 400);
+    for n in 0..shown {
         assert!(
             reduced
                 .text
@@ -258,20 +283,19 @@ fn v8_paging_hint_explains_discovery_before_the_page_call() {
 }
 
 #[test]
-fn repair_indexes_larger_than_a_budget_survive_foreground_and_background_caps() {
+fn repair_indexes_larger_than_a_budget_obey_foreground_and_background_caps() {
     let path = "directory/".repeat(600);
     let raw = (0..16).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
     let reduced = reduce_tool_output("process_exec", &raw, true);
-    let (digest, _) = haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
-    for n in 0..16 {
-        let headline = format!("error[E0308]: mismatch {n}\n");
-        let location = format!("--> {path}src/lib.rs:{n}:2\n");
-        for view in [&reduced.text, &digest] {
-            assert!(view.contains(&headline));
-            assert!(view.contains(&location));
-        }
+    let (digest, complete) =
+        haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
+    assert!(reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+    assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
+    assert!(!complete);
+    for view in [&reduced.text, &digest] {
+        assert!(view.contains("more omitted; page with task_output"));
+        assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
     }
-    assert!(!digest.contains("background_task_digest_byte_cap"));
 }
 
 #[test]

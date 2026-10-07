@@ -13,6 +13,7 @@ use crate::process::capture_paging_hint;
 use crate::shell::{PROCESS_INLINE_RETENTION_BYTES, strip_ansi};
 use haider_protocol::context::elide_text_head_tail;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// Wall-clock limit for one foreground `test_run` invocation. Real suites
@@ -110,6 +111,8 @@ impl TestRunSummary {
 pub(crate) struct ParsedTestOutput {
     pub(crate) counts: Option<TestCounts>,
     pub(crate) failures: Vec<TestFailure>,
+    // Cargo-only presentation context; no persisted or public format change.
+    pub(crate) failure_binaries: Vec<Option<String>>,
 }
 
 struct TestOutputParserSpec {
@@ -263,25 +266,53 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             suite_started = false;
         }
     }
-    // Per-test verbatim blocks: `---- <name> stdout ----` up to the next
-    // block header, the final `failures:` name list. Summary-shaped text within stdout is data.
-    let mut details: Vec<(String, String, Option<String>)> = Vec::new();
-    let mut binary = None;
+    // Match by suite AND name. Equal names in different binaries are separate
+    // failures; indexed lookups also avoid quadratic many-failure parsing.
+    let mut details: HashMap<(usize, String), String> = HashMap::new();
+    let mut detail_names = Vec::new();
+    let mut names = Vec::new();
+    let mut binaries = vec![None];
+    let mut suite = 0;
+    let mut suite_ended = false;
     let mut current: Option<(String, Vec<&str>)> = None;
     for line in output.lines() {
-        if line.trim_start().starts_with("Running ") || line.trim_start().starts_with("Doc-tests ")
+        if current.is_none()
+            && (line.trim_start().starts_with("Running ")
+                || line.trim_start().starts_with("Doc-tests "))
         {
-            if let Some((name, block)) = current.take() {
-                details.push((name, join_block(&block), binary.clone()));
+            binaries.push(Some(line.to_owned()));
+            suite = binaries.len() - 1;
+            suite_ended = false;
+        } else if current.is_none()
+            && suite_ended
+            && (line.starts_with("running ") || line.starts_with("test "))
+        {
+            binaries.push(None);
+            suite = binaries.len() - 1;
+            suite_ended = false;
+        }
+        if current.is_none() && line.starts_with("test result: ") {
+            suite_ended = true;
+        }
+        if let Some(name) = line
+            .strip_prefix("test ")
+            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+        {
+            if current.is_none() {
+                names.push((suite, name.to_owned()));
             }
-            binary = Some(line.to_owned());
         }
         if let Some(inner) = line
             .strip_prefix("---- ")
             .and_then(|rest| rest.strip_suffix(" ----"))
         {
             if let Some((name, block)) = current.take() {
-                details.push((name, join_block(&block), binary.clone()));
+                detail_names.push((suite, name.clone()));
+                let text = details.entry((suite, name)).or_default();
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&join_block(&block));
             }
             let name = match inner.rsplit_once(' ') {
                 Some((name, "stdout" | "stderr")) => name,
@@ -292,7 +323,12 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         }
         if line == "failures:" {
             if let Some((name, block)) = current.take() {
-                details.push((name, join_block(&block), binary.clone()));
+                detail_names.push((suite, name.clone()));
+                let text = details.entry((suite, name)).or_default();
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&join_block(&block));
             }
             continue;
         }
@@ -301,53 +337,41 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         }
     }
     if let Some((name, block)) = current.take() {
-        details.push((name, join_block(&block), binary.clone()));
+        detail_names.push((suite, name.clone()));
+        details
+            .entry((suite, name))
+            .or_default()
+            .push_str(&join_block(&block));
     }
+    if names.is_empty() {
+        names = detail_names;
+    }
+    let mut seen = HashSet::new();
     let mut failures = Vec::new();
-    let has_failed_names = output
-        .lines()
-        .any(|line| line.starts_with("test ") && line.ends_with(" ... FAILED"));
-    let names = output
-        .lines()
-        .filter_map(|line| {
-            line.strip_prefix("test ")
-                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-        })
-        .chain(
-            details
-                .iter()
-                .filter(|_| !has_failed_names)
-                .map(|(name, _, _)| name.as_str()),
-        );
-    for name in names {
-        if failures
-            .iter()
-            .any(|failure: &TestFailure| failure.name == name)
-        {
+    let mut failure_binaries = Vec::new();
+    for (suite, name) in names {
+        if !seen.insert((suite, name.clone())) {
             continue;
         }
-        let matching = details
-            .iter()
-            .filter(|(candidate, _, _)| {
-                candidate == name.strip_suffix(" - should panic").unwrap_or(name)
-            })
-            .collect::<Vec<_>>();
-        let repeated = matching.len() > 1;
-        let detail = matching
-            .into_iter()
-            .map(|(_, detail, binary)| {
-                if repeated && let Some(binary) = binary {
-                    format!("{binary}\n{detail}")
-                } else {
-                    detail.clone()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        failures.push(TestFailure {
-            name: name.to_owned(),
-            detail,
-        });
+        let lookup = name.strip_suffix(" - should panic").unwrap_or(&name);
+        let detail = details
+            .remove(&(suite, lookup.to_owned()))
+            .unwrap_or_default();
+        failures.push(TestFailure { name, detail });
+        failure_binaries.push(binaries[suite].clone());
+    }
+    let mut name_counts = HashMap::new();
+    for failure in &failures {
+        *name_counts.entry(failure.name.clone()).or_insert(0) += 1;
+    }
+    for (failure, binary) in failures.iter_mut().zip(&failure_binaries) {
+        if name_counts
+            .get(&failure.name)
+            .is_some_and(|count| *count > 1)
+            && let Some(binary) = binary
+        {
+            failure.detail = format!("{binary}\n{}", failure.detail);
+        }
     }
     if !(any_summary
         || !failures.is_empty()
@@ -362,6 +386,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         counts: (any_summary && !counts_overflow && !missing_summary && !suite_open)
             .then_some(counts),
         failures,
+        failure_binaries,
     })
 }
 
@@ -442,6 +467,7 @@ fn parse_pytest(output: &str) -> Option<ParsedTestOutput> {
     Some(ParsedTestOutput {
         counts: Some(counts),
         failures,
+        failure_binaries: Vec::new(),
     })
 }
 
@@ -578,6 +604,7 @@ fn parse_unittest(output: &str) -> Option<ParsedTestOutput> {
     Some(ParsedTestOutput {
         counts: Some(counts),
         failures,
+        failure_binaries: Vec::new(),
     })
 }
 
@@ -652,7 +679,11 @@ fn parse_gradle(output: &str) -> Option<ParsedTestOutput> {
     if let Some((name, block)) = current.take() {
         push_unique_failure(&mut failures, name, join_block(&block));
     }
-    Some(ParsedTestOutput { counts, failures })
+    Some(ParsedTestOutput {
+        counts,
+        failures,
+        failure_binaries: Vec::new(),
+    })
 }
 
 fn join_block(block: &[&str]) -> String {

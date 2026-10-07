@@ -17,8 +17,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 pub const REDACTED_ENV_VALUE: &str = "•redacted";
-/// Ordinary first-send budget. Rust repair identities are a whole-line floor
-/// when their compact index alone exceeds this budget.
+/// Hard first-send ceiling, including markers. Rust keeps whole selected
+/// bodies and a bounded identity index; remaining identities are pageable.
 pub const REDUCED_TOOL_OUTPUT_MAX_BYTES: usize = crate::ORCHESTRATION_PREVIEW_MAX_BYTES;
 /// Bounded inline head/tail window guaranteed to survive semantic reduction.
 /// An adapter whose selection is empty (for example a fully passing test log
@@ -174,7 +174,7 @@ pub(crate) fn reduce_tool_output_with_budget(
     max_bytes: usize,
 ) -> ReducedToolOutput {
     // Reserve marker/envelope space after budgeting the JSON-escaped content.
-    let rust_budget = max_bytes.saturating_sub((max_bytes / 8).max(1024));
+    let rust_budget = max_bytes.saturating_sub(512);
     let stripped = strip_ansi(output);
     let adapter = detect_output_adapter(tool, &stripped);
     let selected = match adapter {
@@ -228,14 +228,6 @@ pub(crate) fn reduce_tool_output_with_budget(
     };
     let recognized_rust = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
         && (selected.starts_with("rust:") || selected.starts_with("cargo test:"));
-    // A repair index is an indivisible floor. Pathological captures can have
-    // more identities than the presentation budget; preserve those complete
-    // lines rather than silently splitting away names or primary locations.
-    let semantic_budget = if recognized_rust {
-        max_bytes.max(selected.len().saturating_add(1024))
-    } else {
-        max_bytes
-    };
     let semantic_elision =
         (selected != stripped && (!additive_header || output != stripped)).then(|| {
             if selected.trim().is_empty() && !stripped.trim().is_empty() {
@@ -255,7 +247,7 @@ pub(crate) fn reduce_tool_output_with_budget(
                 )
             } else {
                 let scope = format!("process_output_adapter:{}", output_adapter_name(adapter));
-                account_elision(output, &selected, semantic_budget, &scope, false, false)
+                account_elision(output, &selected, max_bytes, &scope, false, false)
             }
         });
     // A semantic adapter is optional: if its required marker would make the
@@ -286,11 +278,8 @@ pub(crate) fn reduce_tool_output_with_budget(
             {
                 return false;
             }
-            // An index that exceeds the budget is already the minimum repair
-            // view. Falling back to raw plus a generic cap would lose it.
-            (selected.len() > max_bytes && stripped.len() > max_bytes)
-                || provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
-                    < provider_request_text_projection_bytes(output)
+            provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
+                < provider_request_text_projection_bytes(output)
         } else {
             recognized_rust || output != stripped || elided.text.len() < stripped.len()
         }

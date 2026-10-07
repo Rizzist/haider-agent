@@ -6148,7 +6148,7 @@ async fn activity_typed_spawn_freezes_display_identity_in_the_replayed_manifest(
 }
 
 #[test]
-fn process_repair_index_survives_envelope_and_execution_limit_caps() {
+fn process_repair_index_obeys_envelope_and_execution_limit_caps() {
     let path = "directory/".repeat(600);
     let output = (0..16).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
     for limit in [None, Some(haider_tools::ProcessLimit::OutputCap)] {
@@ -6159,13 +6159,48 @@ fn process_repair_index_survives_envelope_and_execution_limit_caps() {
         let payload: serde_json::Value =
             serde_json::from_str(bounded.payload_text()).expect("process envelope");
         let view = payload["output"].as_str().expect("model view");
-        for n in 0..16 {
-            assert!(view.contains(&format!("error[E0308]: mismatch {n}\n")));
-            assert!(
-                view.contains(&format!("--> {path}src/lib.rs:{n}:2\n")),
-                "limit={limit:?}, location={n}"
-            );
+        assert!(view.len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES);
+        assert!(bounded.payload_text().len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(view)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+        assert!(view.contains("more omitted; page with task_output"));
+        assert!(view.contains("error[E0308]: mismatch 0\n"));
+    }
+}
+
+#[test]
+fn process_presentation_caps_include_paging_and_json_control_characters() {
+    let output = (0..150)
+        .map(|n| {
+            format!(
+                "error[E0308]: mismatch {n}\n  --> src/lib.rs:{n}:2\n   | ^^^ {}\n\n",
+                "\0".repeat(63)
+            )
+        })
+        .collect::<String>();
+    for artifact in [
+        None,
+        Some(haider_protocol::ids::ArtifactRef::new("blake3:controls")),
+    ] {
+        let has_artifact = artifact.is_some();
+        let mut input = process_accounting_fixture("controls", &output, true);
+        input.artifact = artifact;
+        let bounded = crate::worker::process_result(input);
+        assert!(bounded.truncated);
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let view = payload["output"].as_str().expect("model view");
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(view)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+        assert!(bounded.payload_text().len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        assert!(view.contains("error[E0308]: mismatch 0"));
+        assert!(view.contains("process_output_with_paging_byte_cap"));
+        if has_artifact {
+            assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
         }
-        assert!(!view.contains("process_result_json_byte_cap"));
     }
 }

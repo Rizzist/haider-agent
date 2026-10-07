@@ -189,11 +189,21 @@ fn compiler_budget_indexes_omitted_blocks_even_with_json_escaping() {
     assert!(provider_request_text_projection_bytes(&reduced.text) < REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(reduced.text.contains("of 180 errors"));
     assert!(!reduced.text.contains("shown 180 of 180 errors"));
-    for index in 0..180 {
-        let headline = format!("error[E0308]: mismatch {index}\n");
-        assert!(reduced.text.contains(&headline));
-        assert!(reduced.text.contains(&format!("--> src/main.rs:{index}:1")));
-    }
+    let shown = reduced
+        .text
+        .lines()
+        .filter(|line| line.starts_with("error[E0308]: mismatch"))
+        .count();
+    let omitted: usize = reduced
+        .text
+        .lines()
+        .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
+        .expect("bounded index omission")
+        .parse()
+        .expect("exact count");
+    assert_eq!(shown + omitted, 180);
+    assert!(reduced.text.contains("error[E0308]: mismatch 0\n"));
+    assert!(reduced.text.contains("--> src/main.rs:0:1"));
 }
 
 fn failures(count: usize, body_bytes: usize, totals: bool) -> String {

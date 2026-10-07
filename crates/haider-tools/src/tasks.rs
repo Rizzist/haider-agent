@@ -382,6 +382,9 @@ pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, 
     if retained.is_empty() {
         return None;
     }
+    // Leave room for the bounded task name/id, outcome, byte accounting and
+    // actionable paging pointer in the complete 4 KiB completion notice.
+    let digest_budget = haider_protocol::task::TASK_TAIL_BYTES.saturating_sub(1024);
     let output = String::from_utf8_lossy(retained).into_owned();
     let reduced = crate::reduce_tool_output("process_exec", &output, failed);
     // Rust content must fit the smaller notice before a generic cap can cut
@@ -394,45 +397,28 @@ pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, 
             .savings
             .as_ref()
             .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"))
-        || (reduced.text.len() > haider_protocol::task::TASK_TAIL_BYTES
+        || (reduced.text.len() > digest_budget
             && match reduced.adapter {
-                crate::OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(
-                    &output,
-                    haider_protocol::task::TASK_TAIL_BYTES,
-                )
-                .is_some(),
-                crate::OutputAdapter::Test => crate::rust_output::reduce_libtest(
-                    &output,
-                    haider_protocol::task::TASK_TAIL_BYTES,
-                )
-                .is_some(),
+                crate::OutputAdapter::RustCompiler => {
+                    crate::rust_output::reduce_compiler(&output, digest_budget).is_some()
+                }
+                crate::OutputAdapter::Test => {
+                    crate::rust_output::reduce_libtest(&output, digest_budget).is_some()
+                }
                 _ => false,
             });
-    let text = if reduced.text.len() > haider_protocol::task::TASK_TAIL_BYTES && rust_reduction {
-        crate::shell::reduce_tool_output_with_budget(
-            "process_exec",
-            &output,
-            failed,
-            haider_protocol::task::TASK_TAIL_BYTES,
-        )
-        .text
+    let text = if reduced.text.len() > digest_budget && rust_reduction {
+        crate::shell::reduce_tool_output_with_budget("process_exec", &output, failed, digest_budget)
+            .text
     } else {
         reduced.text
     };
-    let repair_index =
-        rust_reduction && (text.starts_with("rust:") || text.starts_with("cargo test:"));
-    // The smaller Rust render has already removed optional bodies. Its
-    // remaining name/location index cannot be split by the notice byte cap.
-    let digest = if repair_index {
-        text
-    } else {
-        haider_protocol::context::elide_text_head_tail(
-            &text,
-            haider_protocol::task::TASK_TAIL_BYTES,
-            "background_task_digest_byte_cap",
-        )
-        .map_or(text, |elided| elided.text)
-    };
+    let digest = haider_protocol::context::elide_text_head_tail(
+        &text,
+        digest_budget,
+        "background_task_digest_byte_cap",
+    )
+    .map_or(text, |elided| elided.text);
     let complete = digest == output || digest.ends_with(&output);
     Some((digest, complete))
 }

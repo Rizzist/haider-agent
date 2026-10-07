@@ -25837,12 +25837,10 @@ fn process_result_with_signal(
     let rust_repair_view = matches!(
         reduced.adapter,
         haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
-    ) && (reduced.text.starts_with("rust:")
-        || reduced.text.starts_with("cargo test:"))
-        && reduced
-            .savings
-            .as_ref()
-            .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"));
+    ) && reduced
+        .savings
+        .as_ref()
+        .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"));
     let displays_complete = reduced.text == raw_output || reduced.text.ends_with(&raw_output);
     let mut truncated =
         result.limit_reached.is_some() || output_elided_bytes_at_least > 0 || !displays_complete;
@@ -25850,12 +25848,19 @@ fn process_result_with_signal(
     let hard_limit_elision = (result.limit_reached.is_some() || output_elided_bytes_at_least > 0)
         .then(|| {
             if rust_repair_view {
-                return haider_protocol::context::mark_text_elision_preserving_content(
+                let elided = haider_protocol::context::mark_text_elision_preserving_content(
                     &reduced.text,
                     "process_output_execution_limit",
                     output_elided_bytes_at_least,
                     false,
                 );
+                // Append after whole selected bodies only when marker AND
+                // content fit. Preservation never raises either hard ceiling.
+                if haider_tools::provider_request_text_projection_bytes(&elided.text)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+                {
+                    return elided;
+                }
             }
             haider_tools::mark_text_elision(
                 &reduced.text,
@@ -25886,6 +25891,18 @@ fn process_result_with_signal(
     let baseline_input_bytes =
         haider_tools::provider_request_text_projection_bytes(&baseline_preview)
             .saturating_add(output_elided_bytes_at_least);
+    // Bound the complete presentation, including the later capture pointer.
+    // Keep the original baseline above intact for honest savings accounting.
+    let bounded_model_output = bound_process_output_for_paging(
+        &result,
+        &model_output,
+        redacted_capture_bytes,
+        (model_output == raw_output || model_output.ends_with(&raw_output))
+            && output_elided_bytes_at_least == 0
+            && result.limit_reached.is_none(),
+    );
+    truncated |= bounded_model_output != model_output;
+    let model_output = bounded_model_output;
     let omitted_bytes_exact = output_elided_bytes_at_least == 0
         && result.limit_reached.is_none()
         && reduced
@@ -25935,14 +25952,7 @@ fn process_result_with_signal(
     } else {
         baseline_preview
     };
-    // A Rust repair index can itself exceed the ordinary presentation budget.
-    // The captured source still bounds this view; preserve its complete lines
-    // through the envelope rather than reintroducing a generic head/tail cut.
-    let model_preview_max_bytes = if rust_repair_view {
-        PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES.max(preview.len())
-    } else {
-        PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES
-    };
+    let model_preview_max_bytes = PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES;
     for max_output_bytes in [32_768usize, 16_384, 8_192, 4_096, 2_048, 1_024, 512] {
         if preview.len() <= model_preview_max_bytes {
             break;
@@ -26168,6 +26178,43 @@ struct PresentedProcessOutput<'a> {
     /// Exact byte length of the complete secret-redacted string retained for
     /// `task_output`; this can differ from the raw process byte count.
     capture_bytes: usize,
+}
+
+// The baseline renderer is deliberately unbounded: savings compare against
+// the original capture. Apply this guard only to actual provider content.
+fn bound_process_output_for_paging(
+    result: &ProcessResult,
+    output: &str,
+    capture_bytes: usize,
+    complete: bool,
+) -> String {
+    let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES;
+    let cost = haider_tools::provider_request_text_projection_bytes(output);
+    let hint_cost = if result.artifact.is_some() && (!complete || cost > budget) {
+        haider_tools::provider_request_text_projection_bytes(&haider_tools::capture_paging_hint(
+            &result.call_id,
+            u64::try_from(capture_bytes).unwrap_or(u64::MAX),
+            result.source_output_elided_bytes_at_least as u64,
+        ))
+    } else {
+        0
+    };
+    // The escaped newline separator cancels the hint's projected quotes.
+    let content_budget = budget.saturating_sub(hint_cost);
+    if cost <= content_budget {
+        output.to_owned()
+    } else {
+        // Last resort for pathological escaped content. JSON control bytes
+        // can expand sixfold; selected ordinary Rust bodies already fit.
+        haider_tools::mark_text_elision(
+            output,
+            content_budget.saturating_sub(2) / 6,
+            "process_output_with_paging_byte_cap",
+            0,
+            false,
+        )
+        .text
+    }
 }
 
 /// Appends the deterministic paging pointer to an incomplete model-facing
