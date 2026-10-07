@@ -237,6 +237,11 @@ async fn respond_create_and_attach_with_account(
             created_seq: 0,
             worker_generation: 7,
             metadata: SessionMetadataV1 {
+                selection_epoch: None,
+                route_reset_epoch: None,
+                budget_clamp_notice_epoch: None,
+                resolved_route_alias: None,
+                resolved_route_seen: false,
                 launch_origin: None,
                 workspace_allocation: None,
                 provider_base_url: None,
@@ -375,6 +380,11 @@ fn request(timeout: Option<Duration>) -> HeadlessRunRequest {
 
 fn existing_metadata() -> SessionMetadataV1 {
     SessionMetadataV1 {
+        selection_epoch: None,
+        route_reset_epoch: None,
+        budget_clamp_notice_epoch: None,
+        resolved_route_alias: None,
+        resolved_route_seen: false,
         launch_origin: None,
         workspace_allocation: None,
         provider_base_url: None,
@@ -488,6 +498,11 @@ async fn r2_05_attach_then_start_are_ordered_separate_requests_with_receipts() {
                 created_seq: 0,
                 worker_generation: 7,
                 metadata: SessionMetadataV1 {
+                    selection_epoch: None,
+                    route_reset_epoch: None,
+                    budget_clamp_notice_epoch: None,
+                    resolved_route_alias: None,
+                    resolved_route_seen: false,
                     launch_origin: None,
                     workspace_allocation: None,
                     provider_base_url: None,
