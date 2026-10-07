@@ -593,9 +593,8 @@ static TIMESTAMP_METADATA: LazyLock<Regex> = LazyLock::new(|| {
         .expect("calendar timestamp metadata")
 });
 
-/// Parsed calendar/time scalars are numeric diagnostics, not opaque tokens.
-/// Call only after credential/content checks. Keep their existing
-/// classification when the process-output scanner applies its token policy.
+/// Recognized retry/time fields carry parsed numeric metadata. Credential
+/// checks precede shielding; restored values still undergo content checks.
 pub(crate) fn shield_timestamp_metadata(text: &str, values: &mut Vec<String>) -> String {
     TIMESTAMP_METADATA
         .replace_all(text, |caps: &regex::Captures<'_>| {
@@ -1258,6 +1257,7 @@ fn assignment_field(before: &str) -> Option<&str> {
         return None;
     }
     prefix
+        .trim_end()
         .rsplit(|ch: char| ch.is_whitespace() || matches!(ch, '{' | '[' | ','))
         .next()
         .map(|field| field.trim_matches(['"', '\'']))
@@ -1528,12 +1528,15 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .any(|word| word.eq_ignore_ascii_case("dot"));
     let tail = &text[found.end()..];
     let known_mail_host = MAIL_DOMAINS.contains(&domain.to_ascii_lowercase().as_str());
-    // A weak contact instruction can name a service code at an endpoint.
+    // A weak contact instruction can name a service code or source file.
     // Explicit mail fields and spelled domains still establish a mailbox.
     let service_endpoint = domain.split('.').next().is_some_and(|label| {
-        ["api", "db", "files", "node", "server", "worker", "proxy"]
-            .iter()
-            .any(|prefix| label.eq_ignore_ascii_case(prefix))
+        [
+            "api", "db", "files", "node", "server", "worker", "proxy", "help", "support", "status",
+            "docs",
+        ]
+        .iter()
+        .any(|prefix| label.eq_ignore_ascii_case(prefix))
     });
     let mail_label = text[..start]
         .split_whitespace()
@@ -1611,11 +1614,9 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     // An ordinary phrase before "at" remains diagnostic prose. A spelled
     // domain supplies address evidence for a single local atom; a mail field
     // or contact cue can also establish a multiword local.
-    if !mail_label
-        && !contact_label
-        && !explicit_field
-        && !known_mail_host
-        && !(spelled && (contact_label || local_text.split_whitespace().count() == 1))
+    let contact_mail = contact_label && (!service_endpoint || spelled);
+    let spelled_mail = spelled && local_text.split_whitespace().count() == 1;
+    if !(mail_label || explicit_field || known_mail_host || contact_mail || spelled_mail)
         && !local_text.contains(['.', '+'])
         && local_text.split_whitespace().all(dictionary_word)
     {
@@ -1646,10 +1647,11 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             let plus_tag = candidate
                 .split_once('+')
                 .is_some_and(|(name, tag)| !name.is_empty() && !tag.is_empty());
-            let strong_mail = cue
-                .as_deref()
-                .is_some_and(|cue| cue != "contact" || !service_endpoint)
-                || known_mail_host
+            let strong_mail = cue.as_deref().is_some_and(|cue| {
+                cue != "contact"
+                    || spelled
+                    || !service_endpoint && !SOURCE_EXTENSIONS.contains(&tld.as_str())
+            }) || known_mail_host
                 || explicit_field
                 || plus_tag;
             let first_word = words.first()?.to_ascii_lowercase();

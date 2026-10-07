@@ -30,6 +30,69 @@ fn local(classify: Classifier, text: &str) -> String {
 
 #[test]
 fn canonical_mail_spans_replace_the_original_encoding() {
+    for (input, wanted) in [
+        (
+            "Contact robin at synthetic dot com",
+            "Contact [email redacted]",
+        ),
+        ("robin at synthetic dot com", "[email redacted]"),
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), wanted, "{input}");
+        }
+    }
+    // Weak contact instructions at source-like locators stay diagnostics;
+    // declared mail fields and spelled domains supply address evidence.
+    for host in [
+        "utils.py",
+        "handler.rs",
+        "module.py",
+        "main.rs",
+        "lib.cc",
+        "synthetic.rs",
+        "synthetic.py",
+    ] {
+        for name in ["qe5", "worker3", "pre_post", "report.pdf", "WEIRD_FAILURE"] {
+            let input = format!("Contact {name} at {host}");
+            let declared = format!("contact = {name} at {host}");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+                assert_eq!(
+                    local(classify, &declared),
+                    "contact = [email redacted]",
+                    "{declared}"
+                );
+            }
+        }
+    }
+    for endpoint in ["help", "support", "status", "docs"] {
+        for name in ["support", "admin", "worker3", "WEIRD_FAILURE"] {
+            let input = format!("Contact {name} at {endpoint}.synthetic.example");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+                for field in ["Email ", "contact: "] {
+                    let declared = format!("{field}{name} at {endpoint}.synthetic.example");
+                    assert_eq!(
+                        local(classify, &declared),
+                        format!("{field}[email redacted]"),
+                        "{declared}"
+                    );
+                }
+            }
+        }
+    }
+    for tld in ["rs", "py", "sh", "cc", "md"] {
+        for name in ["qe5", "worker3", "pre_post", "report.pdf", "WEIRD_FAILURE"] {
+            let input = format!("Contact {name} at synthetic dot {tld}");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    "Contact [email redacted]",
+                    "{input}"
+                );
+            }
+        }
+    }
     for field in ["email=", "contact: "] {
         for name in ["a user", "user admin", "email admin", "Contact robin"] {
             let input = format!("{field}{name} at api.synthetic.example");
@@ -44,11 +107,11 @@ fn canonical_mail_spans_replace_the_original_encoding() {
     }
     for tld in ["rs", "py", "sh", "cc", "md"] {
         for name in ["pre_post", "worker3", "report.pdf", "WEIRD_FAILURE"] {
-            let input = format!("Contact {name} at synthetic.{tld}");
+            let input = format!("contact = {name} at synthetic.{tld}");
             for classify in CLASSIFIERS {
                 assert_eq!(
                     local(classify, &input),
-                    "Contact [email redacted]",
+                    "contact = [email redacted]",
                     "{input}"
                 );
             }
@@ -773,6 +836,32 @@ fn diagnostic_shapes_do_not_restore_entropy() {
 
 #[test]
 fn numeric_and_url_variants_share_the_boundary() {
+    for field in [
+        "timestamp",
+        "time",
+        "datetime",
+        "date",
+        "retry_at",
+        "retry_after",
+        "reset_at",
+        "expires_at",
+    ] {
+        let value = "2026-10-06T12:34:56.123456789Z";
+        for separator in ["=", " = ", ": ", " : "] {
+            let input = format!("{field}{separator}{value}");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+        for input in [
+            format!(r#"{{"{field}":"{value}"}}"#),
+            format!(r#"{{"note":"retry","{field}" : "{value}"}}"#),
+        ] {
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
     for input in [
         "Project 482913750264 has billing disabled",
         "Fetch registry.io/team/app@sha256:0123456789abcdef failed",
@@ -850,6 +939,8 @@ fn numeric_and_url_variants_share_the_boundary() {
         }
     }
     for invalid in [
+        "id11122233.1s",
+        "idT12:34:56.789",
         "111.222.333s",
         "111 222.333s",
         "11122233.1sk",
