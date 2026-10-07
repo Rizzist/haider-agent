@@ -246,6 +246,55 @@ fn canonical_mail_spans_replace_the_original_encoding() {
 
 #[test]
 fn explicit_labels_require_secret_shape_and_cover_encodings() {
+    // Independent Unicode 17 property rows, including reserved subranges:
+    // https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt
+    // Exercise canonical labels through real classifiers with a short value
+    // that the entropy fallback cannot mask on its own.
+    for (first, last) in [
+        (0x00ad, 0x00ad),
+        (0x034f, 0x034f),
+        (0x061c, 0x061c),
+        (0x115f, 0x1160),
+        (0x17b4, 0x17b5),
+        (0x180b, 0x180d),
+        (0x180e, 0x180e),
+        (0x180f, 0x180f),
+        (0x200b, 0x200f),
+        (0x202a, 0x202e),
+        (0x2060, 0x2064),
+        (0x2065, 0x2065),
+        (0x2066, 0x206f),
+        (0x3164, 0x3164),
+        (0xfe00, 0xfe0f),
+        (0xfeff, 0xfeff),
+        (0xffa0, 0xffa0),
+        (0xfff0, 0xfff8),
+        (0x1bca0, 0x1bca3),
+        (0x1d173, 0x1d17a),
+        (0xe0000, 0xe0000),
+        (0xe0001, 0xe0001),
+        (0xe0002, 0xe001f),
+        (0xe0020, 0xe007f),
+        (0xe0080, 0xe00ff),
+        (0xe0100, 0xe01ef),
+        (0xe01f0, 0xe0fff),
+    ] {
+        for scalar in [first, last] {
+            let ignored = char::from_u32(scalar).expect("Unicode test scalar");
+            let input = format!("Note a{ignored}b; to{ignored}ken=Qr6Secret8");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    "Note ab; token=[REDACTED:high_entropy]",
+                    "U+{scalar:04X}"
+                );
+            }
+        }
+    }
+    for classify in CLASSIFIERS {
+        let visible = "Note cafe\u{301} 日本語";
+        assert_eq!(local(classify, visible), visible);
+    }
     for scheme in [
         "Token", "token", "TOKEN", "Bearer", "bearer", "Basic", "basic",
     ] {
