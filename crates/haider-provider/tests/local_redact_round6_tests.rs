@@ -12,6 +12,24 @@ const CLASSIFIERS: [Classifier; 3] = [
     replay_gemini_http_error,
     replay_openai_http_error,
 ];
+const MAIL_FIELDS: [&str; 16] = [
+    "email",
+    "mail",
+    "contact",
+    "e-mail",
+    "mailbox",
+    "email_address",
+    "user_email",
+    "contact_email",
+    "emailAddress",
+    "userEmail",
+    "contactEmail",
+    "e_mail",
+    "email-address",
+    "user-email",
+    "contact-email",
+    "EMAIL_ADDRESS",
+];
 
 fn local(classify: Classifier, text: &str) -> String {
     let body = serde_json::json!({"error":{"type":"permission_error","message":text}}).to_string();
@@ -136,16 +154,7 @@ fn canonical_mail_spans_replace_the_original_encoding() {
             assert_eq!(local(classify, input), expected, "{input}");
         }
     }
-    for field in [
-        "email",
-        "mail",
-        "contact",
-        "e-mail",
-        "mailbox",
-        "email_address",
-        "user_email",
-        "contact_email",
-    ] {
+    for field in MAIL_FIELDS {
         for name in ["robin", "worker3", "report.pdf", "WEIRD_FAILURE"] {
             for separator in ["@", " at "] {
                 let value = format!("{name}{separator}api.synthetic.example");
@@ -161,16 +170,7 @@ fn canonical_mail_spans_replace_the_original_encoding() {
             }
         }
     }
-    for field in [
-        "email",
-        "mail",
-        "contact",
-        "e-mail",
-        "mailbox",
-        "email_address",
-        "user_email",
-        "contact_email",
-    ] {
+    for field in MAIL_FIELDS {
         for assignment in ["=", " = ", ": ", " : "] {
             for name in ["pre_post", "worker3", "report.pdf", "WEIRD_FAILURE"] {
                 for host in ["synthetic.example", "api.synthetic.example"] {
@@ -188,6 +188,48 @@ fn canonical_mail_spans_replace_the_original_encoding() {
                     }
                 }
             }
+        }
+    }
+    for field in MAIL_FIELDS {
+        for input in [
+            format!("{field}=git@github.com"),
+            format!(r#"{{"note":"retry","{field}" : "git@github.com"}}"#),
+        ] {
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    input.replace("git@github.com", "[email redacted]"),
+                    "{input}"
+                );
+            }
+        }
+    }
+    for field in [
+        "%65mailAddress",
+        r"\u0065mailAddress",
+        "ｅｍａｉｌＡｄｄｒｅｓｓ",
+    ] {
+        let input = format!("{field}=pre_post at api.synthetic.example");
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, &input),
+                format!("{field}=[email redacted]"),
+                "{input}"
+            );
+        }
+    }
+    for cue in ["contact", "CONTACT", "con_tact", "con-tact"] {
+        for value in ["worker3 at module.py", "support at help.synthetic.example"] {
+            let input = format!("{cue} {value}");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
+    for field in ["emailAddressable", "userEmailStatus", "contactEmailPolicy"] {
+        let input = format!("{field}=pre_post at api.synthetic.example");
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, &input), input, "{input}");
         }
     }
     for name in [
@@ -845,6 +887,16 @@ fn numeric_and_url_variants_share_the_boundary() {
         "retry_after",
         "reset_at",
         "expires_at",
+        "retryAt",
+        "retryAfter",
+        "resetAt",
+        "expiresAt",
+        "date_time",
+        "date-time",
+        "RETRY_AT",
+        "%72etryAt",
+        r"\u0072etryAt",
+        "ｒｅｔｒｙＡｔ",
     ] {
         let value = "2026-10-06T12:34:56.123456789Z";
         for separator in ["=", " = ", ": ", " : "] {
@@ -993,7 +1045,15 @@ fn numeric_and_url_variants_share_the_boundary() {
             assert!(output.ends_with(" rejected"), "{output}");
         }
     }
-    for prefix in ["Failed ", "Invalid key ", "Session nonce "] {
+    for prefix in [
+        "Failed ",
+        "Invalid key ",
+        "Session nonce ",
+        "retryAttribution=",
+        "resetAttempt=",
+        "dateTimeToken=",
+        "contactEmail=",
+    ] {
         let value = "2026-10-06T12:34:56.123456789Z";
         let input = format!("{prefix}{value} rejected");
         for classify in CLASSIFIERS {

@@ -497,15 +497,15 @@ fn timestamp_terminator(after: &str) -> bool {
 fn timestamp_metadata_context(before: &str) -> bool {
     if assignment_field(before).is_some_and(|field| {
         matches!(
-            field.to_ascii_lowercase().as_str(),
+            normalized_field_name(field).as_str(),
             "timestamp"
                 | "time"
                 | "datetime"
                 | "date"
-                | "retry_at"
-                | "retry_after"
-                | "reset_at"
-                | "expires_at"
+                | "retryat"
+                | "retryafter"
+                | "resetat"
+                | "expiresat"
         )
     }) {
         return true;
@@ -1233,17 +1233,20 @@ fn remote_target(text: &str, start: usize, end: usize) -> bool {
     false
 }
 
+/// Recognize semantic field names across case and identifier separators,
+/// without changing their original spelling or matching unknown suffixes.
+fn normalized_field_name(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| !matches!(ch, '_' | '-'))
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect()
+}
+
 fn mailbox_field(value: &str) -> bool {
     matches!(
-        value.to_ascii_lowercase().as_str(),
-        "email"
-            | "e-mail"
-            | "mail"
-            | "mailbox"
-            | "email_address"
-            | "user_email"
-            | "contact_email"
-            | "contact"
+        normalized_field_name(value).as_str(),
+        "email" | "mail" | "mailbox" | "emailaddress" | "useremail" | "contactemail" | "contact"
     )
 }
 
@@ -1545,17 +1548,14 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .chain(local_text.split_whitespace().take(1))
         .any(|word| {
             let word = word.trim_end_matches([':', '=']);
-            mailbox_field(word) && !word.eq_ignore_ascii_case("contact")
+            mailbox_field(word) && normalized_field_name(word) != "contact"
         });
     let contact_label = text[..start]
         .split_whitespace()
         .rev()
         .take(3)
         .chain(local_text.split_whitespace().take(1))
-        .any(|word| {
-            word.trim_end_matches([':', '='])
-                .eq_ignore_ascii_case("contact")
-        });
+        .any(|word| normalized_field_name(word.trim_end_matches([':', '='])) == "contact");
     let explicit_field = explicit_mailbox_field(&text[..start]);
     let dotted_local = local_text.contains('.') && !local_text.contains(char::is_whitespace);
     let inline_local = !text[local.end()..caps.name("domain")?.start()].contains('\n');
@@ -1616,8 +1616,12 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     // or contact cue can also establish a multiword local.
     let contact_mail = contact_label && (!service_endpoint || spelled);
     let spelled_mail = spelled && local_text.split_whitespace().count() == 1;
-    if !(mail_label || explicit_field || known_mail_host || contact_mail || spelled_mail)
-        && !local_text.contains(['.', '+'])
+    if !(mail_label
+        || explicit_field
+        || known_mail_host
+        || contact_mail
+        || spelled_mail
+        || local_text.contains(['.', '+']))
         && local_text.split_whitespace().all(dictionary_word)
     {
         return None;
@@ -1635,7 +1639,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             let words: Vec<_> = candidate.split_whitespace().collect();
             let before = &text[..start + offset];
             let cue = before.split_whitespace().rev().take(3).find_map(|word| {
-                let lower = word.trim_end_matches([':', '=']).to_ascii_lowercase();
+                let lower = normalized_field_name(word.trim_end_matches([':', '=']));
                 mailbox_field(&lower).then_some(lower)
             });
             let lead = before
