@@ -766,6 +766,43 @@ impl RpcClient {
         .await
     }
 
+    /// Grant control without replaying history the caller does not consume.
+    /// The single-envelope read supplies a committed cursor; appends racing
+    /// the attach remain in its suffix. Refusals and unexpected coordinates
+    /// are returned without acquiring a control attachment.
+    pub async fn attach_control_at_head(
+        &self,
+        session_id: SessionId,
+    ) -> Result<ResponseBody, ClientError> {
+        let snapshot = self
+            .request(RequestBody::SessionRead {
+                session_id: session_id.clone(),
+                range: haider_rpc::SeqRange {
+                    start_seq: 1,
+                    end_seq: 1,
+                },
+            })
+            .await?;
+        let head = match snapshot {
+            ResponseBody::SessionRead { result }
+                if result.session_id == session_id
+                    && result.range.start_seq == 1
+                    && result.range.end_seq == 1
+                    && result.head_seq > 0 =>
+            {
+                result.head_seq
+            }
+            response => return Ok(response),
+        };
+        self.request(RequestBody::SessionAttach {
+            session_id,
+            after_seq: head,
+            mode: haider_rpc::AttachMode::Control,
+            sealed_replay: false,
+        })
+        .await
+    }
+
     /// Sends the same receipted durable menu-answer frame used by interactive
     /// clients and waits for its correlated resolution receipt.
     pub async fn answer_menu(

@@ -854,6 +854,8 @@ fn migration_backfill_and_legacy_heal_preserve_the_pinned_digest() {
          DROP TRIGGER event_scopes_authority_inserted;
          DROP TRIGGER event_scopes_authority_deleted;
          DROP TABLE event_scopes_ready;
+         DROP TABLE task_orphan_starts;
+         DROP TABLE task_fact_heads;
          DROP TABLE session_read_live_tasks;
          DROP TABLE session_read_footprints;
          DROP TABLE event_scopes;
@@ -864,7 +866,7 @@ fn migration_backfill_and_legacy_heal_preserve_the_pinned_digest() {
     drop(raw);
 
     let store = Store::open(root.path()).expect("migrate legacy database");
-    assert_eq!(store.schema_version().expect("schema version"), 37);
+    assert_eq!(store.schema_version().expect("schema version"), 38);
     let legacy = store
         .loom_workflow("legacy-retained")
         .expect("read migrated current")

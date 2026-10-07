@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use crate::session_hub::{HubStoreHandle, SessionHub, SessionHubConfig};
 use crate::worker::{
-    WorkerUserCommandScope, worker_queue_consumed_for_test, worker_user_command_scope_for_test,
+    DeliveredNudges, WorkerUserCommandScope, worker_delivered_nudges_for_test,
+    worker_queue_consumed_for_test, worker_user_command_scope_for_test,
 };
 
 fn command_start() -> Value {
@@ -268,4 +269,136 @@ async fn worker_queue_recovery_decodes_only_current_delivery_changes() {
             profile.close().await;
         }
     }
+}
+
+fn nudge_facts() -> Vec<Value> {
+    vec![
+        serde_json::to_value(EventPayload::UserMessage {
+            text: "human input".into(),
+            attachments: vec![],
+            mode: DeliveryMode::Steer,
+        })
+        .expect("human input"),
+        json!({"type":"peer.message","msg_id":"peer-input",
+            "from":{"id":"sender","name":"teammate","kind":"haider_session","trust":"verified_haider"},
+            "to":"scope-session","message":"peer input","queued_at":1,"expires_at":0}),
+        serde_json::to_value(EventPayload::UserMessage {
+            text: "subturn input".into(),
+            attachments: vec![],
+            mode: DeliveryMode::Subturn,
+        })
+        .expect("subturn input"),
+    ]
+}
+
+/// MUTATION: seeding accepted-message IDs by replaying the journal must fail
+/// this bound, including supervisor re-creation after an idle retirement.
+#[tokio::test]
+async fn worker_nudge_seed_decodes_no_terminal_history() {
+    for terminal_runs in [10, 100, 1000] {
+        let facts = nudge_facts()
+            .into_iter()
+            .map(|fact| (fact, None, None))
+            .collect();
+        let profile = seed_scope(terminal_runs, facts).await;
+        let head = StoreHandle::latest_seq(&profile.store, profile.lease.session_id())
+            .await
+            .expect("durable boundary");
+        let journal =
+            StoreHandle::read(&profile.store, profile.lease.session_id(), 0, head as usize)
+                .await
+                .expect("journal oracle");
+        let mut old_messages = journal
+            .iter()
+            .filter_map(|event| {
+                matches!(
+                    event.payload.decode_event().expect("valid journal"),
+                    EventPayload::UserMessage { .. } | EventPayload::PeerMessage(_)
+                )
+                .then_some(event.seq)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(old_messages.len(), 3, "human, peer and subturn fixtures");
+        for restart in 0..2 {
+            let captured_head = StoreHandle::latest_seq(&profile.store, profile.lease.session_id())
+                .await
+                .expect("restart boundary");
+            let (rows, tracker) = worker_delivered_nudges_for_test(&profile.lease).await;
+            let mut tracker = tracker.expect("restarted supervisor seed");
+            assert_eq!(
+                rows, 0,
+                "{terminal_runs} terminal runs inflated nudge seed decoding"
+            );
+            for sequence in &old_messages {
+                tracker
+                    .deliver(*sequence, || panic!("compiled message delivered twice"))
+                    .expect("old receipt is an idempotent no-op");
+            }
+            assert!(
+                !tracker.contains(&0),
+                "synthetic zero is not a durable receipt"
+            );
+            let mut later = journal
+                .iter()
+                .filter(|event| old_messages.contains(&event.seq))
+                .cloned()
+                .collect::<Vec<_>>();
+            for (index, event) in later.iter_mut().enumerate() {
+                event.event_id = EventId::new(format!("later-{restart}-{index}"));
+                event.seq = 0;
+            }
+            StoreHandle::append(&profile.store, &mut later)
+                .await
+                .expect("append after boundary");
+            let mut delivered = Vec::new();
+            for event in &later {
+                assert!(event.seq > captured_head);
+                assert!(
+                    !tracker.contains(&event.seq),
+                    "new committed input remains deliverable"
+                );
+                tracker
+                    .deliver(event.seq, || {
+                        delivered.push(event.seq);
+                        Ok(())
+                    })
+                    .expect("deliver newly committed human/peer/subturn");
+                tracker
+                    .deliver(event.seq, || panic!("new receipt delivered twice"))
+                    .expect("new receipt retry is idempotent");
+                old_messages.push(event.seq);
+            }
+            assert_eq!(delivered.len(), 3);
+        }
+        profile.close().await;
+    }
+}
+
+#[test]
+fn worker_nudge_delivery_keeps_future_retries_and_idempotency() {
+    let mut tracker = DeliveredNudges::default();
+    let mut delivered = Vec::new();
+    for sequence in [0, 1, 2, u64::MAX] {
+        let error = tracker
+            .deliver(sequence, || {
+                Err(HaiderError::new(
+                    ErrorCode::RunNotActive,
+                    "delivery failed",
+                    false,
+                ))
+            })
+            .expect_err("failed delivery remains retryable");
+        assert_eq!(error.code, ErrorCode::RunNotActive);
+        assert!(!tracker.contains(&sequence));
+        tracker
+            .deliver(sequence, || {
+                delivered.push(sequence);
+                Ok(())
+            })
+            .expect("retry succeeds");
+        tracker
+            .deliver(sequence, || panic!("successful delivery duplicated"))
+            .expect("successful delivery is idempotent");
+    }
+    assert_eq!(delivered, vec![0, 1, 2, u64::MAX]);
 }

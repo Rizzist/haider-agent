@@ -4819,7 +4819,7 @@ async fn run_supervisor(
     // A nudge's accepted user-message sequence is its process-stable delivery
     // key. Existing messages are already part of a restarted turn's compiled
     // prompt; new messages are inserted when they cross into the live harness.
-    let mut delivered_nudges = durable_user_message_seqs(&lease).await.unwrap_or_default();
+    let mut delivered_nudges = durable_delivered_nudges(&lease).await.unwrap_or_default();
     // W-A: rebuild this session's background-task projection and reap
     // prior-generation orphans as soon as the session becomes live again.
     let mut adoption = {
@@ -5814,7 +5814,7 @@ async fn run_supervisor(
 fn deliver_mid_turn_to_active(
     turn: &mut ActiveTurn,
     active_run: &RunId,
-    delivered_nudges: &mut HashSet<u64>,
+    delivered_nudges: &mut DeliveredNudges,
     run_id: RunId,
     accepted_seq: u64,
     text: MidTurnInput,
@@ -5827,10 +5827,7 @@ fn deliver_mid_turn_to_active(
             false,
         ));
     }
-    if delivered_nudges.contains(&accepted_seq) {
-        return Ok(());
-    }
-    let result = match (mode, text) {
+    delivered_nudges.deliver(accepted_seq, || match (mode, text) {
         (DeliveryMode::Steer, MidTurnInput::Human(text)) => turn.harness.nudge(text),
         (DeliveryMode::Steer, MidTurnInput::Agent(message)) => turn.harness.nudge_peer(*message),
         (DeliveryMode::Subturn, MidTurnInput::Human(text)) => turn.harness.subturn(text),
@@ -5844,11 +5841,7 @@ fn deliver_mid_turn_to_active(
             "input mode cannot target this active harness",
             false,
         )),
-    };
-    if result.is_ok() {
-        delivered_nudges.insert(accepted_seq);
-    }
-    result
+    })
 }
 
 /// Chooses the one `Idle { interrupted }` meaning after a live outcome.
@@ -6383,33 +6376,51 @@ async fn durable_user_command_scope(
     }))
 }
 
-async fn durable_user_message_seqs(store: &HubStoreHandle) -> Result<HashSet<u64>, HaiderError> {
-    let mut cursor = 0;
-    let mut sequences = HashSet::new();
-    loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerUserMessages,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
-        if page.is_empty() {
-            return Ok(sequences);
-        }
-        cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-        for envelope in page {
-            if envelope.payload.decode_event().is_ok_and(|payload| {
-                matches!(
-                    payload,
-                    EventPayload::UserMessage { .. } | EventPayload::PeerMessage(_)
-                )
-            }) {
-                sequences.insert(envelope.seq);
-            }
+/// Before a supervisor starts, accepted messages are already available to the
+/// compiled prompt. Their durable sequence boundary replaces retaining every
+/// historical message ID. Only successful deliveries after that boundary need
+/// individual keys; failed deliveries remain retryable.
+#[derive(Default)]
+pub(crate) struct DeliveredNudges {
+    through_seq: u64,
+    later_sequences: HashSet<u64>,
+}
+
+impl DeliveredNudges {
+    pub(crate) fn contains(&self, sequence: &u64) -> bool {
+        (*sequence != 0 && *sequence <= self.through_seq) || self.later_sequences.contains(sequence)
+    }
+
+    fn insert(&mut self, sequence: u64) {
+        if sequence == 0 || sequence > self.through_seq {
+            self.later_sequences.insert(sequence);
         }
     }
+
+    pub(crate) fn deliver(
+        &mut self,
+        sequence: u64,
+        dispatch: impl FnOnce() -> Result<(), HaiderError>,
+    ) -> Result<(), HaiderError> {
+        if self.contains(&sequence) {
+            return Ok(());
+        }
+        let result = dispatch();
+        if result.is_ok() {
+            self.insert(sequence);
+        }
+        result
+    }
+}
+
+async fn durable_delivered_nudges(store: &HubStoreHandle) -> Result<DeliveredNudges, HaiderError> {
+    // Manager delivery keys are daemon-minted UserMessage/PeerMessage seqs.
+    // No journal decode is needed to establish which keys predate startup.
+    let through_seq = StoreHandle::latest_seq(store, store.session_id()).await?;
+    Ok(DeliveredNudges {
+        through_seq,
+        later_sequences: HashSet::new(),
+    })
 }
 
 /// How a caller settles dispatched effects that lack a durable outcome.
@@ -6491,7 +6502,27 @@ thread_local! {
     static WORKER_BUDGET_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WORKER_EFFECT_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WORKER_USER_COMMAND_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_NUDGE_TRACKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static WORKER_NUDGE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WORKER_QUEUE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn count_worker_nudge_read(count: usize) {
+    if WORKER_NUDGE_TRACKING.with(std::cell::Cell::get) {
+        WORKER_NUDGE_ROWS.with(|rows| rows.set(rows.get().saturating_add(count)));
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_delivered_nudges_for_test(
+    store: &HubStoreHandle,
+) -> (usize, Result<DeliveredNudges, HaiderError>) {
+    WORKER_NUDGE_ROWS.with(|rows| rows.set(0));
+    WORKER_NUDGE_TRACKING.with(|tracking| tracking.set(true));
+    let result = durable_delivered_nudges(store).await;
+    WORKER_NUDGE_TRACKING.with(|tracking| tracking.set(false));
+    (WORKER_NUDGE_ROWS.with(std::cell::Cell::get), result)
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use haider_protocol::ids::{AgentId, SessionId};
 use haider_protocol::item::{ItemEvent, TurnItem};
 use haider_protocol::session::SessionInteractionModeV1;
 use haider_protocol::state::RunState;
-use haider_rpc::{AttachMode, CommandId, RequestBody, ResponseBody, SeqRange};
+use haider_rpc::{CommandId, RequestBody, ResponseBody, SeqRange};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
@@ -234,8 +234,8 @@ impl Connection {
         let mut events = client
             .take_events()
             .ok_or_else(|| Failure::protocol("event receiver unavailable"))?;
-        // Attach grants control only. Consume its replay continuously, keeping
-        // memory bounded; public results use independently paged session.read.
+        // Control attach starts at the committed head. Drain raced suffix
+        // events; public results use independently paged session.read.
         let drain = tokio::spawn(async move { while events.recv().await.is_some() {} });
         Ok(Self { client, drain })
     }
@@ -255,7 +255,16 @@ impl Connection {
         request: RequestBody,
         deadline: Instant,
     ) -> Result<ResponseBody, Failure> {
-        let response = tokio::time::timeout_at(deadline, self.client.request(request))
+        self.wait_response(self.client.request(request), deadline)
+            .await
+    }
+
+    async fn wait_response(
+        &self,
+        response: impl std::future::Future<Output = Result<ResponseBody, haider_client::ClientError>>,
+        deadline: Instant,
+    ) -> Result<ResponseBody, Failure> {
+        let response = tokio::time::timeout_at(deadline, response)
             .await
             .map_err(|_| Failure::timeout(Value::Null))?
             .map_err(|error| match error {
@@ -279,13 +288,8 @@ impl Connection {
 
     async fn control(&self, session_id: &SessionId, deadline: Instant) -> Result<u64, Failure> {
         match self
-            .request(
-                RequestBody::SessionAttach {
-                    session_id: session_id.clone(),
-                    after_seq: 0,
-                    mode: AttachMode::Control,
-                    sealed_replay: true,
-                },
+            .wait_response(
+                self.client.attach_control_at_head(session_id.clone()),
                 deadline,
             )
             .await?

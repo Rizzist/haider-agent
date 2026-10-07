@@ -386,12 +386,7 @@ async fn attach_sender(
     sender: String,
 ) -> Result<(), PeerClientError> {
     match client
-        .request(haider_rpc::RequestBody::SessionAttach {
-            session_id: haider_protocol::ids::SessionId::new(sender),
-            after_seq: 0,
-            mode: haider_rpc::AttachMode::Control,
-            sealed_replay: false,
-        })
+        .attach_control_at_head(haider_protocol::ids::SessionId::new(sender))
         .await?
     {
         haider_rpc::ResponseBody::SessionAttach { .. } => Ok(()),

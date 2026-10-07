@@ -385,6 +385,116 @@ impl SqliteStoreHandle {
         .await
     }
 
+    pub async fn task_adoption_facts(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.task_adoption_facts(&session_id))).await
+    }
+
+    pub async fn task_terminal_facts(
+        &self,
+        session_id: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let task = task.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.task_terminal_facts(&session_id, &task))
+        })
+        .await
+    }
+
+    pub async fn task_active_run(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<
+        Option<(
+            haider_protocol::ids::RunId,
+            Option<haider_protocol::ids::BranchId>,
+        )>,
+        HaiderError,
+    > {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.task_active_run(&session_id))).await
+    }
+
+    pub async fn delegation_active_run(
+        &self,
+        session: &SessionId,
+    ) -> Result<
+        Option<(
+            haider_protocol::ids::RunId,
+            haider_protocol::state::RunState,
+        )>,
+        HaiderError,
+    > {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        run_blocking(move || owner.with_store(|store| store.delegation_active_run(&session))).await
+    }
+
+    pub async fn delegation_events_by_ids(
+        &self,
+        session: &SessionId,
+        event_ids: Vec<haider_protocol::ids::EventId>,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_events_by_ids(&session, &event_ids))
+        })
+        .await
+    }
+
+    pub async fn delegation_headless_configurations(
+        &self,
+        session: &SessionId,
+        run: &haider_protocol::ids::RunId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        let run = run.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_headless_configurations(&session, &run))
+        })
+        .await
+    }
+
+    pub async fn delegation_parent_start_ms(
+        &self,
+        session: &SessionId,
+        run: &haider_protocol::ids::RunId,
+    ) -> Result<Option<u64>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        let run = run.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_parent_start_ms(&session, &run))
+        })
+        .await
+    }
+
+    pub async fn delegation_run_events(
+        &self,
+        session: &SessionId,
+        run: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        let run = run.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_run_events(&session, &run, since_seq, limit))
+        })
+        .await
+    }
+
     /// Reads head-fenced attach facts without an observe-cache replay.
     pub async fn session_read_snapshot(
         &self,

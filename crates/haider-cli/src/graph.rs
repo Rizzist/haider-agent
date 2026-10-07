@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use haider_protocol::graph::{GraphNodeName, GraphPhase};
 use haider_protocol::ids::SessionId;
-use haider_rpc::{AttachMode, AttachmentId, RequestBody, ResponseBody};
+use haider_rpc::{AttachmentId, RequestBody, ResponseBody};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum GraphDispatch {
@@ -174,12 +174,7 @@ async fn control_attachment(
     session_id: SessionId,
 ) -> Result<(AttachmentId, u64), String> {
     match client
-        .request(RequestBody::SessionAttach {
-            session_id,
-            after_seq: 0,
-            mode: AttachMode::Control,
-            sealed_replay: false,
-        })
+        .attach_control_at_head(session_id)
         .await
         .map_err(|error| error.to_string())?
     {

@@ -4568,6 +4568,89 @@ impl SessionHub {
             .await
     }
 
+    pub(crate) async fn task_adoption_facts(
+        &self,
+        session: &SessionId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner.store.task_adoption_facts(session).await
+    }
+
+    pub(crate) async fn task_terminal_facts(
+        &self,
+        session: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner.store.task_terminal_facts(session, task).await
+    }
+
+    pub(crate) async fn task_active_run(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<(RunId, Option<BranchId>)>, HaiderError> {
+        self.inner.store.task_active_run(session).await
+    }
+
+    pub(crate) async fn delegation_active_run(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<(RunId, RunState)>, HaiderError> {
+        self.inner.store.delegation_active_run(session).await
+    }
+
+    pub(crate) async fn delegation_events_by_ids(
+        &self,
+        session: &SessionId,
+        event_ids: Vec<EventId>,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .delegation_events_by_ids(session, event_ids)
+            .await
+    }
+
+    pub(crate) async fn delegation_headless_configurations(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .delegation_headless_configurations(session, run)
+            .await
+    }
+
+    pub(crate) async fn delegation_parent_start_ms(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+    ) -> Result<Option<u64>, HaiderError> {
+        self.inner
+            .store
+            .delegation_parent_start_ms(session, run)
+            .await
+    }
+
+    pub(crate) async fn delegation_run_state(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+    ) -> Result<Option<RunState>, HaiderError> {
+        self.inner.store.run_state(session, run).await
+    }
+
+    pub(crate) async fn delegation_run_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .delegation_run_events(session, run, since_seq, limit)
+            .await
+    }
+
     pub(crate) async fn run_budget_events(
         &self,
         session_id: &SessionId,
@@ -7956,11 +8039,15 @@ impl StoreHandle for HubStoreHandle {
         limit: usize,
     ) -> Result<Vec<RawEnvelope>, HaiderError> {
         self.ensure_session(session_id)?;
-        self.hub
+        let page = self
+            .hub
             .inner
             .store
             .read(session_id, since_seq, limit)
-            .await
+            .await?;
+        #[cfg(test)]
+        crate::worker::count_worker_nudge_read(page.len());
+        Ok(page)
     }
 
     async fn read_for(
@@ -7971,11 +8058,15 @@ impl StoreHandle for HubStoreHandle {
         limit: usize,
     ) -> Result<Vec<RawEnvelope>, HaiderError> {
         self.ensure_session(session_id)?;
-        self.hub
+        let page = self
+            .hub
             .inner
             .store
             .read_for(caller, session_id, since_seq, limit)
-            .await
+            .await?;
+        #[cfg(test)]
+        crate::worker::count_worker_nudge_read(page.len());
+        Ok(page)
     }
 
     async fn read_reducer_page(

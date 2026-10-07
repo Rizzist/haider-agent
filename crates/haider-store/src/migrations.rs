@@ -19,8 +19,8 @@ use crate::{StoreResult, now_ms, store_error, to_sqlite_integer};
 use haider_protocol::error::{ErrorCode, HaiderError};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 37;
-const LATEST_SCHEMA_VERSION: u32 = 37;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 38;
+const LATEST_SCHEMA_VERSION: u32 = 38;
 
 struct Migration {
     version: u32,
@@ -1063,6 +1063,31 @@ const MIGRATIONS: &[Migration] = &[
             DELETE FROM event_scopes_ready;
         ",
     },
+    Migration {
+        version: 38,
+        sql: "
+CREATE TABLE task_fact_heads (
+    session_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    start_seq INTEGER CHECK (start_seq > 0),
+    completed_seq INTEGER CHECK (completed_seq > 0),
+    PRIMARY KEY (session_id, task_id),
+    CHECK (start_seq IS NOT NULL OR completed_seq IS NOT NULL),
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id, start_seq) REFERENCES events(session_id, seq) ON DELETE CASCADE,
+    FOREIGN KEY (session_id, completed_seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE TABLE task_orphan_starts (
+    session_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    start_seq INTEGER NOT NULL CHECK (start_seq > 0),
+    PRIMARY KEY (session_id, task_id),
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id, start_seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
+) WITHOUT ROWID;
+            DELETE FROM event_scopes_ready;
+        ",
+    },
 ];
 
 // The direct schema for an empty profile. The equivalence pin in
@@ -1513,6 +1538,26 @@ CREATE TABLE run_turns (
                 UNIQUE (session_id, ordinal),
                 FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
             );
+
+CREATE TABLE task_fact_heads (
+    session_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    start_seq INTEGER CHECK (start_seq > 0),
+    completed_seq INTEGER CHECK (completed_seq > 0),
+    PRIMARY KEY (session_id, task_id),
+    CHECK (start_seq IS NOT NULL OR completed_seq IS NOT NULL),
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id, start_seq) REFERENCES events(session_id, seq) ON DELETE CASCADE,
+    FOREIGN KEY (session_id, completed_seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE TABLE task_orphan_starts (
+    session_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    start_seq INTEGER NOT NULL CHECK (start_seq > 0),
+    PRIMARY KEY (session_id, task_id),
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id, start_seq) REFERENCES events(session_id, seq) ON DELETE CASCADE
+) WITHOUT ROWID;
 
 CREATE TABLE schema_migrations (
                 version         INTEGER PRIMARY KEY,

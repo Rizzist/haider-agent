@@ -353,11 +353,19 @@ async fn toolshape_task_output_original_hash_survives_completion_eviction_and_ad
         )
         .await;
     assert!(live_buffer.upgrade().is_none());
-    let scan = facade
-        .scan_session_tasks(&session)
+    let completed = facade
+        .hub
+        .task_terminal_facts(&session, &task)
         .await
-        .expect("durable completed fact");
-    let completed = scan.completed.get(&task).expect("completion journaled");
+        .expect("durable completed facts")
+        .into_iter()
+        .find_map(
+            |envelope| match TaskEventPayload::from_payload_value(&envelope.payload) {
+                Some(TaskEventPayload::TaskCompleted(completed)) => Some(completed),
+                _ => None,
+            },
+        )
+        .expect("completion journaled");
     assert_eq!(
         completed.output_sha256.as_deref(),
         Some("01a8c9fc3f120663a00ea7d97b30d8a701ad198800bf3e4b0bfca2794bb0a5a4")

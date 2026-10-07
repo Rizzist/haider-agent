@@ -152,6 +152,30 @@ class PhaseAttributionTests(unittest.TestCase):
         self.assertEqual(result["detail"]["store_event_decode"]["wall_ns"], 40)
         self.assertEqual(result["residual"]["wall_ns"], 20)
 
+    def test_reader_attributes_snapshot_point_reads_to_frozen_caller(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            header = {"schema": 4, "pid": 1, "dropped": 0, "records": 1,
+                      "clock": "CLOCK_MONOTONIC",
+                      "cpu_clock": "CLOCK_THREAD_CPUTIME_ID"}
+            row = record("store_query_point", 120, 150, 5)
+            row.pop("pid")
+            row.update(store_caller="session_hub_rpc", counters={"rows_read": 2})
+            path = root / "phase-1.jsonl"
+            path.write_text(json.dumps(header) + "\n" + json.dumps(row) + "\n")
+            records, _ = read_records(root)
+            result = self.build(records)
+            point = result["store_callers"]["session_hub_rpc"]["store_query_point"]
+            self.assertEqual(point["rows_read"], 2)
+            self.assertEqual(point["wall_ns"], 30)
+            self.assertEqual(point["cpu_ns"], 5)
+            self.assertEqual(result["residual"], {"wall_ns": 70, "cpu_ns": 45})
+
+            header["schema"] = 3
+            path.write_text(json.dumps(header) + "\n" + json.dumps(row) + "\n")
+            with self.assertRaisesRegex(ValueError, "invalid store caller"):
+                read_records(root)
+
     def test_reader_rejects_dropped_records_and_cpu_on_waits(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
