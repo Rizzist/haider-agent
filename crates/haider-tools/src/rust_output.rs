@@ -138,7 +138,7 @@ fn cargo_warning_summary(line: &str) -> bool {
         && reported_count(line, "warnings").is_some()
 }
 
-fn progress(line: &str) -> bool {
+pub(crate) fn progress(line: &str) -> bool {
     let line = line.trim();
     [
         "Compiling ",

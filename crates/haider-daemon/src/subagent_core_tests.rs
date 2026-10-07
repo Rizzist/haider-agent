@@ -6161,7 +6161,10 @@ fn process_repair_index_survives_envelope_and_execution_limit_caps() {
         let view = payload["output"].as_str().expect("model view");
         for n in 0..16 {
             assert!(view.contains(&format!("error[E0308]: mismatch {n}\n")));
-            assert!(view.contains(&format!("--> {path}src/lib.rs:{n}:2\n")));
+            assert!(
+                view.contains(&format!("--> {path}src/lib.rs:{n}:2\n")),
+                "limit={limit:?}, location={n}"
+            );
         }
         assert!(!view.contains("process_result_json_byte_cap"));
     }

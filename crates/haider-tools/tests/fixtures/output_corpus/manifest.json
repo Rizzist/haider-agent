@@ -5443,5 +5443,196 @@
         "class": "must"
       }
     ]
+  },
+  {
+    "file": "63-gen-mixed-warn-build.log",
+    "kind": "build",
+    "command": "cargo build --offline",
+    "failed": true,
+    "exit_code": 101,
+    "source": "4-opus-gate/probe/cand/gen-mixed-warn-build.redacted.txt (reviewer-generated real Cargo output)",
+    "notes": "Medium capture with two same-headline errors and fifteen warnings; preserve raw repair text when progress removal does not pay presentation overhead.",
+    "marks": [
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:17:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error[E0308]: mismatched types",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:18:21",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_0`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:2:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_1`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:3:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_2`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:4:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_3`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:5:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_4`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:6:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_5`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:7:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_6`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:8:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_7`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": " --> src/lib.rs:9:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_8`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:10:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_9`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:11:19",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_10`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:12:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_11`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:13:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_12`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:14:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_13`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:15:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: unused variable: `unused_14`",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "  --> src/lib.rs:16:20",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "warning: `mixed_warn` (lib) generated 15 warnings",
+        "class": "must"
+      },
+      {
+        "kind": "repair",
+        "line": "error: could not compile `mixed_warn` (lib) due to 2 previous errors; 15 warnings emitted",
+        "class": "must"
+      }
+    ]
   }
 ]

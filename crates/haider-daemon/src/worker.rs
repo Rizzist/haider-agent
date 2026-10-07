@@ -25849,14 +25849,17 @@ fn process_result_with_signal(
     let reason = process_failure_reason(&result);
     let hard_limit_elision = (result.limit_reached.is_some() || output_elided_bytes_at_least > 0)
         .then(|| {
+            if rust_repair_view {
+                return haider_protocol::context::mark_text_elision_preserving_content(
+                    &reduced.text,
+                    "process_output_execution_limit",
+                    output_elided_bytes_at_least,
+                    false,
+                );
+            }
             haider_tools::mark_text_elision(
                 &reduced.text,
-                if rust_repair_view {
-                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
-                        .max(reduced.text.len().saturating_add(1024))
-                } else {
-                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
-                },
+                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
                 "process_output_execution_limit",
                 output_elided_bytes_at_least,
                 false,

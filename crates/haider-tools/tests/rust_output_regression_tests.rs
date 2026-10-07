@@ -236,6 +236,12 @@ fn v7_medium_rust_view_never_grows_due_to_reduction_overhead() {
     let ansi = raw.replace("error[E", "\x1b[31merror[E");
     let reduced = reduce_tool_output("process_exec", &ansi, true);
     assert!(reduced.text.len() <= ansi.len());
+    // Capping warnings in a moderate real capture lost more repair lines
+    // than the previous reducer. Progress removal must pay the overhead.
+    let raw = fixture("63-gen-mixed-warn-build.log");
+    let reduced = reduce_tool_output("process_exec", &raw, true);
+    assert_eq!(reduced.text, raw);
+    assert!(reduced.savings.is_none());
 }
 
 #[test]

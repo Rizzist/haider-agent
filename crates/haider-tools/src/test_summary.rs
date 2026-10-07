@@ -349,12 +349,12 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             detail,
         });
     }
-    if !any_summary
-        && failures.is_empty()
-        && !output
+    if !(any_summary
+        || !failures.is_empty()
+        || output
             .lines()
             .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
-        && !(suite_open && output.lines().any(|line| line.trim_start() == "Caused by:"))
+        || (suite_open && output.lines().any(|line| line.trim_start() == "Caused by:")))
     {
         return None;
     }

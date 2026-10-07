@@ -134,8 +134,8 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
     assert!(reduced.text.contains("^ expected delimiter"));
 
     let tests = format!(
-        "{}test broken ... FAILED\nfailures:\nthread 'broken' panicked at src/lib.rs:9: assertion failed\ntest result: FAILED. 100 passed; 1 failed\n",
-        (0..100)
+        "{}test broken ... FAILED\nfailures:\nthread 'broken' panicked at src/lib.rs:9: assertion failed\ntest result: FAILED. 300 passed; 1 failed\n",
+        (0..300)
             .map(|index| format!("test passing_{index} ... ok\n"))
             .collect::<String>()
     );
@@ -147,7 +147,7 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
     assert!(reduced.text.contains("test result: FAILED"));
     assert!(!reduced.text.contains("test passing_0 ... ok"));
     assert!(reduced.text.contains(
-        "failures:\nthread 'broken' panicked at src/lib.rs:9: assertion failed\ntest result: FAILED. 100 passed; 1 failed\n"
+        "failures:\nthread 'broken' panicked at src/lib.rs:9: assertion failed\ntest result: FAILED. 300 passed; 1 failed\n"
     ));
 
     let mut long_failure =

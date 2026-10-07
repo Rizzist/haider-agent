@@ -266,6 +266,26 @@ pub(crate) fn reduce_tool_output_with_budget(
         // presenter appends. A medium Rust capture stays verbatim when the
         // complete reduced view would be larger than the source.
         if recognized_rust && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
+            // A capped warning view must earn its overhead by removing
+            // progress noise. For a moderate diagnostic-only capture, keep
+            // the complete repair text instead of saving bytes by hiding
+            // warning locations the previous reducer exposed.
+            let capped_warnings = selected.lines().any(|header| {
+                header.starts_with("rust:")
+                    && header.contains("(warning cap ")
+                    && !header.contains(", 0 counted)")
+            });
+            let progress_bytes = stripped
+                .split_inclusive('\n')
+                .filter(|line| crate::rust_output::progress(line))
+                .map(str::len)
+                .sum::<usize>();
+            if capped_warnings
+                && provider_request_text_projection_bytes(output) <= rust_budget
+                && progress_bytes < 2048
+            {
+                return false;
+            }
             // An index that exceeds the budget is already the minimum repair
             // view. Falling back to raw plus a generic cap would lose it.
             (selected.len() > max_bytes && stripped.len() > max_bytes)
