@@ -86,7 +86,7 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let dot = dot_separator();
     let at = format!(r"(?:@|＠|﹫|(?i:%40|&#(?:0*64|x0*40);|&commat;)|{OPEN}\s*(?i:at)\s*{CLOSE})");
     let local = format!(r#"(?:{ATOM}(?:{dot}{ATOM})*|"(?:\\.|[^"\\\r\n]){{1,64}}")"#);
-    let pattern = format!(r"{local}\s*{at}\s*(?:{LABEL}{dot})+{TLD}");
+    let pattern = format!(r"(?P<local>{local})\s*{at}\s*(?:{LABEL}{dot})+{TLD}");
     Regex::new(&pattern).expect("static email pattern")
 });
 
@@ -1089,14 +1089,59 @@ fn remote_target(text: &str, start: usize, end: usize) -> bool {
     false
 }
 
+/// RFC atext also contains field and locator punctuation. Preserve those
+/// delimiters when the enclosing syntax identifies the mailbox value.
+fn mailbox_value_start(text: &str, local: regex::Match<'_>) -> usize {
+    let mut start = local.start();
+    let value = local.as_str();
+    let scheme = text[..start].strip_suffix(':').and_then(|before| {
+        before
+            .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '+' | '-' | '.'))
+            .next()
+    });
+    if value.starts_with("//")
+        && scheme.is_some_and(|scheme| {
+            scheme
+                .bytes()
+                .next()
+                .is_some_and(|byte| byte.is_ascii_alphabetic())
+        })
+    {
+        start += 2;
+    } else if text[..start].ends_with('@')
+        && let Some((scope, package)) = value.split_once('/')
+        && !scope.is_empty()
+        && !package.is_empty()
+        && [scope, package].into_iter().all(|part| {
+            part.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        })
+    {
+        start += scope.len() + 1;
+    }
+    if let Some((field, _)) = text[start..local.end()].split_once('=')
+        && matches!(
+            field.to_ascii_lowercase().as_str(),
+            "email" | "mail" | "contact"
+        )
+    {
+        start += field.len() + 1;
+    }
+    start
+}
+
 fn replace_matches(text: &str, regex: &Regex) -> String {
     let mut output = String::with_capacity(text.len());
     let mut last = 0;
-    for found in regex.find_iter(text) {
-        if remote_target(text, found.start(), found.end()) {
+    for caps in regex.captures_iter(text) {
+        let (Some(found), Some(local)) = (caps.get(0), caps.name("local")) else {
+            continue;
+        };
+        let start = mailbox_value_start(text, local);
+        if remote_target(text, start, found.end()) {
             continue;
         }
-        output.push_str(&text[last..found.start()]);
+        output.push_str(&text[last..start]);
         output.push_str(EMAIL_REDACTED);
         last = found.end();
     }
@@ -1348,6 +1393,31 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .unwrap_or_default()
         .to_ascii_lowercase();
     let local_text = local.as_str();
+    // A complete English clause about dot notation is a locator diagnostic.
+    // Explicit mail/contact fields still establish an address in that clause.
+    let mut predicate = tail.split_whitespace();
+    let locative_predicate = predicate.next().is_some_and(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "is" | "are" | "was" | "were"
+        )
+    }) && predicate
+        .next()
+        .is_some_and(|word| dictionary_word(word.trim_matches(|ch: char| !ch.is_alphanumeric())));
+    if !mail_label
+        && !contact_label
+        && !known_mail_host
+        && spelled
+        && locative_predicate
+        && local_text.split_whitespace().all(dictionary_word)
+        && domain.split_whitespace().all(dictionary_word)
+        && domain
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|word| word.eq_ignore_ascii_case("notation"))
+    {
+        return None;
+    }
     // An ordinary phrase before "at" remains diagnostic prose. A spelled
     // domain supplies address evidence for a single local atom; a mail field
     // or contact cue can also establish a multiword local.
@@ -1437,7 +1507,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             if !strong_mail
                 && (model
                     || version
-                    || snake_code
+                    || snake_code && cue.is_none() && !spelled
                     || file_local
                     || exception
                     || host_identifier(candidate)

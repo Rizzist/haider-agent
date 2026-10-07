@@ -30,6 +30,42 @@ fn local(classify: Classifier, text: &str) -> String {
 
 #[test]
 fn canonical_mail_spans_replace_the_original_encoding() {
+    for field in [
+        "email", "Email", "EMAIL", "mail", "Mail", "contact", "Contact",
+    ] {
+        for separator in ["@", "(at)", "[at]", r"\x40", "%2540", "&commat;"] {
+            let input = format!("{field}=pre_post{separator}synthetic.example");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    format!("{field}=[email redacted]"),
+                    "{input}"
+                );
+            }
+        }
+    }
+    for noun in ["Value", "value", "Index", "Property"] {
+        for verb in ["is", "are", "was", "were"] {
+            for gap in [" ", "\t", "\n"] {
+                let input = format!("{noun} at index{gap}dot{gap}notation {verb} invalid");
+                for classify in CLASSIFIERS {
+                    assert_eq!(local(classify, &input), input);
+                    for cue in ["Email", "Contact"] {
+                        let labelled = format!("{cue} {input}");
+                        assert_eq!(
+                            local(classify, &labelled),
+                            format!("{cue} [email redacted] {verb} invalid"),
+                            "{labelled}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for classify in CLASSIFIERS {
+        let input = "qe8 at index dot notation is invalid";
+        assert_eq!(local(classify, input), "[email redacted] is invalid");
+    }
     for at in [
         "@", "\\x40", "\\u0040", "%40", "%2540", "%252540", "&#64;", "&#x40;", "&#x40", "&commat;",
         "＠",

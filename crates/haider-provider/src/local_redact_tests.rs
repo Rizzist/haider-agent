@@ -543,6 +543,14 @@ fn common_obfuscations_are_redacted() {
 
 #[test]
 fn identifiers_urls_and_remote_targets_are_not_email() {
+    for scheme in ["http", "https", "ftp", "s3", "gs", "ssh", "custom+v1"] {
+        let input = format!("Proxy {scheme}://svc@proxy.synthetic.example/v1 refused.");
+        assert_eq!(redact_email_addresses(&input), input);
+    }
+    for scope in ["types", "org", "team-name", "team_name"] {
+        let input = format!("@{scope}/node@next.canary");
+        assert_eq!(redact_email_addresses(&input), input);
+    }
     for kept in [
         "The model `claude-fixture@20250514` is unavailable.",
         "Model gemini-pro@001 was retired.",
