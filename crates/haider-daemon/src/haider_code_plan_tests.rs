@@ -116,6 +116,8 @@ struct FakeInterest {
     changes: watch::Sender<u64>,
     publications: Mutex<Vec<Publication>>,
     captures: Mutex<Vec<(CredentialAlias, HaiderCodePlanSnapshotV1, PlanMeterValues)>>,
+    capture_gate: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    identity_gate: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
 }
 
 impl FakeInterest {
@@ -125,6 +127,8 @@ impl FakeInterest {
             changes: watch::Sender::new(0),
             publications: Mutex::new(Vec::new()),
             captures: Mutex::new(Vec::new()),
+            capture_gate: Mutex::new(None),
+            identity_gate: Mutex::new(None),
         }
     }
 
@@ -144,6 +148,18 @@ impl FakeInterest {
 
 #[async_trait::async_trait]
 impl PlanInterestSource for FakeInterest {
+    async fn meter_identity(
+        &self,
+        _descriptor: &CredentialDescriptor,
+    ) -> Option<crate::usage_report::MeterAccountIdentity> {
+        let gate = self.identity_gate.lock().expect("identity gate").take();
+        if let Some((entered, release)) = gate {
+            entered.notify_one();
+            release.notified().await;
+        }
+        None
+    }
+
     async fn recipients(&self) -> Vec<String> {
         self.recipients.lock().expect("recipient lock").clone()
     }
@@ -173,7 +189,13 @@ impl PlanInterestSource for FakeInterest {
         account_alias: CredentialAlias,
         snapshot: HaiderCodePlanSnapshotV1,
         meter: PlanMeterValues,
+        _identity: Option<crate::usage_report::MeterAccountIdentity>,
     ) {
+        let gate = self.capture_gate.lock().expect("capture gate").take();
+        if let Some((entered, release)) = gate {
+            entered.notify_one();
+            release.notified().await;
+        }
         self.captures
             .lock()
             .expect("capture lock")
@@ -759,4 +781,94 @@ async fn real_session_hub_interest_requires_an_attached_haider_code_session() {
     drop(openai_connection);
     hub.shutdown().await.expect("hub shuts down");
     store.close().await.expect("store closes");
+}
+
+#[tokio::test]
+async fn account_replaced_while_capturing_plan_drops_old_publication_and_cached_replay() {
+    let accounts = Arc::new(FakeAccounts::new(1, descriptor("first")));
+    let credentials = Arc::new(FakeCredentials::new(&[("first", b"synthetic-key")]));
+    let interest = Arc::new(FakeInterest::new(vec!["connection".into()]));
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    *interest.capture_gate.lock().expect("capture gate") = Some((entered.clone(), release.clone()));
+    let mut old = snapshot(Some(60));
+    old.plan = Some("old-plan".into());
+    let mut new = snapshot(Some(60));
+    new.plan = Some("new-plan".into());
+    let http = Arc::new(FakeHttp::new([
+        PlanFetchOutcome::Snapshot(PlanSnapshot::without_meter(old)),
+        PlanFetchOutcome::Snapshot(PlanSnapshot::without_meter(new)),
+    ]));
+    let (stop, task) = start_fake_poller(
+        accounts.clone(),
+        credentials,
+        interest.clone(),
+        http.clone(),
+    )
+    .await;
+    entered.notified().await;
+    let mut replacement = descriptor("first");
+    replacement.identity = "replacement identity".into();
+    accounts.switch(2, replacement);
+    release.notify_one();
+    wait_for(|| http.call_count() == 2 && interest.publications().len() == 1).await;
+    interest.wake();
+    wait_for(|| interest.publications().len() == 2).await;
+    assert_eq!(
+        http.call_count(),
+        2,
+        "cached replay must not start another fetch"
+    );
+    for publication in interest.publications() {
+        let rendered = serde_json::to_string(&publication.outcome).expect("publication");
+        assert!(rendered.contains("new-plan"), "{rendered}");
+        assert!(!rendered.contains("old-plan"), "{rendered}");
+    }
+    stop.send_replace(true);
+    task.await.expect("poller joins");
+}
+
+#[tokio::test]
+async fn account_replaced_during_cached_plan_identity_read_drops_old_replay() {
+    let accounts = Arc::new(FakeAccounts::new(1, descriptor("first")));
+    let credentials = Arc::new(FakeCredentials::new(&[("first", b"synthetic-key")]));
+    let interest = Arc::new(FakeInterest::new(vec!["connection".into()]));
+    let mut old = snapshot(Some(60));
+    old.plan = Some("old-plan".into());
+    let mut new = snapshot(Some(60));
+    new.plan = Some("new-plan".into());
+    let http = Arc::new(FakeHttp::new([
+        PlanFetchOutcome::Snapshot(PlanSnapshot::without_meter(old)),
+        PlanFetchOutcome::Snapshot(PlanSnapshot::without_meter(new)),
+    ]));
+    let (stop, task) = start_fake_poller(
+        accounts.clone(),
+        credentials,
+        interest.clone(),
+        http.clone(),
+    )
+    .await;
+    wait_for(|| interest.publications().len() == 1).await;
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    *interest.identity_gate.lock().expect("identity gate") =
+        Some((entered.clone(), release.clone()));
+    interest.wake();
+    entered.notified().await;
+    let mut replacement = descriptor("first");
+    replacement.identity = "replacement identity".into();
+    accounts.switch(2, replacement);
+    release.notify_one();
+    wait_for(|| http.call_count() == 2 && interest.publications().len() >= 2).await;
+    let publications = interest.publications();
+    assert_eq!(
+        publications.len(),
+        2,
+        "old cached plan must not be republished after replacement"
+    );
+    let rendered = serde_json::to_string(&publications[1].outcome).expect("publication");
+    assert!(rendered.contains("new-plan"), "{rendered}");
+    assert!(!rendered.contains("old-plan"), "{rendered}");
+    stop.send_replace(true);
+    task.await.expect("poller joins");
 }

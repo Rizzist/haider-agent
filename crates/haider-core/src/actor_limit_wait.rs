@@ -30,8 +30,8 @@ impl HarnessActor {
         let _ = completed.send(());
     }
 
-    /// Resolver I/O must not hide cancellation or actor shutdown while a run
-    /// is parked. Keep servicing the same command channel as the wait timer.
+    /// Resolver I/O must not hide cancellation or actor shutdown before or
+    /// during a usage wait. Service the same command channel as the timer.
     async fn await_parked_resolution<T>(
         &mut self,
         cancel: &CancelToken,
@@ -57,28 +57,195 @@ impl HarnessActor {
         }
     }
 
+    /// A configured name can alias any native adapter. Opaque replay follows
+    /// the resolved adapter's wire family, with the fake adapter preserving
+    /// explicit family stand-ins used by deterministic routing fixtures.
+    pub(super) async fn resolved_opaque_family(
+        &mut self,
+        cancel: &CancelToken,
+        provider: &Arc<dyn Provider>,
+        provider_name: &str,
+    ) -> Result<&'static str, DriveError> {
+        let capabilities = self
+            .await_parked_resolution(cancel, async { Ok(provider.capabilities().await) })
+            .await?;
+        let family = if capabilities.provider == "fake" {
+            provider_name
+        } else {
+            &capabilities.provider
+        };
+        Ok(haider_provider::opaque_provider_family(family))
+    }
+
+    pub(super) async fn close_usage_interrupted_server_calls(
+        &mut self,
+        run_id: &RunId,
+        calls: &mut HashMap<String, (String, serde_json::Value)>,
+    ) -> Result<(), DriveError> {
+        let mut pending = calls.drain().collect::<Vec<_>>();
+        pending.sort_by(|left, right| left.0.cmp(&right.0));
+        for (call_id, (name, args)) in pending {
+            let message = "The usage window interrupted the provider-hosted tool before a result was received.";
+            let result = BoundedResult {
+                preview: message.to_owned(),
+                truncated: false,
+                truncation: None,
+                effects: Vec::new(),
+                data: None,
+                artifact: None,
+                images: Vec::new(),
+                cursor: None,
+                status: ToolResultStatus::Failed,
+                reason: Some(message.to_owned()),
+                presentation: Some(tool_error_presentation(
+                    "usage-limit-interruption",
+                    "Provider tool interrupted",
+                    message,
+                )),
+                orchestration: None,
+            };
+            self.commit_server_tool_row(run_id, &call_id, name, args, ToolStatus::Failed, &result)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Close a usage-interrupted round with an additive, old-reader-safe fact.
+    /// The compiler, rather than a second in-memory history rule, owns replay.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn record_automatic_continuation(
+        &mut self,
+        run_id: &RunId,
+        cancel: &CancelToken,
+        provider: &Arc<dyn Provider>,
+        messages: &mut Vec<Message>,
+        stable_history_end: &mut usize,
+        current_turn_start: &mut usize,
+        latest_compaction_summary_end: &mut Option<usize>,
+    ) -> Result<(), DriveError> {
+        let mut cursor = 0;
+        let mut progress = false;
+        let mut incomplete_items = Vec::new();
+        loop {
+            let page = self
+                .store
+                .read(&self.config.session_id, cursor, 256)
+                .await
+                .map_err(DriveError::Store)?;
+            if page.is_empty() {
+                break;
+            }
+            for envelope in &page {
+                if envelope.run_id.as_ref() != Some(run_id)
+                    || envelope.agent_id != self.config.agent_id
+                    || envelope.branch_id != self.config.branch_id
+                {
+                    continue;
+                }
+                // Preserve native reply-arena handles while inspecting progress;
+                // typed opaque decoding would materialize the complete reply.
+                if envelope.payload.provider_opaque_data().is_some() {
+                    progress = true;
+                    continue;
+                }
+                if let Ok(EventPayload::Item(ItemEvent::Completed { item_id, item })) =
+                    envelope.payload.decode_event()
+                {
+                    match item {
+                        TurnItem::Extension { kind, .. } if kind == haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND => {
+                            progress = false;
+                            incomplete_items.clear();
+                        }
+                        TurnItem::IncompleteAgentMessage { .. } => {
+                            progress = true;
+                            incomplete_items.push(item_id);
+                        }
+                        TurnItem::AgentMessage { .. } | TurnItem::Reasoning { .. } | TurnItem::ToolCall { .. } => progress = true,
+                        TurnItem::Extension { kind, .. } if kind == haider_protocol::provider::PROVIDER_OPAQUE_EXTENSION_KIND => progress = true,
+                        _ => {}
+                    }
+                }
+            }
+            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
+        }
+        if !progress {
+            return Ok(());
+        }
+        let item_id = self.next_item_id();
+        self.commit_tree_fragment(
+            run_id,
+            EventPayload::Item(ItemEvent::Completed {
+                item_id,
+                item: TurnItem::Extension {
+                    kind: haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND
+                        .to_owned(),
+                    data: serde_json::json!({"incomplete_items": incomplete_items}),
+                },
+            }),
+            hidden_prompt_verbatim_render(),
+            NodeKind::AssistantCommit {
+                text: String::new().into(),
+                verdict: VerifyVerdict::NotApplicable,
+            },
+        )
+        .await
+        .map_err(DriveError::Store)?;
+        let mut projection = if let Some(reader) = self.artifact_reader.as_deref() {
+            PromptHistoryCompiler::compile_provider_projection_with_artifacts(
+                self.store.as_ref(),
+                reader,
+                &self.config.session_id,
+                self.config.branch_id.as_ref(),
+                self.config.agent_id.as_ref(),
+                run_id,
+            )
+            .await
+        } else {
+            PromptHistoryCompiler::compile_provider_projection(
+                self.store.as_ref(),
+                &self.config.session_id,
+                self.config.branch_id.as_ref(),
+                self.config.agent_id.as_ref(),
+                run_id,
+            )
+            .await
+        }
+        .map_err(DriveError::Store)?;
+        if self.config.usage_scope.provider != "fake" {
+            let provider_name = self.config.usage_scope.provider.clone();
+            let family = self
+                .resolved_opaque_family(cancel, provider, &provider_name)
+                .await?;
+            projection.retain_opaque_family(family);
+        }
+        *messages = projection.messages;
+        *stable_history_end = projection.stable_history_end;
+        *current_turn_start = projection.current_user_start;
+        *latest_compaction_summary_end = projection.latest_compaction_summary_end;
+        Ok(())
+    }
+
     /// Typed reset first, then the same cached-meter and strict-message fallback
     /// on both HTTP and in-stream failures. This performs no network request.
     pub(super) async fn enrich_usage_limit_fallback(
-        &self,
+        &mut self,
+        cancel: &CancelToken,
         mut error: ProviderError,
         account: Option<&CredentialAlias>,
-    ) -> ProviderError {
+    ) -> Result<ProviderError, DriveError> {
         if error.kind == ProviderErrorKind::QuotaExhausted
             && error.presentation.provider_error_type.as_deref() == Some("usage_not_included")
         {
-            return error;
+            return Ok(error);
         }
         if matches!(
             error.kind,
             ProviderErrorKind::RateLimited | ProviderErrorKind::QuotaExhausted
-        ) && let (Some(meter), Some(account)) = (self.config.usage_limit_meter.as_ref(), account)
-            && meter
-                .overage_funded(&self.config.usage_scope.provider, account)
-                .await
+        ) && let Some(account) = account
+            && self.parked_overage_funded(cancel, Some(account)).await?
         {
             error.usage_limit = None;
-            return error;
+            return Ok(error);
         }
         if error.kind == ProviderErrorKind::RateLimited
             && error.usage_limit.is_none()
@@ -115,20 +282,21 @@ impl HarnessActor {
                     && self.config.usage_scope.provider
                         == haider_provider::HAIDER_CODE_PROVIDER_NAME))
             && let (Some(meter), Some(account_alias)) =
-                (self.config.usage_limit_meter.as_ref(), account)
+                (self.config.usage_limit_meter.clone(), account)
         {
             let preferred_window = error
                 .usage_limit
                 .as_ref()
                 .map_or("unknown", |limit| limit.window.as_str());
-            if let Some(cached) = meter
-                .cached_limit(
-                    &self.config.usage_scope.provider,
-                    account_alias,
-                    preferred_window,
-                    &self.config.model,
-                )
-                .await
+            let provider = self.config.usage_scope.provider.clone();
+            let model = self.config.model.clone();
+            if let Some(cached) = self
+                .await_parked_resolution(cancel, async {
+                    Ok(meter
+                        .cached_limit(&provider, account_alias, preferred_window, &model)
+                        .await)
+                })
+                .await?
             {
                 if let Some(current) = error.usage_limit.as_mut() {
                     if cached.resets_at_ms.is_some() {
@@ -157,7 +325,7 @@ impl HarnessActor {
             limit.source = UsageLimitSource::MessageParse;
             error.presentation.reset_at_ms = Some(reset);
         }
-        error
+        Ok(error)
     }
 
     /// Journal the park, stay cancellable, and recheck wall time and selection

@@ -2026,7 +2026,7 @@ fn adapt_events_to_with_clock(
                             if park.credit_offer {
                                 writeln!(
                                     stderr,
-                                    "haider: credit available in /usage; approval is required"
+                                    "haider: credit available in /usage; approval is required (attach this session in the TUI to review)"
                                 )?;
                             }
                             stderr.flush()?;

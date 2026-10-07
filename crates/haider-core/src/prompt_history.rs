@@ -38,6 +38,9 @@ use tokio::sync::Mutex;
 #[path = "prompt_history_cache_tests.rs"]
 mod prompt_history_cache_tests;
 
+use haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND as AUTOMATIC_CONTINUATION_KIND;
+pub(crate) const AUTOMATIC_CONTINUATION_NOTE: &str = "The previous response was interrupted. Continue exactly where it stopped without repeating any completed text or completed tool effects.";
+
 const HISTORY_PAGE: usize = 256;
 const PROMPT_CACHE_SESSION_LIMIT: usize = 16;
 const PROMPT_SUFFIX_PAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -82,7 +85,7 @@ const PROMPT_CHECKPOINT_SHAPE_VERSION: u32 = 1;
 /// new reducer. Ordinary package releases do not invalidate checkpoints;
 /// payload layout changes are governed separately by
 /// `PROMPT_CHECKPOINT_SHAPE_VERSION`.
-const PROMPT_CHECKPOINT_REDUCER_VERSION: &str = "prompt-history-v3-agent-input";
+const PROMPT_CHECKPOINT_REDUCER_VERSION: &str = "prompt-history-v4-usage-continuation";
 pub const USER_COMMAND_OUTPUT_PREVIEW_BYTES: usize = 8 * 1024;
 /// Recent provider-message budget retained verbatim across model summaries.
 /// The unit is the same honest provider-neutral bytes/4 estimate used by the
@@ -287,6 +290,23 @@ pub struct CompiledPromptProjection {
 }
 
 impl CompiledPromptProjection {
+    /// Signed/native blocks are route-specific. Removing foreign blocks also
+    /// remaps the cache and compaction boundaries through any emptied message.
+    pub fn retain_opaque_family(&mut self, family: &str) {
+        let mut boundaries = vec![0];
+        let mut retained = 0_usize;
+        for message in &mut self.messages {
+            message.blocks.retain(|block| !matches!(block, Block::ProviderOpaque { provider, .. } if provider != family));
+            retained += usize::from(!message.blocks.is_empty());
+            boundaries.push(retained);
+        }
+        self.messages.retain(|message| !message.blocks.is_empty());
+        let remap = |boundary: usize| boundaries[boundary.min(boundaries.len() - 1)];
+        self.stable_history_end = remap(self.stable_history_end);
+        self.current_user_start = remap(self.current_user_start);
+        self.latest_compaction_summary_end = self.latest_compaction_summary_end.map(remap);
+    }
+
     fn from_rendered(rendered: RenderedJournal) -> Self {
         let current_user_start = rendered
             .current_user_start
@@ -3034,6 +3054,10 @@ fn suffix_revises_prior_facts(
                 }
             }
             EventPayload::Item(ItemEvent::Completed { item, .. }) => {
+                if matches!(&item, TurnItem::Extension { kind, .. } if kind == AUTOMATIC_CONTINUATION_KIND)
+                {
+                    return Ok(true);
+                }
                 if let Some(origin) =
                     UserCommandOriginV1::try_from_extension_item(&item).map_err(|error| {
                         corrupt(format!("malformed user-command origin marker: {error}"))
@@ -4449,6 +4473,7 @@ struct JournalFactsState {
 #[derive(Default)]
 struct JournalFacts {
     terminal: HashMap<RunId, RunState>,
+    automatic_continuation_through: HashMap<RunId, u64>,
     partial_menus: HashMap<MenuId, (haider_protocol::ids::ItemId, String, u32)>,
     continued_partial_items: HashSet<haider_protocol::ids::ItemId>,
     user_command_origins: HashMap<haider_protocol::ids::ItemId, UserCommandOriginV1>,
@@ -4466,6 +4491,7 @@ impl JournalFactsIndex {
                     .facts
                     .terminal
                     .len()
+                    .saturating_add(state.facts.automatic_continuation_through.len())
                     .saturating_add(state.facts.partial_menus.len())
                     .saturating_add(state.facts.continued_partial_items.len())
                     .saturating_add(state.facts.user_command_origins.len())
@@ -4600,6 +4626,19 @@ impl JournalFacts {
                 );
             }
             EventPayload::Item(ItemEvent::Completed { item, .. }) => {
+                if let TurnItem::Extension { kind, data } = item
+                    && kind == AUTOMATIC_CONTINUATION_KIND
+                {
+                    let items: Vec<ItemId> = serde_json::from_value(
+                        data.get("incomplete_items").cloned().unwrap_or_default(),
+                    )
+                    .map_err(|error| {
+                        corrupt(format!("malformed automatic continuation: {error}"))
+                    })?;
+                    self.continued_partial_items.extend(items);
+                    self.automatic_continuation_through
+                        .insert(run_id.clone(), envelope.seq);
+                }
                 if let Some(event) =
                     ContextSavingsEvent::try_from_extension_item(item).map_err(|error| {
                         corrupt(format!("context-savings event is malformed: {error}"))
@@ -4714,6 +4753,10 @@ fn render_journal_with_facts(
             continue;
         };
         let is_current = current_run.is_some_and(|current| run_id == *current);
+        let continued_content = facts
+            .automatic_continuation_through
+            .get(&run_id)
+            .is_some_and(|through| envelope.seq <= *through);
         let prior_state = facts.terminal.get(&run_id);
         // Invariant since the terminal-history flip (f53cb2c): every run that
         // was previously visible only through the narrow terminal
@@ -4725,7 +4768,7 @@ fn render_journal_with_facts(
             continue;
         }
         if envelope.render.prompt != PromptRender::Omit
-            && !is_current
+            && (!is_current || continued_content)
             && let Some((provider, data)) = envelope.payload.provider_opaque_data()
         {
             messages.push(Message::assistant(vec![Block::ProviderOpaque {
@@ -4783,7 +4826,7 @@ fn render_journal_with_facts(
                     current_user_start.get_or_insert(messages.len().saturating_sub(1));
                 }
             }
-            EventPayload::Item(ItemEvent::Completed { item_id, item }) if !is_current => match item
+            EventPayload::Item(ItemEvent::Completed { item_id, item }) if !is_current || continued_content => match item
             {
                 TurnItem::AgentMessage { text } => {
                     messages.push(Message::assistant(vec![Block::Text { text }]));
@@ -4859,7 +4902,7 @@ fn render_journal_with_facts(
                     // A malformed call retains its raw bytes in the journal,
                     // but providers require tool-call arguments to be objects.
                     // Match the live repair continuation's empty placeholder.
-                    let args = if pending_tool_results
+                    let args = if !args.is_object() || pending_tool_results
                         .get(&call_id)
                         .is_some_and(crate::actor::repairable_tool_call_result)
                     {
@@ -4877,13 +4920,15 @@ fn render_journal_with_facts(
                         args,
                     }]));
                     if let Some((result, preview, truncated)) = model_result {
-                        messages.push(Message::tool_result_with_images(
-                            call_id,
-                            preview,
-                            truncated,
-                            result.images,
-                        ));
+                        messages.push(if facts.automatic_continuation_through.contains_key(&run_id) {
+                            Message::tool_result_with_receipt(call_id, preview, truncated, result.images, result.status)
+                        } else {
+                            Message::tool_result_with_images(call_id, preview, truncated, result.images)
+                        });
                     }
+                }
+                TurnItem::Extension { ref kind, .. } if kind == AUTOMATIC_CONTINUATION_KIND => {
+                    messages.push(Message::user_text(AUTOMATIC_CONTINUATION_NOTE));
                 }
                 TurnItem::Extension { ref kind, .. }
                     if kind == haider_protocol::request_budget::PROVIDER_REQUEST_BUDGET_EXTENSION_KIND =>
@@ -4908,7 +4953,7 @@ fn render_journal_with_facts(
                 }
                 _ => {}
             },
-            EventPayload::ToolResult { call_id, result } if !is_current => {
+            EventPayload::ToolResult { call_id, result } if !is_current || continued_content => {
                 pending_tool_results.insert(call_id, result);
             }
             _ => {}

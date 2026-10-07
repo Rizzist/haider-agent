@@ -1638,6 +1638,12 @@ fn reduce(reductions: &mut HashMap<RunId, RunReduction>, envelope: &RawEnvelope)
                 return;
             }
             if let TurnItem::Extension { kind, data } = &item {
+                if kind == haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND {
+                    // The prompt compiler owns every prefix and continuation
+                    // note through this point, including repeated interruptions.
+                    // Retain the legacy partial-only fallback for old journals.
+                    reduction.current_partial_item = None;
+                }
                 if kind == ROUTE_REPLAY_ATTEMPT_EXTENSION_KIND {
                     if let Some(epoch) = data
                         .get("response_epoch")

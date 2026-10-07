@@ -843,3 +843,46 @@ async fn headless_summary_uses_latest_main_request_model_and_ignores_children() 
     assert_eq!(result.provider, "resumed-provider");
     assert_eq!(result.model, "resumed-model");
 }
+
+#[test]
+fn summary_forwards_only_correlated_usage_lifecycle_and_machine_modes_stay_clean() {
+    for mode in [
+        HeadlessEventMode::Summary,
+        HeadlessEventMode::FullRecordSet,
+        HeadlessEventMode::StreamWithoutResultLedger,
+    ] {
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let mut output = HeadlessEventOutput::new(sender, mode);
+        let parked = spool_test_envelope(
+            1,
+            serde_json::json!({"type":"run_parked", "until_ms":1234567, "window":"weekly", "provider":"fake", "account":"synthetic", "source":"body_typed", "credit_offer":true}),
+        );
+        let resumed = spool_test_envelope(
+            2,
+            serde_json::json!({"type":"run_resumed", "cause":"reset", "until_ms":1234567, "window":"weekly", "provider":"fake", "account":"synthetic", "source":"body_typed"}),
+        );
+        for envelope in [&parked, &resumed] {
+            output.emit_envelope(envelope.clone(), true);
+        }
+        output.emit_envelope(
+            spool_test_envelope(3, serde_json::json!({"type":"future_event"})),
+            true,
+        );
+        output.emit_envelope(parked, false);
+        let mut emitted = Vec::new();
+        while let Ok(event) = receiver.try_recv() {
+            emitted.push(event);
+        }
+        assert_eq!(
+            emitted.len(),
+            match mode {
+                HeadlessEventMode::Summary => 2,
+                HeadlessEventMode::FullRecordSet => 0,
+                _ => 4,
+            }
+        );
+        if mode == HeadlessEventMode::Summary {
+            assert!(emitted.iter().all(|event| matches!(event, HeadlessEvent::Envelope(envelope) if matches!(envelope.payload.decode_event(), Ok(EventPayload::RunParked(_) | EventPayload::RunResumed(_))))));
+        }
+    }
+}

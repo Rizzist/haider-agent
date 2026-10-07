@@ -12839,6 +12839,20 @@ impl Store {
         Ok(revision)
     }
 
+    /// Public account-intake revision only: meter consumers need an incarnation
+    /// fence, never the credential or the receipt's request/response payload.
+    pub fn account_incarnation_revision(
+        &self,
+        alias: &haider_protocol::ids::CredentialAlias,
+    ) -> StoreResult<Option<u64>> {
+        let revision: Option<i64> = self.connection()?.query_row(
+            "SELECT MAX(final_revision) FROM command_receipts WHERE method IN (?1, ?2) AND state = 'committed' AND json_extract(response_json, '$.descriptor.alias') = ?3",
+            rusqlite::params![ACCOUNT_ADD_METHOD, LOGIN_METHOD, alias.as_str()],
+            |row| row.get(0),
+        ).map_err(map_sqlite_error)?;
+        revision.map(sql_u64).transpose().map_err(map_sqlite_error)
+    }
+
     pub fn account_add_receipts(&self) -> StoreResult<Vec<AccountAddReceiptRow>> {
         let connection = self.connection()?;
         let mut statement = connection

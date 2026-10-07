@@ -336,10 +336,17 @@ async fn payloads(store: &SqliteStoreHandle, session: &SessionId) -> Vec<EventPa
         .filter_map(|event| {
             if matches!(
                 event.payload.type_tag(),
-                Some("response_started" | "headless_run_configured" | "model_selected")
+                Some("response_started" | "model_selected")
             ) {
-                // Streaming markers, headless admission facts and model
-                // selection facts use separate payload families.
+                // Streaming markers and model selection facts use separate
+                // payload families.
+                None
+            } else if matches!(
+                event.payload.type_tag(),
+                Some("headless_run_configured" | "run_budget_exhausted" | "run_deadline_exceeded")
+            ) {
+                HeadlessRunEventPayload::from_payload_value(&event.payload)
+                    .expect("typed headless fact");
                 None
             } else {
                 Some(event.payload.decode_event().expect("typed event"))
@@ -1104,7 +1111,20 @@ async fn local_funding_wakes_live_and_recovered_preflight_without_a_meter_reques
         let factory = Arc::new(FundingPreflightFactory(provider.clone()));
         let install_meter = |hub: &SessionHub| {
             let meter = Arc::new(crate::usage_report::UsageReportService::new(
-                Arc::new(std::sync::Mutex::new(vec![])),
+                Arc::new(std::sync::Mutex::new(vec![
+                    haider_protocol::credential::CredentialDescriptor {
+                        alias: CredentialAlias::new("synthetic-funded-recovery"),
+                        provider: haider_provider::HAIDER_CODE_PROVIDER_NAME.into(),
+                        base_url: None,
+                        auth_method: haider_protocol::credential::AuthMethod::ApiKey,
+                        identity: "synthetic account".into(),
+                        status: haider_protocol::credential::CredentialStatus::Ok,
+                        active: true,
+                        label: None,
+                        account_identity: None,
+                        created_at_ms: Some(1),
+                    },
+                ])),
                 None,
                 Arc::new(NoFundingHttp),
             ));
@@ -1177,4 +1197,90 @@ async fn local_funding_wakes_live_and_recovered_preflight_without_a_meter_reques
         hub.shutdown().await.expect("hub shutdown");
         store.close().await.expect("close");
     }
+}
+
+#[tokio::test]
+async fn headless_time_budget_completes_while_prepark_meter_cache_is_held() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let alias = CredentialAlias::new("unknown-reset-account");
+    let meter = Arc::new(crate::usage_report::UsageReportService::new(
+        Arc::new(std::sync::Mutex::new(vec![
+            haider_protocol::credential::CredentialDescriptor {
+                alias,
+                provider: "fake".into(),
+                base_url: None,
+                auth_method: haider_protocol::credential::AuthMethod::OAuth,
+                identity: "synthetic budget account".into(),
+                status: haider_protocol::credential::CredentialStatus::Ok,
+                active: true,
+                label: None,
+                account_identity: None,
+                created_at_ms: Some(1),
+            },
+        ])),
+        None,
+        Arc::new(NoFundingHttp),
+    ));
+    hub.install_usage_report(meter.clone())
+        .expect("meter installed");
+    let guard = meter.hold_cache_for_test().await;
+    let provider = Arc::new(FakeProvider::new(vec![FakeStep::ReplayHttpError {
+        family: "openai".into(),
+        status: 429,
+        body: r#"{"error":{"type":"usage_limit_reached"}}"#.into(),
+    }]));
+    let manager = manager_with_factory(
+        &hub,
+        Arc::new(UnknownPreflightFactory {
+            provider: provider.clone(),
+            limited: std::sync::atomic::AtomicBool::new(false),
+        }),
+    );
+    let spec = serde_json::from_value(serde_json::json!({
+        "cwd":root.path(), "provider":"fake", "model":"fake-model", "max_output_tokens":1234,
+        "permission_overrides":{}, "budget":{"max_time_ms":2000}
+    }))
+    .expect("headless budget");
+    let (session, run) = start_with_headless(&hub, &manager, root.path(), "fake", Some(spec)).await;
+    let terminal = tokio::time::timeout(
+        Duration::from_secs(8),
+        state(&store, &session, RunState::is_terminal),
+    )
+    .await;
+    drop(guard);
+    terminal.expect("budget cancellation must complete before releasing the meter cache");
+    let budget_facts = store
+        .read(&session, 0, 1024)
+        .await
+        .expect("journal")
+        .into_iter()
+        .filter(|event| event.run_id.as_ref() == Some(&run))
+        .filter_map(
+            |event| match HeadlessRunEventPayload::from_payload_value(&event.payload) {
+                Some(HeadlessRunEventPayload::RunBudgetExhausted(exhausted)) => Some(exhausted),
+                _ => None,
+            },
+        )
+        .collect::<Vec<_>>();
+    assert_eq!(budget_facts.len(), 1, "exactly one durable budget cause");
+    assert_eq!(budget_facts[0].dimension, RunBudgetDimensionV1::Time);
+    assert_eq!(budget_facts[0].limit, 2000);
+    let events = payloads(&store, &session).await;
+    assert!(events.iter().any(|payload| matches!(
+        payload,
+        EventPayload::RunFailed {
+            code: ErrorCode::BudgetExhausted,
+            ..
+        }
+    )));
+    assert!(!events.iter().any(|payload| matches!(
+        payload,
+        EventPayload::RunParked(_) | EventPayload::RunResumed(_)
+    )));
+    assert_eq!(provider.requests().len(), 1);
+    manager.shutdown().await.expect("manager shutdown");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
 }

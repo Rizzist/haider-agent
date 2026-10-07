@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -2439,7 +2440,25 @@ async fn cached_quota_meter_rejects_stale_and_overage_funded_snapshots() {
     let now = 1_777_075_200_000;
     let clock = Arc::new(AtomicU64::new(now));
     let http = Arc::new(StubHttp::new([]));
-    let service = service_with_clock(vec![], None, http.clone(), clock.clone());
+    let service = service_with_clock(
+        ["haider-code", "openai-oauth", "anthropic-oauth"]
+            .into_iter()
+            .map(|provider| {
+                descriptor(
+                    provider,
+                    "synthetic-meter",
+                    if provider == "haider-code" {
+                        AuthMethod::ApiKey
+                    } else {
+                        AuthMethod::OAuth
+                    },
+                )
+            })
+            .collect(),
+        None,
+        http.clone(),
+        clock.clone(),
+    );
     let alias = CredentialAlias::new("synthetic-meter");
     let (_root, store) = empty_store().await;
     for (credits, topup, reset, age, cached, future_receipt, expected) in [
@@ -2557,7 +2576,11 @@ async fn haider_code_runtime_only_parks_genuine_quota_with_fresh_unfunded_meter(
     let clock = Arc::new(AtomicU64::new(now));
     let http = Arc::new(StubHttp::new([]));
     let service = Arc::new(service_with_clock(
-        vec![],
+        vec![descriptor(
+            "haider-code",
+            "synthetic-meter-runtime",
+            AuthMethod::ApiKey,
+        )],
         None,
         http.clone(),
         clock.clone(),
@@ -2727,4 +2750,487 @@ async fn haider_code_runtime_only_parks_genuine_quota_with_fresh_unfunded_meter(
         }
     }
     assert_eq!(http.calls(), 0, "classification never fetches a meter");
+}
+
+// Independent Astra diagnostics, appended only in an isolated git-archive copy.
+async fn astra_check_replaced_meter(provider: &str) {
+    let now = 1_777_075_200_000;
+    let clock = Arc::new(AtomicU64::new(now));
+    let http = Arc::new(StubHttp::new([]));
+    let original = descriptor(provider, "reused-alias", AuthMethod::OAuth);
+    let alias = original.alias.clone();
+    let service = service_with_clock(vec![original.clone()], None, http.clone(), clock);
+    service.cache.lock().await.insert(
+        (provider.to_owned(), alias.clone()),
+        MeterCacheEntry {
+            fetched_at_ms: now,
+            outcome: Ok(MeterReading {
+                windows: vec![UsageWindowV1 {
+                    window: "weekly".into(),
+                    utilization: 1.0,
+                    resets_at_ms: Some(now + 3 * 24 * 60 * 60 * 1_000),
+                    label: None,
+                }],
+                basis_points: vec![10_000],
+                plan: None,
+            }),
+            fresh: false,
+            token_identity: OpenAiTokenIdentity::default(),
+        },
+    );
+    assert!(
+        service
+            .cached_limit(provider, &alias, "unknown", "fake-model")
+            .await
+            .is_some(),
+        "same account control"
+    );
+    assert!(
+        service
+            .cached_limit(
+                provider,
+                &CredentialAlias::new("other-alias"),
+                "unknown",
+                "fake-model"
+            )
+            .await
+            .is_none(),
+        "different alias control"
+    );
+    let mut replacement = original;
+    replacement.identity = "replacement@example.invalid".into();
+    replacement.created_at_ms = Some(now);
+    *service.snapshot.lock().expect("snapshot") = vec![replacement];
+    let inherited = service
+        .cached_limit(provider, &alias, "unknown", "fake-model")
+        .await;
+    assert_eq!(http.calls(), 0, "no live meter/credit/reset request");
+    assert!(
+        inherited.is_none(),
+        "new account under reused alias inherited old quota: {inherited:?}"
+    );
+}
+#[tokio::test]
+async fn astra_meter_codex_reauth_identity_does_not_inherit_old_reset() {
+    astra_check_replaced_meter("openai-oauth").await;
+}
+#[tokio::test]
+async fn astra_meter_anthropic_reauth_identity_does_not_inherit_old_reset() {
+    astra_check_replaced_meter("anthropic-oauth").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn astra_meter_actual_cache_lock_does_not_hold_run_cancellation() {
+    use haider_core::{HarnessActor, HarnessConfig, MemoryStore, SubmitTurn};
+    use haider_protocol::state::RunState;
+    use haider_provider::{FakeProvider, FakeStep};
+    use tokio::time::{Duration, timeout};
+    let clock = Arc::new(AtomicU64::new(1_777_075_200_000));
+    let descriptor = descriptor("openai-oauth", "synthetic-lock", AuthMethod::OAuth);
+    let alias = descriptor.alias.clone();
+    let service = Arc::new(service_with_clock(
+        vec![descriptor],
+        None,
+        Arc::new(StubHttp::new([])),
+        clock,
+    ));
+    // metered() holds this exact mutex over its 15-second bounded HTTP fetch.
+    // Hold it explicitly to make the same overlap deterministic without egress.
+    let cache_guard = service.cache.lock().await;
+    let provider = Arc::new(FakeProvider::new(vec![FakeStep::ReplayHttpError {
+        family: "openai".into(),
+        status: 429,
+        body: r#"{"error":{"type":"usage_limit_reached"}}"#.into(),
+    }]));
+    let mut cfg = HarnessConfig::for_session(
+        SessionId::new("astra-cache-cancel"),
+        DeviceId::new("synthetic"),
+        17,
+        23,
+    );
+    cfg.usage_scope.provider = "openai-oauth".into();
+    cfg.usage_account = Some(alias);
+    cfg.usage_limit_meter = Some(service.clone());
+    let actor = HarnessActor::spawn(cfg, provider.clone(), Arc::new(MemoryStore::new()));
+    let turn = actor
+        .submit_turn(SubmitTurn::new("synthetic held-cache cancellation"))
+        .await
+        .expect("turn");
+    timeout(Duration::from_secs(10), async {
+        while provider.requests().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("provider error path entered");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    turn.cancel();
+    let wait = turn.wait();
+    tokio::pin!(wait);
+    let prompt = timeout(Duration::from_secs(2), &mut wait).await;
+    let cancelled_before_unlock = prompt.is_ok();
+    drop(cache_guard);
+    let outcome = match prompt {
+        Ok(outcome) => outcome.expect("outcome"),
+        Err(_) => timeout(Duration::from_secs(10), &mut wait)
+            .await
+            .expect("unlocked actor")
+            .expect("outcome"),
+    };
+    assert_eq!(outcome.state, RunState::Cancelled);
+    assert!(
+        cancelled_before_unlock,
+        "real UsageReportService cache lookup held cancellation until its mutex was released"
+    );
+}
+
+struct PendingIncarnationHttp {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    calls: AtomicU64,
+}
+#[async_trait::async_trait]
+impl UsageMeterHttp for PendingIncarnationHttp {
+    async fn get(
+        &self,
+        _: &str,
+        _: &SecretHandle,
+        _: &[(&'static str, &'static str)],
+        _: Option<&str>,
+    ) -> Result<(u16, Vec<u8>), MeterUnavailable> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.entered.notify_one();
+        self.release.notified().await;
+        Ok((200, ANTHROPIC_LIVE_BODY.as_bytes().to_vec()))
+    }
+}
+
+#[tokio::test]
+async fn pending_meter_fetch_never_locks_cache_and_discards_replaced_or_removed_accounts() {
+    for schedule in ["unchanged", "replace", "remove", "readd", "cosmetic"] {
+        let mut original = openai_descriptor("pending-alias", "stable-account");
+        original.provider = "anthropic-oauth".into();
+        let http = Arc::new(PendingIncarnationHttp {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+            calls: AtomicU64::new(0),
+        });
+        let service = Arc::new(service_with_clock(
+            vec![
+                original.clone(),
+                openai_descriptor("other-alias", "other-account"),
+            ],
+            Some(Arc::new(StubTokens {
+                bytes: b"synthetic-meter-token".to_vec(),
+            })),
+            http.clone(),
+            Arc::new(AtomicU64::new(1_777_075_200_000)),
+        ));
+        let fetching = {
+            let service = service.clone();
+            let original = original.clone();
+            tokio::spawn(async move {
+                service
+                    .metered(
+                        haider_provider::UsageMeterEndpoint::AnthropicOauth,
+                        &original,
+                    )
+                    .await
+            })
+        };
+        http.entered.notified().await;
+        let guard = tokio::time::timeout(Duration::from_secs(2), service.cache.lock())
+            .await
+            .expect("HTTP must not hold the cache mutex");
+        drop(guard);
+        assert!(
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                service.cached_limit(
+                    "openai-oauth",
+                    &CredentialAlias::new("other-alias"),
+                    "weekly",
+                    "fake-model"
+                )
+            )
+            .await
+            .expect("another alias does not wait on this HTTP")
+            .is_none()
+        );
+        {
+            let mut accounts = service.snapshot.lock().expect("snapshot");
+            match schedule {
+                "replace" => accounts[0].identity = "other@example.invalid".into(),
+                "remove" => accounts.clear(),
+                "readd" => {
+                    accounts.clear();
+                    let mut next = original.clone();
+                    next.created_at_ms = Some(2);
+                    accounts.push(next);
+                }
+                "cosmetic" => {
+                    accounts[0].active = false;
+                    accounts[0].label = Some("renamed".into());
+                    accounts[0].status = CredentialStatus::Limited {
+                        until_ms: 1_777_075_201_000,
+                        window: None,
+                        reset_unknown: false,
+                        additional_windows: Vec::new(),
+                    };
+                    let identity = accounts[0].account_identity.as_mut().expect("identity");
+                    identity.display_name = Some("renamed".into());
+                    identity.plan = Some("refreshed-plan".into());
+                    identity.captured_at += 1;
+                    identity.verified = true;
+                }
+                _ => {}
+            }
+        }
+        http.release.notify_one();
+        let result = fetching.await.expect("fetch task");
+        let unchanged = matches!(schedule, "unchanged" | "cosmetic");
+        assert_eq!(result.outcome.is_ok(), unchanged, "{schedule}");
+        assert_eq!(
+            service
+                .cache
+                .lock()
+                .await
+                .contains_key(&(original.provider.clone(), original.alias.clone())),
+            unchanged,
+            "{schedule}"
+        );
+        assert_eq!(http.calls.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[tokio::test]
+async fn durable_add_revision_fences_alias_reuse_even_with_identical_descriptor_and_clock() {
+    let account = descriptor("anthropic-oauth", "same-metadata", AuthMethod::OAuth);
+    let alias = account.alias.clone();
+    let (_root, store) = empty_store().await;
+    let add = |command: &'static str| {
+        let store = store.clone();
+        let account = account.clone();
+        async move {
+            let request =
+                serde_json::json!({"alias":account.alias,"provider":account.provider}).to_string();
+            store
+                .account_add_claim_receipt(command.into(), command.into(), request)
+                .await
+                .expect("claim synthetic add");
+            store
+                .finalize_account_add_receipt(
+                    command.into(),
+                    haider_store::AccountAddReceiptResponse {
+                        descriptor: account,
+                    },
+                )
+                .await
+                .expect("commit synthetic add")
+        }
+    };
+    let first = add("first-add").await;
+    let service = service_with_clock(
+        vec![account.clone()],
+        Some(Arc::new(StubTokens {
+            bytes: b"synthetic".to_vec(),
+        })),
+        Arc::new(StubHttp::new([(
+            haider_provider::UsageMeterEndpoint::AnthropicOauth
+                .url()
+                .to_owned(),
+            (200, ANTHROPIC_LIVE_BODY.as_bytes().to_vec()),
+        )])),
+        Arc::new(AtomicU64::new(1_777_075_200_000)),
+    )
+    .with_account_store(store.clone());
+    let reading = service
+        .metered(
+            haider_provider::UsageMeterEndpoint::AnthropicOauth,
+            &account,
+        )
+        .await;
+    assert!(reading.outcome.is_ok());
+    let original_identity = service
+        .current_identity(&account.provider, &alias)
+        .await
+        .expect("account");
+    assert_eq!(original_identity.revision, Some(first));
+    let second = add("second-add").await;
+    assert!(second > first);
+    assert!(!service.account_is_current(&original_identity).await);
+    assert!(
+        service
+            .cached_meter(
+                &service
+                    .current_identity(&account.provider, &alias)
+                    .await
+                    .expect("replacement")
+            )
+            .await
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn headless_held_plan_cannot_fund_or_limit_a_replaced_account() {
+    for credits in [0.0, 5.0] {
+        let account = descriptor("haider-code", "held-plan-alias", AuthMethod::ApiKey);
+        let alias = account.alias.clone();
+        let now = 1_777_075_200_000;
+        let http = Arc::new(StubHttp::new([]));
+        let service = service_with_clock(
+            vec![account],
+            None,
+            http.clone(),
+            Arc::new(AtomicU64::new(now)),
+        );
+        let (_root, store) = empty_store().await;
+        let mut plan = match classify_account_response(200, br#"{"plan":"go","weekly_allowance":{"percent_remaining":0,"resets_at":"2026-05-01T00:00:00Z"},"usage_credits_usd":0,"auto_topup_enabled":false}"#) {
+            PlanFetchOutcome::Snapshot(reading) => reading.snapshot,
+            other => panic!("synthetic plan: {other:?}"),
+        };
+        let original_identity = service
+            .current_identity("haider-code", &alias)
+            .await
+            .expect("original identity");
+        plan.weekly_allowance.as_mut().expect("weekly").resets_at_ms = Some(now + 60_000);
+        plan.usage_credits_usd = Some(credits);
+        service
+            .capture_haider_code_plan_status(
+                &store,
+                alias.clone(),
+                plan.clone(),
+                PlanMeterValues::default(),
+            )
+            .await
+            .expect("capture");
+        assert_eq!(
+            service.overage_funded("haider-code", &alias).await,
+            credits > 0.0
+        );
+        assert_eq!(
+            service
+                .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                .await
+                .is_some(),
+            credits == 0.0
+        );
+        service.snapshot.lock().expect("snapshot")[0].created_at_ms = Some(now);
+        assert!(!service.overage_funded("haider-code", &alias).await);
+        assert!(
+            service
+                .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                .await
+                .is_none()
+        );
+        let mut late_plan = plan;
+        late_plan.usage_credits_usd = Some(10.0);
+        late_plan.auto_topup_enabled = Some(true);
+        service
+            .capture_haider_code_plan_for_account(
+                &store,
+                alias.clone(),
+                late_plan,
+                PlanMeterValues::default(),
+                original_identity,
+            )
+            .await
+            .expect("late reply is dropped");
+        assert!(!service.overage_funded("haider-code", &alias).await);
+        let report = service.report(&store).await.expect("report");
+        assert_eq!(report.accounts[0].meter, AccountMeterStateV1::LocalOnly);
+        assert_eq!(http.calls(), 0);
+    }
+}
+
+#[tokio::test]
+async fn held_plan_reply_waiting_on_cache_lock_is_dropped_after_alias_replacement() {
+    let account = descriptor("haider-code", "pending-plan-alias", AuthMethod::ApiKey);
+    let alias = account.alias.clone();
+    let now = 1_777_075_200_000;
+    let service = service_with_clock(
+        vec![account],
+        None,
+        Arc::new(StubHttp::new([])),
+        Arc::new(AtomicU64::new(now)),
+    );
+    let (_root, store) = empty_store().await;
+    let identity = service
+        .current_identity("haider-code", &alias)
+        .await
+        .expect("identity");
+    let plan = match classify_account_response(200, br#"{"plan":"go","weekly_allowance":{"percent_remaining":0,"resets_at":"2026-05-01T00:00:00Z"},"usage_credits_usd":5,"auto_topup_enabled":false}"#) {
+        PlanFetchOutcome::Snapshot(reading) => reading.snapshot,
+        other => panic!("synthetic plan: {other:?}"),
+    };
+    let held = service.haider_code_plans.lock().await;
+    let capture = service.capture_haider_code_plan_for_account(
+        &store,
+        alias.clone(),
+        plan,
+        PlanMeterValues {
+            weekly_percent_remaining: Some(0),
+            ..PlanMeterValues::default()
+        },
+        identity,
+    );
+    tokio::pin!(capture);
+    // The identity checks above this mutex perform no I/O in this fixture.
+    // Polling to Pending therefore proves the reply reached the held lock.
+    tokio::select! {
+        biased;
+        result = &mut capture => panic!("capture bypassed the held cache: {result:?}"),
+        () = tokio::task::yield_now() => {},
+    }
+    service.snapshot.lock().expect("snapshot")[0].created_at_ms = Some(now);
+    drop(held);
+    capture.await.expect("stale reply is dropped");
+    assert!(service.haider_code_plans.lock().await.is_empty());
+    assert!(!service.overage_funded("haider-code", &alias).await);
+    assert!(
+        store
+            .usage_history_day("2026-04-25".into())
+            .await
+            .expect("history")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn legacy_api_intake_revision_also_fences_held_plan_reuse() {
+    let account = descriptor("haider-code", "legacy-plan", AuthMethod::ApiKey);
+    let alias = account.alias.clone();
+    let (_root, store) = empty_store().await;
+    let service = service_with_clock(
+        vec![account.clone()],
+        None,
+        Arc::new(StubHttp::new([])),
+        Arc::new(AtomicU64::new(1_000_000)),
+    )
+    .with_account_store(store.clone());
+    let before = service
+        .current_identity("haider-code", &alias)
+        .await
+        .expect("old identity");
+    let request = serde_json::json!({"provider":"haider-code","resolved_model":"fake-model","physical_alias":alias}).to_string();
+    store
+        .login_claim_receipt("legacy-new-login".into(), "new-login".into(), request)
+        .await
+        .expect("claim public login metadata");
+    let revision = store
+        .finalize_login_receipt(
+            "legacy-new-login".into(),
+            haider_store::LoginReceiptResponse {
+                descriptor: account,
+            },
+        )
+        .await
+        .expect("commit public login metadata");
+    let current = service
+        .current_identity("haider-code", &alias)
+        .await
+        .expect("replacement identity");
+    assert_eq!(current.revision, Some(revision));
+    assert!(!current.matches(&before));
 }

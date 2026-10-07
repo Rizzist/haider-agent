@@ -16,7 +16,7 @@ use haider_protocol::checkpoint::{CheckpointCursor, CheckpointListPage, Checkpoi
 use haider_protocol::envelope::RawEnvelope;
 use haider_protocol::error::{ErrorAction, ErrorCode, ErrorPresentation, ErrorScope, HaiderError};
 use haider_protocol::ids::{
-    AgentId, ArtifactRef, BranchId, CheckpointId, GraphId, RunId, SessionId,
+    AgentId, ArtifactRef, BranchId, CheckpointId, CredentialAlias, GraphId, RunId, SessionId,
 };
 use haider_protocol::session::SessionMetadataV1;
 use haider_store::{
@@ -1487,6 +1487,16 @@ impl SqliteStoreHandle {
             owner.with_store(|store| store.finalize_account_add_receipt(&command_id, &response))
         })
         .await
+    }
+
+    pub async fn account_incarnation_revision(
+        &self,
+        alias: &CredentialAlias,
+    ) -> Result<Option<u64>, HaiderError> {
+        let owner = self.owner.clone();
+        let alias = alias.clone();
+        run_blocking(move || owner.with_store(|store| store.account_incarnation_revision(&alias)))
+            .await
     }
 
     pub async fn account_add_receipts(

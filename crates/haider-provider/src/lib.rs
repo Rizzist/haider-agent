@@ -91,6 +91,17 @@ use tokio::time::{Duration, Instant, sleep};
 /// clocks and is never sampled, moved, or suspended here.
 pub const ROUTE_STATE_POLL_INTERVAL: Duration = haider_platform::ROUTE_STATUS_CACHE_TTL;
 
+/// Wire family permitted to replay a provider's signed/native continuation.
+#[must_use]
+pub fn opaque_provider_family(provider: &str) -> &'static str {
+    match provider {
+        ANTHROPIC_PROVIDER_NAME | ANTHROPIC_OAUTH_PROVIDER_NAME => ANTHROPIC_PROVIDER_NAME,
+        OPENAI_PROVIDER_NAME | OPENAI_OAUTH_PROVIDER_NAME => OPENAI_PROVIDER_NAME,
+        GEMINI_PROVIDER_NAME => GEMINI_PROVIDER_NAME,
+        _ => OPENAI_COMPATIBLE_PROVIDER_NAME,
+    }
+}
+
 /// Locked AHRB request-correlation header names.
 pub const HAIDER_TURN_HEADER: &str = "X-Haider-Turn";
 pub const HAIDER_REQUEST_KIND_HEADER: &str = "X-Haider-Request-Kind";

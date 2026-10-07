@@ -10629,3 +10629,748 @@ async fn funding_wake_preserves_a_model_selection_inside_the_same_window() {
         1
     );
 }
+
+// Independent diagnostic assertions. Candidate production source is unchanged.
+#[derive(Debug)]
+struct AstraBlockedMeter {
+    overage: bool,
+    entered: Notify,
+    release: Notify,
+}
+#[async_trait]
+impl UsageLimitMeter for AstraBlockedMeter {
+    async fn overage_funded(&self, _: &str, _: &CredentialAlias) -> bool {
+        if self.overage {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
+        false
+    }
+    async fn cached_limit(
+        &self,
+        _: &str,
+        _: &CredentialAlias,
+        _: &str,
+        _: &str,
+    ) -> Option<UsageLimitInfo> {
+        if !self.overage {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
+        None
+    }
+}
+async fn astra_meter_cancel_boundary(overage: bool) {
+    let meter = Arc::new(AstraBlockedMeter {
+        overage,
+        entered: Notify::new(),
+        release: Notify::new(),
+    });
+    let mut error = typed_usage_limit(limit_reset_ms(60_000));
+    error
+        .usage_limit
+        .as_mut()
+        .expect("typed limit")
+        .resets_at_ms = None;
+    let provider = Arc::new(ScriptedUsageLimitProvider {
+        errors: Mutex::new(VecDeque::from([error])),
+        success: FakeProvider::new(vec![FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        }]),
+        requests: AtomicUsize::new(0),
+    });
+    let mut cfg = config();
+    cfg.usage_scope.provider = if overage {
+        haider_provider::HAIDER_CODE_PROVIDER_NAME
+    } else {
+        "openai-oauth"
+    }
+    .into();
+    cfg.usage_account = Some(CredentialAlias::new("synthetic-cancel-meter"));
+    cfg.usage_limit_meter = Some(meter.clone());
+    let handle = HarnessActor::spawn(cfg, provider, Arc::new(MemoryStore::new()));
+    let turn = handle
+        .submit_turn(SubmitTurn::new(
+            "cancel while meter resolution is suspended",
+        ))
+        .await
+        .expect("turn");
+    timeout(Duration::from_secs(10), meter.entered.notified())
+        .await
+        .expect("meter boundary reached");
+    turn.cancel();
+    let wait = turn.wait();
+    tokio::pin!(wait);
+    let prompt = timeout(Duration::from_secs(2), &mut wait).await;
+    // Release our fixture even on failure, so the diagnosis never leaks a task.
+    let cancelled_before_release = prompt.is_ok();
+    meter.release.notify_one();
+    let outcome = match prompt {
+        Ok(result) => result.expect("outcome"),
+        Err(_) => timeout(Duration::from_secs(10), &mut wait)
+            .await
+            .expect("outcome after release")
+            .expect("outcome"),
+    };
+    assert_eq!(outcome.state, RunState::Cancelled);
+    assert!(
+        cancelled_before_release,
+        "cancellation did not complete until the synthetic meter boundary was released (overage={overage})"
+    );
+}
+#[tokio::test(start_paused = true)]
+async fn astra_meter_pending_cached_reset_remains_cancellable() {
+    astra_meter_cancel_boundary(false).await;
+}
+#[tokio::test(start_paused = true)]
+async fn astra_meter_pending_funding_read_remains_cancellable() {
+    astra_meter_cancel_boundary(true).await;
+}
+
+#[tokio::test]
+async fn automatic_usage_continuation_handles_reasoning_opaque_and_unexecuted_tools() {
+    for (label, prefix, expected_text, expected_reasoning, expected_tool) in [
+        (
+            "reasoning",
+            vec![FakeStep::EmitReasoning {
+                text: "retained reasoning".into(),
+            }],
+            false,
+            true,
+            false,
+        ),
+        (
+            "open-tool",
+            vec![
+                FakeStep::EmitToolCallStart {
+                    call_id: "unexecuted".into(),
+                    name: "inspect".into(),
+                },
+                FakeStep::EmitToolArgsDelta {
+                    call_id: "unexecuted".into(),
+                    fragment: "{\"path\":\"partial".into(),
+                },
+            ],
+            false,
+            false,
+            true,
+        ),
+        (
+            "text-then-tool",
+            vec![
+                FakeStep::EmitText {
+                    text: "retained prefix".into(),
+                },
+                FakeStep::EmitToolCallStart {
+                    call_id: "unexecuted".into(),
+                    name: "inspect".into(),
+                },
+            ],
+            true,
+            false,
+            true,
+        ),
+        (
+            "buffered-script",
+            vec![FakeStep::EmitToolCall {
+                call_id: "unexecuted".into(),
+                name: "tool_script".into(),
+                args: serde_json::json!({"code":"synthetic_unexecuted_script"}),
+            }],
+            false,
+            false,
+            true,
+        ),
+        (
+            "opaque",
+            vec![FakeStep::EmitProviderOpaque {
+                provider: "openai-compatible".into(),
+                data: serde_json::json!({"continuation":"opaque-value"}),
+            }],
+            false,
+            false,
+            false,
+        ),
+        (
+            "mixed",
+            vec![
+                FakeStep::EmitReasoning {
+                    text: "retained reasoning".into(),
+                },
+                FakeStep::EmitText {
+                    text: "retained prefix".into(),
+                },
+                FakeStep::EmitToolCallStart {
+                    call_id: "unexecuted".into(),
+                    name: "inspect".into(),
+                },
+            ],
+            true,
+            true,
+            true,
+        ),
+    ] {
+        let mut script = prefix;
+        script.push(FakeStep::ReplayHttpError {
+            family: "openai".into(),
+            status: 429,
+            body: r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":0}}"#.into(),
+        });
+        if expected_tool {
+            script.push(FakeStep::ExpectToolResult {
+                call_id: "unexecuted".into(),
+            });
+        }
+        script.push(FakeStep::EmitText {
+            text: "finished suffix".into(),
+        });
+        script.push(FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        });
+        let (handle, store, provider) = runtime(script);
+        let turn = handle
+            .submit_turn(SubmitTurn::new(label))
+            .await
+            .expect("turn");
+        let outcome = turn.wait().await.expect("outcome");
+        assert_eq!(
+            outcome.state,
+            RunState::Done,
+            "{label}: {:?}",
+            outcome.error
+        );
+        assert_eq!(provider.requests().len(), 2, "{label}");
+        let events = store.events(&SessionId::new(SESSION)).await;
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(typed(event), EventPayload::RunParked(_)))
+                .count(),
+            1,
+            "{label}"
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| completed_extension(
+                    event,
+                    haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND
+                ))
+                .count(),
+            1,
+            "{label}"
+        );
+        assert!(
+            events
+                .iter()
+                .filter(|event| completed_extension(
+                    event,
+                    haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND,
+                ))
+                .all(|event| !event.render.ui
+                    && event.render.durable
+                    && event.render.prompt == haider_protocol::envelope::PromptRender::Verbatim),
+            "the continuation marker is durable prompt machinery, not a display item"
+        );
+        assert_eq!(
+            events.iter().any(|event| matches!(
+                typed(event),
+                EventPayload::Item(ItemEvent::Completed {
+                    item: TurnItem::Reasoning { .. },
+                    ..
+                })
+            )),
+            expected_reasoning,
+            "{label}"
+        );
+        let resumed = serde_json::to_string(&provider.requests()[1].messages).expect("request");
+        assert_eq!(
+            resumed.contains("retained prefix"),
+            expected_text,
+            "{label}: {resumed}"
+        );
+        assert!(
+            !resumed.contains("retained reasoning"),
+            "unsigned reasoning is durable display content, not provider-valid replay state"
+        );
+        if label == "opaque" {
+            assert!(
+                resumed.contains("opaque-value"),
+                "opaque state was lost: {resumed}"
+            );
+        }
+        if expected_tool {
+            assert!(
+                resumed.contains("usage_limit_interruption"),
+                "{label}: {resumed}"
+            );
+            assert!(events.iter().any(|event| matches!(
+                typed(event),
+                EventPayload::Item(ItemEvent::Completed {
+                    item: TurnItem::ToolCall {
+                        status: ToolStatus::Failed,
+                        ..
+                    },
+                    ..
+                })
+            )));
+        }
+        let run_id = events
+            .iter()
+            .find_map(|event| event.run_id.clone())
+            .expect("run id");
+        let cold = PromptHistoryCompiler::compile(
+            store.as_ref(),
+            &SessionId::new(SESSION),
+            None,
+            None,
+            &run_id,
+        )
+        .await
+        .expect("cold history");
+        assert_eq!(
+            cold,
+            provider.requests()[1].messages,
+            "live and recovered history differ for {label}"
+        );
+        handle.stop().await.expect("stop");
+    }
+}
+
+#[tokio::test]
+async fn usage_continuation_preserves_native_server_tools_and_closes_only_pending_display_calls() {
+    for completed in [false, true] {
+        let mut script = vec![
+            FakeStep::EmitProviderOpaque {
+                provider: "openai-compatible".into(),
+                data: serde_json::json!({"native_server_tool":"retained-native-state"}),
+            },
+            FakeStep::EmitServerToolUse {
+                call_id: "provider-call".into(),
+                name: "web_search".into(),
+                args: serde_json::json!({"query":"synthetic"}),
+            },
+        ];
+        if completed {
+            script.push(FakeStep::EmitServerToolResult {
+                call_id: "provider-call".into(),
+                preview: "completed provider result".into(),
+                is_error: false,
+            });
+            script.push(FakeStep::EmitWebSources {
+                sources: vec![haider_protocol::provider::WebSource {
+                    url: "https://example.invalid/synthetic".into(),
+                    title: Some("Synthetic source".into()),
+                }],
+            });
+        }
+        script.extend([
+            FakeStep::ReplayHttpError {
+                family: "openai".into(),
+                status: 429,
+                body: r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":0}}"#.into(),
+            },
+            FakeStep::EmitText {
+                text: "finished".into(),
+            },
+            FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            },
+        ]);
+        let (handle, store, provider) = runtime(script);
+        let outcome = handle
+            .submit_turn(SubmitTurn::new("continue provider activity"))
+            .await
+            .expect("turn")
+            .wait()
+            .await
+            .expect("outcome");
+        assert_eq!(outcome.state, RunState::Done, "{outcome:?}");
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 2);
+        let resumed = serde_json::to_string(&requests[1].messages).expect("messages");
+        assert!(resumed.contains("retained-native-state"));
+        assert!(
+            !resumed.contains("provider-call"),
+            "display tools must not become local tool protocol"
+        );
+        let events = store.events(&SessionId::new(SESSION)).await;
+        let results = events
+            .iter()
+            .filter_map(|event| match typed(event) {
+                EventPayload::ToolResult { call_id, result } if call_id == "provider-call" => {
+                    Some(result)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            results.len(),
+            1,
+            "a completed provider tool is never overwritten"
+        );
+        assert_eq!(
+            results[0].status,
+            if completed {
+                haider_protocol::tool::ToolResultStatus::Completed
+            } else {
+                haider_protocol::tool::ToolResultStatus::Failed
+            }
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| completed_extension(event, "web_sources_v1"))
+                .count(),
+            usize::from(completed)
+        );
+        handle.stop().await.expect("stop");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_during_both_meter_enrichment_boundaries_completes_without_release() {
+    for overage in [false, true] {
+        let meter = Arc::new(AstraBlockedMeter {
+            overage,
+            entered: Notify::new(),
+            release: Notify::new(),
+        });
+        let mut error = typed_usage_limit(limit_reset_ms(60_000));
+        error
+            .usage_limit
+            .as_mut()
+            .expect("typed limit")
+            .resets_at_ms = None;
+        let provider = Arc::new(ScriptedUsageLimitProvider {
+            errors: Mutex::new(VecDeque::from([error])),
+            success: FakeProvider::new(vec![FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            }]),
+            requests: AtomicUsize::new(0),
+        });
+        let mut cfg = config();
+        cfg.usage_scope.provider = "haider-code".into();
+        cfg.usage_account = Some(CredentialAlias::new("stop-meter"));
+        cfg.usage_limit_meter = Some(meter.clone());
+        let handle = HarnessActor::spawn(cfg, provider, Arc::new(MemoryStore::new()));
+        let turn = handle
+            .submit_turn(SubmitTurn::new("stop in enrichment"))
+            .await
+            .expect("turn");
+        meter.entered.notified().await;
+        timeout(Duration::from_secs(2), handle.stop())
+            .await
+            .expect("Stop stays responsive")
+            .expect("stopped");
+        assert_eq!(
+            timeout(Duration::from_secs(2), turn.wait())
+                .await
+                .expect("turn terminal")
+                .expect("outcome")
+                .state,
+            RunState::Cancelled
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn streamed_meter_enrichment_remains_cancellable_at_both_boundaries() {
+    for overage in [false, true] {
+        let meter = Arc::new(AstraBlockedMeter {
+            overage,
+            entered: Notify::new(),
+            release: Notify::new(),
+        });
+        let provider = Arc::new(FakeProvider::new(vec![
+            FakeStep::EmitText {
+                text: "durable streamed prefix".into(),
+            },
+            FakeStep::ReplayHttpError {
+                family: "openai".into(),
+                status: 429,
+                body: r#"{"error":{"type":"usage_limit_reached"}}"#.into(),
+            },
+            FakeStep::Hang,
+        ]));
+        let store = Arc::new(MemoryStore::new());
+        let mut cfg = config();
+        cfg.usage_scope.provider = "haider-code".into();
+        cfg.usage_account = Some(CredentialAlias::new("stream-meter"));
+        cfg.usage_limit_meter = Some(meter.clone());
+        let handle = HarnessActor::spawn(cfg, provider, store.clone());
+        let turn = handle
+            .submit_turn(SubmitTurn::new("stream then cancel"))
+            .await
+            .expect("turn");
+        meter.entered.notified().await;
+        turn.cancel();
+        assert_eq!(
+            timeout(Duration::from_secs(2), turn.wait())
+                .await
+                .expect("stream cancellation must not wait for the meter")
+                .expect("outcome")
+                .state,
+            RunState::Cancelled
+        );
+        assert!(
+            !store
+                .events(&SessionId::new(SESSION))
+                .await
+                .iter()
+                .any(|event| matches!(typed(event), EventPayload::RunParked(_)))
+        );
+        handle.stop().await.expect("stop");
+    }
+}
+
+#[tokio::test]
+async fn automatic_usage_continuation_preserves_completed_tool_results_without_redispatch() {
+    for precontent in [false, true] {
+        for with_text in [false, true] {
+            let mut script = Vec::new();
+            if with_text {
+                script.push(FakeStep::EmitText {
+                    text: "completed text before effect".into(),
+                });
+            }
+            script.push(FakeStep::EmitToolCall {
+                call_id: "effect-once".into(),
+                name: "fixture_effect".into(),
+                args: serde_json::json!({}),
+            });
+            if precontent {
+                script.push(FakeStep::Finish {
+                    reason: FinishReason::ToolUse,
+                });
+            }
+            script.extend([
+                FakeStep::ReplayHttpError {
+                    family: "openai".into(),
+                    status: 429,
+                    body: r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":0}}"#
+                        .into(),
+                },
+                FakeStep::ExpectToolResult {
+                    call_id: "effect-once".into(),
+                },
+                FakeStep::EmitText {
+                    text: "finished after one effect".into(),
+                },
+                FakeStep::Finish {
+                    reason: FinishReason::EndTurn,
+                },
+            ]);
+            let provider = Arc::new(FakeProvider::new(script));
+            let store = Arc::new(MemoryStore::new());
+            let dispatcher = Arc::new(CountingCompletingDispatcher {
+                calls: AtomicUsize::new(0),
+                letter_noise: false,
+            });
+            let (actor, handle) = HarnessActor::new_with_dispatcher(
+                config(),
+                provider.clone(),
+                store.clone(),
+                Some(dispatcher.clone()),
+            );
+            let task = tokio::spawn(actor.run());
+            let outcome = handle
+                .submit_turn(SubmitTurn::new("preserve a completed effect"))
+                .await
+                .expect("turn")
+                .wait()
+                .await
+                .expect("outcome");
+            assert_eq!(
+                outcome.state,
+                RunState::Done,
+                "precontent={precontent}, text={with_text}: {:?}",
+                outcome.error
+            );
+            assert_eq!(provider.requests().len(), if precontent { 3 } else { 2 });
+            assert_eq!(
+                dispatcher.calls.load(Ordering::SeqCst),
+                1,
+                "completed effects must not be dispatched again"
+            );
+            let request =
+                serde_json::to_string(&provider.requests().last().expect("resumed").messages)
+                    .expect("request");
+            assert!(
+                request.contains("effect-once") && request.contains("done once"),
+                "{request}"
+            );
+            assert_eq!(request.contains("completed text before effect"), with_text);
+            let events = store.events(&SessionId::new(SESSION)).await;
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| matches!(
+                        typed(e),
+                        EventPayload::Item(ItemEvent::Completed {
+                            item: TurnItem::ToolCall {
+                                status: ToolStatus::Completed,
+                                ..
+                            },
+                            ..
+                        })
+                    ))
+                    .count(),
+                1
+            );
+            handle.stop().await.expect("stop");
+            task.await.expect("actor stopped");
+        }
+    }
+}
+
+/// Exercise native-family resolution independently of a configured public
+/// provider alias. Streamed foreign state is a synthetic negative control.
+struct NativeFamilyUsageProvider {
+    family: &'static str,
+    inner: Arc<FakeProvider>,
+}
+
+#[async_trait]
+impl Provider for NativeFamilyUsageProvider {
+    async fn capabilities(&self) -> CapabilityDoc {
+        let mut capabilities = self.inner.capabilities().await;
+        capabilities.provider = self.family.into();
+        capabilities
+    }
+
+    async fn stream_turn(&self, request: TurnRequest) -> Result<ProviderStream, ProviderError> {
+        self.inner.stream_turn(request).await
+    }
+}
+
+#[tokio::test]
+async fn usage_continuation_preserves_resolved_native_family_under_custom_alias() {
+    for family in ["anthropic", "openai", "gemini", "openai-compatible"] {
+        let foreign = if family == "gemini" {
+            "anthropic"
+        } else {
+            "gemini"
+        };
+        let fake = Arc::new(FakeProvider::new(vec![
+            FakeStep::EmitProviderOpaque {
+                provider: foreign.into(),
+                data: serde_json::json!({"foreign":"discard-foreign-state"}),
+            },
+            FakeStep::EmitProviderOpaque {
+                provider: family.into(),
+                data: serde_json::json!({"native":"retain-native-state"}),
+            },
+            FakeStep::ReplayHttpError {
+                family: "openai".into(),
+                status: 429,
+                body: r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":0}}"#.into(),
+            },
+            FakeStep::EmitText {
+                text: "suffix".into(),
+            },
+            FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            },
+        ]));
+        let provider = Arc::new(NativeFamilyUsageProvider {
+            family,
+            inner: fake.clone(),
+        });
+        let store = Arc::new(MemoryStore::new());
+        let mut cfg = config();
+        cfg.usage_scope.provider = "custom-native-alias".into();
+        let handle = HarnessActor::spawn(cfg, provider, store.clone());
+        let outcome = handle
+            .submit_turn(SubmitTurn::new("continue native response"))
+            .await
+            .expect("turn")
+            .wait()
+            .await
+            .expect("outcome");
+        assert_eq!(outcome.state, RunState::Done, "{family}: {outcome:?}");
+        let requests = fake.requests();
+        assert_eq!(requests.len(), 2, "{family}");
+        let resumed = serde_json::to_string(&requests[1].messages).expect("resumed history");
+        assert!(
+            resumed.contains("retain-native-state"),
+            "{family}: {resumed}"
+        );
+        assert!(
+            !resumed.contains("discard-foreign-state"),
+            "{family}: {resumed}"
+        );
+        let events = store.events(&SessionId::new(SESSION)).await;
+        let run_id = events
+            .iter()
+            .find_map(|event| event.run_id.clone())
+            .expect("run");
+        let mut recovered = PromptHistoryCompiler::compile_provider_projection(
+            store.as_ref(),
+            &SessionId::new(SESSION),
+            None,
+            None,
+            &run_id,
+        )
+        .await
+        .expect("recovered projection");
+        recovered.retain_opaque_family(family);
+        assert_eq!(recovered.messages, requests[1].messages, "{family}");
+        assert!(recovered.stable_history_end <= recovered.current_user_start);
+        assert!(recovered.current_user_start < recovered.messages.len());
+        handle.stop().await.expect("stop");
+    }
+}
+
+#[tokio::test]
+async fn terminal_usage_wait_policy_preserves_display_without_an_automatic_history_directive() {
+    for opt_out in [true, false] {
+        let provider = Arc::new(FakeProvider::new(vec![
+            FakeStep::EmitText {
+                text: "received partial output".into(),
+            },
+            FakeStep::ReplayHttpError {
+                family: "openai".into(),
+                status: 429,
+                body: r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":120}}"#.into(),
+            },
+            FakeStep::Hang,
+        ]));
+        let store = Arc::new(MemoryStore::new());
+        let mut cfg = config();
+        cfg.limit_wait_enabled = !opt_out;
+        cfg.limit_wait_max_ms = Some(1);
+        let handle = HarnessActor::spawn(cfg, provider.clone(), store.clone());
+        let outcome = handle
+            .submit_turn(SubmitTurn::new("obey the wait policy"))
+            .await
+            .expect("turn")
+            .wait()
+            .await
+            .expect("outcome");
+        assert_eq!(
+            outcome.state,
+            RunState::Errored,
+            "opt_out={opt_out}: {outcome:?}"
+        );
+        let events = store.events(&SessionId::new(SESSION)).await;
+        assert!(events.iter().any(|event| matches!(
+            typed(event),
+            EventPayload::Item(ItemEvent::Completed {
+                item: TurnItem::IncompleteAgentMessage { .. },
+                ..
+            })
+        )));
+        assert!(!events.iter().any(|event| completed_extension(
+            event,
+            haider_protocol::item::AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND
+        )));
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(typed(event), EventPayload::RunParked(_)))
+        );
+        assert_eq!(provider.requests().len(), 1);
+        handle.stop().await.expect("stop");
+    }
+}

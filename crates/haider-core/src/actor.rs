@@ -6015,9 +6015,30 @@ impl HarnessActor {
                             }
                             rotation_budget_consumed = true;
                         }
+                        let family = match self
+                            .resolved_opaque_family(
+                                &cancel,
+                                &target.provider,
+                                &target.provider_name,
+                            )
+                            .await
+                        {
+                            Ok(family) => family,
+                            Err(error) => {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
+                        };
                         remap_after_provider_opaque_strip(
                             &mut messages,
-                            &target.provider_name,
+                            family,
                             &mut stable_history_end,
                             &mut current_turn_start,
                             &mut latest_compaction_summary_end,
@@ -6127,6 +6148,7 @@ impl HarnessActor {
             let request_projection_compacted = match self
                 .enforce_context_policy(
                     &run_id,
+                    &cancel,
                     &mut messages,
                     &mut current_turn_start,
                     &mut latest_compaction_summary_end,
@@ -7755,7 +7777,7 @@ impl HarnessActor {
                         }
                         continue 'requests;
                     }
-                    Err(mut error) => {
+                    Err(error) => {
                         if let Err(budget_error) = release_provider_budget_request(
                             self.config.provider_budget_guard.as_ref(),
                             &run_id,
@@ -7793,18 +7815,56 @@ impl HarnessActor {
                                 )
                                 .await;
                         }
-                        error = self
-                            .enrich_usage_limit_fallback(error, usage_account.as_ref())
+                        let error = self
+                            .enrich_usage_limit_fallback(&cancel, error, usage_account.as_ref())
                             .await;
-                        if error.usage_limit.is_some()
-                            && message.is_none()
-                            && reasoning.is_none()
-                            && tools.is_empty()
-                        {
-                            // An SSE response.failed can arrive after protocol
-                            // frames without committing any assistant content.
-                            // It still has the full pre-content rotation,
-                            // configured pair fallback and park policy.
+                        let error = match error {
+                            Ok(error) => error,
+                            Err(error) => {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
+                        };
+                        if error.usage_limit.is_some() {
+                            let preparation = async {
+                                if message.is_some() {
+                                    let mut presentation = stream_interruption_presentation(&error);
+                                    apply_provider_detail_lockdown(self.config.provider_lockdown, &mut presentation);
+                                    self.complete_incomplete_message(&run_id, &mut message, presentation).await?;
+                                }
+                                self.complete_text(&run_id, &mut reasoning, true).await?;
+                                if !deferred.is_empty() {
+                                    self.commit_state(&run_id, RunState::Waiting { reason: WaitReason::LocalChild }).await.map_err(DriveError::Store)?;
+                                    self.settle_deferred_tools(&run_id, &mut tools, &mut deferred, &cancel).await?;
+                                }
+                                self.close_usage_interrupted_tools(&run_id, &mut tools).await?;
+                                self.close_usage_interrupted_server_calls(&run_id, &mut server_calls).await?;
+                                if !web_sources.is_empty() {
+                                    self.commit_ui_extension_marker(&run_id, WEB_SOURCES_EXTENSION_KIND, serde_json::json!({"sources": std::mem::take(&mut web_sources)})).await.map_err(DriveError::Store)?;
+                                }
+                                if !refusal_reason.is_empty() {
+                                    self.commit_hidden_extension_marker(&run_id, "usage_interrupted_refusal_v1", serde_json::json!({"text": refusal_reason})).await.map_err(DriveError::Store)?;
+                                }
+                                Ok::<(), DriveError>(())
+                            }.await;
+                            if let Err(error) = preparation {
+                                return self
+                                    .drive_error_outcome_with_items(
+                                        &run_id,
+                                        &mut message,
+                                        &mut reasoning,
+                                        &mut tools,
+                                        error,
+                                    )
+                                    .await;
+                            }
                             if let Err(error) = self
                                 .prepare_pre_first_event_retry(
                                     ProviderRetryContext {
@@ -7837,6 +7897,13 @@ impl HarnessActor {
                                     )
                                     .await;
                             }
+                            provider_attempt = 0;
+                            thinking_pending = true;
+                            replay.reset_for_next_request();
+                            refusal_reason.clear();
+                            assistant_blocks.clear();
+                            tool_results.clear();
+                            buffered_script_calls.clear();
                             continue 'requests;
                         }
                         if message.as_ref().is_some_and(|partial| !partial.is_empty()) {
@@ -7892,70 +7959,6 @@ impl HarnessActor {
                                         error,
                                     )
                                     .await;
-                            }
-                            if error.usage_limit.is_some() {
-                                // The incomplete item is already durable. Keep its
-                                // continuation context for either an alternate route
-                                // or this route after its reset; neither may replay
-                                // the text that was committed before the failure.
-                                messages
-                                    .push(Message::assistant(vec![Block::Text { text: partial }]));
-                                messages.push(Message::user_text(
-                                    "The previous response was interrupted. Continue exactly where it stopped without repeating any completed text.",
-                                ));
-                                match self
-                                    .prepare_pre_first_event_retry(
-                                        ProviderRetryContext {
-                                            run_id: &run_id,
-                                            cancel: &cancel,
-                                            idle: &operation_idle,
-                                        },
-                                        &mut provider_attempt,
-                                        &mut provider,
-                                        &mut usage_account,
-                                        &mut messages,
-                                        &mut stable_history_end,
-                                        &mut current_turn_start,
-                                        &mut latest_compaction_summary_end,
-                                        &mut rotation_budget_consumed,
-                                        &mut capability_fallback_consumed,
-                                        &mut provider_pair_switch_ordinal,
-                                        &mut thinking_pending,
-                                        error,
-                                    )
-                                    .await
-                                {
-                                    Ok(()) => {
-                                        provider_attempt = 0;
-                                        thinking_pending = true;
-                                        replay.reset_for_next_request();
-                                        refusal_reason.clear();
-                                        assistant_blocks.clear();
-                                        tool_results.clear();
-                                        continue 'requests;
-                                    }
-                                    Err(DriveError::Cancelled) => {
-                                        return self
-                                            .cancelled_outcome_with_items(
-                                                &run_id,
-                                                &mut message,
-                                                &mut reasoning,
-                                                &mut tools,
-                                            )
-                                            .await;
-                                    }
-                                    Err(error) => {
-                                        return self
-                                            .drive_error_outcome_with_items(
-                                                &run_id,
-                                                &mut message,
-                                                &mut reasoning,
-                                                &mut tools,
-                                                error,
-                                            )
-                                            .await;
-                                    }
-                                }
                             }
                             let autonomous_partial = self
                                 .config
@@ -9911,8 +9914,9 @@ impl HarnessActor {
         mut error: ProviderError,
     ) -> Result<(), DriveError> {
         error = self
-            .enrich_usage_limit_fallback(error, account.as_ref())
-            .await;
+            .enrich_usage_limit_fallback(context.cancel, error, account.as_ref())
+            .await?;
+        let usage_continuation = error.usage_limit.is_some();
         context.idle.record_error(&error);
         if error.usage_limit.is_none()
             && let Some(idle_error) = context.idle.expired()
@@ -9990,6 +9994,18 @@ impl HarnessActor {
                     // 401 terminates. The legitimate refresh-then-succeed path
                     // (a refresh at a low attempt count) is unaffected.
                     if *provider_attempt < MAX_API_RETRIES {
+                        if usage_continuation {
+                            self.record_automatic_continuation(
+                                context.run_id,
+                                context.cancel,
+                                provider,
+                                messages,
+                                stable_history_end,
+                                current_turn_start,
+                                latest_compaction_summary_end,
+                            )
+                            .await?;
+                        }
                         *provider = refreshed;
                         *account = Some(refreshed_account);
                         return Ok(());
@@ -10002,6 +10018,18 @@ impl HarnessActor {
                         return Err(DriveError::Provider(provider_protocol_error(
                             "attempt resolver returned inconsistent rotation coordinates",
                         )));
+                    }
+                    if usage_continuation {
+                        self.record_automatic_continuation(
+                            context.run_id,
+                            context.cancel,
+                            provider,
+                            messages,
+                            stable_history_end,
+                            current_turn_start,
+                            latest_compaction_summary_end,
+                        )
+                        .await?;
                     }
                     self.commit_payload(
                         context.run_id,
@@ -10019,6 +10047,8 @@ impl HarnessActor {
                 ProviderAttemptDecision::Switch(target) => {
                     self.commit_provider_pair_switch(
                         context.run_id,
+                        context.cancel,
+                        usage_continuation,
                         target,
                         provider,
                         account,
@@ -10047,6 +10077,8 @@ impl HarnessActor {
                             return self
                                 .commit_provider_pair_switch(
                                     context.run_id,
+                                    context.cancel,
+                                    usage_continuation,
                                     target,
                                     provider,
                                     account,
@@ -10075,6 +10107,8 @@ impl HarnessActor {
                             return self
                                 .commit_provider_pair_switch(
                                     context.run_id,
+                                    context.cancel,
+                                    usage_continuation,
                                     target,
                                     provider,
                                     account,
@@ -10108,6 +10142,16 @@ impl HarnessActor {
                     haider_protocol::error::ErrorSubcode::new("limit-wait-exceeded");
                 return Err(DriveError::Provider(error));
             }
+            self.record_automatic_continuation(
+                context.run_id,
+                context.cancel,
+                provider,
+                messages,
+                stable_history_end,
+                current_turn_start,
+                latest_compaction_summary_end,
+            )
+            .await?;
             self.wait_for_usage_reset(context.run_id, context.cancel, account.as_ref(), limit)
                 .await?;
             context.idle.reset_after_usage_wait();
@@ -10152,6 +10196,8 @@ impl HarnessActor {
                 ProviderAttemptDecision::Switch(target) => self
                     .commit_provider_pair_switch(
                         context.run_id,
+                        context.cancel,
+                        usage_continuation,
                         target,
                         provider,
                         account,
@@ -10178,6 +10224,8 @@ impl HarnessActor {
     async fn commit_provider_pair_switch(
         &mut self,
         run_id: &RunId,
+        cancel: &CancelToken,
+        usage_continuation: bool,
         target: ProviderPairSwitchTarget,
         provider: &mut Arc<dyn Provider>,
         account: &mut Option<CredentialAlias>,
@@ -10211,12 +10259,27 @@ impl HarnessActor {
                 "automatic provider/model switch did not change the active pair",
             )));
         }
+        let family = self
+            .resolved_opaque_family(cancel, &target.provider, &target.provider_name)
+            .await?;
+        if usage_continuation {
+            self.record_automatic_continuation(
+                run_id,
+                cancel,
+                provider,
+                messages,
+                stable_history_end,
+                current_turn_start,
+                latest_compaction_summary_end,
+            )
+            .await?;
+        }
         committer.commit(&switch).await.map_err(DriveError::Store)?;
         *provider_pair_switch_ordinal = next_switch_ordinal;
 
         remap_after_provider_opaque_strip(
             messages,
-            &target.provider_name,
+            family,
             stable_history_end,
             current_turn_start,
             latest_compaction_summary_end,
@@ -10472,6 +10535,7 @@ impl HarnessActor {
     async fn enforce_context_policy(
         &mut self,
         run_id: &RunId,
+        cancel: &CancelToken,
         messages: &mut Vec<Message>,
         current_turn_start: &mut usize,
         latest_compaction_summary_end: &mut Option<usize>,
@@ -10655,6 +10719,8 @@ impl HarnessActor {
             };
             self.commit_provider_pair_switch(
                 run_id,
+                cancel,
+                false,
                 promotion,
                 provider,
                 account,
@@ -16406,53 +16472,26 @@ fn provider_error_allows_pair_fallback(error: &ProviderError) -> bool {
     )
 }
 
-fn accepted_opaque_provider(provider_name: &str) -> &'static str {
-    match provider_name {
-        haider_provider::ANTHROPIC_PROVIDER_NAME
-        | haider_provider::ANTHROPIC_OAUTH_PROVIDER_NAME => {
-            haider_provider::ANTHROPIC_PROVIDER_NAME
-        }
-        haider_provider::OPENAI_PROVIDER_NAME | haider_provider::OPENAI_OAUTH_PROVIDER_NAME => {
-            haider_provider::OPENAI_PROVIDER_NAME
-        }
-        haider_provider::GEMINI_PROVIDER_NAME => haider_provider::GEMINI_PROVIDER_NAME,
-        _ => haider_provider::OPENAI_COMPATIBLE_PROVIDER_NAME,
-    }
-}
-
 /// Drops opaque continuation blocks minted by a different wire family and
 /// remaps every live compiler boundary across messages that become empty.
 fn remap_after_provider_opaque_strip(
     messages: &mut Vec<Message>,
-    provider_name: &str,
+    accepted: &str,
     stable_history_end: &mut usize,
     current_turn_start: &mut usize,
     latest_compaction_summary_end: &mut Option<usize>,
 ) {
-    let accepted = accepted_opaque_provider(provider_name);
-    let mut boundary_map = Vec::with_capacity(messages.len().saturating_add(1));
-    boundary_map.push(0usize);
-    let mut retained = 0usize;
-    for message in messages.iter_mut() {
-        message.blocks.retain(|block| {
-            !matches!(
-                block,
-                Block::ProviderOpaque { provider, .. } if provider != accepted
-            )
-        });
-        retained = retained.saturating_add(usize::from(!message.blocks.is_empty()));
-        boundary_map.push(retained);
-    }
-    messages.retain(|message| !message.blocks.is_empty());
-    let remap = |boundary: usize| {
-        boundary_map
-            .get(boundary.min(boundary_map.len().saturating_sub(1)))
-            .copied()
-            .unwrap_or(messages.len())
+    let mut projection = crate::prompt_history::CompiledPromptProjection {
+        messages: std::mem::take(messages),
+        stable_history_end: *stable_history_end,
+        current_user_start: *current_turn_start,
+        latest_compaction_summary_end: *latest_compaction_summary_end,
     };
-    *stable_history_end = remap(*stable_history_end);
-    *current_turn_start = remap(*current_turn_start);
-    *latest_compaction_summary_end = latest_compaction_summary_end.map(remap);
+    projection.retain_opaque_family(accepted);
+    *messages = projection.messages;
+    *stable_history_end = projection.stable_history_end;
+    *current_turn_start = projection.current_user_start;
+    *latest_compaction_summary_end = projection.latest_compaction_summary_end;
 }
 
 fn digest_json(value: &impl serde::Serialize) -> String {
@@ -18080,8 +18119,8 @@ fn prompt_verbatim_render() -> RenderTargets {
     }
 }
 
-/// Durable + prompt-verbatim, hidden from UI because encrypted continuation
-/// state is provider machinery rather than user-visible reasoning.
+/// Durable + prompt-verbatim provider machinery, hidden from the UI.
+/// Covers native replay state and automatic continuation directives.
 fn hidden_prompt_verbatim_render() -> RenderTargets {
     RenderTargets {
         ui: false,

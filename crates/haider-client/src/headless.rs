@@ -1570,6 +1570,7 @@ fn write_event_spool_record(
 struct HeadlessEventOutput {
     sender: Option<mpsc::UnboundedSender<HeadlessEvent>>,
     stream_envelopes: bool,
+    stream_lifecycle: bool,
     stream_session_history: bool,
     ledger: Option<HeadlessEventLedgerWriter>,
 }
@@ -1725,6 +1726,7 @@ impl HeadlessEventOutput {
         Self {
             sender: Some(sender),
             stream_envelopes: mode.streams_envelopes(),
+            stream_lifecycle: mode == HeadlessEventMode::Summary,
             stream_session_history: true,
             ledger: mode
                 .retains_result_ledger()
@@ -1744,6 +1746,14 @@ impl HeadlessEventOutput {
     fn emit_envelope(&mut self, envelope: RawEnvelope, correlated: bool) {
         let envelope = public_headless_envelope(envelope);
         if correlated && !self.stream_envelopes {
+            if self.stream_lifecycle
+                && matches!(
+                    envelope.payload.decode_event(),
+                    Ok(EventPayload::RunParked(_) | EventPayload::RunResumed(_))
+                )
+            {
+                self.emit(HeadlessEvent::Envelope(Box::new(envelope.clone())));
+            }
             if let Some(ledger) = self.ledger.as_mut() {
                 ledger.record_owned(envelope);
             }

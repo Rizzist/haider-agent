@@ -286,11 +286,18 @@ pub(crate) trait PlanInterestSource: Send + Sync {
         account_alias: CredentialAlias,
         outcome: HaiderCodePlanOutcomeV1,
     );
+    async fn meter_identity(
+        &self,
+        _descriptor: &CredentialDescriptor,
+    ) -> Option<crate::usage_report::MeterAccountIdentity> {
+        None
+    }
     async fn capture(
         &self,
         account_alias: CredentialAlias,
         snapshot: HaiderCodePlanSnapshotV1,
         meter: PlanMeterValues,
+        identity: Option<crate::usage_report::MeterAccountIdentity>,
     );
     async fn clear(&self, account_alias: &CredentialAlias);
 }
@@ -345,15 +352,30 @@ impl PlanInterestSource for SessionHub {
         );
     }
 
+    async fn meter_identity(
+        &self,
+        descriptor: &CredentialDescriptor,
+    ) -> Option<crate::usage_report::MeterAccountIdentity> {
+        self.usage_report_service()
+            .ok()
+            .flatten()?
+            .current_identity(&descriptor.provider, &descriptor.alias)
+            .await
+            .filter(|identity| identity.matches_descriptor(descriptor))
+    }
+
     async fn capture(
         &self,
         account_alias: CredentialAlias,
         snapshot: HaiderCodePlanSnapshotV1,
         meter: PlanMeterValues,
+        identity: Option<crate::usage_report::MeterAccountIdentity>,
     ) {
-        let _capture_result = self
-            .capture_haider_code_plan_status(account_alias, snapshot, meter)
-            .await;
+        if let Some(identity) = identity {
+            let _capture_result = self
+                .capture_haider_code_plan_for_account(account_alias, snapshot, meter, identity)
+                .await;
+        }
     }
 
     async fn clear(&self, account_alias: &CredentialAlias) {
@@ -391,6 +413,17 @@ fn same_account(left: &ActivePlanAccount, right: &ActivePlanAccount) -> bool {
     left.descriptor == right.descriptor
 }
 
+fn same_meter_incarnation(
+    left: &Option<crate::usage_report::MeterAccountIdentity>,
+    right: &Option<crate::usage_report::MeterAccountIdentity>,
+) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left.matches(right),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 async fn wait_until_due_or_changed(
     deadline: Option<Instant>,
     stop: &mut watch::Receiver<bool>,
@@ -423,6 +456,7 @@ pub(crate) async fn run_plan_poller(
     let mut interest_changes = interest_source.subscribe();
     let mut deadline = None;
     let mut observed_account: Option<CredentialDescriptor> = None;
+    let mut observed_identity: Option<crate::usage_report::MeterAccountIdentity> = None;
     let mut cached_publication: Option<(CredentialAlias, HaiderCodePlanOutcomeV1)> = None;
 
     loop {
@@ -449,6 +483,7 @@ pub(crate) async fn run_plan_poller(
                 interest_source.clear(&descriptor.alias).await;
             }
             observed_account = None;
+            observed_identity = None;
             cached_publication = None;
             deadline = None;
             if !wait_until_due_or_changed(
@@ -464,12 +499,25 @@ pub(crate) async fn run_plan_poller(
             continue;
         };
 
-        let account_changed = observed_account.as_ref() != Some(&account.descriptor);
+        let meter_identity = interest_source.meter_identity(&account.descriptor).await;
+        // Active selection can change while the incarnation read awaits.
+        // Fence cached publication too, before using the captured selection.
+        if account_source
+            .active_account()
+            .as_ref()
+            .is_none_or(|active| !same_account(&account, active))
+        {
+            continue;
+        }
+        let same_incarnation = same_meter_incarnation(&observed_identity, &meter_identity);
+        let account_changed =
+            observed_account.as_ref() != Some(&account.descriptor) || !same_incarnation;
         if account_changed {
             if let Some(descriptor) = observed_account.as_ref() {
                 interest_source.clear(&descriptor.alias).await;
             }
             observed_account = Some(account.descriptor.clone());
+            observed_identity = meter_identity.clone();
             cached_publication = None;
             deadline = Some(Instant::now());
         }
@@ -520,13 +568,17 @@ pub(crate) async fn run_plan_poller(
         let Some(current) = account_source.active_account() else {
             interest_source.clear(&account.descriptor.alias).await;
             observed_account = None;
+            observed_identity = None;
             cached_publication = None;
             deadline = None;
             continue;
         };
-        if !same_account(&account, &current) {
+        let current_identity = interest_source.meter_identity(&current.descriptor).await;
+        let same_incarnation = same_meter_incarnation(&meter_identity, &current_identity);
+        if !same_account(&account, &current) || !same_incarnation {
             interest_source.clear(&account.descriptor.alias).await;
             observed_account = Some(current.descriptor);
+            observed_identity = current_identity;
             cached_publication = None;
             deadline = Some(Instant::now());
             continue;
@@ -534,16 +586,50 @@ pub(crate) async fn run_plan_poller(
         interest_changes.borrow_and_update();
         let recipients = interest_source.recipients().await;
 
-        match fetched {
+        // Capture/clear may await a store or held-plan lock. Finish those
+        // operations before the final account fence at publication time.
+        match &fetched {
             PlanFetchOutcome::Snapshot(reading) => {
-                deadline = Some(Instant::now() + cadence(&reading.snapshot));
                 interest_source
                     .capture(
                         account.descriptor.alias.clone(),
                         reading.snapshot.clone(),
-                        reading.meter,
+                        reading.meter.clone(),
+                        meter_identity.clone(),
                     )
                     .await;
+            }
+            PlanFetchOutcome::Unauthorized => {
+                interest_source.clear(&account.descriptor.alias).await
+            }
+            PlanFetchOutcome::Transient(_) => {}
+        }
+        let Some(latest) = account_source.active_account() else {
+            interest_source.clear(&account.descriptor.alias).await;
+            observed_account = None;
+            observed_identity = None;
+            cached_publication = None;
+            deadline = None;
+            continue;
+        };
+        let latest_identity = interest_source.meter_identity(&latest.descriptor).await;
+        if !same_account(&account, &latest)
+            || !same_meter_incarnation(&meter_identity, &latest_identity)
+            || account_source
+                .active_account()
+                .as_ref()
+                .is_none_or(|active| !same_account(&account, active))
+        {
+            interest_source.clear(&account.descriptor.alias).await;
+            observed_account = Some(latest.descriptor);
+            observed_identity = latest_identity;
+            cached_publication = None;
+            deadline = Some(Instant::now());
+            continue;
+        }
+        match fetched {
+            PlanFetchOutcome::Snapshot(reading) => {
+                deadline = Some(Instant::now() + cadence(&reading.snapshot));
                 let outcome = published_outcome(reading.snapshot);
                 cached_publication = Some((account.descriptor.alias.clone(), outcome.clone()));
                 if !recipients.is_empty() {
@@ -551,7 +637,6 @@ pub(crate) async fn run_plan_poller(
                 }
             }
             PlanFetchOutcome::Unauthorized => {
-                interest_source.clear(&account.descriptor.alias).await;
                 cached_publication = Some((
                     account.descriptor.alias.clone(),
                     HaiderCodePlanOutcomeV1::Unauthorized,

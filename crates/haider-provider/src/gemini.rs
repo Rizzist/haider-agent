@@ -2707,12 +2707,23 @@ pub fn replay_gemini_http_error(
         let lower = message.to_ascii_lowercase();
         lower.contains("overload") || lower.contains("unavailable")
     });
-    let billing_exhausted =
-        wire_status == Some("RESOURCE_EXHAUSTED") && gemini_billing_exhausted(api_error, detail);
+    let quota_dimension = (parsed.is_some()
+        && !matches!(status, 401 | 403)
+        && (status == 429 || wire_status == Some("RESOURCE_EXHAUSTED")))
+    .then(|| gemini_quota_window(body))
+    .flatten();
+    let explicit_billing_failure =
+        wire_status == Some("RESOURCE_EXHAUSTED") && gemini_billing_exhausted(api_error, None);
+    let usage_window = quota_dimension
+        .filter(|window| matches!(*window, "daily" | "monthly") && !explicit_billing_failure);
+    let billing_exhausted = wire_status == Some("RESOURCE_EXHAUSTED")
+        && (explicit_billing_failure
+            || (quota_dimension.is_none() && gemini_billing_exhausted(api_error, detail)));
     let kind = match status {
-        _ if billing_exhausted => ProviderErrorKind::QuotaExhausted,
         401 => ProviderErrorKind::Authentication,
         403 => ProviderErrorKind::PermissionDenied,
+        _ if usage_window.is_some() => ProviderErrorKind::RateLimited,
+        _ if billing_exhausted => ProviderErrorKind::QuotaExhausted,
         429 => ProviderErrorKind::RateLimited,
         503 => ProviderErrorKind::Overloaded,
         _ if context_exceeded => ProviderErrorKind::ContextExceeded,
@@ -2743,9 +2754,197 @@ pub fn replay_gemini_http_error(
     if let Some(prose) = crate::error_detail::http_error_prose(body) {
         error = error.with_provider_detail(&prose);
     }
+    let limit = usage_window.map(|window| {
+        let resets_at_ms = retry_after_ms
+            .filter(|delay| *delay <= 31 * 24 * 60 * 60 * 1_000)
+            .and_then(|delay| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| {
+                        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+                    })
+                    .checked_add(delay)
+            });
+        crate::UsageLimitInfo {
+            window: window.to_owned(),
+            resets_at_ms,
+            source: if resets_at_ms.is_some() {
+                crate::UsageLimitSource::RetryAfter
+            } else {
+                crate::UsageLimitSource::Unknown
+            },
+            credit_offer: false,
+        }
+    });
     error
         .with_retry_after_ms(retry_after_ms)
+        .with_usage_limit(limit)
         .with_http_metadata(status, None)
+}
+
+/// Only structured renewing quotas establish a usage window. Billing prose
+/// and per-minute throttles cannot manufacture a daily reset.
+type GeminiQuotaFields<'a> = HashMap<String, &'a serde_json::value::RawValue>;
+
+fn gemini_quota_window(body: &[u8]) -> Option<&'static str> {
+    // Keep quota_value's original numeric spelling: a floating point Value
+    // can round a fractional or out-of-range allowance into a valid integer.
+    let root: GeminiQuotaFields<'_> = serde_json::from_slice(body).ok()?;
+    let error: GeminiQuotaFields<'_> = serde_json::from_str(root.get("error")?.get()).ok()?;
+    let details: Vec<&serde_json::value::RawValue> =
+        serde_json::from_str(error.get("details")?.get()).ok()?;
+    let mut window = None;
+    for raw in details {
+        let Ok(detail) = serde_json::from_str::<GeminiQuotaFields<'_>>(raw.get()) else {
+            continue;
+        };
+        let kind = detail
+            .get("@type")
+            .and_then(|raw| serde_json::from_str::<String>(raw.get()).ok());
+        if kind
+            .as_deref()
+            .is_none_or(|kind| kind.rsplit('/').next() != Some("google.rpc.QuotaFailure"))
+        {
+            continue;
+        }
+        let Some(violations) = detail.get("violations").and_then(|raw| {
+            serde_json::from_str::<Vec<&serde_json::value::RawValue>>(raw.get()).ok()
+        }) else {
+            continue;
+        };
+        for raw in violations {
+            let Ok(violation) = serde_json::from_str::<GeminiQuotaFields<'_>>(raw.get()) else {
+                continue;
+            };
+            let fields = [
+                ("quotaId", "quota_id"),
+                ("quotaDimensions", "quota_dimensions"),
+                ("quotaValue", "quota_value"),
+            ];
+            // Either ProtoJSON spelling is valid; unordered duplicate aliases
+            // cannot establish which value the sender intended to win.
+            if fields.iter().any(|(camel, snake)| {
+                violation.contains_key(*camel) && violation.contains_key(*snake)
+            }) {
+                continue;
+            }
+            let field =
+                |camel: &str, snake: &str| violation.get(camel).or_else(|| violation.get(snake));
+            if field("quotaValue", "quota_value")
+                .filter(|raw| raw.get() != "null")
+                .is_some_and(|raw| !gemini_positive_quota_value(raw))
+            {
+                continue;
+            }
+            let normalized = |text: &str| {
+                text.chars()
+                    .filter(char::is_ascii_alphanumeric)
+                    .flat_map(char::to_lowercase)
+                    .collect::<String>()
+            };
+            let id = field("quotaId", "quota_id")
+                .and_then(|raw| serde_json::from_str::<String>(raw.get()).ok())
+                .map(|id| normalized(&id))
+                .unwrap_or_default();
+            let dimensions = field("quotaDimensions", "quota_dimensions")
+                .and_then(|raw| serde_json::from_str::<GeminiQuotaFields<'_>>(raw.get()).ok());
+            let dimension = dimensions
+                .as_ref()
+                .and_then(|dimensions| {
+                    dimensions
+                        .get("period")
+                        .or_else(|| dimensions.get("window"))
+                })
+                .and_then(|raw| serde_json::from_str::<String>(raw.get()).ok())
+                .map(|dimension| normalized(&dimension))
+                .unwrap_or_default();
+            if id.contains("permonth")
+                || matches!(dimension.as_str(), "month" | "monthly" | "permonth")
+            {
+                return Some("monthly");
+            }
+            if id.contains("perday") || matches!(dimension.as_str(), "day" | "daily" | "perday") {
+                window = Some("daily");
+            }
+            if id.contains("perminute") || matches!(dimension.as_str(), "minute" | "perminute") {
+                window.get_or_insert("minute");
+            }
+            if id.contains("persecond") || matches!(dimension.as_str(), "second" | "persecond") {
+                window.get_or_insert("second");
+            }
+        }
+    }
+    window
+}
+
+fn gemini_positive_quota_value(raw: &serde_json::value::RawValue) -> bool {
+    let quoted = serde_json::from_str::<String>(raw.get()).ok();
+    let text = quoted.as_deref().unwrap_or(raw.get()).trim();
+    let text = text.strip_prefix('+').unwrap_or(text);
+    let mut parts = text.split(['e', 'E']);
+    let Some(mantissa) = parts.next() else {
+        return false;
+    };
+    let exponent = match parts.next() {
+        Some(value) => match value.parse::<i64>() {
+            Ok(value) => value,
+            Err(_) => return false,
+        },
+        None => 0,
+    };
+    if parts.next().is_some() {
+        return false;
+    }
+    let mut decimal = mantissa.split('.');
+    let whole = decimal.next().unwrap_or_default();
+    let fraction = match decimal.next() {
+        Some("") => return false,
+        Some(fraction) => fraction,
+        None => "",
+    };
+    if decimal.next().is_some()
+        || whole.is_empty()
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|byte| byte.is_ascii_digit())
+    {
+        return false;
+    }
+    let mut digits = format!("{whole}{fraction}")
+        .trim_start_matches('0')
+        .to_owned();
+    if digits.is_empty() {
+        return false;
+    }
+    let Some(scale) = i64::try_from(fraction.len())
+        .ok()
+        .and_then(|fraction| exponent.checked_sub(fraction))
+    else {
+        return false;
+    };
+    if scale < 0 {
+        let Ok(remove) = usize::try_from(scale.unsigned_abs()) else {
+            return false;
+        };
+        if remove >= digits.len()
+            || !digits.as_bytes()[digits.len() - remove..]
+                .iter()
+                .all(|byte| *byte == b'0')
+        {
+            return false;
+        }
+        digits.truncate(digits.len() - remove);
+    } else {
+        let Ok(add) = usize::try_from(scale) else {
+            return false;
+        };
+        if digits.len().saturating_add(add) > 19 {
+            return false;
+        }
+        digits.extend(std::iter::repeat_n('0', add));
+    }
+    digits.parse::<i64>().is_ok_and(|value| value > 0)
 }
 
 fn gemini_billing_exhausted(api_error: Option<&serde_json::Value>, detail: Option<&str>) -> bool {

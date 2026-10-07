@@ -3639,15 +3639,22 @@ impl SessionHub {
         Ok(lock(&self.inner.usage_report)?.clone())
     }
 
-    pub(crate) async fn capture_haider_code_plan_status(
+    pub(crate) async fn capture_haider_code_plan_for_account(
         &self,
         account_alias: CredentialAlias,
         snapshot: haider_protocol::usage::HaiderCodePlanSnapshotV1,
         meter: crate::haider_code_plan::PlanMeterValues,
+        identity: crate::usage_report::MeterAccountIdentity,
     ) -> Result<(), SessionHubError> {
         if let Some(service) = self.usage_report_service()? {
             service
-                .capture_haider_code_plan_status(&self.inner.store, account_alias, snapshot, meter)
+                .capture_haider_code_plan_for_account(
+                    &self.inner.store,
+                    account_alias,
+                    snapshot,
+                    meter,
+                    identity,
+                )
                 .await?;
         }
         Ok(())

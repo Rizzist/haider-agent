@@ -1052,7 +1052,8 @@ async fn run_inner(
                     as std::sync::Arc<dyn crate::usage_report::MeterTokenSource>
             }),
             std::sync::Arc::new(crate::usage_report::ReqwestUsageMeterHttp::new()),
-        ),
+        )
+        .with_account_store(store.clone()),
     ))
     .map_err(DaemonError::from)?;
     // W-B (decision 3): the client `web_search` tool on responses-lite pairs

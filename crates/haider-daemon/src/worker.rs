@@ -8599,22 +8599,14 @@ async fn fail_shell_exec(
 /// Everything outside the three native families speaks the chat-completions
 /// dialect, whose wire accepts the `openai-compatible` tag.
 fn accepted_opaque_provider(provider_name: &str) -> &'static str {
-    use haider_provider::{
-        GEMINI_PROVIDER_NAME, OPENAI_COMPATIBLE_PROVIDER_NAME, OPENAI_OAUTH_PROVIDER_NAME,
-        OPENAI_PROVIDER_NAME,
-    };
-    match provider_name {
-        ANTHROPIC_PROVIDER_NAME | ANTHROPIC_OAUTH_PROVIDER_NAME => ANTHROPIC_PROVIDER_NAME,
-        OPENAI_PROVIDER_NAME | OPENAI_OAUTH_PROVIDER_NAME => OPENAI_PROVIDER_NAME,
-        GEMINI_PROVIDER_NAME => GEMINI_PROVIDER_NAME,
-        _ => OPENAI_COMPATIBLE_PROVIDER_NAME,
-    }
+    haider_provider::opaque_provider_family(provider_name)
 }
 
 /// Drops provider-opaque blocks minted by a DIFFERENT provider family from
 /// the compiled prompt (G3/LT3), and with them any message left empty — an
 /// empty assistant content array is itself a wire error. Same-family facts
 /// pass through untouched: this is a strip, never a rewrite.
+#[cfg(test)]
 fn strip_foreign_provider_opaque(messages: &mut Vec<Message>, provider_name: &str) {
     let accepted = accepted_opaque_provider(provider_name);
     for message in messages.iter_mut() {
@@ -8636,34 +8628,7 @@ fn strip_foreign_provider_opaque_projection(
     projection: &mut CompiledPromptProjection,
     provider_name: &str,
 ) {
-    let stable_before = projection.stable_history_end;
-    let current_before = projection.current_user_start;
-    let summary_before = projection.latest_compaction_summary_end;
-    let accepted = accepted_opaque_provider(provider_name);
-    let mut boundary_map = Vec::with_capacity(projection.messages.len().saturating_add(1));
-    boundary_map.push(0usize);
-    let mut retained = 0usize;
-    for message in &projection.messages {
-        let survives = message.blocks.iter().any(|block| {
-            !matches!(
-                block,
-                haider_protocol::provider::Block::ProviderOpaque { provider, .. }
-                    if provider != accepted
-            )
-        });
-        retained = retained.saturating_add(usize::from(survives));
-        boundary_map.push(retained);
-    }
-    strip_foreign_provider_opaque(&mut projection.messages, provider_name);
-    let remap = |boundary: usize| {
-        boundary_map
-            .get(boundary.min(boundary_map.len().saturating_sub(1)))
-            .copied()
-            .unwrap_or(projection.messages.len())
-    };
-    projection.stable_history_end = remap(stable_before);
-    projection.current_user_start = remap(current_before);
-    projection.latest_compaction_summary_end = summary_before.map(remap);
+    projection.retain_opaque_family(accepted_opaque_provider(provider_name));
 }
 
 /// Re-reads THIS session's metadata for one logical turn (F1). The store is
@@ -9388,7 +9353,13 @@ async fn start_turn(
     // the old family's facts (openai encrypted reasoning, gemini signed
     // parts, anthropic thinking blocks), so they are stripped here, before
     // the request, instead of failing every turn on the new pair.
-    strip_foreign_provider_opaque_projection(&mut compiled, &resolved.provider_name);
+    let provider_capabilities = resolved.provider.capabilities().await;
+    let wire_provider = if provider_capabilities.provider == "fake" {
+        &resolved.provider_name
+    } else {
+        &provider_capabilities.provider
+    };
+    strip_foreign_provider_opaque_projection(&mut compiled, wire_provider);
     let compiled_stable_history_end = compiled.stable_history_end;
     let compiled_current_user_start = compiled.current_user_start;
     let compiled_compaction_summary_end = compiled.latest_compaction_summary_end;
@@ -9404,7 +9375,6 @@ async fn start_turn(
             "The previous response was interrupted. Continue exactly where it stopped without repeating any completed text.",
         ));
     }
-    let provider_capabilities = resolved.provider.capabilities().await;
     if let Some(prewarm) = prewarm {
         let _ = prewarm.await;
     }

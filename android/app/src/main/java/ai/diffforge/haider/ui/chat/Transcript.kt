@@ -202,7 +202,7 @@ private fun LimitWaitCard(wait: LimitWaitInfo) {
         java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))
     } ?: "reset time unknown"
     val estimate = if (wait.resetIsEstimated) " · estimated" else ""
-    val credit = if (wait.creditOffer) " · Credit offer: see /usage; approval required" else ""
+    val credit = usageCreditHint(wait.creditOffer)
     Text(
         "Waiting for ${wait.window} reset on ${wait.provider}/${wait.account}\n" +
             "$reset · ${wait.countdown(nowMs)}$estimate$credit\n" +
@@ -485,3 +485,6 @@ private fun toolGlyph(name: String): String {
         else -> "⚙"
     }
 }
+
+internal fun usageCreditHint(creditOffer: Boolean): String =
+    if (creditOffer) " · Credit offer: open the Accounts screen; approval required" else ""

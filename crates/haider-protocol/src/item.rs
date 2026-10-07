@@ -13,6 +13,10 @@ use crate::ids::{AgentId, ArtifactRef, ItemId};
 use crate::reply::ReplyText;
 use serde::{Deserialize, Serialize};
 
+/// Marks durable provider history through an automatic quota continuation.
+/// Existing extension decoding keeps older schema-compatible readers safe.
+pub const AUTOMATIC_USAGE_CONTINUATION_EXTENSION_KIND: &str = "automatic_usage_continuation_v1";
+
 const fn is_false(value: &bool) -> bool {
     !*value
 }
