@@ -939,6 +939,61 @@ fn numeric_and_url_variants_share_the_boundary() {
             assert!(!output.contains("0123456789"), "{input}: {output}");
         }
     }
+    // A valid date cannot exempt the other digits in a URL capability.
+    for suffix in [
+        "/download/2026-10-06/1",
+        "/download/2026-10-06/123",
+        "/download/2026-10-06/v12",
+        "/download/2026-10-06?v12=42",
+        "/download/2026-10-06#123",
+    ] {
+        for scheme in ["https", "s3", "gs"] {
+            let input = format!("Read {scheme}://files.example.com{suffix} failed");
+            for classify in CLASSIFIERS {
+                let output = local(classify, &input);
+                assert!(!output.contains("2026-10-06"), "{input}: {output}");
+                assert!(output.contains("[REDACTED"), "{input}: {output}");
+                assert!(output.ends_with(" failed"), "{output}");
+            }
+        }
+    }
+    for port in ["1", "443", "11434"] {
+        let input = format!("Read https://files.example.com:{port}/download/2026-10-06 failed");
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(!output.contains("2026-10-06"), "{input}: {output}");
+            assert!(
+                output.contains(&format!("files.example.com:{port}/")),
+                "{output}"
+            );
+        }
+    }
+    for date in [
+        "2026-00-06",
+        "2026-13-06",
+        "2026-19-06",
+        "2026-10-00",
+        "2026-10-32",
+        "2026-04-31",
+        "2026-02-29",
+        "2026-02-30",
+        "0000-10-06",
+    ] {
+        let input = format!("Read https://files.example.com/download/{date} failed");
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(!output.contains(date), "{input}: {output}");
+            assert!(output.contains("[REDACTED"), "{input}: {output}");
+        }
+    }
+    for date in ["2026-10-06", "2024-02-29", "2000-02-29"] {
+        for scheme in ["https", "s3", "gs"] {
+            let input = format!("Read {scheme}://files.example.com/download/{date} failed");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
     for prefix in ["%", r"\x", r"\u00"] {
         let encode = |text: &str| {
             text.bytes()
