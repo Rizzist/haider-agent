@@ -465,7 +465,7 @@ fn non_rust_and_unparsed_output_keep_existing_routes() {
 }
 
 #[test]
-fn background_compiler_budget_preserves_whole_blocks_and_exact_shown_counts() {
+fn background_compiler_budget_preserves_indexes_and_exact_body_counts() {
     let blocks = (0..12).map(|index| format!(
         "error[E0308]: mismatch {index}\n  --> src/main.rs:{index}:1\n   |\n{index} | {}\nhelp: repair type {index}\n",
         "x".repeat(700)
@@ -484,8 +484,16 @@ fn background_compiler_budget_preserves_whole_blocks_and_exact_shown_counts() {
             shown += 1;
         }
     }
-    assert!(shown > 0 && shown < blocks.len());
-    assert!(digest.contains("of 12 errors"));
+    let shortened = digest
+        .matches("[... diagnostic block shortened; complete block in capture ...]")
+        .count();
+    let bodies_shown = shown + shortened;
+    assert!(shown < blocks.len());
+    assert!(digest.contains(&format!("shown {bodies_shown} of 12 errors")));
+    assert!(digest.contains(&format!(
+        "{} error bodies omitted",
+        blocks.len() - bodies_shown
+    )));
     assert!(digest.contains("headline/location index retained"));
     let (again, _) = task_completion_digest(output.as_bytes(), true).expect("digest");
     assert_eq!(digest, again);
