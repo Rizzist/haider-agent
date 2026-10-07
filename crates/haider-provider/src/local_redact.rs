@@ -462,13 +462,17 @@ pub(crate) fn redact_prose_digits(text: &str) -> String {
             let value = &caps[0];
             let start = caps.get(0).map_or(0, |found| found.start());
             let end = start + value.len();
-            let timestamp = value.contains('.') && text[end..].starts_with("s")
-                || text[..start].ends_with('T') && value.contains(':')
-                || text[end..].starts_with('T') && url_date(value);
-            if value.chars().filter(|ch| ch.is_numeric()).count() >= 9
-                && !timestamp
-                && !prose_timestamp(value)
-            {
+            let before = &text[..start];
+            let after = &text[end..];
+            let duration = prose_duration(value)
+                && numeric_boundary(before.chars().next_back())
+                && after
+                    .strip_prefix('s')
+                    .is_some_and(|tail| numeric_boundary(tail.chars().next()));
+            let timestamp = prose_timestamp(value)
+                && timestamp_start(before)
+                && timestamp_terminator(after.strip_prefix(['Z', 'z']).unwrap_or(after));
+            if value.chars().filter(|ch| ch.is_numeric()).count() >= 9 && !duration && !timestamp {
                 MASKED_URL_ATOM.to_owned()
             } else {
                 value.to_owned()
@@ -477,16 +481,157 @@ pub(crate) fn redact_prose_digits(text: &str) -> String {
         .into_owned()
 }
 
-fn prose_timestamp(value: &str) -> bool {
-    let Some((date, time)) = value.split_once(' ') else {
+fn timestamp_terminator(after: &str) -> bool {
+    let mut chars = after.chars();
+    match chars.next() {
+        None => true,
+        Some('.' | ':') => chars
+            .next()
+            .is_none_or(|ch| ch.is_whitespace() || matches!(ch, ')' | ']' | '}' | '"' | '\'')),
+        Some(ch) => {
+            ch.is_whitespace() || matches!(ch, ')' | ']' | '}' | '"' | '\'' | ',' | ';' | '<' | '>')
+        }
+    }
+}
+
+fn timestamp_metadata_context(before: &str) -> bool {
+    if assignment_field(before).is_some_and(|field| {
+        matches!(
+            field.to_ascii_lowercase().as_str(),
+            "timestamp"
+                | "time"
+                | "datetime"
+                | "date"
+                | "retry_at"
+                | "retry_after"
+                | "reset_at"
+                | "expires_at"
+        )
+    }) {
+        return true;
+    }
+    let mut words = before.split_whitespace().rev();
+    words
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("at") || word.eq_ignore_ascii_case("after"))
+        && words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("retry"))
+}
+
+fn numeric_boundary(next: Option<char>) -> bool {
+    next.is_none_or(|ch| {
+        !ch.is_alphanumeric() && ch != '_' && !unicode_normalization::char::is_combining_mark(ch)
+    })
+}
+
+fn prose_duration(value: &str) -> bool {
+    value.split_once('.').is_some_and(|(whole, fraction)| {
+        !whole.is_empty()
+            && !fraction.is_empty()
+            && whole.chars().all(char::is_numeric)
+            && fraction.chars().all(char::is_numeric)
+    })
+}
+
+fn timestamp_start(before: &str) -> bool {
+    if let Some(prefix) = before.strip_suffix(['T', 't']) {
+        let date_start = prefix.len().saturating_sub(10);
+        numeric_boundary(prefix.chars().next_back())
+            || prefix.get(date_start..).is_some_and(|date| {
+                url_date(date) && numeric_boundary(prefix[..date_start].chars().next_back())
+            })
+    } else {
+        numeric_boundary(before.chars().next_back())
+    }
+}
+
+fn clock_component(value: &str, limit: u8) -> bool {
+    value.len() == 2
+        && value.bytes().all(|byte| byte.is_ascii_digit())
+        && value.parse::<u8>().is_ok_and(|number| number < limit)
+}
+
+fn prose_clock(value: &str) -> bool {
+    let clock = if let Some((clock, offset)) = value.rsplit_once(['+', '-']) {
+        let Some((hour, minute)) = offset.split_once(':') else {
+            return false;
+        };
+        if !clock_component(hour, 24) || !clock_component(minute, 60) {
+            return false;
+        }
+        clock
+    } else {
+        value
+    };
+    let mut components = clock.split(':');
+    let (Some(hour), Some(minute), Some(second)) =
+        (components.next(), components.next(), components.next())
+    else {
         return false;
     };
-    url_date(date)
-        && time.split(':').count() == 3
-        && time.split(':').enumerate().all(|(i, part)| {
-            let limit = if i == 0 { 24 } else { 60 };
-            part.len() == 2 && part.parse::<u8>().is_ok_and(|number| number < limit)
+    let second = if let Some((second, fraction)) = second.split_once('.') {
+        if fraction.is_empty()
+            || fraction.len() > 9
+            || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return false;
+        }
+        second
+    } else {
+        second
+    };
+    components.next().is_none()
+        && clock_component(hour, 24)
+        && clock_component(minute, 60)
+        && clock_component(second, 60)
+}
+
+#[allow(clippy::expect_used)]
+static TIMESTAMP_METADATA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt]|\s+)[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?")
+        .expect("calendar timestamp metadata")
+});
+
+/// Parsed calendar/time scalars are numeric diagnostics, not opaque tokens.
+/// Call only after credential/content checks. Keep their existing
+/// classification when the process-output scanner applies its token policy.
+pub(crate) fn shield_timestamp_metadata(text: &str, values: &mut Vec<String>) -> String {
+    TIMESTAMP_METADATA
+        .replace_all(text, |caps: &regex::Captures<'_>| {
+            let Some(found) = caps.get(0) else {
+                return caps[0].to_owned();
+            };
+            let value = found.as_str().trim_end_matches(['Z', 'z']);
+            let valid = if let Some((date, time)) = value.split_once(['T', 't']) {
+                url_date(date) && prose_clock(time)
+            } else {
+                prose_timestamp(value)
+            };
+            if !valid
+                || !timestamp_metadata_context(&text[..found.start()])
+                || !numeric_boundary(text[..found.start()].chars().next_back())
+                || !timestamp_terminator(&text[found.end()..])
+            {
+                return found.as_str().to_owned();
+            }
+            let marker = format!("\u{e002}{}\u{e003}", values.len());
+            values.push(found.as_str().to_owned());
+            marker
         })
+        .into_owned()
+}
+
+fn prose_timestamp(value: &str) -> bool {
+    let mut fields = value.split_whitespace();
+    let Some(first) = fields.next() else {
+        return false;
+    };
+    if let Some(time) = fields.next() {
+        url_date(first) && prose_clock(time) && fields.next().is_none()
+    } else {
+        prose_clock(first)
+    }
 }
 
 /// Only dictionary words and narrowly specified public identifiers can be
@@ -1089,6 +1234,39 @@ fn remote_target(text: &str, start: usize, end: usize) -> bool {
     false
 }
 
+fn mailbox_field(value: &str) -> bool {
+    matches!(
+        value.to_ascii_lowercase().as_str(),
+        "email"
+            | "e-mail"
+            | "mail"
+            | "mailbox"
+            | "email_address"
+            | "user_email"
+            | "contact_email"
+            | "contact"
+    )
+}
+
+fn assignment_field(before: &str) -> Option<&str> {
+    let (prefix, suffix) = before
+        .trim_end()
+        .trim_end_matches(['"', '\''])
+        .trim_end()
+        .rsplit_once(['=', ':'])?;
+    if !suffix.is_empty() {
+        return None;
+    }
+    prefix
+        .rsplit(|ch: char| ch.is_whitespace() || matches!(ch, '{' | '[' | ','))
+        .next()
+        .map(|field| field.trim_matches(['"', '\'']))
+}
+
+fn explicit_mailbox_field(before: &str) -> bool {
+    assignment_field(before).is_some_and(mailbox_field)
+}
+
 /// RFC atext also contains field and locator punctuation. Preserve those
 /// delimiters when the enclosing syntax identifies the mailbox value.
 fn mailbox_value_start(text: &str, local: regex::Match<'_>) -> usize {
@@ -1120,12 +1298,13 @@ fn mailbox_value_start(text: &str, local: regex::Match<'_>) -> usize {
         start += scope.len() + 1;
     }
     if let Some((field, _)) = text[start..local.end()].split_once('=')
-        && matches!(
-            field.to_ascii_lowercase().as_str(),
-            "email" | "mail" | "contact"
-        )
+        && field
+            .split_whitespace()
+            .next_back()
+            .is_some_and(mailbox_field)
     {
         start += field.len() + 1;
+        start += text[start..local.end()].len() - text[start..local.end()].trim_start().len();
     }
     start
 }
@@ -1138,7 +1317,7 @@ fn replace_matches(text: &str, regex: &Regex) -> String {
             continue;
         };
         let start = mailbox_value_start(text, local);
-        if remote_target(text, start, found.end()) {
+        if !explicit_mailbox_field(&text[..start]) && remote_target(text, start, found.end()) {
             continue;
         }
         output.push_str(&text[last..start]);
@@ -1341,34 +1520,44 @@ fn host_identifier(value: &str) -> bool {
 fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize> {
     let found = caps.get(0)?;
     let local = caps.name("local")?;
+    let start = mailbox_value_start(text, local);
+    let local_text = &text[start..local.end()];
     let domain = caps.name("domain")?.as_str();
     let spelled = domain
         .split_whitespace()
         .any(|word| word.eq_ignore_ascii_case("dot"));
     let tail = &text[found.end()..];
     let known_mail_host = MAIL_DOMAINS.contains(&domain.to_ascii_lowercase().as_str());
-    let mail_label = text[..local.start()]
+    // A weak contact instruction can name a service code at an endpoint.
+    // Explicit mail fields and spelled domains still establish a mailbox.
+    let service_endpoint = domain.split('.').next().is_some_and(|label| {
+        ["api", "db", "files", "node", "server", "worker", "proxy"]
+            .iter()
+            .any(|prefix| label.eq_ignore_ascii_case(prefix))
+    });
+    let mail_label = text[..start]
         .split_whitespace()
         .rev()
         .take(3)
-        .chain(local.as_str().split_whitespace().take(1))
+        .chain(local_text.split_whitespace().take(1))
         .any(|word| {
-            matches!(
-                word.trim_end_matches(':').to_ascii_lowercase().as_str(),
-                "email" | "mail"
-            )
+            let word = word.trim_end_matches([':', '=']);
+            mailbox_field(word) && !word.eq_ignore_ascii_case("contact")
         });
-    let contact_label = text[..local.start()]
+    let contact_label = text[..start]
         .split_whitespace()
         .rev()
         .take(3)
-        .chain(local.as_str().split_whitespace().take(1))
-        .any(|word| word.trim_end_matches(':').eq_ignore_ascii_case("contact"));
-    let dotted_local =
-        local.as_str().contains('.') && !local.as_str().contains(char::is_whitespace);
+        .chain(local_text.split_whitespace().take(1))
+        .any(|word| {
+            word.trim_end_matches([':', '='])
+                .eq_ignore_ascii_case("contact")
+        });
+    let explicit_field = explicit_mailbox_field(&text[..start]);
+    let dotted_local = local_text.contains('.') && !local_text.contains(char::is_whitespace);
     let inline_local = !text[local.end()..caps.name("domain")?.start()].contains('\n');
     let digit_mail_local = inline_local
-        && local.as_str().split_whitespace().any(|word| {
+        && local_text.split_whitespace().any(|word| {
             word.chars().next().is_some_and(char::is_lowercase)
                 && word.chars().any(|ch| ch.is_ascii_digit())
         });
@@ -1376,9 +1565,10 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         || spelled
         || mail_label
         || contact_label
+        || explicit_field
         || dotted_local
         || digit_mail_local
-        || local.as_str().contains('+'))
+        || local_text.contains('+'))
         && let Some(arguments) = tail
             .trim_start()
             .strip_prefix('(')
@@ -1392,7 +1582,6 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let local_text = local.as_str();
     // A complete English clause about dot notation is a locator diagnostic.
     // Explicit mail/contact fields still establish an address in that clause.
     let mut predicate = tail.split_whitespace();
@@ -1406,6 +1595,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .is_some_and(|word| dictionary_word(word.trim_matches(|ch: char| !ch.is_alphanumeric())));
     if !mail_label
         && !contact_label
+        && !explicit_field
         && !known_mail_host
         && spelled
         && locative_predicate
@@ -1422,6 +1612,8 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     // domain supplies address evidence for a single local atom; a mail field
     // or contact cue can also establish a multiword local.
     if !mail_label
+        && !contact_label
+        && !explicit_field
         && !known_mail_host
         && !(spelled && (contact_label || local_text.split_whitespace().count() == 1))
         && !local_text.contains(['.', '+'])
@@ -1440,10 +1632,10 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
         .find_map(|offset| {
             let candidate = &local_text[offset..];
             let words: Vec<_> = candidate.split_whitespace().collect();
-            let before = &text[..local.start() + offset];
+            let before = &text[..start + offset];
             let cue = before.split_whitespace().rev().take(3).find_map(|word| {
-                let lower = word.trim_end_matches(':').to_ascii_lowercase();
-                matches!(lower.as_str(), "email" | "mail" | "contact").then_some(lower)
+                let lower = word.trim_end_matches([':', '=']).to_ascii_lowercase();
+                mailbox_field(&lower).then_some(lower)
             });
             let lead = before
                 .split_whitespace()
@@ -1456,13 +1648,15 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 .is_some_and(|(name, tag)| !name.is_empty() && !tag.is_empty());
             let strong_mail = cue
                 .as_deref()
-                .is_some_and(|cue| matches!(cue, "email" | "mail"))
+                .is_some_and(|cue| cue != "contact" || !service_endpoint)
                 || known_mail_host
+                || explicit_field
                 || plus_tag;
             let first_word = words.first()?.to_ascii_lowercase();
-            if words.len() > 1 && matches!(first_word.as_str(), "email" | "mail")
-                || SPOKEN_STOPWORDS.contains(&first_word.as_str())
-                    && (words.len() > 1 || !strong_mail)
+            if !explicit_field
+                && (words.len() > 1 && matches!(first_word.as_str(), "email" | "mail")
+                    || SPOKEN_STOPWORDS.contains(&first_word.as_str())
+                        && (words.len() > 1 || !strong_mail))
             {
                 return None;
             }
@@ -1507,7 +1701,7 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             if !strong_mail
                 && (model
                     || version
-                    || snake_code && cue.is_none() && !spelled
+                    || snake_code && !spelled && (cue.is_none() || service_endpoint)
                     || file_local
                     || exception
                     || host_identifier(candidate)
@@ -1529,7 +1723,8 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
             // email/mail cue, or contact plus an alphabetic/dotted/tagged local.
             if SOURCE_EXTENSIONS.contains(&tld.as_str())
                 && !spelled
-                && !(cue.as_deref().is_some_and(|cue| cue != "contact")
+                && !(strong_mail
+                    || cue.as_deref().is_some_and(|cue| cue != "contact")
                     || cue.is_some()
                         && (candidate.chars().all(char::is_alphabetic)
                             || candidate.contains('.')
@@ -1543,8 +1738,14 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
                 && candidate.split('.').all(|part| {
                     !part.is_empty() && part.chars().all(|ch| ch.is_lowercase() || ch.is_numeric())
                 });
-            (cue.is_some() || known_mail_host || spelled || digit_local || dotted_local || plus_tag)
-                .then_some(local.start() + offset)
+            (explicit_field
+                || cue.is_some()
+                || known_mail_host
+                || spelled
+                || digit_local
+                || dotted_local
+                || plus_tag)
+                .then_some(start + offset)
         })
 }
 

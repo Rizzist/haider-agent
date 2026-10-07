@@ -30,6 +30,137 @@ fn local(classify: Classifier, text: &str) -> String {
 
 #[test]
 fn canonical_mail_spans_replace_the_original_encoding() {
+    for field in ["email=", "contact: "] {
+        for name in ["a user", "user admin", "email admin", "Contact robin"] {
+            let input = format!("{field}{name} at api.synthetic.example");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    format!("{field}[email redacted]"),
+                    "{input}"
+                );
+            }
+        }
+    }
+    for tld in ["rs", "py", "sh", "cc", "md"] {
+        for name in ["pre_post", "worker3", "report.pdf", "WEIRD_FAILURE"] {
+            let input = format!("Contact {name} at synthetic.{tld}");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &input),
+                    "Contact [email redacted]",
+                    "{input}"
+                );
+            }
+        }
+        for name in ["worker3", "report.pdf", "WEIRD_FAILURE"] {
+            let input = format!("Contact {name} at files.synthetic.{tld}");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
+    for (input, expected) in [
+        ("email=git@github.com", "email=[email redacted]"),
+        ("Email: git@github.com", "Email: [email redacted]"),
+        (
+            r#"{"email":"git@github.com"}"#,
+            r#"{"email":"[email redacted]"}"#,
+        ),
+        ("git@github.com", "git@github.com"),
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), expected, "{input}");
+        }
+    }
+    for field in [
+        "email",
+        "mail",
+        "contact",
+        "e-mail",
+        "mailbox",
+        "email_address",
+        "user_email",
+        "contact_email",
+    ] {
+        for name in ["robin", "worker3", "report.pdf", "WEIRD_FAILURE"] {
+            for separator in ["@", " at "] {
+                let value = format!("{name}{separator}api.synthetic.example");
+                for input in [
+                    format!(r#"{{"{field}":"{value}"}}"#),
+                    format!(r#"{{"note":"retry","{field}" : "{value}"}}"#),
+                ] {
+                    let expected = input.replace(&value, "[email redacted]");
+                    for classify in CLASSIFIERS {
+                        assert_eq!(local(classify, &input), expected, "{input}");
+                    }
+                }
+            }
+        }
+    }
+    for field in [
+        "email",
+        "mail",
+        "contact",
+        "e-mail",
+        "mailbox",
+        "email_address",
+        "user_email",
+        "contact_email",
+    ] {
+        for assignment in ["=", " = ", ": ", " : "] {
+            for name in ["pre_post", "worker3", "report.pdf", "WEIRD_FAILURE"] {
+                for host in ["synthetic.example", "api.synthetic.example"] {
+                    for at in ["@", " at ", " (at) ", " [at] "] {
+                        for context in ["", "Denied "] {
+                            let input = format!("{context}{field}{assignment}{name}{at}{host}");
+                            for classify in CLASSIFIERS {
+                                assert_eq!(
+                                    local(classify, &input),
+                                    format!("{context}{field}{assignment}[email redacted]"),
+                                    "{input}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for name in [
+        "pre_post",
+        "worker3",
+        "report.pdf",
+        "WEIRD_FAILURE",
+        "robin",
+    ] {
+        let input = format!("Contact {name} at synthetic.example");
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, &input),
+                "Contact [email redacted]",
+                "{input}"
+            );
+        }
+    }
+    for code in ["WEIRD_FAILURE", "weird_failure", "rate_limit_exceeded"] {
+        for endpoint in ["api", "db", "files", "node", "server", "worker", "proxy"] {
+            for at in ["at", "AT"] {
+                let input = format!("Contact {code} {at} {endpoint}.synthetic.example");
+                for classify in CLASSIFIERS {
+                    assert_eq!(local(classify, &input), input, "{input}");
+                    for cue in ["Email", "Mail"] {
+                        let labelled = format!("{cue} {code} {at} {endpoint}.synthetic.example");
+                        assert_eq!(
+                            local(classify, &labelled),
+                            format!("{cue} [email redacted]"),
+                            "{labelled}"
+                        );
+                    }
+                }
+            }
+        }
+    }
     for field in [
         "email", "Email", "EMAIL", "mail", "Mail", "contact", "Contact",
     ] {
@@ -716,6 +847,87 @@ fn numeric_and_url_variants_share_the_boundary() {
             let output = local(classify, input);
             assert!(!output.contains("Qr6Secret8"), "{output}");
             assert!(output.ends_with(" failed"), "{output}");
+        }
+    }
+    for invalid in [
+        "111.222.333s",
+        "111 222.333s",
+        "11122233.1sk",
+        "11122233.1s_extra",
+        "11122233.1s\u{20dd}k",
+        "T12:34:56.123\u{301}sk",
+        "T12:34:56.123\u{20dd}sk",
+        "T12:34:56.123Z\u{20dd}k",
+        "T12:34:56.789+abc",
+        "T12:34:56.789-abc",
+        "T12:34:56.789/private",
+        "T12:34:56.789.fake",
+        "T12:34:56.789:nonce",
+        "T111:222:333",
+        "T99:99:99.999",
+        "T24:00:00.123",
+        "T12:60:00.123",
+        "T12:34:60.123",
+        "T12:34:56.789sk",
+        "T12:34:56.123+24:00",
+        "T12:34:56.123+03:60",
+        "T12:34:56.123+3:30",
+        "T12:34:56.123.456",
+        "2026-02-30T12:34:56.123",
+        "2026-02-30 12:34:56.123",
+    ] {
+        let input = format!("Project {invalid} rejected");
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(output.contains("[REDACTED"), "{input}: {output}");
+            assert!(
+                output.starts_with("Project ") && output.ends_with(" rejected"),
+                "{output}"
+            );
+        }
+    }
+    for prefix in [
+        "key=",
+        "password: ",
+        "API key is ",
+        "Token ",
+        "Bearer ",
+        "Basic ",
+    ] {
+        let value = "2026-10-06T12:34:56.123456789Z";
+        let input = format!("{prefix}{value} rejected");
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(!output.contains("2026-10-06"), "{input}: {output}");
+            assert!(output.ends_with(" rejected"), "{output}");
+        }
+    }
+    for prefix in ["Failed ", "Invalid key ", "Session nonce "] {
+        let value = "2026-10-06T12:34:56.123456789Z";
+        let input = format!("{prefix}{value} rejected");
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(!output.contains("2026-10-06"), "{input}: {output}");
+        }
+    }
+    for gap in [" ", "\t", "\n"] {
+        for offset in ["", "+03:30", "-07:00"] {
+            let input = format!("Retry at 2026-10-06{gap}12:34:56.123456789{offset}");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
+    for input in [
+        "Retry in ٤١.٨٦٦٤١٩٧٤٤s.",
+        "Retry at 2026-10-06T12:34:56.123456789Z",
+        "Retry at 2026-10-06t12:34:56.123456789z",
+        "Retry at 2024-02-29T12:34:56.123+03:30",
+        "timestamp=2026-10-06T12:34:56.123456789Z",
+        "Retry at T12:34:56.123456789Z",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input, "{input}");
         }
     }
     for input in [

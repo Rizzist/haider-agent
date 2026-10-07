@@ -89,13 +89,15 @@ fn scan_local_detail(
     let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(neutral, Some(canonical));
     let mail = crate::local_redact::redact_email_addresses(&shielded);
     let labeled_tokens = crate::local_redact::redact_labeled_tokens(&mail);
-    let (context, values) = crate::local_redact::shield_scanner_context(&labeled_tokens);
+    let (context, mut values) = crate::local_redact::shield_scanner_context(&labeled_tokens);
     // Detect complete known credentials before the shared scanner can replace
     // only a prefix and leave its now-unrecognizable suffix behind.
     let credentials = redact_credentials(&context).unwrap_or_else(|| REDACTED.to_owned());
-    let digits = crate::local_redact::redact_prose_digits(&credentials);
-    let atoms = crate::local_redact::redact_diagnostic_atoms(&digits);
+    let numeric_metadata =
+        crate::local_redact::shield_timestamp_metadata(&credentials, &mut values);
+    let atoms = crate::local_redact::redact_diagnostic_atoms(&numeric_metadata);
     let redacted = haider_tools::redact_output_text(&atoms);
+    let redacted = crate::local_redact::redact_prose_digits(&redacted);
     let redacted = crate::local_redact::restore_scanner_context(redacted, &values);
     let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);
     crate::local_redact::redact_local_personal_data(&redacted)
