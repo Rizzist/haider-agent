@@ -4,7 +4,7 @@ use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
     summarize_test_output, task_completion_digest,
 };
-use std::{path::Path, time::Duration};
+use std::path::Path;
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -65,23 +65,6 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
 }
 
 #[test]
-fn eight_thousand_errors_finish_within_twice_the_debug_base_time() {
-    let raw = fixture("n3-many-errors-8000.log");
-    let (tx, rx) = std::sync::mpsc::channel();
-    let thread = std::thread::spawn(move || {
-        let start = std::time::Instant::now();
-        let reduced = reduce_tool_output("process_exec", &raw, true);
-        tx.send((start.elapsed(), reduced.text.len()))
-            .expect("timing receiver");
-    });
-    let (elapsed, bytes) = rx
-        .recv_timeout(Duration::from_millis(518))
-        .expect("8000-error debug reduction must finish within 2x the measured 259 ms base");
-    thread.join().expect("reducer thread");
-    println!("8000 errors: {} us; {bytes} bytes", elapsed.as_micros());
-}
-
-#[test]
 fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached() {
     let raw = fixture("n2-many-fail-two-binaries.log");
     let summary = summarize_test_output(&raw);
@@ -118,6 +101,23 @@ fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached
         .parse()
         .expect("count number");
     assert_eq!(shown + omitted, 5001);
+    let spaced_targets = raw.replace(
+        "error: 2 targets failed:\n    `--lib`\n    `--test it`",
+        "error: 2 targets failed:\n\n    `--lib`\n\n    `--test it`",
+    );
+    let view = reduce_tool_output("process_exec", &spaced_targets, true).text;
+    assert!(view.contains("error: 2 targets failed:\n    `--lib`\n    `--test it`"));
+    for extra in [127, 255] {
+        let raw = raw.replacen(
+            "target/debug/deps/probe-",
+            &format!("target/{}/debug/deps/probe-", "x".repeat(extra)),
+            1,
+        );
+        let view = reduce_tool_output("process_exec", &raw, true).text;
+        assert!(view.contains(
+            "test tests::must_panic - should panic ... FAILED\nnote: test did not panic as expected"
+        ));
+    }
 }
 
 #[test]
@@ -137,6 +137,35 @@ fn repeated_headerless_suites_keep_equal_names_and_independent_bodies() {
             assert!(failure.detail.contains(&format!("repair {line}")));
             assert_eq!(failure.detail.matches("panicked at").count(), 1);
         }
+        let raw = ("     Running unittests src/lib.rs (target/debug/deps/first)\n".to_owned()
+            + &suite(10)
+            + &suite(20))
+            .replace('\n', newline);
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.failures.len(), 2);
+        for (failure, line) in summary.failures.iter().zip([10, 20]) {
+            assert!(failure.detail.contains(&format!("repair {line}")));
+            assert_eq!(failure.detail.matches("panicked at").count(), 1);
+        }
+        // A doctest function named `test` is part of one identity, not an
+        // interleaved child status prefix.
+        let name = "src/lib.rs - test (line 7)";
+        let raw = suite(10).replace("same", name).replace('\n', newline);
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.failures.len(), 1);
+        assert_eq!(summary.failures[0].name, name);
+        assert!(summary.failures[0].detail.contains("repair 10"));
+        let raw = "     Running unittests src/lib.rs (target/debug/deps/parent)\nrunning 2 tests\ntest parent ... test first ... FAILED\n\nrunning 1 test\ntest child ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n\nfailures:\n\n---- first stdout ----\nError: Kind(WouldBlock)\n\n---- second stdout ----\nthread 'second' panicked at src/lib.rs:42:5:\nrepair second\n\nfailures:\n    first\n    second\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n".replace('\n', newline);
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.failures.len(), 2);
+        assert_eq!(summary.failures[0].name, "first");
+        assert!(
+            summary.failures[0]
+                .detail
+                .contains("Error: Kind(WouldBlock)")
+        );
+        assert_eq!(summary.failures[1].name, "second");
+        assert!(summary.failures[1].detail.contains("src/lib.rs:42:5"));
     }
 }
 

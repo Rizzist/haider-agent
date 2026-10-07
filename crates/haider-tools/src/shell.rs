@@ -75,13 +75,13 @@ pub fn estimated_text_tokens(text: &str) -> usize {
 /// The omitted byte delta is exact only when `selected` is a verbatim subset.
 fn account_elision(
     input: &str,
+    input_projection_bytes: usize,
     selected: &str,
     max_bytes: usize,
     scope: &str,
     omitted_bytes_exact: bool,
     split_selected: bool,
 ) -> haider_protocol::context::ElidedText {
-    let input_projection_bytes = provider_request_text_projection_bytes(input);
     let mut savings = OutputSavings::from_provider_request_bytes(
         scope,
         input_projection_bytes,
@@ -175,6 +175,7 @@ pub(crate) fn reduce_tool_output_with_budget(
 ) -> ReducedToolOutput {
     // Reserve marker/envelope space after budgeting the JSON-escaped content.
     let rust_budget = max_bytes.saturating_sub(512);
+    let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
     let adapter = detect_output_adapter(tool, &stripped);
     let selected = match adapter {
@@ -201,7 +202,8 @@ pub(crate) fn reduce_tool_output_with_budget(
     // whole output (retained head/tail of zero) and force a paging round-trip
     // even for sub-KiB results. Output within the retention window stays whole
     // inline; larger output keeps a bounded, deterministic head/tail window.
-    let retention_window = stripped.len() <= PROCESS_INLINE_RETENTION_BYTES;
+    let retention_window = stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
+        && provider_request_text_projection_bytes(&stripped) <= rust_budget;
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
     let rust_header = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
@@ -239,6 +241,7 @@ pub(crate) fn reduce_tool_output_with_budget(
                 );
                 account_elision(
                     output,
+                    input_projection_bytes,
                     &stripped,
                     PROCESS_INLINE_RETENTION_BYTES,
                     &scope,
@@ -247,7 +250,15 @@ pub(crate) fn reduce_tool_output_with_budget(
                 )
             } else {
                 let scope = format!("process_output_adapter:{}", output_adapter_name(adapter));
-                account_elision(output, &selected, max_bytes, &scope, false, false)
+                account_elision(
+                    output,
+                    input_projection_bytes,
+                    &selected,
+                    max_bytes,
+                    &scope,
+                    false,
+                    false,
+                )
             }
         });
     // A semantic adapter is optional: if its required marker would make the
@@ -267,19 +278,18 @@ pub(crate) fn reduce_tool_output_with_budget(
                     && header.contains("(warning cap ")
                     && !header.contains(", 0 counted)")
             });
-            let progress_bytes = stripped
-                .split_inclusive('\n')
-                .filter(|line| crate::rust_output::progress(line))
-                .map(str::len)
-                .sum::<usize>();
-            if capped_warnings
-                && provider_request_text_projection_bytes(output) <= rust_budget
-                && progress_bytes < 2048
-            {
-                return false;
+            if capped_warnings && input_projection_bytes <= rust_budget {
+                let progress_bytes = stripped
+                    .split_inclusive('\n')
+                    .filter(|line| crate::rust_output::progress(line))
+                    .map(str::len)
+                    .sum::<usize>();
+                if progress_bytes < 2048 {
+                    return false;
+                }
             }
             provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
-                < provider_request_text_projection_bytes(output)
+                < input_projection_bytes
         } else {
             recognized_rust || output != stripped || elided.text.len() < stripped.len()
         }
@@ -293,6 +303,7 @@ pub(crate) fn reduce_tool_output_with_budget(
         (semantic_elision.is_none() && output != stripped && !additive_header).then(|| {
             account_elision(
                 output,
+                input_projection_bytes,
                 &stripped,
                 max_bytes,
                 "process_output_ansi_strip",
@@ -321,7 +332,7 @@ pub(crate) fn reduce_tool_output_with_budget(
     let reduced = elided
         .as_ref()
         .map_or_else(|| selected.clone(), |elided| elided.text.clone());
-    let before_tokens = estimated_text_tokens(output);
+    let before_tokens = estimated_tokens(input_projection_bytes);
     let after_tokens = estimated_text_tokens(&reduced);
     ReducedToolOutput {
         text: reduced.clone(),
@@ -404,6 +415,9 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
 }
 
 pub(crate) fn strip_ansi(input: &str) -> String {
+    if !input.as_bytes().contains(&b'\x1b') {
+        return input.to_owned();
+    }
     let bytes = input.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0usize;

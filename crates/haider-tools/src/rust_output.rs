@@ -3,7 +3,8 @@
 
 use crate::provider_request_text_projection_bytes;
 use crate::test_summary::parse_cargo;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Write};
 
 const WARNING_LOCATION_CAP: usize = 10;
 const FAILURE_BODY_BYTES: usize = 4096;
@@ -108,7 +109,23 @@ fn shortened_diagnostic(block: &str, budget: usize) -> String {
 // Costs include the escaped newline separator; the surrounding JSON quotes
 // are accounted for once. Each block is measured once, not on every shrink.
 fn joined_cost(text: &str) -> usize {
-    provider_request_text_projection_bytes(text)
+    // Use the same encoder as the provider projection, without allocating a
+    // temporary encoded buffer for every body and identity.
+    let mut counter = ByteCounter(0);
+    serde_json::to_writer(&mut counter, text).map_or(usize::MAX, |()| counter.0)
+}
+
+struct ByteCounter(usize);
+
+impl Write for ByteCounter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 const PAGE_HINT: &str =
@@ -414,30 +431,37 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut duplicates = 0;
-    let mut seen_boilerplate = HashSet::new();
+    let mut seen_boilerplate: HashMap<String, HashSet<String>> = HashMap::new();
     for block in blocks {
-        let lint = block
-            .text
-            .lines()
-            .find_map(|line| {
-                line.split_once("https://rust-lang.github.io/rust-clippy/")
-                    .map(|(_, lint)| lint.to_owned())
-            })
-            .unwrap_or_else(|| block.text.lines().next().unwrap_or_default().to_owned());
         if !seen.insert(block.text.clone()) {
             duplicates += 1;
         } else {
             // Dedupe on the original whole block, before selectively removing
-            // repeated Clippy policy boilerplate from the display.
-            let text = block
-                .text
-                .split('\n')
-                .filter(|line| {
-                    !boilerplate(line)
-                        || seen_boilerplate.insert((lint.clone(), line.trim_start().to_owned()))
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
+            // repeated Clippy policy boilerplate from the display. Ordinary
+            // diagnostics need neither a policy table entry nor another copy.
+            let text = if block.text.lines().any(boilerplate) {
+                let lint = block
+                    .text
+                    .lines()
+                    .find_map(|line| {
+                        line.split_once("https://rust-lang.github.io/rust-clippy/")
+                            .map(|(_, lint)| lint.to_owned())
+                    })
+                    .unwrap_or_else(|| block.text.lines().next().unwrap_or_default().to_owned());
+                // Store the lint key once: cloning and hashing a huge headline
+                // for every policy line would multiply their lengths.
+                let policies = seen_boilerplate.entry(lint).or_default();
+                block
+                    .text
+                    .split('\n')
+                    .filter(|line| {
+                        !boilerplate(line) || policies.insert(line.trim_start().to_owned())
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                block.text
+            };
             if block.level == Level::Error {
                 errors.push(text);
             } else {
@@ -501,7 +525,7 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     // Reserve small control text before selecting bodies; pathological control
     // output is capped too. No mandatory index can raise this ceiling.
     let controls = summaries.join("\n");
-    let controls_budget = (budget / 4).min(4096);
+    let controls_budget = budget / 4;
     let controls = if joined_cost(&controls) <= controls_budget {
         controls
     } else {
@@ -670,6 +694,7 @@ fn compact_failures(
         let mut index = body.clone();
         let mut in_value = false;
         let mut in_cause = false;
+        let mut in_panic_message = false;
         let compiler_body = has_compiler_output(&failure.detail);
         let mut available = FAILURE_BODY_BYTES;
         for line in failure
@@ -688,7 +713,11 @@ fn compact_failures(
             }
             in_cause =
                 trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
-            let required = in_cause
+            let panic_message = in_panic_message;
+            in_panic_message = line.contains("panicked at ");
+            let required = panic_message
+                || trimmed.starts_with("Error:")
+                || in_cause
                 || in_value
                 || line.contains("panicked at ")
                 || line.contains("test did not panic as expected")
@@ -719,12 +748,20 @@ fn compact_failures(
     let mut available = budget.saturating_sub(reserve);
     let mut views = vec![None; bodies.len()];
     let mut complete = 0;
-    for (n, body) in bodies.iter().enumerate() {
-        let cost = joined_cost(body);
-        if !parsed.failures[n].detail.trim().is_empty() && cost <= available {
-            available -= cost;
-            views[n] = Some(body.clone());
-            complete += 1;
+    let costs: Vec<_> = bodies.iter().map(|body| joined_cost(body)).collect();
+    // A short should_panic explanation must not depend on the residual
+    // space after thousands of ordinary bodies. Both passes select whole
+    // bodies within the same ceiling, before considering any identity index.
+    for should_panic in [true, false] {
+        for (n, body) in bodies.iter().enumerate() {
+            if parsed.failures[n].name.ends_with(" - should panic") != should_panic {
+                continue;
+            }
+            if !parsed.failures[n].detail.trim().is_empty() && costs[n] <= available {
+                available -= costs[n];
+                views[n] = Some(body.clone());
+                complete += 1;
+            }
         }
     }
     let mut omitted = 0;
@@ -829,8 +866,9 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
             rerun.push(line.to_owned());
         } else {
             in_target_failures = cargo_targets_failed(line)
-                || (in_target_failures && line.trim_start().starts_with('`'));
-            if in_target_failures {
+                || (in_target_failures
+                    && (line.trim_start().starts_with('`') || line.trim().is_empty()));
+            if in_target_failures && !line.trim().is_empty() {
                 cargo_errors.push(line.to_owned());
             }
         }

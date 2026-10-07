@@ -80,7 +80,25 @@ fn v2_giant_linker_and_type_keep_headlines_locations_and_later_small_error() {
             .count(),
         2
     );
-    assert!(reduced.text.contains("diagnostic block shortened"));
+    let first_body = raw
+        .split_once("error: linking with `cc` failed")
+        .expect("first linker body")
+        .1
+        .split_once("\nerror: could not compile")
+        .expect("first target summary")
+        .0
+        .trim_end();
+    assert!(
+        reduced
+            .text
+            .contains(&format!("error: linking with `cc` failed{first_body}")),
+        "the complete first body takes priority over later body excerpts"
+    );
+    assert!(
+        reduced
+            .text
+            .contains("headline/location index retained for 1")
+    );
     assert!(!reduced.text.contains("shown 0 of 2"));
     let raw = format!(
         "error[E0308]: giant type\n  --> src/giant.rs:3:4\n   | ^^^ expected type\n   = note: {}\nerror[E0425]: small later error\n  --> src/small.rs:9:2\nhelp: import `missing`\n",

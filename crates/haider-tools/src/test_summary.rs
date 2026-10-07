@@ -274,6 +274,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut binaries = vec![None];
     let mut suite = 0;
     let mut suite_ended = false;
+    let mut suite_depth = 0_usize;
     let mut current: Option<(String, Vec<&str>)> = None;
     for line in output.lines() {
         if current.is_none()
@@ -283,6 +284,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             binaries.push(Some(line.to_owned()));
             suite = binaries.len() - 1;
             suite_ended = false;
+            suite_depth = 0;
         } else if current.is_none()
             && suite_ended
             && (line.starts_with("running ") || line.starts_with("test "))
@@ -290,16 +292,45 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             binaries.push(None);
             suite = binaries.len() - 1;
             suite_ended = false;
+            suite_depth = 0;
         }
-        if current.is_none() && line.starts_with("test result: ") {
-            suite_ended = true;
+        if current.is_none() {
+            if line
+                .strip_prefix("running ")
+                .and_then(|rest| {
+                    rest.strip_suffix(" tests")
+                        .or_else(|| rest.strip_suffix(" test"))
+                })
+                .is_some_and(|count| count.parse::<u64>().is_ok())
+            {
+                suite_depth = suite_depth.saturating_add(1);
+            } else if line.starts_with("test result: ") {
+                // A child libtest completion leaves its parent binary open.
+                // After the outer completion, a later headerless invocation
+                // gets a distinct unknown context instead of the old header.
+                suite_depth = suite_depth.saturating_sub(1);
+                suite_ended = suite_depth == 0;
+            } else if suite_depth == 0
+                && line.starts_with("test ")
+                && [" ... ok", " ... ignored", " ... FAILED"]
+                    .iter()
+                    .any(|suffix| line.ends_with(suffix))
+            {
+                suite_depth = 1;
+            }
         }
         if let Some(name) = line
             .strip_prefix("test ")
             .and_then(|rest| rest.strip_suffix(" ... FAILED"))
         {
             if current.is_none() {
-                names.push((suite, name.to_owned()));
+                // Child tests may print without a newline while their parent
+                // prints its status. The final status belongs to the last
+                // test prefix, within the same explicitly named binary.
+                names.push((
+                    suite,
+                    name.rsplit(" ... test ").next().unwrap_or(name).to_owned(),
+                ));
             }
         }
         if let Some(inner) = line
@@ -343,17 +374,17 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             .or_default()
             .push_str(&join_block(&block));
     }
-    if names.is_empty() {
-        names = detail_names;
-    }
+    // Partial and interleaved captures can lose individual status lines.
+    // Framed details still identify failures, even if other statuses survived.
+    names.extend(detail_names);
     let mut seen = HashSet::new();
     let mut failures = Vec::new();
     let mut failure_binaries = Vec::new();
     for (suite, name) in names {
-        if !seen.insert((suite, name.clone())) {
+        let lookup = name.strip_suffix(" - should panic").unwrap_or(&name);
+        if !seen.insert((suite, lookup.to_owned())) {
             continue;
         }
-        let lookup = name.strip_suffix(" - should panic").unwrap_or(&name);
         let detail = details
             .remove(&(suite, lookup.to_owned()))
             .unwrap_or_default();

@@ -465,7 +465,7 @@ fn non_rust_and_unparsed_output_keep_existing_routes() {
         let inline = reduce_tool_output("process_exec", &output, true);
         let expected = haider_tools::elide_text_head_tail(
             &inline.text,
-            haider_protocol::task::TASK_TAIL_BYTES,
+            haider_protocol::task::TASK_TAIL_BYTES - 1024,
             "background_task_digest_byte_cap",
         )
         .map_or(inline.text, |elided| elided.text);
@@ -510,18 +510,38 @@ fn background_compiler_budget_preserves_indexes_and_exact_body_counts() {
 }
 
 #[test]
-fn background_libtest_budget_shortens_bodies_before_losing_failure_context() {
+fn background_libtest_budget_selects_whole_bodies_and_complete_prefix_indexes() {
     let output = failures(8, 800, true);
     let (digest, complete) = task_completion_digest(output.as_bytes(), true).expect("digest");
     assert!(!complete);
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
+    let mut shown = 0;
+    let mut omitted_prefix = false;
     for index in 0..8 {
-        assert!(digest.contains(&format!("test fail_{index} ... FAILED")));
+        if !digest.contains(&format!("test fail_{index} ... FAILED")) {
+            omitted_prefix = true;
+            continue;
+        }
+        assert!(!omitted_prefix, "identity index must retain a prefix");
+        shown += 1;
         assert!(digest.contains(&format!("src/lib.rs:{}:7:", index + 10)));
         assert!(digest.contains(&format!("repair message {index}\n")));
         assert!(digest.contains(&format!("  left: {index}\n")));
         assert!(digest.contains(&format!(" right: {}\n", index + 1)));
     }
+    assert!(shown > 0);
+    let omitted = digest
+        .lines()
+        .find_map(|line| {
+            line.strip_suffix(" more omitted; page with task_output")
+                .and_then(|count| count.parse::<usize>().ok())
+        })
+        .unwrap_or(0);
+    assert_eq!(shown + omitted, 8);
+    assert!(
+        digest.contains(&"x".repeat(800)),
+        "fill a complete body first"
+    );
     assert!(digest.contains("Running unittests"));
     assert!(digest.contains("test result: FAILED."));
     assert!(digest.contains("to rerun pass `--lib`"));
