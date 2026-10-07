@@ -3206,7 +3206,7 @@ failures:
 
 ---- known::real stdout ----
 thread 'known::real' panicked at tests/real.rs:7:5:
-actual-body-first repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding 
+actual-body-first repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding repair padding
 
 failures:
     known::real
