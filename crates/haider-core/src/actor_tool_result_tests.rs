@@ -335,6 +335,15 @@ fn process_savings_preview() -> (String, OutputSavings) {
         false,
     )
     .text;
+    process_savings_preview_for(&output, None, 5_000, false)
+}
+
+fn process_savings_preview_for(
+    output: &str,
+    exit_code: Option<i32>,
+    source_bytes: usize,
+    malformed_remote: bool,
+) -> (String, OutputSavings) {
     let disclosures = |mut savings: OutputSavings| {
         savings.omitted_items_at_least = Some(7);
         savings.omitted_item_unit = Some("lines".into());
@@ -346,14 +355,14 @@ fn process_savings_preview() -> (String, OutputSavings) {
     };
     let mut savings = disclosures(OutputSavings::from_provider_request_bytes(
         "process_result_model_boundary",
-        5_000,
+        source_bytes,
         0,
-        5_000,
+        source_bytes,
         false,
     ));
     let mut preview = String::new();
     for _ in 0..32 {
-        preview = serde_json::json!({
+        let mut envelope = serde_json::json!({
             "status": "completed",
             "effect_id": "effect-fixture",
             "command_arg_digest": "blake3:args",
@@ -361,13 +370,19 @@ fn process_savings_preview() -> (String, OutputSavings) {
             "output_adapter": "generic",
             "output": output,
             "context_savings_detail": savings,
-        })
-        .to_string();
+        });
+        if let Some(code) = exit_code {
+            envelope["exit_code"] = serde_json::json!(code);
+        }
+        if malformed_remote {
+            envelope["remote"] = serde_json::json!(true);
+        }
+        preview = envelope.to_string();
         let next = disclosures(OutputSavings::from_provider_request_bytes(
             "process_result_model_boundary",
-            5_000,
+            source_bytes,
             haider_tools::provider_request_text_projection_bytes(&preview),
-            5_000usize.saturating_sub(preview.len()),
+            source_bytes.saturating_sub(preview.len()),
             false,
         ));
         if next == savings {
@@ -393,6 +408,66 @@ fn typed_process_savings_is_journal_only_and_recosted_for_model_output() {
     assert!(projected_savings.output_bytes < savings.output_bytes);
     assert_savings_disclosures_unchanged(&savings, &projected_savings);
     assert_eq!(durable.preview, preview, "durable input remains untouched");
+
+    let cap = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES;
+    let marker = haider_protocol::context::mark_text_elision_preserving_content(
+        "",
+        "legacy_process",
+        4_000,
+        false,
+    )
+    .text;
+    let exact = format!(
+        "{}\n{marker}",
+        "x".repeat(cap - 2 - haider_tools::provider_request_text_projection_bytes(&marker))
+    );
+    assert_eq!(
+        haider_tools::provider_request_text_projection_bytes(&exact),
+        cap
+    );
+    for output in [
+        exact,
+        format!("{}\n{marker}", "x".repeat(cap * 2)),
+        format!("{}\n{marker}", "\0\"\\猫".repeat(10_000)),
+    ] {
+        for malformed_remote in [false, true] {
+            for exit in [Some(0), Some(101), Some(i32::MIN), None] {
+                for footer in [false, true] {
+                    let (preview, _) =
+                        process_savings_preview_for(&output, exit, 1_000_000, malformed_remote);
+                    assert!(super::trusted_process_output_savings(&preview).is_some());
+                    let mut durable = result(preview.clone());
+                    durable.truncated = true;
+                    if exit != Some(0) {
+                        durable.status = ToolResultStatus::Failed;
+                        durable.reason = Some("process timed out".into());
+                    }
+                    if footer {
+                        durable.declare_truncation(ToolTruncation::from_bytes(&[b'x'; 5000], 0));
+                    }
+                    let replayed: BoundedResult = serde_json::from_str(
+                        &serde_json::to_string(&durable).expect("journal encoding"),
+                    )
+                    .expect("journal replay");
+                    for tool in ["process_exec", "exec"] {
+                        let first = model_tool_result_preview(tool, &durable);
+                        assert_eq!(first, model_tool_result_preview(tool, &replayed));
+                        assert!(
+                            haider_tools::provider_request_text_projection_bytes(&first.0) <= cap
+                        );
+                        if exit == Some(0)
+                            && !footer
+                            && !malformed_remote
+                            && haider_tools::provider_request_text_projection_bytes(&output) <= cap
+                        {
+                            assert_eq!(first.0, output, "fitting trusted output stays verbatim");
+                        }
+                    }
+                    assert_eq!(durable.payload_text(), preview);
+                }
+            }
+        }
+    }
 }
 
 /// Verifier V5 regression: a footer has a provider cost, but it does not put

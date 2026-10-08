@@ -201,22 +201,58 @@ fn model_tool_result_projection(
             projection.preview = payload.preview;
             projection.truncated = true;
         }
-        if let Some(savings) = projection.savings.as_mut() {
-            let cost = OutputSavings::from_provider_request_bytes(
-                &savings.scope,
-                savings.input_bytes as usize,
-                haider_tools::provider_request_text_projection_bytes(&projection.preview),
-                savings.omitted_bytes as usize,
-                savings.omitted_bytes_exact,
-            );
-            savings.output_bytes = cost.output_bytes;
-            savings.estimated_tokens_after = cost.estimated_tokens_after;
-            savings.estimated_net_tokens_saved = cost.estimated_net_tokens_saved;
-            savings.estimated_tokens_saved = cost.estimated_tokens_saved;
+        if tool_name == "process_exec" {
+            enforce_process_model_cap(&mut projection);
         }
+        refresh_model_projection_savings(&mut projection);
         return projection;
     }
-    model_tool_payload_projection(tool_name, result)
+    let mut projection = model_tool_payload_projection(tool_name, result);
+    if tool_name == "process_exec" && enforce_process_model_cap(&mut projection) {
+        refresh_model_projection_savings(&mut projection);
+    }
+    projection
+}
+
+fn enforce_process_model_cap(projection: &mut ModelToolResultProjection) -> bool {
+    // Old journal envelopes can predate the worker's hard ceiling. Terminal
+    // diagnoses and typed footers are part of the complete provider view.
+    if haider_tools::provider_request_text_projection_bytes(&projection.preview)
+        <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+    {
+        return false;
+    }
+    let elided = haider_tools::mark_text_elision(
+        &projection.preview,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES.saturating_sub(2) / 6,
+        "process_provider_projection_byte_cap",
+        0,
+        false,
+    );
+    projection.preview = elided.text;
+    projection.truncated = true;
+    if let Some(savings) = projection.savings.as_mut() {
+        savings.omitted_bytes_exact = false;
+    } else {
+        projection.savings = Some(elided.savings);
+    }
+    true
+}
+
+fn refresh_model_projection_savings(projection: &mut ModelToolResultProjection) {
+    if let Some(savings) = projection.savings.as_mut() {
+        let cost = OutputSavings::from_provider_request_bytes(
+            &savings.scope,
+            savings.input_bytes as usize,
+            haider_tools::provider_request_text_projection_bytes(&projection.preview),
+            savings.omitted_bytes as usize,
+            savings.omitted_bytes_exact,
+        );
+        savings.output_bytes = cost.output_bytes;
+        savings.estimated_tokens_after = cost.estimated_tokens_after;
+        savings.estimated_net_tokens_saved = cost.estimated_net_tokens_saved;
+        savings.estimated_tokens_saved = cost.estimated_tokens_saved;
+    }
 }
 
 /// Recognize only daemon-owned envelopes for the corresponding tool route.

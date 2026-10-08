@@ -6203,4 +6203,67 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
             assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
         }
     }
+    // A complete output can fit exactly before the actor adds its exit line.
+    for (exit, status, signal, line) in [
+        (
+            Some(i32::MIN),
+            haider_protocol::item::ToolStatus::Failed,
+            None,
+            format!("[exit_code={}]", i32::MIN),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Failed,
+            None,
+            "process failed".into(),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Failed,
+            Some(9),
+            "process ended by signal 9".into(),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Cancelled,
+            None,
+            "process cancelled".into(),
+        ),
+    ] {
+        for artifact in [
+            None,
+            Some(haider_protocol::ids::ArtifactRef::new("blake3:terminal")),
+        ] {
+            let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
+            let mut input = process_accounting_fixture("terminal", &output, true);
+            input.exit_code = exit;
+            input.status = status;
+            input.signal = signal;
+            input.artifact = artifact;
+            let bounded = crate::worker::process_result(input);
+            let payload: serde_json::Value =
+                serde_json::from_str(bounded.payload_text()).expect("terminal envelope");
+            let mut view = payload["output"]
+                .as_str()
+                .expect("terminal view")
+                .to_owned();
+            if !view.ends_with('\n') {
+                view.push('\n');
+            }
+            view.push_str(&line);
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(&view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+        }
+    }
+    let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
+    let bounded =
+        crate::worker::process_result(process_accounting_fixture("complete", &output, false));
+    let payload: serde_json::Value =
+        serde_json::from_str(bounded.payload_text()).expect("complete envelope");
+    assert_eq!(
+        payload["output"], output,
+        "complete success at the ceiling stays verbatim"
+    );
 }

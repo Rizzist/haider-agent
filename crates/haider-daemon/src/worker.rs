@@ -26190,7 +26190,19 @@ fn bound_process_output_for_paging(
 ) -> String {
     let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES;
     let cost = haider_tools::provider_request_text_projection_bytes(output);
-    let hint_cost = if result.artifact.is_some() && (!complete || cost > budget) {
+    // The actor appends this terminal diagnosis after extracting `output`.
+    // Its quoted projection includes the possible newline separator.
+    let terminal_line = result
+        .exit_code
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| process_failure_reason(result));
+    let terminal_cost = terminal_line.as_deref().map_or(0, |line| {
+        haider_tools::provider_request_text_projection_bytes(line)
+    });
+    let hint_cost = if result.artifact.is_some()
+        && (!complete || cost.saturating_add(terminal_cost) > budget)
+    {
         haider_tools::provider_request_text_projection_bytes(&haider_tools::capture_paging_hint(
             &result.call_id,
             u64::try_from(capture_bytes).unwrap_or(u64::MAX),
@@ -26200,7 +26212,9 @@ fn bound_process_output_for_paging(
         0
     };
     // The escaped newline separator cancels the hint's projected quotes.
-    let content_budget = budget.saturating_sub(hint_cost);
+    let content_budget = budget
+        .saturating_sub(hint_cost)
+        .saturating_sub(terminal_cost);
     if cost <= content_budget {
         output.to_owned()
     } else {
