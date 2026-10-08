@@ -85,7 +85,7 @@ const PROMPT_CHECKPOINT_SHAPE_VERSION: u32 = 1;
 /// new reducer. Ordinary package releases do not invalidate checkpoints;
 /// payload layout changes are governed separately by
 /// `PROMPT_CHECKPOINT_SHAPE_VERSION`.
-const PROMPT_CHECKPOINT_REDUCER_VERSION: &str = "prompt-history-v4-usage-continuation";
+const PROMPT_CHECKPOINT_REDUCER_VERSION: &str = "prompt-history-v5-usage-continuation-rounds";
 pub const USER_COMMAND_OUTPUT_PREVIEW_BYTES: usize = 8 * 1024;
 /// Recent provider-message budget retained verbatim across model summaries.
 /// The unit is the same honest provider-neutral bytes/4 estimate used by the
@@ -4714,6 +4714,189 @@ fn render_journal_with_indexed_facts(
     )
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum ContinuedProviderRound {
+    Request(u64),
+    Journal(u64),
+}
+
+#[derive(Clone)]
+struct ContinuedMessageGroup {
+    round: (RunId, ContinuedProviderRound),
+    order: u64,
+}
+
+/// Recover the live assistant-message boundary from item lifetimes. A terminal
+/// receipt can precede deferred tool completion, so completion order alone is
+/// insufficient. Read only payload skeletons: native reply arenas stay shared.
+fn continued_provider_rounds(
+    selected: &[RawEnvelope],
+    facts: &JournalFacts,
+    branch_id: Option<&BranchId>,
+    agent_id: Option<&AgentId>,
+) -> HashMap<u64, ContinuedMessageGroup> {
+    if facts.automatic_continuation_through.is_empty() {
+        return HashMap::new();
+    }
+    let mut rounds = HashMap::<RunId, u64>::new();
+    let mut origins = HashMap::<(RunId, String), ContinuedProviderRound>::new();
+    let mut result = HashMap::new();
+    let mut tool_order = HashMap::new();
+    let mut call_items = HashMap::new();
+    for envelope in selected {
+        if !scoped(envelope, branch_id, agent_id) {
+            continue;
+        }
+        let Some(run_id) = &envelope.run_id else {
+            continue;
+        };
+        if !facts.automatic_continuation_through.contains_key(run_id) {
+            continue;
+        }
+        let payload = &envelope.payload;
+        if let Some(item) = payload.get("item")
+            && item.get("item").and_then(serde_json::Value::as_str) == Some("tool_call")
+            && let Some(call_id) = item.get("call_id").and_then(serde_json::Value::as_str)
+            && let Some(item_id) = payload.get("item_id").and_then(serde_json::Value::as_str)
+        {
+            call_items.insert((run_id.clone(), call_id.to_owned()), item_id.to_owned());
+        }
+        if payload.get("event").and_then(serde_json::Value::as_str) == Some("completed")
+            && payload
+                .get("item")
+                .and_then(|item| item.get("kind"))
+                .and_then(serde_json::Value::as_str)
+                == Some(crate::actor::ROUTE_REPLAY_EVENT_EXTENSION_KIND)
+            && let Some(event) = payload
+                .get("item")
+                .and_then(|item| item.get("data"))
+                .and_then(|data| data.get("stream_event"))
+            && event.get("event").and_then(serde_json::Value::as_str) == Some("tool_call_end")
+            && let Some(call_id) = event.get("call_id").and_then(serde_json::Value::as_str)
+            && let Some(item_id) = call_items.get(&(run_id.clone(), call_id.to_owned()))
+        {
+            // A buffered script is finalized only when Finish dispatches it.
+            // The stream receipt retains its earlier assistant-block order.
+            tool_order.insert((run_id.clone(), item_id.clone()), envelope.seq);
+        }
+        if payload.get("event").and_then(serde_json::Value::as_str) == Some("completed")
+            && payload
+                .get("item")
+                .and_then(|item| item.get("kind"))
+                .and_then(serde_json::Value::as_str)
+                == Some(haider_protocol::item::TOOL_ARGUMENTS_FINALIZED_EXTENSION_KIND)
+            && let Some(item_id) = payload
+                .get("item")
+                .and_then(|item| item.get("data"))
+                .and_then(|data| data.get("tool_item_id"))
+                .and_then(serde_json::Value::as_str)
+        {
+            tool_order
+                .entry((run_id.clone(), item_id.to_owned()))
+                .or_insert(envelope.seq);
+        }
+    }
+    for envelope in selected {
+        let Some(run_id) = &envelope.run_id else {
+            continue;
+        };
+        if !scoped(envelope, branch_id, agent_id)
+            || !facts.automatic_continuation_through.contains_key(run_id)
+        {
+            continue;
+        }
+        let round = rounds.entry(run_id.clone()).or_default();
+        let payload = &envelope.payload;
+        if let Some(item_id) = payload.get("item_id").and_then(serde_json::Value::as_str) {
+            let request = payload
+                .get("provider_request")
+                .and_then(|value| {
+                    serde_json::from_value::<haider_protocol::cache::ProviderRequestAttemptV1>(
+                        value.clone(),
+                    )
+                    .ok()
+                })
+                .filter(|request| request.run_id == *run_id);
+            let origin = origins
+                .entry((run_id.clone(), item_id.to_owned()))
+                .or_insert_with(|| {
+                    request.map_or(ContinuedProviderRound::Journal(*round), |request| {
+                        ContinuedProviderRound::Request(request.request_ordinal)
+                    })
+                });
+            result.insert(
+                envelope.seq,
+                ContinuedMessageGroup {
+                    round: (run_id.clone(), origin.clone()),
+                    order: tool_order
+                        .get(&(run_id.clone(), item_id.to_owned()))
+                        .copied()
+                        .unwrap_or(envelope.seq),
+                },
+            );
+        }
+        if payload.get("event").and_then(serde_json::Value::as_str) == Some("completed")
+            && payload
+                .get("item")
+                .and_then(|item| item.get("kind"))
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|kind| {
+                    kind == "provider_round_terminal_v1" || kind == AUTOMATIC_CONTINUATION_KIND
+                })
+        {
+            *round = round.saturating_add(1);
+        }
+    }
+    result
+}
+
+/// Join the assistant blocks from one provider response before its tool
+/// receipts, just as the live actor does. User inputs and continuation notes
+/// always end a group. Keep the current-user cache boundary in the new indices.
+fn restore_continued_message_groups(
+    messages: Vec<Message>,
+    rounds: Vec<Option<ContinuedMessageGroup>>,
+    current_user_start: &mut Option<usize>,
+) -> Vec<Message> {
+    fn flush(
+        grouped: &mut Vec<Message>,
+        chunks: &mut Vec<(u64, Vec<Block>)>,
+        receipts: &mut Vec<Message>,
+    ) {
+        if !chunks.is_empty() {
+            chunks.sort_by_key(|(order, _)| *order);
+            let blocks = std::mem::take(chunks)
+                .into_iter()
+                .flat_map(|(_, blocks)| blocks)
+                .collect();
+            grouped.push(Message::assistant(blocks));
+        }
+        grouped.append(receipts);
+    }
+    let mut grouped = Vec::with_capacity(messages.len());
+    let original_user_start = current_user_start.take();
+    let mut active = None;
+    let mut chunks = Vec::new();
+    let mut receipts = Vec::new();
+    for (index, (message, group)) in messages.into_iter().zip(rounds).enumerate() {
+        let round = group.as_ref().map(|group| group.round.clone());
+        if round.is_none() || round != active {
+            flush(&mut grouped, &mut chunks, &mut receipts);
+            active = round;
+        }
+        if original_user_start == Some(index) {
+            *current_user_start = Some(grouped.len());
+        }
+        match (group, message.role) {
+            (Some(group), MessageRole::Assistant) => chunks.push((group.order, message.blocks)),
+            (Some(_), MessageRole::Tool) => receipts.push(message),
+            _ => grouped.push(message),
+        }
+    }
+    flush(&mut grouped, &mut chunks, &mut receipts);
+    grouped
+}
+
 fn render_journal_with_facts(
     selected: &[RawEnvelope],
     facts: &JournalFacts,
@@ -4725,6 +4908,8 @@ fn render_journal_with_facts(
     let _phase =
         haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ProjectionDigest);
     let mut messages = Vec::new();
+    let mut message_rounds = Vec::new();
+    let provider_rounds = continued_provider_rounds(selected, facts, branch_id, agent_id);
     let mut pending_tool_results = HashMap::<String, BoundedResult>::new();
     let mut user_command_outputs =
         HashMap::<haider_protocol::ids::ItemId, UserCommandOutput>::new();
@@ -4747,6 +4932,7 @@ fn render_journal_with_facts(
             && let Some(event) = TaskEventPayload::from_payload_value(&envelope.payload)
         {
             messages.push(Message::user_text(task_event_notice(&event)));
+            message_rounds.push(None);
             continue;
         }
         let Some(run_id) = envelope.run_id.clone() else {
@@ -4775,6 +4961,7 @@ fn render_journal_with_facts(
                 provider,
                 data,
             }]));
+            message_rounds.push(provider_rounds.get(&envelope.seq).cloned());
             continue;
         }
         let Ok(payload) = envelope.payload.decode_event() else {
@@ -4803,6 +4990,7 @@ fn render_journal_with_facts(
         if envelope.render.prompt == PromptRender::Omit {
             continue;
         }
+        let message_start = messages.len();
         match payload {
             EventPayload::UserMessage {
                 text, attachments, ..
@@ -4958,7 +5146,14 @@ fn render_journal_with_facts(
             }
             _ => {}
         }
+        message_rounds.extend(messages[message_start..].iter().map(|message| {
+            (message.role != MessageRole::User)
+                .then(|| provider_rounds.get(&envelope.seq).cloned())
+                .flatten()
+        }));
     }
+    let messages =
+        restore_continued_message_groups(messages, message_rounds, &mut current_user_start);
     if require_current_user && !current_user_seen {
         let current_run = current_run.map_or("<missing>", RunId::as_str);
         return Err(corrupt(format!(

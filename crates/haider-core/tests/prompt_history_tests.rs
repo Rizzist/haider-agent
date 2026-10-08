@@ -3044,7 +3044,10 @@ async fn old_peer_prompt_checkpoint_rebuilds_envelope_and_typed_agent_origin() {
     };
     let positive = RecordingStore::with_checkpoint(
         &store,
-        checkpoint("prompt-history-v4-usage-continuation", &current_messages),
+        checkpoint(
+            "prompt-history-v5-usage-continuation-rounds",
+            &current_messages,
+        ),
     );
     let resumed = PromptHistoryCompiler::compile_cached_provider_projection_with_artifacts(
         &PromptHistoryCompiler::cache(),
@@ -3062,6 +3065,27 @@ async fn old_peer_prompt_checkpoint_rebuilds_envelope_and_typed_agent_origin() {
         !positive.read_cursors().contains(&0),
         "positive control must use the checkpoint"
     );
+    let previous = RecordingStore::with_checkpoint(
+        &store,
+        checkpoint("prompt-history-v4-usage-continuation", &current_messages),
+    );
+    let previous_rebuilt =
+        PromptHistoryCompiler::compile_cached_provider_projection_with_artifacts(
+            &PromptHistoryCompiler::cache(),
+            &previous,
+            &artifacts,
+            &session,
+            None,
+            None,
+            &current,
+        )
+        .await
+        .expect("v4 grouping semantics replay from journal");
+    assert!(
+        previous.read_cursors().contains(&0),
+        "v4 checkpoint must rebuild under provider-round grouping semantics"
+    );
+    assert_eq!(previous_rebuilt, full);
     let old_messages = vec![
         Message::user_text("checkpoint summary"),
         Message::user_text(
@@ -3186,7 +3210,7 @@ async fn checkpoint_membership_detects_a_suffix_duplicate_node() {
         boundary_event_id: events[3].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v4-usage-continuation",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 4,
             "boundary_event_id": events[3].event_id,
             "boundary_run_id": prior,
@@ -3357,7 +3381,7 @@ async fn checkpoint_replays_a_late_envelope_for_a_covered_run() {
         boundary_event_id: events[5].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v4-usage-continuation",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 6,
             "boundary_event_id": events[5].event_id,
             "boundary_run_id": prior,
@@ -3615,7 +3639,7 @@ async fn checkpoint_from_another_branch_is_rejected() {
         boundary_event_id: events[5].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v4-usage-continuation",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 6,
             "boundary_event_id": events[5].event_id,
             "boundary_run_id": compacting,
@@ -3810,7 +3834,7 @@ async fn compaction_on_another_branch_does_not_invalidate_the_checkpoint() {
         boundary_event_id: events[5].event_id.clone(),
         payload: serde_json::to_vec(&serde_json::json!({
             "shape_version": 1,
-            "reducer_version": "prompt-history-v4-usage-continuation",
+            "reducer_version": "prompt-history-v5-usage-continuation-rounds",
             "through_seq": 6,
             "boundary_event_id": events[5].event_id,
             "boundary_run_id": prior,
