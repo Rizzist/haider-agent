@@ -2,7 +2,7 @@
 
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
-    summarize_test_output, task_completion_digest,
+    reduce_tool_output_with_budget, summarize_test_output, task_completion_digest,
 };
 use std::path::Path;
 
@@ -61,6 +61,11 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
         let raw = fixture(name);
         let view = assert_caps(&raw);
         assert_eq!(view, reduce_tool_output("process_exec", &raw, true).text);
+        assert_eq!(
+            view,
+            reduce_tool_output_with_budget("process_exec", &raw, true, usize::MAX).text,
+            "caller reservations must never raise the foreground ceiling"
+        );
     }
 }
 

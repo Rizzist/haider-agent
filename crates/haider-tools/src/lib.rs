@@ -149,6 +149,7 @@ pub use shell::{
     BuiltinResult, ComposerSubmission, EnvViewEntry, OutputAdapter, PROCESS_INLINE_RETENTION_BYTES,
     REDACTED_ENV_VALUE, REDUCED_TOOL_OUTPUT_MAX_BYTES, ReducedToolOutput, ShellSession,
     UserProcessExec, estimated_text_tokens, estimated_tokens, reduce_tool_output,
+    reduce_tool_output_with_budget,
 };
 pub use spawn_subagent::{SpawnSubagent, spawn_subagent_manifest};
 pub use task_outcome::{TASK_OUTCOME_REASON_MAX_BYTES, parse_task_outcome, task_outcome_manifest};
