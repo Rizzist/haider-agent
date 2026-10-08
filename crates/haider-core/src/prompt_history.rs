@@ -4063,11 +4063,16 @@ impl UserCommandOutput {
         // Deterministic output adapters apply only while constructing the
         // provider-facing record from those raw bytes.
         let reduced = haider_tools::reduce_tool_output("shell_exec", &preview, failed);
-        truncated |= reduced.text != preview;
+        truncated |= reduced.text != preview && !reduced.text.ends_with(&preview);
         lossy_utf8 |= full_output_lossy_utf8;
         let retained_elided_bytes = self
             .total_bytes
             .saturating_sub(u64::try_from(retained_bytes).unwrap_or(u64::MAX));
+        let omitted_bytes_exact = source_complete
+            && reduced
+                .savings
+                .as_ref()
+                .is_none_or(|savings| savings.omitted_bytes_exact);
         let model_preview = if retained_elided_bytes > 0 || source_omitted_bytes_at_least > 0 {
             let omitted_bytes = retained_elided_bytes.saturating_add(source_omitted_bytes_at_least);
             truncated = true;
@@ -4099,7 +4104,7 @@ impl UserCommandOutput {
                         .saturating_sub(u64::try_from(model_preview.len()).unwrap_or(u64::MAX)),
                 )
                 .unwrap_or(usize::MAX),
-                source_complete,
+                omitted_bytes_exact,
             );
             savings.retained_head_bytes = Some(u64::try_from(self.head_bytes).unwrap_or(u64::MAX));
             savings.retained_tail_bytes = Some(u64::try_from(self.tail_bytes).unwrap_or(u64::MAX));
@@ -4999,12 +5004,18 @@ fn scoped(
 }
 
 /// One bounded user-role prompt notice for a background task fact. Every
-/// interpolated field is already bounded at journal time; the tail is
-/// re-clamped here defensively so the notice can never outgrow the fact.
+/// interpolated field is bounded at journal time. Clamp the complete notice,
+/// including metadata and paging, so old or oversized facts obey 4 KiB too.
 ///
 /// Public because the daemon's steer delivery reuses the SAME text: the
 /// mid-turn injection and the next-turn prompt notice must never diverge.
 pub fn task_event_notice(event: &TaskEventPayload) -> String {
+    let text = task_event_notice_text(event);
+    haider_tools::elide_text_head_tail(&text, TASK_TAIL_BYTES, "background_task_notice")
+        .map_or(text, |elided| elided.text)
+}
+
+fn task_event_notice_text(event: &TaskEventPayload) -> String {
     match event {
         TaskEventPayload::TaskStarted(started) => format!(
             "[background task started] {} ({}) — {}",
@@ -5024,8 +5035,8 @@ pub fn task_event_notice(event: &TaskEventPayload) -> String {
             // A fact journaled with a digest renders it: the event arrives
             // with outcome + the single-consumer reduced view + byte counts
             // + the paging handle (972 cross-report finding #1). Legacy
-            // digest-less facts keep their historical tail rendering
-            // byte-identically for replay.
+            // digest-less facts keep their historical tail rendering when
+            // the complete notice fits the hard ceiling.
             if let Some(digest) = completed.output_digest.as_deref() {
                 let digest = haider_tools::elide_text_head_tail(
                     digest,

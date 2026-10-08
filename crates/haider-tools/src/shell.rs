@@ -12,12 +12,13 @@ use haider_protocol::context::{
     provider_request_text_projection_bytes,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::path::{Path, PathBuf};
 
 pub const REDACTED_ENV_VALUE: &str = "•redacted";
-/// Maximum first-send bytes emitted by any deterministic output adapter.
+/// Hard first-send ceiling, including markers. Rust keeps whole selected
+/// bodies and a bounded identity index; remaining identities are pageable.
 pub const REDUCED_TOOL_OUTPUT_MAX_BYTES: usize = crate::ORCHESTRATION_PREVIEW_MAX_BYTES;
 /// Bounded inline head/tail window guaranteed to survive semantic reduction.
 /// An adapter whose selection is empty (for example a fully passing test log
@@ -74,13 +75,13 @@ pub fn estimated_text_tokens(text: &str) -> usize {
 /// The omitted byte delta is exact only when `selected` is a verbatim subset.
 fn account_elision(
     input: &str,
+    input_projection_bytes: usize,
     selected: &str,
     max_bytes: usize,
     scope: &str,
     omitted_bytes_exact: bool,
     split_selected: bool,
 ) -> haider_protocol::context::ElidedText {
-    let input_projection_bytes = provider_request_text_projection_bytes(input);
     let mut savings = OutputSavings::from_provider_request_bytes(
         scope,
         input_projection_bytes,
@@ -162,87 +163,176 @@ fn elision_marker(savings: &OutputSavings) -> String {
 /// Reapplying it to the same bytes always produces byte-identical output.
 #[must_use]
 pub fn reduce_tool_output(tool: &str, output: &str, failed: bool) -> ReducedToolOutput {
+    reduce_tool_output_with_budget(tool, output, failed, REDUCED_TOOL_OUTPUT_MAX_BYTES)
+}
+
+// One adapter path for foreground previews and smaller Rust background digests.
+pub(crate) fn reduce_tool_output_with_budget(
+    tool: &str,
+    output: &str,
+    failed: bool,
+    max_bytes: usize,
+) -> ReducedToolOutput {
+    // Reserve marker/envelope space after budgeting the JSON-escaped content.
+    let rust_budget = max_bytes.saturating_sub(512);
+    let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
     let adapter = detect_output_adapter(tool, &stripped);
     let selected = match adapter {
-        OutputAdapter::RustCompiler => reduce_rust_compiler(&stripped),
-        OutputAdapter::Test => reduce_test_output(&stripped, failed),
+        OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(&stripped, rust_budget)
+            .unwrap_or_else(|| stripped.clone()),
+        OutputAdapter::Test => reduce_test_output(&stripped, failed, rust_budget),
         OutputAdapter::GithubJson => reduce_github_json(&stripped),
         OutputAdapter::Git => reduce_git_output(&stripped),
         OutputAdapter::PackageManager => reduce_package_output(&stripped),
         OutputAdapter::StackTrace => reduce_stack_trace(&stripped),
         OutputAdapter::Directory => reduce_directory_output(&stripped),
-        OutputAdapter::Generic => reduce_generic_output(&stripped, failed),
+        OutputAdapter::Generic => {
+            if stripped
+                .lines()
+                .any(|line| line.starts_with("Diff in ") && line.contains(".rs:"))
+            {
+                stripped.clone()
+            } else {
+                reduce_generic_output(&stripped, failed)
+            }
+        }
     };
     // Inline retention floor: an empty semantic selection used to elide the
     // whole output (retained head/tail of zero) and force a paging round-trip
     // even for sub-KiB results. Output within the retention window stays whole
     // inline; larger output keeps a bounded, deterministic head/tail window.
-    let retention_window = stripped.len() <= PROCESS_INLINE_RETENTION_BYTES;
-    let selected = if retention_window {
+    let retention_window = stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
+        && provider_request_text_projection_bytes(&stripped) <= rust_budget;
+    // The small-output floor retains every original Rust line while still
+    // exposing the accounting header. This additive view omits no source byte.
+    let rust_header = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
+        .then(|| selected.lines().next())
+        .flatten()
+        .filter(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
+        .map(str::to_owned);
+    let additive_header = retention_window && rust_header.is_some();
+    let selected = if additive_header {
+        let header = rust_header.as_deref().unwrap_or_default();
+        let header = if header.starts_with("rust:") {
+            format!(
+                "{} — full output shown verbatim",
+                header.split("; shown").next().unwrap_or(header)
+            )
+        } else {
+            header.to_owned()
+        };
+        format!("{header}\n{stripped}")
+    } else if retention_window {
         stripped.clone()
     } else {
         selected
     };
-    let semantic_elision = (selected != stripped).then(|| {
-        if selected.trim().is_empty() && !stripped.trim().is_empty() {
-            // The window is a verbatim head/tail subset, so the omitted byte
-            // count is exact.
-            let scope = format!(
-                "process_output_retention_window:{}",
-                output_adapter_name(adapter)
-            );
-            account_elision(
-                output,
-                &stripped,
-                PROCESS_INLINE_RETENTION_BYTES,
-                &scope,
-                true,
-                true,
-            )
-        } else {
-            let scope = format!("process_output_adapter:{}", output_adapter_name(adapter));
-            account_elision(
-                output,
-                &selected,
-                REDUCED_TOOL_OUTPUT_MAX_BYTES,
-                &scope,
-                false,
-                false,
-            )
-        }
-    });
+    let recognized_rust = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
+        && (selected.starts_with("rust:") || selected.starts_with("cargo test:"));
+    let semantic_elision =
+        (selected != stripped && (!additive_header || output != stripped)).then(|| {
+            if selected.trim().is_empty() && !stripped.trim().is_empty() {
+                // The window is a verbatim head/tail subset, so the omitted byte
+                // count is exact.
+                let scope = format!(
+                    "process_output_retention_window:{}",
+                    output_adapter_name(adapter)
+                );
+                account_elision(
+                    output,
+                    input_projection_bytes,
+                    &stripped,
+                    PROCESS_INLINE_RETENTION_BYTES,
+                    &scope,
+                    true,
+                    true,
+                )
+            } else {
+                let scope = format!("process_output_adapter:{}", output_adapter_name(adapter));
+                account_elision(
+                    output,
+                    input_projection_bytes,
+                    &selected,
+                    max_bytes,
+                    &scope,
+                    false,
+                    false,
+                )
+            }
+        });
     // A semantic adapter is optional: if its required marker would make the
     // model view no smaller, retain the stripped source instead. ANSI removal
     // is still marked because those bytes really were elided.
-    let semantic_elision =
-        semantic_elision.filter(|elided| output != stripped || elided.text.len() < stripped.len());
-    let selected = if semantic_elision.is_some() {
+    let semantic_elision = semantic_elision.filter(|elided| {
+        // Allow for the paging pointer and accounting footer that the process
+        // presenter appends. A medium Rust capture stays verbatim when the
+        // complete reduced view would be larger than the source.
+        if recognized_rust && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
+            // A capped warning view must earn its overhead by removing
+            // progress noise. For a moderate diagnostic-only capture, keep
+            // the complete repair text instead of saving bytes by hiding
+            // warning locations the previous reducer exposed.
+            let capped_warnings = selected.lines().any(|header| {
+                header.starts_with("rust:")
+                    && header.contains("(warning cap ")
+                    && !header.contains(", 0 counted)")
+            });
+            if capped_warnings && input_projection_bytes <= rust_budget {
+                let progress_bytes = stripped
+                    .split_inclusive('\n')
+                    .filter(|line| crate::rust_output::progress(line))
+                    .map(str::len)
+                    .sum::<usize>();
+                if progress_bytes < 2048 {
+                    return false;
+                }
+            }
+            provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
+                < input_projection_bytes
+        } else {
+            recognized_rust || output != stripped || elided.text.len() < stripped.len()
+        }
+    });
+    let mut selected = if semantic_elision.is_some() || additive_header {
         selected
     } else {
         stripped.clone()
     };
-    let ansi_elision = (semantic_elision.is_none() && output != stripped).then(|| {
-        account_elision(
-            output,
-            &stripped,
-            REDUCED_TOOL_OUTPUT_MAX_BYTES,
-            "process_output_ansi_strip",
-            true,
-            false,
-        )
-    });
-    let elided = semantic_elision.or(ansi_elision).or_else(|| {
-        elide_text_head_tail(
-            &selected,
-            REDUCED_TOOL_OUTPUT_MAX_BYTES,
-            "process_output_byte_cap",
-        )
-    });
+    let ansi_elision =
+        (semantic_elision.is_none() && output != stripped && !additive_header).then(|| {
+            account_elision(
+                output,
+                input_projection_bytes,
+                &stripped,
+                max_bytes,
+                "process_output_ansi_strip",
+                true,
+                false,
+            )
+        });
+    let mut elided = semantic_elision
+        .or(ansi_elision)
+        .or_else(|| elide_text_head_tail(&selected, max_bytes, "process_output_byte_cap"));
+    if recognized_rust
+        && !additive_header
+        && output.len() <= max_bytes
+        && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES
+    {
+        let rendered = elided
+            .as_ref()
+            .map_or(selected.as_str(), |elided| elided.text.as_str());
+        if rendered.len().saturating_add(2048) >= output.len() {
+            // This also covers ANSI-only transformations whose accounting
+            // marker and paging footer would outweigh the stripped bytes.
+            selected = output.to_owned();
+            elided = None;
+        }
+    }
     let reduced = elided
         .as_ref()
         .map_or_else(|| selected.clone(), |elided| elided.text.clone());
-    let before_tokens = estimated_text_tokens(output);
+    let before_tokens = estimated_tokens(input_projection_bytes);
     let after_tokens = estimated_text_tokens(&reduced);
     ReducedToolOutput {
         text: reduced.clone(),
@@ -270,14 +360,23 @@ const fn output_adapter_name(adapter: OutputAdapter) -> &'static str {
 
 fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
     let lower = output.to_ascii_lowercase();
-    if lower.contains("error[")
-        || lower.contains("could not compile")
-        || (lower.contains("error:") && output.contains(" --> "))
+    if lower
+        .lines()
+        .any(|line| line.trim_start().starts_with("test result:"))
+        && crate::test_summary::parse_cargo(output).is_some()
     {
+        OutputAdapter::Test
+    } else if crate::rust_output::has_compiler_output(output) {
         OutputAdapter::RustCompiler
     } else if lower.contains("test result:")
         || lower.contains("failures:")
+        || lower
+            .lines()
+            .any(|line| line.trim_start().starts_with("doc-tests "))
         || lower.lines().any(|line| line.ends_with(" ... ok"))
+        || lower
+            .lines()
+            .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
     {
         OutputAdapter::Test
     } else if (tool == "process_exec" || tool == "gh")
@@ -316,6 +415,9 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
 }
 
 pub(crate) fn strip_ansi(input: &str) -> String {
+    if !input.as_bytes().contains(&b'\x1b') {
+        return input.to_owned();
+    }
     let bytes = input.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0usize;
@@ -353,48 +455,10 @@ pub(crate) fn strip_ansi(input: &str) -> String {
     String::from_utf8_lossy(&output).into_owned()
 }
 
-fn reduce_rust_compiler(input: &str) -> String {
-    let mut kept = Vec::new();
-    let mut seen = HashSet::new();
-    let mut keep_first_arrow = false;
-    let mut arrow_kept = false;
-    for line in input.lines() {
-        let trimmed = line.trim_start();
-        let plain_diagnostic = (trimmed.starts_with("error:")
-            && !trimmed.starts_with("error: aborting")
-            && !trimmed.contains("could not compile"))
-            || trimmed.starts_with("warning:");
-        if trimmed.starts_with("error[") || trimmed.starts_with("warning[") || plain_diagnostic {
-            let new_diagnostic = seen.insert(trimmed.to_owned());
-            keep_first_arrow = new_diagnostic;
-            arrow_kept = false;
-            if new_diagnostic {
-                kept.push(line.to_owned());
-            }
-            continue;
-        }
-        if trimmed.starts_with("-->") && keep_first_arrow && !arrow_kept {
-            kept.push(line.to_owned());
-            arrow_kept = true;
-            continue;
-        }
-        if keep_first_arrow && line.contains('|') && line.contains('^') {
-            kept.push(line.to_owned());
-            keep_first_arrow = false;
-            continue;
-        }
-        if (trimmed.contains("could not compile")
-            || trimmed.contains("error emitted")
-            || trimmed.starts_with("error: aborting"))
-            && seen.insert(trimmed.to_owned())
-        {
-            kept.push(line.to_owned());
-        }
+fn reduce_test_output(input: &str, failed: bool, rust_budget: usize) -> String {
+    if let Some(reduced) = crate::rust_output::reduce_libtest(input, rust_budget) {
+        return reduced;
     }
-    collapse_repeated_lines(&kept)
-}
-
-fn reduce_test_output(input: &str, failed: bool) -> String {
     let lines = input.lines().collect::<Vec<_>>();
     if failed {
         let failure_start = lines.iter().position(|line| {

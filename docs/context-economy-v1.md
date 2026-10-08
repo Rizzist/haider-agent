@@ -136,3 +136,24 @@ The policy was informed by Command Code's public [context management
 documentation](https://commandcode.ai/docs/context), but the thresholds,
 minimum-yield guard, durable structural-selection replay, and typed accounting
 surface are Haider's own design.
+
+## Rust process output
+
+Rust compiler and libtest reduction selects complete failure/error bodies first,
+then a compact headline/location or test name/panic/assertion index. Long
+assertion values retain their labels and both ends with an excerpt marker.
+Failures belong to their test binary, including names repeated in other binaries.
+Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
+
+The 64 KiB foreground output and 4 KiB background-notice caps are hard ceilings,
+including all accounting and elision markers and terminal diagnoses. The worker
+reserves the actor's appended exit/reason line, and the actor enforces the ceiling
+again for legacy journal projections and typed truncation footers. Background digests reserve room
+for the notice metadata and paging pointer, and the complete notice is clamped
+again for legacy facts. If the remaining identity index
+cannot fit, it keeps the first N remaining identities and an exact
+`K more omitted; page with task_output` line. The capture remains pageable;
+hints instruct the agent to discover `task_output` with `list_tools` first.
+Medium Rust captures stay verbatim when reduction plus paging/accounting
+overhead would grow the view. Generic and unrecognized adapters keep their
+existing adapter rules.

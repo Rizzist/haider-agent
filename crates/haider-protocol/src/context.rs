@@ -456,6 +456,30 @@ pub fn mark_text_elision(
     )
 }
 
+/// Marks unavailable upstream bytes while preserving all selected content.
+/// The caller has already selected a bounded repair view; the disclosure
+/// belongs after that view so it cannot interrupt an identity or source span.
+#[must_use]
+pub fn mark_text_elision_preserving_content(
+    selected: &str,
+    scope: &str,
+    omitted_bytes_at_least: usize,
+    omitted_bytes_exact: bool,
+) -> ElidedText {
+    account_text_elision(
+        TextProjectionMeasure::with_omitted_bytes(selected, omitted_bytes_at_least),
+        selected,
+        selected
+            .len()
+            .saturating_add(provider_request_text_projection_bytes(scope))
+            .saturating_add(1024),
+        scope,
+        omitted_bytes_exact,
+        false,
+        None,
+    )
+}
+
 /// Marks an upstream enumeration/depth bound whose omitted byte size is
 /// unknown while retaining an honest lower-bound item count.
 #[must_use]

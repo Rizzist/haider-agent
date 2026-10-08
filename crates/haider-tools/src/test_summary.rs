@@ -13,6 +13,7 @@ use crate::process::capture_paging_hint;
 use crate::shell::{PROCESS_INLINE_RETENTION_BYTES, strip_ansi};
 use haider_protocol::context::elide_text_head_tail;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// Wall-clock limit for one foreground `test_run` invocation. Real suites
@@ -107,9 +108,11 @@ impl TestRunSummary {
     }
 }
 
-struct ParsedTestOutput {
-    counts: Option<TestCounts>,
-    failures: Vec<TestFailure>,
+pub(crate) struct ParsedTestOutput {
+    pub(crate) counts: Option<TestCounts>,
+    pub(crate) failures: Vec<TestFailure>,
+    // Cargo-only presentation context; no persisted or public format change.
+    pub(crate) failure_binaries: Vec<Option<String>>,
 }
 
 struct TestOutputParserSpec {
@@ -151,8 +154,9 @@ pub fn summarize_test_output(output: &str) -> TestRunSummary {
     let stripped = strip_ansi(output);
     for spec in TEST_OUTPUT_PARSERS {
         if (spec.detect)(&stripped)
-            && let Some(parsed) = (spec.parse)(&stripped)
+            && let Some(mut parsed) = (spec.parse)(&stripped)
         {
+            add_public_failure_context(&mut parsed);
             return TestRunSummary {
                 format: spec.format,
                 counts: parsed.counts,
@@ -163,6 +167,28 @@ pub fn summarize_test_output(output: &str) -> TestRunSummary {
     TestRunSummary::unknown()
 }
 
+// Context belongs in public summaries, not in the parser's stdout data.
+// Keeping it separate prevents identity-only entries from outranking real
+// bodies and keeps quoted copies of a binary header intact.
+fn add_public_failure_context(parsed: &mut ParsedTestOutput) {
+    if parsed.failure_binaries.is_empty() {
+        return;
+    }
+    let mut name_counts = HashMap::new();
+    for failure in &parsed.failures {
+        *name_counts.entry(failure.name.clone()).or_insert(0) += 1;
+    }
+    for (failure, binary) in parsed.failures.iter_mut().zip(&parsed.failure_binaries) {
+        if name_counts
+            .get(&failure.name)
+            .is_some_and(|count| *count > 1)
+            && let Some(binary) = binary
+        {
+            failure.detail = format!("{binary}\n{}", failure.detail);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- cargo test
 
 fn detect_cargo(output: &str) -> bool {
@@ -171,45 +197,175 @@ fn detect_cargo(output: &str) -> bool {
     })
 }
 
-fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
+pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut counts = TestCounts::default();
     let mut any_summary = false;
+    let mut counts_overflow = false;
+    let mut in_detail = false;
+    let mut suite_open = false;
+    let mut suite_started = false;
+    let mut missing_summary = false;
     for line in output.lines() {
-        let Some(rest) = line.trim_start().strip_prefix("test result: ") else {
+        // A failure's stdout can quote another Cargo summary. It is data,
+        // not the outer suite's count; the final failure list closes details.
+        if line.starts_with("---- ") && line.ends_with(" ----") {
+            in_detail = true;
+        } else if line == "failures:" {
+            in_detail = false;
+        }
+        if in_detail {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("Running ") || trimmed.starts_with("Doc-tests ") {
+            missing_summary |= suite_open;
+            suite_open = true;
+            suite_started = false;
+        } else if trimmed
+            .strip_prefix("running ")
+            .and_then(|rest| {
+                rest.strip_suffix(" tests")
+                    .or_else(|| rest.strip_suffix(" test"))
+            })
+            .is_some_and(|count| count.parse::<u64>().is_ok())
+        {
+            missing_summary |= suite_open && suite_started;
+            suite_open = true;
+            suite_started = true;
+        } else if line.starts_with("test ")
+            && [" ... ok", " ... ignored", " ... FAILED"]
+                .iter()
+                .any(|suffix| line.ends_with(*suffix))
+        {
+            suite_open = true;
+            suite_started = true;
+        }
+        let Some(rest) = trimmed.strip_prefix("test result: ") else {
             continue;
         };
-        // "FAILED. 2 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; …"
         let Some((_verdict, tallies)) = rest.split_once(". ") else {
             continue;
         };
+        let mut suite = TestCounts::default();
+        let mut fields = 0;
         for part in tallies.split(';') {
             let mut words = part.split_whitespace();
             let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
                 continue;
             };
             match words.next() {
-                Some("passed") => counts.passed = counts.passed.saturating_add(count),
-                Some("failed") => counts.failed = counts.failed.saturating_add(count),
-                Some("ignored") => counts.ignored = counts.ignored.saturating_add(count),
+                Some("passed") => {
+                    suite.passed = count;
+                    fields |= 1;
+                }
+                Some("failed") => {
+                    suite.failed = count;
+                    fields |= 2;
+                }
+                Some("ignored") => {
+                    suite.ignored = count;
+                    fields |= 4;
+                }
                 _ => {}
             }
         }
-        any_summary = true;
+        if fields == 7 {
+            match (
+                counts.passed.checked_add(suite.passed),
+                counts.failed.checked_add(suite.failed),
+                counts.ignored.checked_add(suite.ignored),
+            ) {
+                (Some(passed), Some(failed), Some(ignored)) => {
+                    counts = TestCounts {
+                        passed,
+                        failed,
+                        ignored,
+                    };
+                }
+                _ => counts_overflow = true,
+            }
+            any_summary = true;
+            suite_open = false;
+            suite_started = false;
+        }
     }
-    if !any_summary {
-        return None;
-    }
-    // Per-test verbatim blocks: `---- <name> stdout ----` up to the next
-    // block header, the final `failures:` name list, or a suite summary.
-    let mut details: Vec<(String, String)> = Vec::new();
+    // Match by suite AND name. Equal names in different binaries are separate
+    // failures; indexed lookups also avoid quadratic many-failure parsing.
+    let mut details: HashMap<(usize, String), String> = HashMap::new();
+    let mut detail_names = Vec::new();
+    let mut names = Vec::new();
+    let mut binaries = vec![None];
+    let mut suite = 0;
+    let mut suite_ended = false;
+    let mut suite_depth = 0_usize;
     let mut current: Option<(String, Vec<&str>)> = None;
     for line in output.lines() {
+        if current.is_none()
+            && (line.trim_start().starts_with("Running ")
+                || line.trim_start().starts_with("Doc-tests "))
+        {
+            binaries.push(Some(line.to_owned()));
+            suite = binaries.len() - 1;
+            suite_ended = false;
+            suite_depth = 0;
+        } else if current.is_none()
+            && suite_ended
+            && (line.starts_with("running ") || line.starts_with("test "))
+        {
+            binaries.push(None);
+            suite = binaries.len() - 1;
+            suite_ended = false;
+            suite_depth = 0;
+        }
+        if current.is_none() {
+            if line
+                .strip_prefix("running ")
+                .and_then(|rest| {
+                    rest.strip_suffix(" tests")
+                        .or_else(|| rest.strip_suffix(" test"))
+                })
+                .is_some_and(|count| count.parse::<u64>().is_ok())
+            {
+                suite_depth = suite_depth.saturating_add(1);
+            } else if line.starts_with("test result: ") {
+                // A child libtest completion leaves its parent binary open.
+                // After the outer completion, a later headerless invocation
+                // gets a distinct unknown context instead of the old header.
+                suite_depth = suite_depth.saturating_sub(1);
+                suite_ended = suite_depth == 0;
+            } else if suite_depth == 0
+                && line.starts_with("test ")
+                && [" ... ok", " ... ignored", " ... FAILED"]
+                    .iter()
+                    .any(|suffix| line.ends_with(suffix))
+            {
+                suite_depth = 1;
+            }
+        }
+        if let Some(name) = line
+            .strip_prefix("test ")
+            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+            && current.is_none()
+        {
+            // Child tests may print without a newline while their parent
+            // prints its status. The final status belongs to the last
+            // test prefix, within the same explicitly named binary.
+            names.push((
+                suite,
+                name.rsplit(" ... test ").next().unwrap_or(name).to_owned(),
+            ));
+        }
         if let Some(inner) = line
             .strip_prefix("---- ")
             .and_then(|rest| rest.strip_suffix(" ----"))
         {
             if let Some((name, block)) = current.take() {
-                details.push((name, join_block(&block)));
+                detail_names.push((suite, name.clone()));
+                let text = details.entry((suite, name)).or_default();
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&join_block(&block));
             }
             let name = match inner.rsplit_once(' ') {
                 Some((name, "stdout" | "stderr")) => name,
@@ -218,9 +374,14 @@ fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             current = Some((name.to_owned(), Vec::new()));
             continue;
         }
-        if line == "failures:" || line.starts_with("test result: ") {
+        if line == "failures:" {
             if let Some((name, block)) = current.take() {
-                details.push((name, join_block(&block)));
+                detail_names.push((suite, name.clone()));
+                let text = details.entry((suite, name)).or_default();
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&join_block(&block));
             }
             continue;
         }
@@ -229,30 +390,43 @@ fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         }
     }
     if let Some((name, block)) = current.take() {
-        details.push((name, join_block(&block)));
+        detail_names.push((suite, name.clone()));
+        details
+            .entry((suite, name))
+            .or_default()
+            .push_str(&join_block(&block));
     }
+    // Partial and interleaved captures can lose individual status lines.
+    // Framed details still identify failures, even if other statuses survived.
+    names.extend(detail_names);
+    let mut seen = HashSet::new();
     let mut failures = Vec::new();
-    for line in output.lines() {
-        if let Some(name) = line
-            .strip_prefix("test ")
-            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-        {
-            let detail = details
-                .iter()
-                .find(|(candidate, _)| candidate == name)
-                .map(|(_, detail)| detail.clone())
-                .unwrap_or_default();
-            push_unique_failure(&mut failures, name.to_owned(), detail);
+    let mut failure_binaries = Vec::new();
+    for (suite, name) in names {
+        let lookup = name.strip_suffix(" - should panic").unwrap_or(&name);
+        if !seen.insert((suite, lookup.to_owned())) {
+            continue;
         }
+        let detail = details
+            .remove(&(suite, lookup.to_owned()))
+            .unwrap_or_default();
+        failures.push(TestFailure { name, detail });
+        failure_binaries.push(binaries[suite].clone());
     }
-    if failures.is_empty() {
-        for (name, detail) in details {
-            push_unique_failure(&mut failures, name, detail);
-        }
+    if !(any_summary
+        || !failures.is_empty()
+        || output
+            .lines()
+            .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
+        || (suite_open && output.lines().any(|line| line.trim_start() == "Caused by:")))
+    {
+        return None;
     }
     Some(ParsedTestOutput {
-        counts: Some(counts),
+        counts: (any_summary && !counts_overflow && !missing_summary && !suite_open)
+            .then_some(counts),
         failures,
+        failure_binaries,
     })
 }
 
@@ -333,6 +507,7 @@ fn parse_pytest(output: &str) -> Option<ParsedTestOutput> {
     Some(ParsedTestOutput {
         counts: Some(counts),
         failures,
+        failure_binaries: Vec::new(),
     })
 }
 
@@ -469,6 +644,7 @@ fn parse_unittest(output: &str) -> Option<ParsedTestOutput> {
     Some(ParsedTestOutput {
         counts: Some(counts),
         failures,
+        failure_binaries: Vec::new(),
     })
 }
 
@@ -543,7 +719,11 @@ fn parse_gradle(output: &str) -> Option<ParsedTestOutput> {
     if let Some((name, block)) = current.take() {
         push_unique_failure(&mut failures, name, join_block(&block));
     }
-    Some(ParsedTestOutput { counts, failures })
+    Some(ParsedTestOutput {
+        counts,
+        failures,
+        failure_binaries: Vec::new(),
+    })
 }
 
 fn join_block(block: &[&str]) -> String {

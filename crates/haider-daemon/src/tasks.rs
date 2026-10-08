@@ -883,9 +883,9 @@ impl TaskFacade {
                 buffer.retained().to_vec(),
             )
         };
-        // The completion event ARRIVES with its digest: the SAME reduced
-        // inline view a foreground process_exec result would show for the
-        // secret-redacted retained bytes (single reduction path), so the
+        // The completion event ARRIVES with its digest: the shared foreground
+        // adapter selects secret-redacted output under the notice budget
+        // (single reduction path), so the
         // model can decide without a wake-up read. A digest displays the
         // complete output only when nothing was dropped beyond the
         // retention cap either.

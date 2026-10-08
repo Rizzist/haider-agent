@@ -1,0 +1,1111 @@
+//! Loss-aware presentation of Rust diagnostics and libtest failures.
+//! For process captures, the complete secret-redacted output remains pageable through `task_output`.
+
+use crate::provider_request_text_projection_bytes;
+use crate::test_summary::parse_cargo;
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Write};
+
+const WARNING_LOCATION_CAP: usize = 10;
+const FAILURE_BODY_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Error,
+    Warning,
+}
+
+struct Diagnostic {
+    level: Level,
+    text: String,
+}
+
+fn headline(line: &str, source_location_next: bool) -> Option<Level> {
+    let line = line.trim();
+    let cargo_error = [
+        "error: could not compile",
+        "error: aborting due to ",
+        "error: test failed, to rerun pass",
+        "error: doctest failed, to rerun pass",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(*prefix))
+        || cargo_targets_failed(line);
+    let cargo_warning = line == "warning: build failed, waiting for other jobs to finish..."
+        || cargo_warning_summary(line);
+    if line.starts_with("error[")
+        || (line.starts_with("error:") && (source_location_next || !cargo_error))
+    {
+        Some(Level::Error)
+    } else if line.starts_with("warning[")
+        || (line.starts_with("warning:") && (source_location_next || !cargo_warning))
+    {
+        Some(Level::Warning)
+    } else {
+        None
+    }
+}
+
+/// Cargo's aggregate target failure is a test verdict, not a rustc error.
+fn cargo_targets_failed(line: &str) -> bool {
+    line.trim().strip_prefix("error: ").is_some_and(|rest| {
+        let mut words = rest.split_whitespace();
+        words.next().is_some_and(|count| {
+            !count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit())
+        }) && matches!(words.next(), Some("targets" | "target"))
+            && words.next() == Some("failed:")
+            && words.next().is_none()
+    })
+}
+
+/// Even when a body cannot fit, retain the repair identity that the old
+/// reducer exposed: headline, primary span and primary caret label.
+fn diagnostic_index(block: &str) -> String {
+    let mut lines = block.lines();
+    let mut index = vec![lines.next().unwrap_or_default()];
+    if let Some(location) = block
+        .lines()
+        .find(|line| line.trim_start().starts_with("-->"))
+    {
+        index.push(location);
+    }
+    if let Some(label) = block
+        .lines()
+        .find(|line| line.contains('|') && line.contains('^'))
+    {
+        index.push(label);
+    }
+    index.join("\n")
+}
+
+fn shortened_diagnostic(block: &str, budget: usize) -> String {
+    let mut remaining = budget
+        .saturating_sub(provider_request_text_projection_bytes(&diagnostic_index(block)) + 100);
+    let mut lines = Vec::new();
+    for (number, line) in block.lines().enumerate() {
+        let required = number == 0
+            || ["-->", ":::"]
+                .iter()
+                .any(|prefix| line.trim_start().starts_with(*prefix))
+            || (line.contains('|') && line.contains('^'));
+        let cost = provider_request_text_projection_bytes(line) + 2;
+        if required || cost <= remaining {
+            lines.push(line.to_owned());
+            if !required {
+                remaining = remaining.saturating_sub(cost);
+            }
+        } else if remaining >= 256 {
+            let preview = failure_line_excerpt(line, remaining.min(2048))
+                .replace("failure body shortened", "diagnostic line shortened");
+            remaining =
+                remaining.saturating_sub(provider_request_text_projection_bytes(&preview) + 2);
+            lines.push(preview);
+        }
+    }
+    lines.push("[... diagnostic block shortened; complete block in capture ...]".to_owned());
+    lines.join("\n")
+}
+
+// Costs include the escaped newline separator; the surrounding JSON quotes
+// are accounted for once. Each block is measured once, not on every shrink.
+fn joined_cost(text: &str) -> usize {
+    // Use the same encoder as the provider projection, without allocating a
+    // temporary encoded buffer for every body and identity.
+    let mut counter = ByteCounter(0);
+    serde_json::to_writer(&mut counter, text).map_or(usize::MAX, |()| counter.0)
+}
+
+struct ByteCounter(usize);
+
+impl Write for ByteCounter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+const PAGE_HINT: &str =
+    "call list_tools({\"filter\":\"task_output\"}) first, then task_output for the capture";
+
+fn omitted_line(count: usize) -> String {
+    format!("{count} more omitted; page with task_output")
+}
+
+struct BlockSelection {
+    views: Vec<Option<String>>,
+    complete: usize,
+    shortened: usize,
+    indexed: usize,
+    omitted: usize,
+    remaining: usize,
+}
+
+/// Whole bodies take priority over the compact identity index. The second
+/// pass keeps a prefix of the remaining identities, never a partial identity.
+/// Oversized individual bodies may be excerpted when their identity fits.
+fn select_blocks(bodies: &[String], budget: usize, shorten_giant: bool) -> BlockSelection {
+    let costs: Vec<_> = bodies.iter().map(|body| joined_cost(body)).collect();
+    let mut selection = BlockSelection {
+        views: vec![None; bodies.len()],
+        complete: 0,
+        shortened: 0,
+        indexed: 0,
+        omitted: 0,
+        remaining: budget,
+    };
+    for (n, body) in bodies.iter().enumerate() {
+        if costs[n] <= selection.remaining {
+            selection.remaining -= costs[n];
+            selection.views[n] = Some(body.clone());
+            selection.complete += 1;
+        }
+    }
+    let mut index_full = false;
+    for (n, body) in bodies.iter().enumerate() {
+        if selection.views[n].is_some() {
+            continue;
+        }
+        if index_full {
+            selection.omitted += 1;
+            continue;
+        }
+        let index = diagnostic_index(body);
+        let cost = joined_cost(&index);
+        if cost > selection.remaining {
+            index_full = true;
+            selection.omitted += 1;
+            continue;
+        }
+        let shortened = if shorten_giant && costs[n] > budget {
+            shortened_diagnostic(body, selection.remaining.min(8192))
+        } else {
+            index.clone()
+        };
+        let shortened_cost = joined_cost(&shortened);
+        if shortened != index && shortened_cost <= selection.remaining {
+            selection.remaining -= shortened_cost;
+            selection.views[n] = Some(shortened);
+            selection.shortened += 1;
+        } else {
+            selection.remaining -= cost;
+            selection.views[n] = Some(index);
+            selection.indexed += 1;
+        }
+    }
+    selection
+}
+
+// This is only a last resort for tiny caller budgets or enormous control
+// headers. Normal selection has already reserved the header and paging lines.
+fn bound_view(text: String, budget: usize) -> String {
+    if provider_request_text_projection_bytes(&text) <= budget {
+        text
+    } else {
+        // A JSON control character can cost six bytes (for example \u0000).
+        let limit = budget.saturating_sub(2) / 6;
+        crate::mark_text_elision(&text, limit, "rust_output_byte_cap", 0, false).text
+    }
+}
+
+fn cargo_warning_summary(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("warning: `")
+        && line.contains(" generated ")
+        && reported_count(line, "warnings").is_some()
+}
+
+pub(crate) fn progress(line: &str) -> bool {
+    let line = line.trim();
+    [
+        "Compiling ",
+        "Checking ",
+        "Fresh ",
+        "Running ",
+        "Finished ",
+        "Downloading ",
+        "Downloaded ",
+        "Updating ",
+        "Locking ",
+        "Blocking waiting for file lock",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(*prefix))
+        || line == "warning: build failed, waiting for other jobs to finish..."
+}
+
+fn trailer(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("Some errors have detailed explanations:")
+        || line.starts_with("For more information about this error, try")
+        || line.starts_with("For more information about an error, try")
+}
+
+fn boilerplate(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with(
+        "= help: for further information visit https://rust-lang.github.io/rust-clippy/",
+    ) || (line.starts_with("= note: `-D ") && line.contains("implied by `-D warnings`"))
+        || line.starts_with("= help: to override `-D warnings` add `#[allow(")
+}
+
+fn finish_block(block: &mut Vec<&str>, blocks: &mut Vec<Diagnostic>, level: Option<Level>) {
+    let Some(level) = level else { return };
+    while block.last().is_some_and(|line| line.trim().is_empty()) {
+        block.pop();
+    }
+    if !block.is_empty() {
+        blocks.push(Diagnostic {
+            level,
+            text: block.join("\n"),
+        });
+    }
+    block.clear();
+}
+
+fn reported_count(line: &str, suffix: &str) -> Option<usize> {
+    line.split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find_map(|words| {
+            let word = words[1].trim_end_matches([';', ',', '.'].as_slice());
+            (word == suffix || (suffix == "warnings" && word == "warning"))
+                .then(|| words[0].parse::<usize>().ok())
+                .flatten()
+        })
+}
+
+fn add_count(total: &mut usize, overflow: &mut bool, count: usize) {
+    if let Some(sum) = total.checked_add(count) {
+        *total = sum;
+    } else {
+        *overflow = true;
+    }
+}
+
+fn warning_location(block: &str) -> String {
+    let headline = block
+        .lines()
+        .next()
+        .unwrap_or("warning: unknown")
+        .trim_start();
+    let location = block
+        .lines()
+        .find(|line| line.trim_start().starts_with("-->"));
+    location.map_or_else(
+        || headline.to_owned(),
+        |line| format!("{headline} {}", line.trim_start()),
+    )
+}
+
+/// Matches the process adapter's content route for Rust compiler output.
+pub(crate) fn has_compiler_output(input: &str) -> bool {
+    let lower = input.to_ascii_lowercase();
+    lower.contains("error[")
+        || lower.contains("could not compile")
+        || (lower.contains("error:") && input.contains(" --> "))
+        || (lower.contains("warning:") && input.contains(".rs:") && input.contains(" --> "))
+}
+
+/// Returns `None` when no Rust diagnostic was parsed, so content detection can
+/// fall back to the previous generic or non-Rust route without losing output.
+pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
+    reduce_compiler_with_budget(input, budget, true)
+}
+
+fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool) -> Option<String> {
+    let mut blocks = Vec::new();
+    let mut block = Vec::new();
+    let mut level = None;
+    let mut summaries = Vec::new();
+    let mut reported_errors = 0;
+    let mut reported_warnings = 0;
+    let mut generated_warnings = 0;
+    let mut errors_overflow = false;
+    let mut warnings_overflow = false;
+    let mut generated_overflow = false;
+    let mut reported_error_lines = 0;
+    let mut cargo_failed = false;
+    let mut last_was_blank = false;
+    let mut in_cause = false;
+    let mut lines = input.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        // `compile_error!` and macro diagnostics can contain the exact text
+        // of a Cargo control banner. Its following span identifies the block.
+        let source_location_next = lines.peek().is_some_and(|next| {
+            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+        });
+        if let Some(next) = headline(line, source_location_next) {
+            finish_block(&mut block, &mut blocks, level);
+            level = Some(next);
+            block.push(line);
+            last_was_blank = false;
+            continue;
+        }
+        if trimmed.starts_with("error: could not compile")
+            || trimmed.starts_with("error: aborting due to ")
+        {
+            finish_block(&mut block, &mut blocks, level);
+            level = None;
+            cargo_failed = true;
+            summaries.push(line.to_owned());
+            if let Some(n) = reported_count(line, "previous") {
+                add_count(&mut reported_errors, &mut errors_overflow, n);
+                reported_error_lines += 1;
+            }
+            if let Some(n) = reported_count(line, "warnings") {
+                add_count(&mut reported_warnings, &mut warnings_overflow, n);
+            }
+            continue;
+        }
+        if cargo_warning_summary(trimmed) {
+            finish_block(&mut block, &mut blocks, level);
+            level = None;
+            summaries.push(line.to_owned());
+            add_count(
+                &mut generated_warnings,
+                &mut generated_overflow,
+                reported_count(line, "warnings").unwrap_or(0),
+            );
+            continue;
+        }
+        if progress(line) || trailer(line) {
+            finish_block(&mut block, &mut blocks, level);
+            level = None;
+            continue;
+        }
+        if level.is_some() {
+            // A blank line can occur within a suggestion. End only when the
+            // following text is clearly outside rustc's indented block.
+            if last_was_blank
+                && !line.is_empty()
+                && !line.chars().next().is_some_and(char::is_whitespace)
+                && !matches!(trimmed.chars().next(), Some('|' | '=' | '+' | '-'))
+                && !trimmed
+                    .split_once(char::is_whitespace)
+                    .is_some_and(|(number, rest)| {
+                        !number.is_empty()
+                            && number.bytes().all(|byte| byte.is_ascii_digit())
+                            && rest.trim_start().starts_with(['|', '+', '-', '~'])
+                    })
+                && !["help:", "note:", "-->", ":::"]
+                    .iter()
+                    .any(|prefix| trimmed.starts_with(*prefix))
+            {
+                finish_block(&mut block, &mut blocks, level);
+                level = None;
+            } else {
+                block.push(line);
+            }
+        }
+        // Cargo can report a failed rustc process without an ordinary rustc
+        // diagnostic (for example, a signal or linker exit). Its `Caused by:`
+        // lines are the only explanation and must survive progress removal.
+        if level.is_none() && !trimmed.is_empty() {
+            in_cause = trimmed == "Caused by:"
+                || (in_cause && line.chars().next().is_some_and(char::is_whitespace));
+            if retain_unknown || in_cause {
+                summaries.push(line.to_owned());
+            }
+        }
+        last_was_blank = line.trim().is_empty();
+    }
+    finish_block(&mut block, &mut blocks, level);
+    if reported_warnings == 0 {
+        reported_warnings = generated_warnings;
+        warnings_overflow |= generated_overflow;
+    }
+    // A capture can end with cargo's own total after the diagnostics were
+    // truncated upstream. Keep that reported count instead of silently
+    // degrading to a generic tail or claiming that zero errors occurred.
+    if blocks.is_empty() && !cargo_failed && generated_warnings == 0 {
+        return None;
+    }
+    let parsed_errors = blocks.iter().filter(|b| b.level == Level::Error).count();
+    let parsed_warnings = blocks.len() - parsed_errors;
+    let mut seen = HashSet::new();
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    let mut duplicates = 0;
+    let mut seen_boilerplate: HashMap<String, HashSet<String>> = HashMap::new();
+    for block in blocks {
+        if !seen.insert(block.text.clone()) {
+            duplicates += 1;
+        } else {
+            // Dedupe on the original whole block, before selectively removing
+            // repeated Clippy policy boilerplate from the display. Ordinary
+            // diagnostics need neither a policy table entry nor another copy.
+            let text = if block.text.lines().any(boilerplate) {
+                let lint = block
+                    .text
+                    .lines()
+                    .find_map(|line| {
+                        line.split_once("https://rust-lang.github.io/rust-clippy/")
+                            .map(|(_, lint)| lint.to_owned())
+                    })
+                    .unwrap_or_else(|| block.text.lines().next().unwrap_or_default().to_owned());
+                // Store the lint key once: cloning and hashing a huge headline
+                // for every policy line would multiply their lengths.
+                let policies = seen_boilerplate.entry(lint).or_default();
+                block
+                    .text
+                    .split('\n')
+                    .filter(|line| {
+                        !boilerplate(line) || policies.insert(line.trim_start().to_owned())
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                block.text
+            };
+            if block.level == Level::Error {
+                errors.push(text);
+            } else {
+                warnings.push(text);
+            }
+        }
+    }
+    let error_noun = if parsed_errors == 1 {
+        "error"
+    } else {
+        "errors"
+    };
+    let warning_noun = if parsed_warnings == 1 {
+        "warning"
+    } else {
+        "warnings"
+    };
+    let error_count = if errors_overflow {
+        format!("parsed {parsed_errors} {error_noun}; rustc total unknown (count overflow)")
+    } else if cargo_failed && reported_error_lines == 0 {
+        format!("parsed {parsed_errors} {error_noun}; cargo total unknown")
+    } else if reported_error_lines > 0 && reported_errors != parsed_errors {
+        let reported_noun = if reported_errors == 1 {
+            "error"
+        } else {
+            "errors"
+        };
+        format!(
+            "parsed {parsed_errors} {error_noun}; rustc reported {reported_errors} {reported_noun}"
+        )
+    } else if reported_error_lines == 0 && parsed_errors > 0 {
+        format!("{parsed_errors} {error_noun} (parsed; rustc total unknown)")
+    } else {
+        format!("{parsed_errors} {error_noun}")
+    };
+    let warning_count = if warnings_overflow {
+        format!("parsed {parsed_warnings} {warning_noun}; rustc total unknown (count overflow)")
+    } else if reported_warnings > 0 && reported_warnings != parsed_warnings {
+        let reported_noun = if reported_warnings == 1 {
+            "warning"
+        } else {
+            "warnings"
+        };
+        format!(
+            "parsed {parsed_warnings} {warning_noun}; rustc reported {reported_warnings} {reported_noun}"
+        )
+    } else if reported_warnings == 0 && parsed_warnings > 0 {
+        format!("{parsed_warnings} {warning_noun} (parsed; rustc total unknown)")
+    } else {
+        format!("{parsed_warnings} {warning_noun}")
+    };
+    let warning_views = if parsed_errors > 0 {
+        warnings
+            .iter()
+            .take(WARNING_LOCATION_CAP)
+            .map(|text| warning_location(text))
+            .collect::<Vec<_>>()
+    } else {
+        warnings
+    };
+    // Reserve small control text before selecting bodies; pathological control
+    // output is capped too. No mandatory index can raise this ceiling.
+    let controls = summaries.join("\n");
+    let controls_budget = budget / 4;
+    let controls = if joined_cost(&controls) <= controls_budget {
+        controls
+    } else {
+        bound_view(controls, controls_budget)
+    };
+    let suffix = format!(
+        "{}\n{PAGE_HINT}",
+        omitted_line(errors.len() + warning_views.len())
+    );
+    let mut header = format!(
+        "rust: {error_count}, {warning_count}; shown {parsed_errors} of {parsed_errors} errors, {parsed_warnings} of {parsed_warnings} warnings"
+    );
+    if parsed_errors > 0 && parsed_warnings > 0 {
+        header.push_str(&format!(" (warning cap {WARNING_LOCATION_CAP}: {parsed_warnings} listed by location, {parsed_warnings} counted)"));
+    }
+    if !errors.is_empty() {
+        header.push_str(&format!("; {} blocks shortened; {} error bodies omitted (headline/location index retained for {})", errors.len(), errors.len(), errors.len()));
+    }
+    if !warning_views.is_empty() {
+        header.push_str(&format!(
+            "; {parsed_warnings} warning blocks shortened; {parsed_warnings} warning bodies omitted"
+        ));
+    }
+    if duplicates > 0 {
+        header.push_str(&format!(
+            "; {duplicates} identical duplicate blocks removed"
+        ));
+    }
+    // Covers the longer mixed errors/warnings success phrase as well as the
+    // omission clauses. Do not reserve inapplicable warning/error clauses.
+    header.push_str(" — all errors shown; warning locations shown");
+    let mut available =
+        budget.saturating_sub(joined_cost(&header) + joined_cost(&controls) + joined_cost(&suffix));
+    let selected_errors = select_blocks(&errors, available, true);
+    available = selected_errors.remaining;
+    // Warnings follow errors. With errors present, retain at most ten warning
+    // locations and count every other parsed warning in the header.
+    let selected_warnings = select_blocks(&warning_views, available, parsed_errors == 0);
+    let shown_errors = selected_errors.complete + selected_errors.shortened;
+    let shown_warnings = selected_warnings.complete + selected_warnings.shortened;
+    let mut summary = format!(
+        "rust: {error_count}, {warning_count}; shown {shown_errors} of {parsed_errors} errors, {shown_warnings} of {parsed_warnings} warnings"
+    );
+    if parsed_errors > 0 && parsed_warnings > 0 {
+        summary.push_str(&format!(" (warning cap {WARNING_LOCATION_CAP}: {shown_warnings} listed by location, {} counted)", parsed_warnings.saturating_sub(shown_warnings)));
+    }
+    if selected_errors.shortened > 0 || selected_errors.indexed > 0 || selected_errors.omitted > 0 {
+        summary.push_str(&format!("; {} blocks shortened; {} error bodies omitted (headline/location index retained for {})", selected_errors.shortened, errors.len().saturating_sub(shown_errors), selected_errors.indexed));
+    }
+    if selected_warnings.shortened > 0
+        || selected_warnings.indexed > 0
+        || selected_warnings.omitted > 0
+    {
+        summary.push_str(&format!(
+            "; {} warning blocks shortened; {} warning bodies omitted",
+            selected_warnings.shortened,
+            parsed_warnings.saturating_sub(shown_warnings)
+        ));
+    }
+    if duplicates > 0 {
+        summary.push_str(&format!(
+            "; {duplicates} identical duplicate blocks removed"
+        ));
+    }
+    if shown_errors == parsed_errors
+        && shown_warnings == parsed_warnings
+        && selected_errors.shortened == 0
+        && selected_warnings.shortened == 0
+        && duplicates == 0
+        && !errors_overflow
+        && !warnings_overflow
+        && (!cargo_failed || reported_error_lines > 0)
+        && (reported_error_lines == 0 || reported_errors == parsed_errors)
+        && (reported_warnings == 0 || reported_warnings == parsed_warnings)
+    {
+        if parsed_errors > 0 && parsed_warnings > 0 {
+            summary.push_str(" — all errors shown; warning locations shown");
+        } else {
+            summary.push_str(" — all shown");
+        }
+    }
+    let omitted = selected_errors.omitted + selected_warnings.omitted;
+    let mut lines = vec![summary];
+    lines.extend(selected_errors.views.into_iter().flatten());
+    lines.extend(selected_warnings.views.into_iter().flatten());
+    if !controls.is_empty() {
+        lines.push(controls);
+    }
+    if omitted > 0 {
+        lines.push(omitted_line(omitted));
+        lines.push(PAGE_HINT.to_owned());
+    }
+    Some(bound_view(lines.join("\n"), budget))
+}
+
+fn important_test_line(line: &str) -> bool {
+    line.trim_start().starts_with("Running ")
+        || line.trim_start().starts_with("Doc-tests ")
+        || line.starts_with("Error:")
+        || line.starts_with("Caused by:")
+        || line.contains("panicked at ")
+        || line.contains("test did not panic as expected")
+        || line.contains("assertion failed")
+        || line.contains("assertion `left")
+        || ["left:", "right:"]
+            .iter()
+            .any(|prefix| line.trim_start().starts_with(*prefix))
+        || line.contains("panic message:")
+        || line.contains("expected substring:")
+        || line.contains("panic did not contain expected string")
+        || line.contains("has been running for over ")
+        || line == "Couldn't compile the test."
+}
+
+fn failure_line_excerpt(line: &str, budget: usize) -> String {
+    if provider_request_text_projection_bytes(line) <= budget {
+        return line.to_owned();
+    }
+    // A single assertion value can itself exceed the preview. Keep its label
+    // and both ends, disclosing the body omission rather than losing a name.
+    let half = budget / 4;
+    let head = line.floor_char_boundary(half.min(line.len()));
+    let tail = line.ceil_char_boundary(line.len().saturating_sub(half));
+    format!(
+        "{} [... failure body shortened ...] {}",
+        &line[..head],
+        &line[tail..]
+    )
+}
+
+/// One identity/location/value index per failure, without the three redundant
+/// copies of each name in libtest. Whole-line body selection never lets the
+/// generic cap cut a panic or assertion in half.
+fn compact_failures(
+    parsed: &crate::test_summary::ParsedTestOutput,
+    prior: &[String],
+    parsed_failed: usize,
+    budget: usize,
+) -> String {
+    let mut seen = HashSet::new();
+    let mut in_cause = false;
+    let common = prior
+        .iter()
+        .filter(|line| {
+            in_cause = line.trim_start() == "Caused by:"
+                || (in_cause && line.starts_with(char::is_whitespace));
+            in_cause
+                || line.starts_with("test result:")
+                || line.starts_with("error: ")
+                || line.contains("has been running for over ")
+                || line.trim_start().starts_with('`')
+        })
+        .filter(|line| seen.insert((*line).clone()))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let common = bound_view(common, (budget / 4).min(4096));
+    let mut bodies = Vec::new();
+    let mut indexes = Vec::new();
+    for (n, failure) in parsed.failures.iter().enumerate() {
+        let mut body = Vec::new();
+        if let Some(binary) = parsed.failure_binaries.get(n).and_then(Option::as_ref) {
+            body.push(binary.clone());
+        }
+        body.push(format!("test {} ... FAILED", failure.name));
+        let mut index = body.clone();
+        let mut in_value = false;
+        let mut in_cause = false;
+        let mut in_panic_message = false;
+        let compiler_body = has_compiler_output(&failure.detail);
+        let mut available = FAILURE_BODY_BYTES;
+        for line in failure
+            .detail
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+        {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("left:") || trimmed.starts_with("right:") {
+                in_value = true;
+            } else if !line.starts_with(char::is_whitespace) {
+                in_value = false;
+            }
+            in_cause =
+                trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
+            let panic_message = in_panic_message;
+            in_panic_message = line.contains("panicked at ");
+            let required = panic_message
+                || trimmed.starts_with("Error:")
+                || in_cause
+                || in_value
+                || line.contains("panicked at ")
+                || line.contains("test did not panic as expected")
+                || line.contains("panic message:")
+                || line.contains("expected substring:");
+            let text = failure_line_excerpt(line, 1536);
+            if required {
+                index.push(text.clone());
+            }
+            let cost = joined_cost(&text);
+            if required || (cost <= available && (!compiler_body || important_test_line(line))) {
+                body.push(text);
+                available = available.saturating_sub(cost);
+            }
+        }
+        bodies.push(body.join("\n"));
+        indexes.push(index.join("\n"));
+    }
+    let header = prior.first().map_or("cargo test:", String::as_str);
+    let header = header.split(" — ").next().unwrap_or(header);
+    let max_header = format!(
+        "{header} — {parsed_failed} failing names indexed; bodies shown for {parsed_failed} of {parsed_failed} (other bodies indexed or omitted; long assertion values excerpted)"
+    );
+    let reserve = joined_cost(&max_header)
+        + joined_cost(&common)
+        + joined_cost(&omitted_line(parsed_failed))
+        + joined_cost(PAGE_HINT);
+    let mut available = budget.saturating_sub(reserve);
+    let mut views = vec![None; bodies.len()];
+    let mut complete = 0;
+    let costs: Vec<_> = bodies.iter().map(|body| joined_cost(body)).collect();
+    // A short should_panic explanation must not depend on the residual
+    // space after thousands of ordinary bodies. Both passes select whole
+    // bodies within the same ceiling, before considering any identity index.
+    for should_panic in [true, false] {
+        for (n, body) in bodies.iter().enumerate() {
+            if parsed.failures[n].name.ends_with(" - should panic") != should_panic {
+                continue;
+            }
+            if !parsed.failures[n].detail.trim().is_empty() && costs[n] <= available {
+                available -= costs[n];
+                views[n] = Some(body.clone());
+                complete += 1;
+            }
+        }
+    }
+    let mut omitted = 0;
+    let mut index_full = false;
+    for (n, index) in indexes.into_iter().enumerate() {
+        if views[n].is_some() {
+            continue;
+        }
+        let cost = joined_cost(&index);
+        if index_full || cost > available {
+            index_full = true;
+            omitted += 1;
+        } else {
+            available -= cost;
+            views[n] = Some(index);
+        }
+    }
+    let indexed = views.iter().filter(|view| view.is_some()).count();
+    let mut result = vec![format!(
+        "{header} — {indexed} failing names indexed; bodies shown for {complete} of {} (other bodies indexed or omitted; long assertion values excerpted)",
+        parsed.failures.len()
+    )];
+    result.extend(views.into_iter().flatten());
+    if !common.is_empty() {
+        result.push(common);
+    }
+    if omitted > 0 {
+        result.push(omitted_line(omitted));
+        result.push(PAGE_HINT.to_owned());
+    }
+    bound_view(result.join("\n"), budget)
+}
+
+/// Cargo/libtest only. Other test frameworks keep their existing adapter.
+pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
+    if !input.lines().any(|line| {
+        line.starts_with("test ")
+            || line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"))
+            || line.trim_start().starts_with("Doc-tests ")
+            || line.trim_start().starts_with("test result: ")
+    }) {
+        return None;
+    }
+    let parsed = parse_cargo(input)?;
+    let counts = parsed.counts;
+    let mut failed_lines = Vec::new();
+    let mut important = Vec::new();
+    let mut summary_lines = Vec::new();
+    let mut rerun = Vec::new();
+    let mut cargo_errors: Vec<String> = Vec::new();
+    let mut in_target_failures = false;
+    let mut running = Vec::new();
+    let mut current_binary = None;
+    let mut binary_failed = false;
+    let mut in_failure_names = false;
+    let mut pending_failure_names = false;
+    let mut failure_names = Vec::new();
+    let mut in_panic_message = false;
+    let mut cause_lines = Vec::new();
+    let mut in_cause = false;
+    let mut in_detail = false;
+    for line in input.lines() {
+        if line.starts_with("---- ") && line.ends_with(" ----") {
+            in_detail = true;
+        } else if line == "failures:" {
+            in_detail = false;
+        }
+        // Failure stdout is data, even when it quotes Cargo control lines.
+        // Its owned detail is rendered below with its actual suite context.
+        if in_detail {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        in_cause = trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
+        if in_cause {
+            cause_lines.push(line.to_owned());
+        }
+        let panic_message = in_panic_message && !line.trim().is_empty();
+        if line.trim().is_empty() {
+            in_panic_message = false;
+        } else if line.contains("panicked at ") {
+            in_panic_message = true;
+        }
+        if trimmed.starts_with("Running ") || trimmed.starts_with("Doc-tests ") {
+            if binary_failed && let Some(header) = current_binary.take() {
+                running.push(header);
+            }
+            current_binary = Some(line.to_owned());
+            binary_failed = false;
+        }
+        if line.starts_with("test ") && line.ends_with(" ... FAILED") {
+            failed_lines.push(line.to_owned());
+            binary_failed = true;
+        }
+        if line.starts_with("test result: FAILED") {
+            summary_lines.push(line.to_owned());
+            binary_failed = true;
+        }
+        if line.starts_with("error: test failed, to rerun pass")
+            || line.starts_with("error: doctest failed, to rerun pass")
+        {
+            rerun.push(line.to_owned());
+        } else {
+            in_target_failures = cargo_targets_failed(line)
+                || (in_target_failures
+                    && (line.trim_start().starts_with('`') || line.trim().is_empty()));
+            if in_target_failures && !line.trim().is_empty() {
+                cargo_errors.push(line.to_owned());
+            }
+        }
+        if (important_test_line(line)
+            && !progress(line)
+            && !trimmed.starts_with("Doc-tests ")
+            && trimmed != "Caused by:")
+            || panic_message
+        {
+            important.push(line.to_owned());
+        }
+        if line == "failures:" {
+            pending_failure_names = true;
+            in_failure_names = false;
+        } else if pending_failure_names && !line.trim().is_empty() {
+            in_failure_names = line.starts_with("    ") && !line.trim_start().starts_with("---- ");
+            pending_failure_names = false;
+        }
+        if in_failure_names {
+            if line.starts_with("    ") && !line.trim().is_empty() {
+                failure_names.push(line.to_owned());
+            } else if !line.trim().is_empty() {
+                in_failure_names = false;
+            }
+        }
+    }
+    if binary_failed && let Some(header) = current_binary {
+        running.push(header);
+    }
+    let parsed_failed = parsed.failures.len();
+    let summary = if let Some(counts) = counts {
+        let accounting = if u64::try_from(parsed_failed).ok() == Some(counts.failed) {
+            format!("all {} failing names shown", counts.failed)
+        } else {
+            format!(
+                "parsed {parsed_failed} failing names; test result reported {} failed",
+                counts.failed
+            )
+        };
+        format!(
+            "cargo test: {} failed, {} passed, {} ignored — {accounting}",
+            counts.failed, counts.passed, counts.ignored
+        )
+    } else {
+        format!(
+            "cargo test: parsed {parsed_failed} failing names; failed, passed and ignored totals unknown"
+        )
+    };
+    let mut lines = vec![summary];
+    // Compiler output can precede tests or follow a completed suite when
+    // Cargo is building another target. Failure stdout remains libtest-owned.
+    let mut in_tests = false;
+    let mut compiler_lines = Vec::new();
+    let mut in_failure_detail = false;
+    let mut source_lines = input.lines().peekable();
+    while let Some(line) = source_lines.next() {
+        if line.starts_with("---- ") && line.ends_with(" ----") {
+            in_failure_detail = true;
+        } else if line == "failures:" {
+            in_failure_detail = false;
+        }
+        if !in_failure_detail
+            && (line.trim_start().starts_with("Running ")
+                || line.trim_start().starts_with("Doc-tests ")
+                || line.starts_with("running "))
+        {
+            in_tests = true;
+        }
+        let span_next = source_lines.peek().is_some_and(|next| {
+            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+        });
+        let diagnostic = !in_failure_detail && headline(line, span_next).is_some();
+        if !in_failure_detail
+            && (diagnostic
+                || line.trim_start() == "Caused by:"
+                || line.trim_start().starts_with("error: could not compile")
+                || line.trim_start().starts_with("error: aborting due to "))
+        {
+            in_tests = false;
+        }
+        if !in_tests
+            && !in_failure_detail
+            && (diagnostic
+                || (!cargo_targets_failed(line)
+                    && !line.starts_with("error: test failed, to rerun pass")
+                    && !line.starts_with("error: doctest failed, to rerun pass")))
+        {
+            compiler_lines.push(line);
+        }
+        if !in_failure_detail && line.starts_with("test result:") {
+            in_tests = false;
+        }
+    }
+    let mut compiler_output = compiler_lines.join("\n");
+    for failure in &parsed.failures {
+        if has_compiler_output(&failure.detail) {
+            compiler_output.push('\n');
+            compiler_output.push_str(&failure.detail);
+        }
+    }
+    let compiler_budget = if parsed.failures.is_empty() {
+        budget.saturating_sub(512)
+    } else {
+        budget / 4
+    };
+    let compiler = reduce_compiler_with_budget(&compiler_output, compiler_budget, false);
+    let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
+    let test_budget = budget.saturating_sub(compiler_cost);
+    let mut controls = lines.clone();
+    controls.extend(summary_lines.clone());
+    controls.extend(rerun.clone());
+    controls.extend(cargo_errors.clone());
+    controls.extend(cause_lines.clone());
+    controls.extend(
+        important
+            .iter()
+            .filter(|line| line.contains("has been running for over "))
+            .cloned(),
+    );
+    let detail_bytes: usize = parsed
+        .failures
+        .iter()
+        .map(|failure| joined_cost(&failure.detail) + joined_cost(&failure.name))
+        .sum();
+    if detail_bytes > test_budget {
+        let compact = compact_failures(&parsed, &controls, parsed_failed, test_budget);
+        return Some(finish_libtest(
+            compact,
+            &compiler_output,
+            compiler,
+            compiler_budget,
+            budget,
+        ));
+    }
+
+    lines.extend(running);
+    lines.extend(failed_lines);
+    if failure_names.is_empty() && input.lines().any(|line| line == "failures:") {
+        lines.push("failures:".to_owned());
+    }
+    for (failure_number, failure) in parsed.failures.iter().enumerate() {
+        if failure.detail.is_empty() {
+            continue;
+        }
+        let compiler_body = has_compiler_output(&failure.detail);
+        let mut body_budget = FAILURE_BODY_BYTES;
+        let mut in_panic_message = false;
+        let mut in_cause = false;
+        if let Some(binary) = parsed
+            .failure_binaries
+            .get(failure_number)
+            .and_then(Option::as_ref)
+        {
+            lines.push(binary.clone());
+        }
+        lines.push(format!("---- {} stdout ----", failure.name));
+        for line in failure.detail.lines() {
+            if line.trim().is_empty() {
+                in_panic_message = false;
+                continue;
+            }
+            let panic_message = in_panic_message;
+            in_panic_message |= line.contains("panicked at ");
+            in_cause = line.trim_start() == "Caused by:"
+                || (in_cause && line.starts_with(char::is_whitespace));
+            if important_test_line(line)
+                || in_cause
+                || panic_message
+                || (!compiler_body && line.len() <= body_budget)
+            {
+                lines.push(line.to_owned());
+                body_budget = body_budget.saturating_sub(line.len() + 1);
+            }
+        }
+    }
+    let mut seen_lines: HashSet<String> = lines.iter().cloned().collect();
+    for line in &important {
+        if seen_lines.insert(line.clone()) {
+            lines.push(line.clone());
+        }
+    }
+    if !failure_names.is_empty() {
+        lines.push("failures:".to_owned());
+        lines.extend(failure_names.iter().cloned());
+    }
+    lines.extend(summary_lines);
+    lines.extend(rerun);
+    lines.extend(cargo_errors);
+    if compiler.is_none() {
+        let mut seen: HashSet<String> = lines.iter().cloned().collect();
+        for line in cause_lines {
+            if seen.insert(line.clone()) {
+                lines.push(line);
+            }
+        }
+    }
+    let output = lines.join("\n");
+    let output = if joined_cost(&output) > test_budget {
+        compact_failures(&parsed, &controls, parsed_failed, test_budget)
+    } else {
+        output
+    };
+    Some(finish_libtest(
+        output,
+        &compiler_output,
+        compiler,
+        compiler_budget,
+        budget,
+    ))
+}
+
+fn finish_libtest(
+    test: String,
+    compiler_output: &str,
+    compiler: Option<String>,
+    compiler_budget: usize,
+    budget: usize,
+) -> String {
+    // A small test section must not leave most of a mixed capture's budget
+    // idle. Reclaim its unused reservation for complete compiler bodies in
+    // one further linear pass, rather than repeatedly shrinking/rejoining.
+    let available = budget.saturating_sub(joined_cost(&test));
+    let compiler = compiler.map(|previous| {
+        if available > compiler_budget && joined_cost(compiler_output) > compiler_budget {
+            reduce_compiler_with_budget(compiler_output, available, false).unwrap_or(previous)
+        } else {
+            previous
+        }
+    });
+    bound_view(combine_test_compiler(test, compiler.as_deref()), budget)
+}
+
+fn combine_test_compiler(test: String, compiler: Option<&str>) -> String {
+    let Some(compiler) = compiler else {
+        return test;
+    };
+    let (header, rest) = test.split_once('\n').unwrap_or((&test, ""));
+    if rest.is_empty() {
+        format!("{header}\n{compiler}")
+    } else {
+        format!("{header}\n{compiler}\n{rest}")
+    }
+}

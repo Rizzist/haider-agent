@@ -845,14 +845,14 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
     assert!(total_net > 0);
     let saved_per_million_input_tokens = total_net.saturating_mul(1_000_000)
         / i64::try_from(total_before).expect("fixture tokens fit i64");
-    // 972 orchestration output fidelity: sub-retention-window process output
-    // remains byte-complete, so the two short fixtures no longer earn an
-    // adapter elision. Keep this signed aggregate pinned at the model boundary.
+    // Sub-retention-window process output remains byte-complete. The short
+    // Cargo fixture now adds a Rust count header, increasing both projection
+    // totals by 15 tokens without claiming any extra savings.
     assert_eq!(
         (total_before, total_after, total_net),
-        (2_803, 1_347, 1_456)
+        (2_818, 1_362, 1_456)
     );
-    assert_eq!(saved_per_million_input_tokens, 519_443);
+    assert_eq!(saved_per_million_input_tokens, 516_678);
     eprintln!(
         "process-boundary cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} net_tokens_saved_estimate={total_net} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );
@@ -6145,4 +6145,125 @@ async fn activity_typed_spawn_freezes_display_identity_in_the_replayed_manifest(
     drop(delegation);
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close store");
+}
+
+#[test]
+fn process_repair_index_obeys_envelope_and_execution_limit_caps() {
+    let path = "directory/".repeat(600);
+    let output = (0..16).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
+    for limit in [None, Some(haider_tools::ProcessLimit::OutputCap)] {
+        let mut input = process_accounting_fixture("repair-index", &output, true);
+        input.limit_reached = limit;
+        input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:index"));
+        let bounded = crate::worker::process_result(input);
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let view = payload["output"].as_str().expect("model view");
+        assert!(view.len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES);
+        assert!(bounded.payload_text().len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(view)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+        assert!(view.contains("more omitted; page with task_output"));
+        assert!(view.contains("error[E0308]: mismatch 0\n"));
+    }
+}
+
+#[test]
+fn process_presentation_caps_include_paging_and_json_control_characters() {
+    let output = (0..150)
+        .map(|n| {
+            format!(
+                "error[E0308]: mismatch {n}\n  --> src/lib.rs:{n}:2\n   | ^^^ {}\n\n",
+                "\0".repeat(63)
+            )
+        })
+        .collect::<String>();
+    for artifact in [
+        None,
+        Some(haider_protocol::ids::ArtifactRef::new("blake3:controls")),
+    ] {
+        let has_artifact = artifact.is_some();
+        let mut input = process_accounting_fixture("controls", &output, true);
+        input.artifact = artifact;
+        let bounded = crate::worker::process_result(input);
+        assert!(bounded.truncated);
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let view = payload["output"].as_str().expect("model view");
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(view)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+        assert!(bounded.payload_text().len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        assert!(view.contains("error[E0308]: mismatch 0"));
+        assert!(view.contains("process_output_with_paging_byte_cap"));
+        if has_artifact {
+            assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
+        }
+    }
+    // A complete output can fit exactly before the actor adds its exit line.
+    for (exit, status, signal, line) in [
+        (
+            Some(i32::MIN),
+            haider_protocol::item::ToolStatus::Failed,
+            None,
+            format!("[exit_code={}]", i32::MIN),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Failed,
+            None,
+            "process failed".into(),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Failed,
+            Some(9),
+            "process ended by signal 9".into(),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Cancelled,
+            None,
+            "process cancelled".into(),
+        ),
+    ] {
+        for artifact in [
+            None,
+            Some(haider_protocol::ids::ArtifactRef::new("blake3:terminal")),
+        ] {
+            let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
+            let mut input = process_accounting_fixture("terminal", &output, true);
+            input.exit_code = exit;
+            input.status = status;
+            input.signal = signal;
+            input.artifact = artifact;
+            let bounded = crate::worker::process_result(input);
+            let payload: serde_json::Value =
+                serde_json::from_str(bounded.payload_text()).expect("terminal envelope");
+            let mut view = payload["output"]
+                .as_str()
+                .expect("terminal view")
+                .to_owned();
+            if !view.ends_with('\n') {
+                view.push('\n');
+            }
+            view.push_str(&line);
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(&view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+        }
+    }
+    let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
+    let bounded =
+        crate::worker::process_result(process_accounting_fixture("complete", &output, false));
+    let payload: serde_json::Value =
+        serde_json::from_str(bounded.payload_text()).expect("complete envelope");
+    assert_eq!(
+        payload["output"], output,
+        "complete success at the ceiling stays verbatim"
+    );
 }

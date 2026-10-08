@@ -7429,3 +7429,58 @@ async fn file_review_digests_never_reach_the_provider_prompt() {
         assert!(!prompt.contains(digest), "{prompt}");
     }
 }
+
+#[test]
+fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
+    use haider_protocol::ids::TaskId;
+    use haider_protocol::task::{
+        TASK_TAIL_BYTES, TaskCompleted, TaskCompletionDelivery, TaskEventPayload,
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../haider-tools/tests/fixtures/output_budget");
+    for name in [
+        "n3-many-errors-8000.log",
+        "n2-many-fail-two-binaries.log",
+        "n11-many-snapshot-asserts.log",
+    ] {
+        let raw = std::fs::read_to_string(root.join(name)).expect("Opus budget fixture");
+        let (digest, complete) =
+            haider_tools::task_completion_digest(raw.as_bytes(), true).expect("Rust digest");
+        let event = TaskCompleted {
+            completion_consumer: None,
+            task: TaskId::new("task-0123456789abcdef0123456789abcdef"),
+            name: "猫".repeat(80),
+            state: haider_protocol::task::TaskTerminalState::Completed {
+                exit_code: Some(101),
+            },
+            elapsed_ms: u64::MAX,
+            output_bytes: raw.len() as u64,
+            output_sha256: None,
+            tail: raw.clone(),
+            output_digest: Some(digest),
+            output_digest_complete: complete,
+            artifact: Some(ArtifactRef::new("blake3:fake-budget-capture")),
+            full_output_unavailable: false,
+            truncated: true,
+            delivery: TaskCompletionDelivery::DeliveredQueued,
+            workspace_mutation: None,
+        };
+        let notice =
+            haider_core::task_event_notice(&TaskEventPayload::TaskCompleted(event.clone()));
+        assert!(
+            notice.len() <= TASK_TAIL_BYTES,
+            "{name}: {} B notice",
+            notice.len()
+        );
+        assert!(notice.contains("more omitted; page with task_output"));
+        assert!(notice.contains("list_tools({\"filter\":\"task_output\"}) first"));
+        assert!(notice.contains("task-0123456789abcdef0123456789abcdef"));
+        // Old over-cap digest and legacy tail facts must also obey the ceiling.
+        for legacy in [false, true] {
+            let mut old = event.clone();
+            old.output_digest = (!legacy).then(|| raw.clone());
+            let old_notice = haider_core::task_event_notice(&TaskEventPayload::TaskCompleted(old));
+            assert!(old_notice.len() <= TASK_TAIL_BYTES);
+        }
+    }
+}
