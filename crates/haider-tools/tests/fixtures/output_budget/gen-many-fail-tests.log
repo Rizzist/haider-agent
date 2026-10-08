@@ -1,0 +1,3615 @@
+   Compiling many_fail v0.1.0 (/Users/rizzist/Developer/haiderharness/state/scratch/opus-gate-or/gen/many_fail)
+    Finished `test` profile [unoptimized] target(s) in 0.65s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/state/scratch/opus-gate-or/gen/target/debug/deps/many_fail-514b89ef8876407d)
+
+running 400 tests
+test tests::failing_case_008 ... FAILED
+test tests::failing_case_004 ... FAILED
+test tests::failing_case_000 ... FAILED
+test tests::failing_case_003 ... FAILED
+test tests::failing_case_007 ... FAILED
+test tests::failing_case_009 ... FAILED
+test tests::failing_case_002 ... FAILED
+test tests::failing_case_005 ... FAILED
+test tests::failing_case_006 ... FAILED
+test tests::failing_case_001 ... FAILED
+test tests::failing_case_010 ... FAILED
+test tests::failing_case_011 ... FAILED
+test tests::failing_case_012 ... FAILED
+test tests::failing_case_013 ... FAILED
+test tests::failing_case_014 ... FAILED
+test tests::failing_case_015 ... FAILED
+test tests::failing_case_016 ... FAILED
+test tests::failing_case_017 ... FAILED
+test tests::failing_case_018 ... FAILED
+test tests::failing_case_020 ... FAILED
+test tests::failing_case_019 ... FAILED
+test tests::failing_case_021 ... FAILED
+test tests::failing_case_022 ... FAILED
+test tests::failing_case_023 ... FAILED
+test tests::failing_case_024 ... FAILED
+test tests::failing_case_025 ... FAILED
+test tests::failing_case_026 ... FAILED
+test tests::failing_case_027 ... FAILED
+test tests::failing_case_029 ... FAILED
+test tests::failing_case_028 ... FAILED
+test tests::failing_case_030 ... FAILED
+test tests::failing_case_031 ... FAILED
+test tests::failing_case_032 ... FAILED
+test tests::failing_case_033 ... FAILED
+test tests::failing_case_034 ... FAILED
+test tests::failing_case_035 ... FAILED
+test tests::failing_case_036 ... FAILED
+test tests::failing_case_037 ... FAILED
+test tests::failing_case_038 ... FAILED
+test tests::failing_case_039 ... FAILED
+test tests::failing_case_040 ... FAILED
+test tests::failing_case_041 ... FAILED
+test tests::failing_case_042 ... FAILED
+test tests::failing_case_043 ... FAILED
+test tests::failing_case_044 ... FAILED
+test tests::failing_case_045 ... FAILED
+test tests::failing_case_046 ... FAILED
+test tests::failing_case_047 ... FAILED
+test tests::failing_case_048 ... FAILED
+test tests::failing_case_049 ... FAILED
+test tests::failing_case_050 ... FAILED
+test tests::failing_case_051 ... FAILED
+test tests::failing_case_052 ... FAILED
+test tests::failing_case_053 ... FAILED
+test tests::failing_case_054 ... FAILED
+test tests::failing_case_055 ... FAILED
+test tests::failing_case_056 ... FAILED
+test tests::failing_case_057 ... FAILED
+test tests::failing_case_058 ... FAILED
+test tests::failing_case_059 ... FAILED
+test tests::failing_case_060 ... FAILED
+test tests::failing_case_061 ... FAILED
+test tests::failing_case_062 ... FAILED
+test tests::failing_case_063 ... FAILED
+test tests::failing_case_064 ... FAILED
+test tests::failing_case_065 ... FAILED
+test tests::failing_case_066 ... FAILED
+test tests::failing_case_067 ... FAILED
+test tests::failing_case_068 ... FAILED
+test tests::failing_case_069 ... FAILED
+test tests::failing_case_070 ... FAILED
+test tests::failing_case_071 ... FAILED
+test tests::failing_case_072 ... FAILED
+test tests::failing_case_073 ... FAILED
+test tests::failing_case_074 ... FAILED
+test tests::failing_case_076 ... FAILED
+test tests::failing_case_075 ... FAILED
+test tests::failing_case_077 ... FAILED
+test tests::failing_case_078 ... FAILED
+test tests::failing_case_079 ... FAILED
+test tests::failing_case_080 ... FAILED
+test tests::failing_case_081 ... FAILED
+test tests::failing_case_082 ... FAILED
+test tests::failing_case_083 ... FAILED
+test tests::failing_case_084 ... FAILED
+test tests::failing_case_085 ... FAILED
+test tests::failing_case_086 ... FAILED
+test tests::failing_case_087 ... FAILED
+test tests::failing_case_088 ... FAILED
+test tests::failing_case_089 ... FAILED
+test tests::failing_case_090 ... FAILED
+test tests::failing_case_091 ... FAILED
+test tests::failing_case_092 ... FAILED
+test tests::failing_case_093 ... FAILED
+test tests::failing_case_094 ... FAILED
+test tests::failing_case_095 ... FAILED
+test tests::failing_case_096 ... FAILED
+test tests::failing_case_097 ... FAILED
+test tests::failing_case_098 ... FAILED
+test tests::failing_case_099 ... FAILED
+test tests::failing_case_100 ... FAILED
+test tests::failing_case_101 ... FAILED
+test tests::failing_case_102 ... FAILED
+test tests::failing_case_103 ... FAILED
+test tests::failing_case_104 ... FAILED
+test tests::failing_case_105 ... FAILED
+test tests::failing_case_106 ... FAILED
+test tests::failing_case_107 ... FAILED
+test tests::failing_case_108 ... FAILED
+test tests::failing_case_109 ... FAILED
+test tests::failing_case_110 ... FAILED
+test tests::failing_case_111 ... FAILED
+test tests::failing_case_112 ... FAILED
+test tests::failing_case_113 ... FAILED
+test tests::failing_case_114 ... FAILED
+test tests::failing_case_115 ... FAILED
+test tests::failing_case_116 ... FAILED
+test tests::failing_case_118 ... FAILED
+test tests::failing_case_117 ... FAILED
+test tests::failing_case_119 ... FAILED
+test tests::failing_case_120 ... FAILED
+test tests::failing_case_121 ... FAILED
+test tests::failing_case_122 ... FAILED
+test tests::failing_case_123 ... FAILED
+test tests::failing_case_124 ... FAILED
+test tests::failing_case_125 ... FAILED
+test tests::failing_case_126 ... FAILED
+test tests::failing_case_127 ... FAILED
+test tests::failing_case_128 ... FAILED
+test tests::failing_case_129 ... FAILED
+test tests::failing_case_130 ... FAILED
+test tests::failing_case_131 ... FAILED
+test tests::failing_case_133 ... FAILED
+test tests::failing_case_132 ... FAILED
+test tests::failing_case_134 ... FAILED
+test tests::failing_case_135 ... FAILED
+test tests::failing_case_136 ... FAILED
+test tests::failing_case_137 ... FAILED
+test tests::failing_case_138 ... FAILED
+test tests::failing_case_139 ... FAILED
+test tests::failing_case_140 ... FAILED
+test tests::failing_case_141 ... FAILED
+test tests::failing_case_142 ... FAILED
+test tests::failing_case_143 ... FAILED
+test tests::failing_case_144 ... FAILED
+test tests::failing_case_145 ... FAILED
+test tests::failing_case_146 ... FAILED
+test tests::failing_case_147 ... FAILED
+test tests::failing_case_148 ... FAILED
+test tests::failing_case_149 ... FAILED
+test tests::failing_case_151 ... FAILED
+test tests::failing_case_150 ... FAILED
+test tests::failing_case_152 ... FAILED
+test tests::failing_case_153 ... FAILED
+test tests::failing_case_154 ... FAILED
+test tests::failing_case_155 ... FAILED
+test tests::failing_case_156 ... FAILED
+test tests::failing_case_157 ... FAILED
+test tests::failing_case_158 ... FAILED
+test tests::failing_case_159 ... FAILED
+test tests::failing_case_160 ... FAILED
+test tests::failing_case_161 ... FAILED
+test tests::failing_case_162 ... FAILED
+test tests::failing_case_163 ... FAILED
+test tests::failing_case_164 ... FAILED
+test tests::failing_case_165 ... FAILED
+test tests::failing_case_166 ... FAILED
+test tests::failing_case_167 ... FAILED
+test tests::failing_case_168 ... FAILED
+test tests::failing_case_169 ... FAILED
+test tests::failing_case_170 ... FAILED
+test tests::failing_case_171 ... FAILED
+test tests::failing_case_172 ... FAILED
+test tests::failing_case_173 ... FAILED
+test tests::failing_case_174 ... FAILED
+test tests::failing_case_175 ... FAILED
+test tests::failing_case_176 ... FAILED
+test tests::failing_case_177 ... FAILED
+test tests::failing_case_178 ... FAILED
+test tests::failing_case_179 ... FAILED
+test tests::failing_case_180 ... FAILED
+test tests::failing_case_181 ... FAILED
+test tests::failing_case_182 ... FAILED
+test tests::failing_case_183 ... FAILED
+test tests::failing_case_184 ... FAILED
+test tests::failing_case_185 ... FAILED
+test tests::failing_case_186 ... FAILED
+test tests::failing_case_187 ... FAILED
+test tests::failing_case_188 ... FAILED
+test tests::failing_case_189 ... FAILED
+test tests::failing_case_190 ... FAILED
+test tests::failing_case_191 ... FAILED
+test tests::failing_case_192 ... FAILED
+test tests::failing_case_193 ... FAILED
+test tests::failing_case_194 ... FAILED
+test tests::failing_case_195 ... FAILED
+test tests::failing_case_196 ... FAILED
+test tests::failing_case_197 ... FAILED
+test tests::failing_case_198 ... FAILED
+test tests::failing_case_199 ... FAILED
+test tests::failing_case_200 ... FAILED
+test tests::failing_case_201 ... FAILED
+test tests::failing_case_202 ... FAILED
+test tests::failing_case_203 ... FAILED
+test tests::failing_case_204 ... FAILED
+test tests::failing_case_205 ... FAILED
+test tests::failing_case_206 ... FAILED
+test tests::failing_case_207 ... FAILED
+test tests::failing_case_208 ... FAILED
+test tests::failing_case_209 ... FAILED
+test tests::failing_case_210 ... FAILED
+test tests::failing_case_211 ... FAILED
+test tests::failing_case_212 ... FAILED
+test tests::failing_case_213 ... FAILED
+test tests::failing_case_214 ... FAILED
+test tests::failing_case_215 ... FAILED
+test tests::failing_case_216 ... FAILED
+test tests::failing_case_217 ... FAILED
+test tests::failing_case_218 ... FAILED
+test tests::failing_case_219 ... FAILED
+test tests::failing_case_220 ... FAILED
+test tests::failing_case_221 ... FAILED
+test tests::failing_case_222 ... FAILED
+test tests::failing_case_223 ... FAILED
+test tests::failing_case_224 ... FAILED
+test tests::failing_case_225 ... FAILED
+test tests::failing_case_226 ... FAILED
+test tests::failing_case_227 ... FAILED
+test tests::failing_case_228 ... FAILED
+test tests::failing_case_229 ... FAILED
+test tests::failing_case_230 ... FAILED
+test tests::failing_case_231 ... FAILED
+test tests::failing_case_232 ... FAILED
+test tests::failing_case_233 ... FAILED
+test tests::failing_case_234 ... FAILED
+test tests::failing_case_235 ... FAILED
+test tests::failing_case_236 ... FAILED
+test tests::failing_case_237 ... FAILED
+test tests::failing_case_238 ... FAILED
+test tests::failing_case_239 ... FAILED
+test tests::failing_case_240 ... FAILED
+test tests::failing_case_241 ... FAILED
+test tests::failing_case_242 ... FAILED
+test tests::failing_case_243 ... FAILED
+test tests::failing_case_244 ... FAILED
+test tests::failing_case_245 ... FAILED
+test tests::failing_case_246 ... FAILED
+test tests::failing_case_247 ... FAILED
+test tests::failing_case_248 ... FAILED
+test tests::failing_case_249 ... FAILED
+test tests::failing_case_250 ... FAILED
+test tests::failing_case_251 ... FAILED
+test tests::failing_case_252 ... FAILED
+test tests::failing_case_253 ... FAILED
+test tests::failing_case_254 ... FAILED
+test tests::failing_case_255 ... FAILED
+test tests::failing_case_256 ... FAILED
+test tests::failing_case_257 ... FAILED
+test tests::failing_case_259 ... FAILED
+test tests::failing_case_258 ... FAILED
+test tests::failing_case_260 ... FAILED
+test tests::failing_case_261 ... FAILED
+test tests::failing_case_262 ... FAILED
+test tests::failing_case_263 ... FAILED
+test tests::failing_case_264 ... FAILED
+test tests::failing_case_265 ... FAILED
+test tests::failing_case_266 ... FAILED
+test tests::failing_case_267 ... FAILED
+test tests::failing_case_268 ... FAILED
+test tests::failing_case_269 ... FAILED
+test tests::failing_case_270 ... FAILED
+test tests::failing_case_271 ... FAILED
+test tests::failing_case_272 ... FAILED
+test tests::failing_case_273 ... FAILED
+test tests::failing_case_274 ... FAILED
+test tests::failing_case_275 ... FAILED
+test tests::failing_case_276 ... FAILED
+test tests::failing_case_277 ... FAILED
+test tests::failing_case_279 ... FAILED
+test tests::failing_case_278 ... FAILED
+test tests::failing_case_280 ... FAILED
+test tests::failing_case_281 ... FAILED
+test tests::failing_case_282 ... FAILED
+test tests::failing_case_283 ... FAILED
+test tests::failing_case_284 ... FAILED
+test tests::failing_case_285 ... FAILED
+test tests::failing_case_286 ... FAILED
+test tests::failing_case_287 ... FAILED
+test tests::failing_case_288 ... FAILED
+test tests::failing_case_289 ... FAILED
+test tests::failing_case_290 ... FAILED
+test tests::failing_case_291 ... FAILED
+test tests::failing_case_292 ... FAILED
+test tests::failing_case_293 ... FAILED
+test tests::failing_case_294 ... FAILED
+test tests::failing_case_295 ... FAILED
+test tests::failing_case_296 ... FAILED
+test tests::failing_case_297 ... FAILED
+test tests::failing_case_299 ... FAILED
+test tests::failing_case_298 ... FAILED
+test tests::failing_case_300 ... FAILED
+test tests::failing_case_301 ... FAILED
+test tests::failing_case_302 ... FAILED
+test tests::failing_case_303 ... FAILED
+test tests::failing_case_304 ... FAILED
+test tests::failing_case_305 ... FAILED
+test tests::failing_case_306 ... FAILED
+test tests::failing_case_307 ... FAILED
+test tests::failing_case_308 ... FAILED
+test tests::failing_case_309 ... FAILED
+test tests::failing_case_310 ... FAILED
+test tests::failing_case_311 ... FAILED
+test tests::failing_case_312 ... FAILED
+test tests::failing_case_313 ... FAILED
+test tests::failing_case_314 ... FAILED
+test tests::failing_case_315 ... FAILED
+test tests::failing_case_316 ... FAILED
+test tests::failing_case_317 ... FAILED
+test tests::failing_case_318 ... FAILED
+test tests::failing_case_319 ... FAILED
+test tests::failing_case_320 ... FAILED
+test tests::failing_case_321 ... FAILED
+test tests::failing_case_322 ... FAILED
+test tests::failing_case_323 ... FAILED
+test tests::failing_case_324 ... FAILED
+test tests::failing_case_325 ... FAILED
+test tests::failing_case_326 ... FAILED
+test tests::failing_case_327 ... FAILED
+test tests::failing_case_328 ... FAILED
+test tests::failing_case_329 ... FAILED
+test tests::failing_case_330 ... FAILED
+test tests::failing_case_331 ... FAILED
+test tests::failing_case_332 ... FAILED
+test tests::failing_case_333 ... FAILED
+test tests::failing_case_334 ... FAILED
+test tests::failing_case_335 ... FAILED
+test tests::failing_case_336 ... FAILED
+test tests::failing_case_337 ... FAILED
+test tests::failing_case_338 ... FAILED
+test tests::failing_case_339 ... FAILED
+test tests::failing_case_340 ... FAILED
+test tests::failing_case_341 ... FAILED
+test tests::failing_case_342 ... FAILED
+test tests::failing_case_343 ... FAILED
+test tests::failing_case_344 ... FAILED
+test tests::failing_case_345 ... FAILED
+test tests::failing_case_346 ... FAILED
+test tests::failing_case_347 ... FAILED
+test tests::failing_case_348 ... FAILED
+test tests::failing_case_349 ... FAILED
+test tests::failing_case_350 ... FAILED
+test tests::failing_case_351 ... FAILED
+test tests::failing_case_352 ... FAILED
+test tests::failing_case_353 ... FAILED
+test tests::failing_case_354 ... FAILED
+test tests::failing_case_355 ... FAILED
+test tests::failing_case_356 ... FAILED
+test tests::failing_case_357 ... FAILED
+test tests::failing_case_358 ... FAILED
+test tests::failing_case_359 ... FAILED
+test tests::failing_case_360 ... FAILED
+test tests::failing_case_362 ... FAILED
+test tests::failing_case_361 ... FAILED
+test tests::failing_case_363 ... FAILED
+test tests::failing_case_364 ... FAILED
+test tests::failing_case_365 ... FAILED
+test tests::failing_case_366 ... FAILED
+test tests::failing_case_367 ... FAILED
+test tests::failing_case_368 ... FAILED
+test tests::failing_case_369 ... FAILED
+test tests::failing_case_370 ... FAILED
+test tests::failing_case_371 ... FAILED
+test tests::failing_case_372 ... FAILED
+test tests::failing_case_373 ... FAILED
+test tests::failing_case_374 ... FAILED
+test tests::failing_case_375 ... FAILED
+test tests::failing_case_377 ... FAILED
+test tests::failing_case_376 ... FAILED
+test tests::failing_case_378 ... FAILED
+test tests::failing_case_379 ... FAILED
+test tests::failing_case_380 ... FAILED
+test tests::failing_case_381 ... FAILED
+test tests::failing_case_382 ... FAILED
+test tests::failing_case_383 ... FAILED
+test tests::failing_case_384 ... FAILED
+test tests::failing_case_385 ... FAILED
+test tests::failing_case_386 ... FAILED
+test tests::failing_case_387 ... FAILED
+test tests::failing_case_388 ... FAILED
+test tests::failing_case_389 ... FAILED
+test tests::failing_case_390 ... FAILED
+test tests::failing_case_391 ... FAILED
+test tests::failing_case_392 ... FAILED
+test tests::failing_case_393 ... FAILED
+test tests::failing_case_394 ... FAILED
+test tests::failing_case_395 ... FAILED
+test tests::failing_case_396 ... FAILED
+test tests::failing_case_397 ... FAILED
+test tests::failing_case_398 ... FAILED
+test tests::failing_case_399 ... FAILED
+
+failures:
+
+---- tests::failing_case_008 stdout ----
+
+thread 'tests::failing_case_008' (25502425) panicked at src/lib.rs:10:33:
+assertion `left == right` failed: case 8 mismatch with a reasonably descriptive message
+  left: 8
+ right: 9
+
+---- tests::failing_case_004 stdout ----
+
+thread 'tests::failing_case_004' (25502421) panicked at src/lib.rs:6:33:
+assertion `left == right` failed: case 4 mismatch with a reasonably descriptive message
+  left: 4
+ right: 5
+
+---- tests::failing_case_000 stdout ----
+
+thread 'tests::failing_case_000' (25502417) panicked at src/lib.rs:2:33:
+assertion `left == right` failed: case 0 mismatch with a reasonably descriptive message
+  left: 0
+ right: 1
+
+---- tests::failing_case_003 stdout ----
+
+thread 'tests::failing_case_003' (25502420) panicked at src/lib.rs:5:33:
+assertion `left == right` failed: case 3 mismatch with a reasonably descriptive message
+  left: 3
+ right: 4
+
+---- tests::failing_case_007 stdout ----
+
+thread 'tests::failing_case_007' (25502424) panicked at src/lib.rs:9:33:
+assertion `left == right` failed: case 7 mismatch with a reasonably descriptive message
+  left: 7
+ right: 8
+
+---- tests::failing_case_009 stdout ----
+
+thread 'tests::failing_case_009' (25502426) panicked at src/lib.rs:11:33:
+assertion `left == right` failed: case 9 mismatch with a reasonably descriptive message
+  left: 9
+ right: 10
+
+---- tests::failing_case_002 stdout ----
+
+thread 'tests::failing_case_002' (25502419) panicked at src/lib.rs:4:33:
+assertion `left == right` failed: case 2 mismatch with a reasonably descriptive message
+  left: 2
+ right: 3
+
+---- tests::failing_case_005 stdout ----
+
+thread 'tests::failing_case_005' (25502422) panicked at src/lib.rs:7:33:
+assertion `left == right` failed: case 5 mismatch with a reasonably descriptive message
+  left: 5
+ right: 6
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::failing_case_006 stdout ----
+
+thread 'tests::failing_case_006' (25502423) panicked at src/lib.rs:8:33:
+assertion `left == right` failed: case 6 mismatch with a reasonably descriptive message
+  left: 6
+ right: 7
+
+---- tests::failing_case_001 stdout ----
+
+thread 'tests::failing_case_001' (25502418) panicked at src/lib.rs:3:33:
+assertion `left == right` failed: case 1 mismatch with a reasonably descriptive message
+  left: 1
+ right: 2
+
+---- tests::failing_case_010 stdout ----
+
+thread 'tests::failing_case_010' (25502427) panicked at src/lib.rs:12:33:
+assertion `left == right` failed: case 10 mismatch with a reasonably descriptive message
+  left: 10
+ right: 11
+
+---- tests::failing_case_011 stdout ----
+
+thread 'tests::failing_case_011' (25502428) panicked at src/lib.rs:13:33:
+assertion `left == right` failed: case 11 mismatch with a reasonably descriptive message
+  left: 11
+ right: 12
+
+---- tests::failing_case_012 stdout ----
+
+thread 'tests::failing_case_012' (25502429) panicked at src/lib.rs:14:33:
+assertion `left == right` failed: case 12 mismatch with a reasonably descriptive message
+  left: 12
+ right: 13
+
+---- tests::failing_case_013 stdout ----
+
+thread 'tests::failing_case_013' (25502430) panicked at src/lib.rs:15:33:
+assertion `left == right` failed: case 13 mismatch with a reasonably descriptive message
+  left: 13
+ right: 14
+
+---- tests::failing_case_014 stdout ----
+
+thread 'tests::failing_case_014' (25502431) panicked at src/lib.rs:16:33:
+assertion `left == right` failed: case 14 mismatch with a reasonably descriptive message
+  left: 14
+ right: 15
+
+---- tests::failing_case_015 stdout ----
+
+thread 'tests::failing_case_015' (25502432) panicked at src/lib.rs:17:33:
+assertion `left == right` failed: case 15 mismatch with a reasonably descriptive message
+  left: 15
+ right: 16
+
+---- tests::failing_case_016 stdout ----
+
+thread 'tests::failing_case_016' (25502433) panicked at src/lib.rs:18:33:
+assertion `left == right` failed: case 16 mismatch with a reasonably descriptive message
+  left: 16
+ right: 17
+
+---- tests::failing_case_017 stdout ----
+
+thread 'tests::failing_case_017' (25502434) panicked at src/lib.rs:19:33:
+assertion `left == right` failed: case 17 mismatch with a reasonably descriptive message
+  left: 17
+ right: 18
+
+---- tests::failing_case_018 stdout ----
+
+thread 'tests::failing_case_018' (25502435) panicked at src/lib.rs:20:33:
+assertion `left == right` failed: case 18 mismatch with a reasonably descriptive message
+  left: 18
+ right: 19
+
+---- tests::failing_case_020 stdout ----
+
+thread 'tests::failing_case_020' (25502437) panicked at src/lib.rs:22:33:
+assertion `left == right` failed: case 20 mismatch with a reasonably descriptive message
+  left: 20
+ right: 21
+
+---- tests::failing_case_019 stdout ----
+
+thread 'tests::failing_case_019' (25502436) panicked at src/lib.rs:21:33:
+assertion `left == right` failed: case 19 mismatch with a reasonably descriptive message
+  left: 19
+ right: 20
+
+---- tests::failing_case_021 stdout ----
+
+thread 'tests::failing_case_021' (25502438) panicked at src/lib.rs:23:33:
+assertion `left == right` failed: case 21 mismatch with a reasonably descriptive message
+  left: 21
+ right: 22
+
+---- tests::failing_case_022 stdout ----
+
+thread 'tests::failing_case_022' (25502439) panicked at src/lib.rs:24:33:
+assertion `left == right` failed: case 22 mismatch with a reasonably descriptive message
+  left: 22
+ right: 23
+
+---- tests::failing_case_023 stdout ----
+
+thread 'tests::failing_case_023' (25502440) panicked at src/lib.rs:25:33:
+assertion `left == right` failed: case 23 mismatch with a reasonably descriptive message
+  left: 23
+ right: 24
+
+---- tests::failing_case_024 stdout ----
+
+thread 'tests::failing_case_024' (25502441) panicked at src/lib.rs:26:33:
+assertion `left == right` failed: case 24 mismatch with a reasonably descriptive message
+  left: 24
+ right: 25
+
+---- tests::failing_case_025 stdout ----
+
+thread 'tests::failing_case_025' (25502442) panicked at src/lib.rs:27:33:
+assertion `left == right` failed: case 25 mismatch with a reasonably descriptive message
+  left: 25
+ right: 26
+
+---- tests::failing_case_026 stdout ----
+
+thread 'tests::failing_case_026' (25502443) panicked at src/lib.rs:28:33:
+assertion `left == right` failed: case 26 mismatch with a reasonably descriptive message
+  left: 26
+ right: 27
+
+---- tests::failing_case_027 stdout ----
+
+thread 'tests::failing_case_027' (25502444) panicked at src/lib.rs:29:33:
+assertion `left == right` failed: case 27 mismatch with a reasonably descriptive message
+  left: 27
+ right: 28
+
+---- tests::failing_case_029 stdout ----
+
+thread 'tests::failing_case_029' (25502446) panicked at src/lib.rs:31:33:
+assertion `left == right` failed: case 29 mismatch with a reasonably descriptive message
+  left: 29
+ right: 30
+
+---- tests::failing_case_028 stdout ----
+
+thread 'tests::failing_case_028' (25502445) panicked at src/lib.rs:30:33:
+assertion `left == right` failed: case 28 mismatch with a reasonably descriptive message
+  left: 28
+ right: 29
+
+---- tests::failing_case_030 stdout ----
+
+thread 'tests::failing_case_030' (25502447) panicked at src/lib.rs:32:33:
+assertion `left == right` failed: case 30 mismatch with a reasonably descriptive message
+  left: 30
+ right: 31
+
+---- tests::failing_case_031 stdout ----
+
+thread 'tests::failing_case_031' (25502448) panicked at src/lib.rs:33:33:
+assertion `left == right` failed: case 31 mismatch with a reasonably descriptive message
+  left: 31
+ right: 32
+
+---- tests::failing_case_032 stdout ----
+
+thread 'tests::failing_case_032' (25502449) panicked at src/lib.rs:34:33:
+assertion `left == right` failed: case 32 mismatch with a reasonably descriptive message
+  left: 32
+ right: 33
+
+---- tests::failing_case_033 stdout ----
+
+thread 'tests::failing_case_033' (25502450) panicked at src/lib.rs:35:33:
+assertion `left == right` failed: case 33 mismatch with a reasonably descriptive message
+  left: 33
+ right: 34
+
+---- tests::failing_case_034 stdout ----
+
+thread 'tests::failing_case_034' (25502451) panicked at src/lib.rs:36:33:
+assertion `left == right` failed: case 34 mismatch with a reasonably descriptive message
+  left: 34
+ right: 35
+
+---- tests::failing_case_035 stdout ----
+
+thread 'tests::failing_case_035' (25502452) panicked at src/lib.rs:37:33:
+assertion `left == right` failed: case 35 mismatch with a reasonably descriptive message
+  left: 35
+ right: 36
+
+---- tests::failing_case_036 stdout ----
+
+thread 'tests::failing_case_036' (25502453) panicked at src/lib.rs:38:33:
+assertion `left == right` failed: case 36 mismatch with a reasonably descriptive message
+  left: 36
+ right: 37
+
+---- tests::failing_case_037 stdout ----
+
+thread 'tests::failing_case_037' (25502454) panicked at src/lib.rs:39:33:
+assertion `left == right` failed: case 37 mismatch with a reasonably descriptive message
+  left: 37
+ right: 38
+
+---- tests::failing_case_038 stdout ----
+
+thread 'tests::failing_case_038' (25502455) panicked at src/lib.rs:40:33:
+assertion `left == right` failed: case 38 mismatch with a reasonably descriptive message
+  left: 38
+ right: 39
+
+---- tests::failing_case_039 stdout ----
+
+thread 'tests::failing_case_039' (25502456) panicked at src/lib.rs:41:33:
+assertion `left == right` failed: case 39 mismatch with a reasonably descriptive message
+  left: 39
+ right: 40
+
+---- tests::failing_case_040 stdout ----
+
+thread 'tests::failing_case_040' (25502457) panicked at src/lib.rs:42:33:
+assertion `left == right` failed: case 40 mismatch with a reasonably descriptive message
+  left: 40
+ right: 41
+
+---- tests::failing_case_041 stdout ----
+
+thread 'tests::failing_case_041' (25502458) panicked at src/lib.rs:43:33:
+assertion `left == right` failed: case 41 mismatch with a reasonably descriptive message
+  left: 41
+ right: 42
+
+---- tests::failing_case_042 stdout ----
+
+thread 'tests::failing_case_042' (25502459) panicked at src/lib.rs:44:33:
+assertion `left == right` failed: case 42 mismatch with a reasonably descriptive message
+  left: 42
+ right: 43
+
+---- tests::failing_case_043 stdout ----
+
+thread 'tests::failing_case_043' (25502460) panicked at src/lib.rs:45:33:
+assertion `left == right` failed: case 43 mismatch with a reasonably descriptive message
+  left: 43
+ right: 44
+
+---- tests::failing_case_044 stdout ----
+
+thread 'tests::failing_case_044' (25502461) panicked at src/lib.rs:46:33:
+assertion `left == right` failed: case 44 mismatch with a reasonably descriptive message
+  left: 44
+ right: 45
+
+---- tests::failing_case_045 stdout ----
+
+thread 'tests::failing_case_045' (25502462) panicked at src/lib.rs:47:33:
+assertion `left == right` failed: case 45 mismatch with a reasonably descriptive message
+  left: 45
+ right: 46
+
+---- tests::failing_case_046 stdout ----
+
+thread 'tests::failing_case_046' (25502463) panicked at src/lib.rs:48:33:
+assertion `left == right` failed: case 46 mismatch with a reasonably descriptive message
+  left: 46
+ right: 47
+
+---- tests::failing_case_047 stdout ----
+
+thread 'tests::failing_case_047' (25502464) panicked at src/lib.rs:49:33:
+assertion `left == right` failed: case 47 mismatch with a reasonably descriptive message
+  left: 47
+ right: 48
+
+---- tests::failing_case_048 stdout ----
+
+thread 'tests::failing_case_048' (25502465) panicked at src/lib.rs:50:33:
+assertion `left == right` failed: case 48 mismatch with a reasonably descriptive message
+  left: 48
+ right: 49
+
+---- tests::failing_case_049 stdout ----
+
+thread 'tests::failing_case_049' (25502466) panicked at src/lib.rs:51:33:
+assertion `left == right` failed: case 49 mismatch with a reasonably descriptive message
+  left: 49
+ right: 50
+
+---- tests::failing_case_050 stdout ----
+
+thread 'tests::failing_case_050' (25502467) panicked at src/lib.rs:52:33:
+assertion `left == right` failed: case 50 mismatch with a reasonably descriptive message
+  left: 50
+ right: 51
+
+---- tests::failing_case_051 stdout ----
+
+thread 'tests::failing_case_051' (25502468) panicked at src/lib.rs:53:33:
+assertion `left == right` failed: case 51 mismatch with a reasonably descriptive message
+  left: 51
+ right: 52
+
+---- tests::failing_case_052 stdout ----
+
+thread 'tests::failing_case_052' (25502469) panicked at src/lib.rs:54:33:
+assertion `left == right` failed: case 52 mismatch with a reasonably descriptive message
+  left: 52
+ right: 53
+
+---- tests::failing_case_053 stdout ----
+
+thread 'tests::failing_case_053' (25502470) panicked at src/lib.rs:55:33:
+assertion `left == right` failed: case 53 mismatch with a reasonably descriptive message
+  left: 53
+ right: 54
+
+---- tests::failing_case_054 stdout ----
+
+thread 'tests::failing_case_054' (25502471) panicked at src/lib.rs:56:33:
+assertion `left == right` failed: case 54 mismatch with a reasonably descriptive message
+  left: 54
+ right: 55
+
+---- tests::failing_case_055 stdout ----
+
+thread 'tests::failing_case_055' (25502472) panicked at src/lib.rs:57:33:
+assertion `left == right` failed: case 55 mismatch with a reasonably descriptive message
+  left: 55
+ right: 56
+
+---- tests::failing_case_056 stdout ----
+
+thread 'tests::failing_case_056' (25502473) panicked at src/lib.rs:58:33:
+assertion `left == right` failed: case 56 mismatch with a reasonably descriptive message
+  left: 56
+ right: 57
+
+---- tests::failing_case_057 stdout ----
+
+thread 'tests::failing_case_057' (25502474) panicked at src/lib.rs:59:33:
+assertion `left == right` failed: case 57 mismatch with a reasonably descriptive message
+  left: 57
+ right: 58
+
+---- tests::failing_case_058 stdout ----
+
+thread 'tests::failing_case_058' (25502475) panicked at src/lib.rs:60:33:
+assertion `left == right` failed: case 58 mismatch with a reasonably descriptive message
+  left: 58
+ right: 59
+
+---- tests::failing_case_059 stdout ----
+
+thread 'tests::failing_case_059' (25502476) panicked at src/lib.rs:61:33:
+assertion `left == right` failed: case 59 mismatch with a reasonably descriptive message
+  left: 59
+ right: 60
+
+---- tests::failing_case_060 stdout ----
+
+thread 'tests::failing_case_060' (25502477) panicked at src/lib.rs:62:33:
+assertion `left == right` failed: case 60 mismatch with a reasonably descriptive message
+  left: 60
+ right: 61
+
+---- tests::failing_case_061 stdout ----
+
+thread 'tests::failing_case_061' (25502478) panicked at src/lib.rs:63:33:
+assertion `left == right` failed: case 61 mismatch with a reasonably descriptive message
+  left: 61
+ right: 62
+
+---- tests::failing_case_062 stdout ----
+
+thread 'tests::failing_case_062' (25502479) panicked at src/lib.rs:64:33:
+assertion `left == right` failed: case 62 mismatch with a reasonably descriptive message
+  left: 62
+ right: 63
+
+---- tests::failing_case_063 stdout ----
+
+thread 'tests::failing_case_063' (25502480) panicked at src/lib.rs:65:33:
+assertion `left == right` failed: case 63 mismatch with a reasonably descriptive message
+  left: 63
+ right: 64
+
+---- tests::failing_case_064 stdout ----
+
+thread 'tests::failing_case_064' (25502481) panicked at src/lib.rs:66:33:
+assertion `left == right` failed: case 64 mismatch with a reasonably descriptive message
+  left: 64
+ right: 65
+
+---- tests::failing_case_065 stdout ----
+
+thread 'tests::failing_case_065' (25502482) panicked at src/lib.rs:67:33:
+assertion `left == right` failed: case 65 mismatch with a reasonably descriptive message
+  left: 65
+ right: 66
+
+---- tests::failing_case_066 stdout ----
+
+thread 'tests::failing_case_066' (25502483) panicked at src/lib.rs:68:33:
+assertion `left == right` failed: case 66 mismatch with a reasonably descriptive message
+  left: 66
+ right: 67
+
+---- tests::failing_case_067 stdout ----
+
+thread 'tests::failing_case_067' (25502484) panicked at src/lib.rs:69:33:
+assertion `left == right` failed: case 67 mismatch with a reasonably descriptive message
+  left: 67
+ right: 68
+
+---- tests::failing_case_068 stdout ----
+
+thread 'tests::failing_case_068' (25502485) panicked at src/lib.rs:70:33:
+assertion `left == right` failed: case 68 mismatch with a reasonably descriptive message
+  left: 68
+ right: 69
+
+---- tests::failing_case_069 stdout ----
+
+thread 'tests::failing_case_069' (25502486) panicked at src/lib.rs:71:33:
+assertion `left == right` failed: case 69 mismatch with a reasonably descriptive message
+  left: 69
+ right: 70
+
+---- tests::failing_case_070 stdout ----
+
+thread 'tests::failing_case_070' (25502487) panicked at src/lib.rs:72:33:
+assertion `left == right` failed: case 70 mismatch with a reasonably descriptive message
+  left: 70
+ right: 71
+
+---- tests::failing_case_071 stdout ----
+
+thread 'tests::failing_case_071' (25502488) panicked at src/lib.rs:73:33:
+assertion `left == right` failed: case 71 mismatch with a reasonably descriptive message
+  left: 71
+ right: 72
+
+---- tests::failing_case_072 stdout ----
+
+thread 'tests::failing_case_072' (25502489) panicked at src/lib.rs:74:33:
+assertion `left == right` failed: case 72 mismatch with a reasonably descriptive message
+  left: 72
+ right: 73
+
+---- tests::failing_case_073 stdout ----
+
+thread 'tests::failing_case_073' (25502490) panicked at src/lib.rs:75:33:
+assertion `left == right` failed: case 73 mismatch with a reasonably descriptive message
+  left: 73
+ right: 74
+
+---- tests::failing_case_074 stdout ----
+
+thread 'tests::failing_case_074' (25502491) panicked at src/lib.rs:76:33:
+assertion `left == right` failed: case 74 mismatch with a reasonably descriptive message
+  left: 74
+ right: 75
+
+---- tests::failing_case_076 stdout ----
+
+thread 'tests::failing_case_076' (25502493) panicked at src/lib.rs:78:33:
+assertion `left == right` failed: case 76 mismatch with a reasonably descriptive message
+  left: 76
+ right: 77
+
+---- tests::failing_case_075 stdout ----
+
+thread 'tests::failing_case_075' (25502492) panicked at src/lib.rs:77:33:
+assertion `left == right` failed: case 75 mismatch with a reasonably descriptive message
+  left: 75
+ right: 76
+
+---- tests::failing_case_077 stdout ----
+
+thread 'tests::failing_case_077' (25502494) panicked at src/lib.rs:79:33:
+assertion `left == right` failed: case 77 mismatch with a reasonably descriptive message
+  left: 77
+ right: 78
+
+---- tests::failing_case_078 stdout ----
+
+thread 'tests::failing_case_078' (25502495) panicked at src/lib.rs:80:33:
+assertion `left == right` failed: case 78 mismatch with a reasonably descriptive message
+  left: 78
+ right: 79
+
+---- tests::failing_case_079 stdout ----
+
+thread 'tests::failing_case_079' (25502496) panicked at src/lib.rs:81:33:
+assertion `left == right` failed: case 79 mismatch with a reasonably descriptive message
+  left: 79
+ right: 80
+
+---- tests::failing_case_080 stdout ----
+
+thread 'tests::failing_case_080' (25502497) panicked at src/lib.rs:82:33:
+assertion `left == right` failed: case 80 mismatch with a reasonably descriptive message
+  left: 80
+ right: 81
+
+---- tests::failing_case_081 stdout ----
+
+thread 'tests::failing_case_081' (25502498) panicked at src/lib.rs:83:33:
+assertion `left == right` failed: case 81 mismatch with a reasonably descriptive message
+  left: 81
+ right: 82
+
+---- tests::failing_case_082 stdout ----
+
+thread 'tests::failing_case_082' (25502499) panicked at src/lib.rs:84:33:
+assertion `left == right` failed: case 82 mismatch with a reasonably descriptive message
+  left: 82
+ right: 83
+
+---- tests::failing_case_083 stdout ----
+
+thread 'tests::failing_case_083' (25502500) panicked at src/lib.rs:85:33:
+assertion `left == right` failed: case 83 mismatch with a reasonably descriptive message
+  left: 83
+ right: 84
+
+---- tests::failing_case_084 stdout ----
+
+thread 'tests::failing_case_084' (25502501) panicked at src/lib.rs:86:33:
+assertion `left == right` failed: case 84 mismatch with a reasonably descriptive message
+  left: 84
+ right: 85
+
+---- tests::failing_case_085 stdout ----
+
+thread 'tests::failing_case_085' (25502502) panicked at src/lib.rs:87:33:
+assertion `left == right` failed: case 85 mismatch with a reasonably descriptive message
+  left: 85
+ right: 86
+
+---- tests::failing_case_086 stdout ----
+
+thread 'tests::failing_case_086' (25502503) panicked at src/lib.rs:88:33:
+assertion `left == right` failed: case 86 mismatch with a reasonably descriptive message
+  left: 86
+ right: 87
+
+---- tests::failing_case_087 stdout ----
+
+thread 'tests::failing_case_087' (25502504) panicked at src/lib.rs:89:33:
+assertion `left == right` failed: case 87 mismatch with a reasonably descriptive message
+  left: 87
+ right: 88
+
+---- tests::failing_case_088 stdout ----
+
+thread 'tests::failing_case_088' (25502505) panicked at src/lib.rs:90:33:
+assertion `left == right` failed: case 88 mismatch with a reasonably descriptive message
+  left: 88
+ right: 89
+
+---- tests::failing_case_089 stdout ----
+
+thread 'tests::failing_case_089' (25502506) panicked at src/lib.rs:91:33:
+assertion `left == right` failed: case 89 mismatch with a reasonably descriptive message
+  left: 89
+ right: 90
+
+---- tests::failing_case_090 stdout ----
+
+thread 'tests::failing_case_090' (25502507) panicked at src/lib.rs:92:33:
+assertion `left == right` failed: case 90 mismatch with a reasonably descriptive message
+  left: 90
+ right: 91
+
+---- tests::failing_case_091 stdout ----
+
+thread 'tests::failing_case_091' (25502508) panicked at src/lib.rs:93:33:
+assertion `left == right` failed: case 91 mismatch with a reasonably descriptive message
+  left: 91
+ right: 92
+
+---- tests::failing_case_092 stdout ----
+
+thread 'tests::failing_case_092' (25502509) panicked at src/lib.rs:94:33:
+assertion `left == right` failed: case 92 mismatch with a reasonably descriptive message
+  left: 92
+ right: 93
+
+---- tests::failing_case_093 stdout ----
+
+thread 'tests::failing_case_093' (25502510) panicked at src/lib.rs:95:33:
+assertion `left == right` failed: case 93 mismatch with a reasonably descriptive message
+  left: 93
+ right: 94
+
+---- tests::failing_case_094 stdout ----
+
+thread 'tests::failing_case_094' (25502511) panicked at src/lib.rs:96:33:
+assertion `left == right` failed: case 94 mismatch with a reasonably descriptive message
+  left: 94
+ right: 95
+
+---- tests::failing_case_095 stdout ----
+
+thread 'tests::failing_case_095' (25502512) panicked at src/lib.rs:97:33:
+assertion `left == right` failed: case 95 mismatch with a reasonably descriptive message
+  left: 95
+ right: 96
+
+---- tests::failing_case_096 stdout ----
+
+thread 'tests::failing_case_096' (25502513) panicked at src/lib.rs:98:33:
+assertion `left == right` failed: case 96 mismatch with a reasonably descriptive message
+  left: 96
+ right: 97
+
+---- tests::failing_case_097 stdout ----
+
+thread 'tests::failing_case_097' (25502514) panicked at src/lib.rs:99:33:
+assertion `left == right` failed: case 97 mismatch with a reasonably descriptive message
+  left: 97
+ right: 98
+
+---- tests::failing_case_098 stdout ----
+
+thread 'tests::failing_case_098' (25502515) panicked at src/lib.rs:100:33:
+assertion `left == right` failed: case 98 mismatch with a reasonably descriptive message
+  left: 98
+ right: 99
+
+---- tests::failing_case_099 stdout ----
+
+thread 'tests::failing_case_099' (25502516) panicked at src/lib.rs:101:33:
+assertion `left == right` failed: case 99 mismatch with a reasonably descriptive message
+  left: 99
+ right: 100
+
+---- tests::failing_case_100 stdout ----
+
+thread 'tests::failing_case_100' (25502517) panicked at src/lib.rs:102:33:
+assertion `left == right` failed: case 100 mismatch with a reasonably descriptive message
+  left: 100
+ right: 101
+
+---- tests::failing_case_101 stdout ----
+
+thread 'tests::failing_case_101' (25502518) panicked at src/lib.rs:103:33:
+assertion `left == right` failed: case 101 mismatch with a reasonably descriptive message
+  left: 101
+ right: 102
+
+---- tests::failing_case_102 stdout ----
+
+thread 'tests::failing_case_102' (25502519) panicked at src/lib.rs:104:33:
+assertion `left == right` failed: case 102 mismatch with a reasonably descriptive message
+  left: 102
+ right: 103
+
+---- tests::failing_case_103 stdout ----
+
+thread 'tests::failing_case_103' (25502520) panicked at src/lib.rs:105:33:
+assertion `left == right` failed: case 103 mismatch with a reasonably descriptive message
+  left: 103
+ right: 104
+
+---- tests::failing_case_104 stdout ----
+
+thread 'tests::failing_case_104' (25502521) panicked at src/lib.rs:106:33:
+assertion `left == right` failed: case 104 mismatch with a reasonably descriptive message
+  left: 104
+ right: 105
+
+---- tests::failing_case_105 stdout ----
+
+thread 'tests::failing_case_105' (25502522) panicked at src/lib.rs:107:33:
+assertion `left == right` failed: case 105 mismatch with a reasonably descriptive message
+  left: 105
+ right: 106
+
+---- tests::failing_case_106 stdout ----
+
+thread 'tests::failing_case_106' (25502523) panicked at src/lib.rs:108:33:
+assertion `left == right` failed: case 106 mismatch with a reasonably descriptive message
+  left: 106
+ right: 107
+
+---- tests::failing_case_107 stdout ----
+
+thread 'tests::failing_case_107' (25502524) panicked at src/lib.rs:109:33:
+assertion `left == right` failed: case 107 mismatch with a reasonably descriptive message
+  left: 107
+ right: 108
+
+---- tests::failing_case_108 stdout ----
+
+thread 'tests::failing_case_108' (25502525) panicked at src/lib.rs:110:33:
+assertion `left == right` failed: case 108 mismatch with a reasonably descriptive message
+  left: 108
+ right: 109
+
+---- tests::failing_case_109 stdout ----
+
+thread 'tests::failing_case_109' (25502526) panicked at src/lib.rs:111:33:
+assertion `left == right` failed: case 109 mismatch with a reasonably descriptive message
+  left: 109
+ right: 110
+
+---- tests::failing_case_110 stdout ----
+
+thread 'tests::failing_case_110' (25502527) panicked at src/lib.rs:112:33:
+assertion `left == right` failed: case 110 mismatch with a reasonably descriptive message
+  left: 110
+ right: 111
+
+---- tests::failing_case_111 stdout ----
+
+thread 'tests::failing_case_111' (25502528) panicked at src/lib.rs:113:33:
+assertion `left == right` failed: case 111 mismatch with a reasonably descriptive message
+  left: 111
+ right: 112
+
+---- tests::failing_case_112 stdout ----
+
+thread 'tests::failing_case_112' (25502529) panicked at src/lib.rs:114:33:
+assertion `left == right` failed: case 112 mismatch with a reasonably descriptive message
+  left: 112
+ right: 113
+
+---- tests::failing_case_113 stdout ----
+
+thread 'tests::failing_case_113' (25502530) panicked at src/lib.rs:115:33:
+assertion `left == right` failed: case 113 mismatch with a reasonably descriptive message
+  left: 113
+ right: 114
+
+---- tests::failing_case_114 stdout ----
+
+thread 'tests::failing_case_114' (25502531) panicked at src/lib.rs:116:33:
+assertion `left == right` failed: case 114 mismatch with a reasonably descriptive message
+  left: 114
+ right: 115
+
+---- tests::failing_case_115 stdout ----
+
+thread 'tests::failing_case_115' (25502532) panicked at src/lib.rs:117:33:
+assertion `left == right` failed: case 115 mismatch with a reasonably descriptive message
+  left: 115
+ right: 116
+
+---- tests::failing_case_116 stdout ----
+
+thread 'tests::failing_case_116' (25502533) panicked at src/lib.rs:118:33:
+assertion `left == right` failed: case 116 mismatch with a reasonably descriptive message
+  left: 116
+ right: 117
+
+---- tests::failing_case_118 stdout ----
+
+thread 'tests::failing_case_118' (25502535) panicked at src/lib.rs:120:33:
+assertion `left == right` failed: case 118 mismatch with a reasonably descriptive message
+  left: 118
+ right: 119
+
+---- tests::failing_case_117 stdout ----
+
+thread 'tests::failing_case_117' (25502534) panicked at src/lib.rs:119:33:
+assertion `left == right` failed: case 117 mismatch with a reasonably descriptive message
+  left: 117
+ right: 118
+
+---- tests::failing_case_119 stdout ----
+
+thread 'tests::failing_case_119' (25502536) panicked at src/lib.rs:121:33:
+assertion `left == right` failed: case 119 mismatch with a reasonably descriptive message
+  left: 119
+ right: 120
+
+---- tests::failing_case_120 stdout ----
+
+thread 'tests::failing_case_120' (25502537) panicked at src/lib.rs:122:33:
+assertion `left == right` failed: case 120 mismatch with a reasonably descriptive message
+  left: 120
+ right: 121
+
+---- tests::failing_case_121 stdout ----
+
+thread 'tests::failing_case_121' (25502538) panicked at src/lib.rs:123:33:
+assertion `left == right` failed: case 121 mismatch with a reasonably descriptive message
+  left: 121
+ right: 122
+
+---- tests::failing_case_122 stdout ----
+
+thread 'tests::failing_case_122' (25502539) panicked at src/lib.rs:124:33:
+assertion `left == right` failed: case 122 mismatch with a reasonably descriptive message
+  left: 122
+ right: 123
+
+---- tests::failing_case_123 stdout ----
+
+thread 'tests::failing_case_123' (25502540) panicked at src/lib.rs:125:33:
+assertion `left == right` failed: case 123 mismatch with a reasonably descriptive message
+  left: 123
+ right: 124
+
+---- tests::failing_case_124 stdout ----
+
+thread 'tests::failing_case_124' (25502541) panicked at src/lib.rs:126:33:
+assertion `left == right` failed: case 124 mismatch with a reasonably descriptive message
+  left: 124
+ right: 125
+
+---- tests::failing_case_125 stdout ----
+
+thread 'tests::failing_case_125' (25502542) panicked at src/lib.rs:127:33:
+assertion `left == right` failed: case 125 mismatch with a reasonably descriptive message
+  left: 125
+ right: 126
+
+---- tests::failing_case_126 stdout ----
+
+thread 'tests::failing_case_126' (25502543) panicked at src/lib.rs:128:33:
+assertion `left == right` failed: case 126 mismatch with a reasonably descriptive message
+  left: 126
+ right: 127
+
+---- tests::failing_case_127 stdout ----
+
+thread 'tests::failing_case_127' (25502544) panicked at src/lib.rs:129:33:
+assertion `left == right` failed: case 127 mismatch with a reasonably descriptive message
+  left: 127
+ right: 128
+
+---- tests::failing_case_128 stdout ----
+
+thread 'tests::failing_case_128' (25502545) panicked at src/lib.rs:130:33:
+assertion `left == right` failed: case 128 mismatch with a reasonably descriptive message
+  left: 128
+ right: 129
+
+---- tests::failing_case_129 stdout ----
+
+thread 'tests::failing_case_129' (25502546) panicked at src/lib.rs:131:33:
+assertion `left == right` failed: case 129 mismatch with a reasonably descriptive message
+  left: 129
+ right: 130
+
+---- tests::failing_case_130 stdout ----
+
+thread 'tests::failing_case_130' (25502547) panicked at src/lib.rs:132:33:
+assertion `left == right` failed: case 130 mismatch with a reasonably descriptive message
+  left: 130
+ right: 131
+
+---- tests::failing_case_131 stdout ----
+
+thread 'tests::failing_case_131' (25502548) panicked at src/lib.rs:133:33:
+assertion `left == right` failed: case 131 mismatch with a reasonably descriptive message
+  left: 131
+ right: 132
+
+---- tests::failing_case_133 stdout ----
+
+thread 'tests::failing_case_133' (25502550) panicked at src/lib.rs:135:33:
+assertion `left == right` failed: case 133 mismatch with a reasonably descriptive message
+  left: 133
+ right: 134
+
+---- tests::failing_case_132 stdout ----
+
+thread 'tests::failing_case_132' (25502549) panicked at src/lib.rs:134:33:
+assertion `left == right` failed: case 132 mismatch with a reasonably descriptive message
+  left: 132
+ right: 133
+
+---- tests::failing_case_134 stdout ----
+
+thread 'tests::failing_case_134' (25502551) panicked at src/lib.rs:136:33:
+assertion `left == right` failed: case 134 mismatch with a reasonably descriptive message
+  left: 134
+ right: 135
+
+---- tests::failing_case_135 stdout ----
+
+thread 'tests::failing_case_135' (25502552) panicked at src/lib.rs:137:33:
+assertion `left == right` failed: case 135 mismatch with a reasonably descriptive message
+  left: 135
+ right: 136
+
+---- tests::failing_case_136 stdout ----
+
+thread 'tests::failing_case_136' (25502553) panicked at src/lib.rs:138:33:
+assertion `left == right` failed: case 136 mismatch with a reasonably descriptive message
+  left: 136
+ right: 137
+
+---- tests::failing_case_137 stdout ----
+
+thread 'tests::failing_case_137' (25502554) panicked at src/lib.rs:139:33:
+assertion `left == right` failed: case 137 mismatch with a reasonably descriptive message
+  left: 137
+ right: 138
+
+---- tests::failing_case_138 stdout ----
+
+thread 'tests::failing_case_138' (25502555) panicked at src/lib.rs:140:33:
+assertion `left == right` failed: case 138 mismatch with a reasonably descriptive message
+  left: 138
+ right: 139
+
+---- tests::failing_case_139 stdout ----
+
+thread 'tests::failing_case_139' (25502556) panicked at src/lib.rs:141:33:
+assertion `left == right` failed: case 139 mismatch with a reasonably descriptive message
+  left: 139
+ right: 140
+
+---- tests::failing_case_140 stdout ----
+
+thread 'tests::failing_case_140' (25502557) panicked at src/lib.rs:142:33:
+assertion `left == right` failed: case 140 mismatch with a reasonably descriptive message
+  left: 140
+ right: 141
+
+---- tests::failing_case_141 stdout ----
+
+thread 'tests::failing_case_141' (25502558) panicked at src/lib.rs:143:33:
+assertion `left == right` failed: case 141 mismatch with a reasonably descriptive message
+  left: 141
+ right: 142
+
+---- tests::failing_case_142 stdout ----
+
+thread 'tests::failing_case_142' (25502559) panicked at src/lib.rs:144:33:
+assertion `left == right` failed: case 142 mismatch with a reasonably descriptive message
+  left: 142
+ right: 143
+
+---- tests::failing_case_143 stdout ----
+
+thread 'tests::failing_case_143' (25502560) panicked at src/lib.rs:145:33:
+assertion `left == right` failed: case 143 mismatch with a reasonably descriptive message
+  left: 143
+ right: 144
+
+---- tests::failing_case_144 stdout ----
+
+thread 'tests::failing_case_144' (25502561) panicked at src/lib.rs:146:33:
+assertion `left == right` failed: case 144 mismatch with a reasonably descriptive message
+  left: 144
+ right: 145
+
+---- tests::failing_case_145 stdout ----
+
+thread 'tests::failing_case_145' (25502562) panicked at src/lib.rs:147:33:
+assertion `left == right` failed: case 145 mismatch with a reasonably descriptive message
+  left: 145
+ right: 146
+
+---- tests::failing_case_146 stdout ----
+
+thread 'tests::failing_case_146' (25502563) panicked at src/lib.rs:148:33:
+assertion `left == right` failed: case 146 mismatch with a reasonably descriptive message
+  left: 146
+ right: 147
+
+---- tests::failing_case_147 stdout ----
+
+thread 'tests::failing_case_147' (25502564) panicked at src/lib.rs:149:33:
+assertion `left == right` failed: case 147 mismatch with a reasonably descriptive message
+  left: 147
+ right: 148
+
+---- tests::failing_case_148 stdout ----
+
+thread 'tests::failing_case_148' (25502565) panicked at src/lib.rs:150:33:
+assertion `left == right` failed: case 148 mismatch with a reasonably descriptive message
+  left: 148
+ right: 149
+
+---- tests::failing_case_149 stdout ----
+
+thread 'tests::failing_case_149' (25502566) panicked at src/lib.rs:151:33:
+assertion `left == right` failed: case 149 mismatch with a reasonably descriptive message
+  left: 149
+ right: 150
+
+---- tests::failing_case_151 stdout ----
+
+thread 'tests::failing_case_151' (25502568) panicked at src/lib.rs:153:33:
+assertion `left == right` failed: case 151 mismatch with a reasonably descriptive message
+  left: 151
+ right: 152
+
+---- tests::failing_case_150 stdout ----
+
+thread 'tests::failing_case_150' (25502567) panicked at src/lib.rs:152:33:
+assertion `left == right` failed: case 150 mismatch with a reasonably descriptive message
+  left: 150
+ right: 151
+
+---- tests::failing_case_152 stdout ----
+
+thread 'tests::failing_case_152' (25502569) panicked at src/lib.rs:154:33:
+assertion `left == right` failed: case 152 mismatch with a reasonably descriptive message
+  left: 152
+ right: 153
+
+---- tests::failing_case_153 stdout ----
+
+thread 'tests::failing_case_153' (25502570) panicked at src/lib.rs:155:33:
+assertion `left == right` failed: case 153 mismatch with a reasonably descriptive message
+  left: 153
+ right: 154
+
+---- tests::failing_case_154 stdout ----
+
+thread 'tests::failing_case_154' (25502571) panicked at src/lib.rs:156:33:
+assertion `left == right` failed: case 154 mismatch with a reasonably descriptive message
+  left: 154
+ right: 155
+
+---- tests::failing_case_155 stdout ----
+
+thread 'tests::failing_case_155' (25502572) panicked at src/lib.rs:157:33:
+assertion `left == right` failed: case 155 mismatch with a reasonably descriptive message
+  left: 155
+ right: 156
+
+---- tests::failing_case_156 stdout ----
+
+thread 'tests::failing_case_156' (25502573) panicked at src/lib.rs:158:33:
+assertion `left == right` failed: case 156 mismatch with a reasonably descriptive message
+  left: 156
+ right: 157
+
+---- tests::failing_case_157 stdout ----
+
+thread 'tests::failing_case_157' (25502574) panicked at src/lib.rs:159:33:
+assertion `left == right` failed: case 157 mismatch with a reasonably descriptive message
+  left: 157
+ right: 158
+
+---- tests::failing_case_158 stdout ----
+
+thread 'tests::failing_case_158' (25502575) panicked at src/lib.rs:160:33:
+assertion `left == right` failed: case 158 mismatch with a reasonably descriptive message
+  left: 158
+ right: 159
+
+---- tests::failing_case_159 stdout ----
+
+thread 'tests::failing_case_159' (25502576) panicked at src/lib.rs:161:33:
+assertion `left == right` failed: case 159 mismatch with a reasonably descriptive message
+  left: 159
+ right: 160
+
+---- tests::failing_case_160 stdout ----
+
+thread 'tests::failing_case_160' (25502577) panicked at src/lib.rs:162:33:
+assertion `left == right` failed: case 160 mismatch with a reasonably descriptive message
+  left: 160
+ right: 161
+
+---- tests::failing_case_161 stdout ----
+
+thread 'tests::failing_case_161' (25502578) panicked at src/lib.rs:163:33:
+assertion `left == right` failed: case 161 mismatch with a reasonably descriptive message
+  left: 161
+ right: 162
+
+---- tests::failing_case_162 stdout ----
+
+thread 'tests::failing_case_162' (25502579) panicked at src/lib.rs:164:33:
+assertion `left == right` failed: case 162 mismatch with a reasonably descriptive message
+  left: 162
+ right: 163
+
+---- tests::failing_case_163 stdout ----
+
+thread 'tests::failing_case_163' (25502580) panicked at src/lib.rs:165:33:
+assertion `left == right` failed: case 163 mismatch with a reasonably descriptive message
+  left: 163
+ right: 164
+
+---- tests::failing_case_164 stdout ----
+
+thread 'tests::failing_case_164' (25502581) panicked at src/lib.rs:166:33:
+assertion `left == right` failed: case 164 mismatch with a reasonably descriptive message
+  left: 164
+ right: 165
+
+---- tests::failing_case_165 stdout ----
+
+thread 'tests::failing_case_165' (25502582) panicked at src/lib.rs:167:33:
+assertion `left == right` failed: case 165 mismatch with a reasonably descriptive message
+  left: 165
+ right: 166
+
+---- tests::failing_case_166 stdout ----
+
+thread 'tests::failing_case_166' (25502583) panicked at src/lib.rs:168:33:
+assertion `left == right` failed: case 166 mismatch with a reasonably descriptive message
+  left: 166
+ right: 167
+
+---- tests::failing_case_167 stdout ----
+
+thread 'tests::failing_case_167' (25502584) panicked at src/lib.rs:169:33:
+assertion `left == right` failed: case 167 mismatch with a reasonably descriptive message
+  left: 167
+ right: 168
+
+---- tests::failing_case_168 stdout ----
+
+thread 'tests::failing_case_168' (25502585) panicked at src/lib.rs:170:33:
+assertion `left == right` failed: case 168 mismatch with a reasonably descriptive message
+  left: 168
+ right: 169
+
+---- tests::failing_case_169 stdout ----
+
+thread 'tests::failing_case_169' (25502586) panicked at src/lib.rs:171:33:
+assertion `left == right` failed: case 169 mismatch with a reasonably descriptive message
+  left: 169
+ right: 170
+
+---- tests::failing_case_170 stdout ----
+
+thread 'tests::failing_case_170' (25502587) panicked at src/lib.rs:172:33:
+assertion `left == right` failed: case 170 mismatch with a reasonably descriptive message
+  left: 170
+ right: 171
+
+---- tests::failing_case_171 stdout ----
+
+thread 'tests::failing_case_171' (25502588) panicked at src/lib.rs:173:33:
+assertion `left == right` failed: case 171 mismatch with a reasonably descriptive message
+  left: 171
+ right: 172
+
+---- tests::failing_case_172 stdout ----
+
+thread 'tests::failing_case_172' (25502589) panicked at src/lib.rs:174:33:
+assertion `left == right` failed: case 172 mismatch with a reasonably descriptive message
+  left: 172
+ right: 173
+
+---- tests::failing_case_173 stdout ----
+
+thread 'tests::failing_case_173' (25502590) panicked at src/lib.rs:175:33:
+assertion `left == right` failed: case 173 mismatch with a reasonably descriptive message
+  left: 173
+ right: 174
+
+---- tests::failing_case_174 stdout ----
+
+thread 'tests::failing_case_174' (25502591) panicked at src/lib.rs:176:33:
+assertion `left == right` failed: case 174 mismatch with a reasonably descriptive message
+  left: 174
+ right: 175
+
+---- tests::failing_case_175 stdout ----
+
+thread 'tests::failing_case_175' (25502592) panicked at src/lib.rs:177:33:
+assertion `left == right` failed: case 175 mismatch with a reasonably descriptive message
+  left: 175
+ right: 176
+
+---- tests::failing_case_176 stdout ----
+
+thread 'tests::failing_case_176' (25502593) panicked at src/lib.rs:178:33:
+assertion `left == right` failed: case 176 mismatch with a reasonably descriptive message
+  left: 176
+ right: 177
+
+---- tests::failing_case_177 stdout ----
+
+thread 'tests::failing_case_177' (25502594) panicked at src/lib.rs:179:33:
+assertion `left == right` failed: case 177 mismatch with a reasonably descriptive message
+  left: 177
+ right: 178
+
+---- tests::failing_case_178 stdout ----
+
+thread 'tests::failing_case_178' (25502595) panicked at src/lib.rs:180:33:
+assertion `left == right` failed: case 178 mismatch with a reasonably descriptive message
+  left: 178
+ right: 179
+
+---- tests::failing_case_179 stdout ----
+
+thread 'tests::failing_case_179' (25502596) panicked at src/lib.rs:181:33:
+assertion `left == right` failed: case 179 mismatch with a reasonably descriptive message
+  left: 179
+ right: 180
+
+---- tests::failing_case_180 stdout ----
+
+thread 'tests::failing_case_180' (25502597) panicked at src/lib.rs:182:33:
+assertion `left == right` failed: case 180 mismatch with a reasonably descriptive message
+  left: 180
+ right: 181
+
+---- tests::failing_case_181 stdout ----
+
+thread 'tests::failing_case_181' (25502598) panicked at src/lib.rs:183:33:
+assertion `left == right` failed: case 181 mismatch with a reasonably descriptive message
+  left: 181
+ right: 182
+
+---- tests::failing_case_182 stdout ----
+
+thread 'tests::failing_case_182' (25502599) panicked at src/lib.rs:184:33:
+assertion `left == right` failed: case 182 mismatch with a reasonably descriptive message
+  left: 182
+ right: 183
+
+---- tests::failing_case_183 stdout ----
+
+thread 'tests::failing_case_183' (25502600) panicked at src/lib.rs:185:33:
+assertion `left == right` failed: case 183 mismatch with a reasonably descriptive message
+  left: 183
+ right: 184
+
+---- tests::failing_case_184 stdout ----
+
+thread 'tests::failing_case_184' (25502601) panicked at src/lib.rs:186:33:
+assertion `left == right` failed: case 184 mismatch with a reasonably descriptive message
+  left: 184
+ right: 185
+
+---- tests::failing_case_185 stdout ----
+
+thread 'tests::failing_case_185' (25502602) panicked at src/lib.rs:187:33:
+assertion `left == right` failed: case 185 mismatch with a reasonably descriptive message
+  left: 185
+ right: 186
+
+---- tests::failing_case_186 stdout ----
+
+thread 'tests::failing_case_186' (25502603) panicked at src/lib.rs:188:33:
+assertion `left == right` failed: case 186 mismatch with a reasonably descriptive message
+  left: 186
+ right: 187
+
+---- tests::failing_case_187 stdout ----
+
+thread 'tests::failing_case_187' (25502604) panicked at src/lib.rs:189:33:
+assertion `left == right` failed: case 187 mismatch with a reasonably descriptive message
+  left: 187
+ right: 188
+
+---- tests::failing_case_188 stdout ----
+
+thread 'tests::failing_case_188' (25502605) panicked at src/lib.rs:190:33:
+assertion `left == right` failed: case 188 mismatch with a reasonably descriptive message
+  left: 188
+ right: 189
+
+---- tests::failing_case_189 stdout ----
+
+thread 'tests::failing_case_189' (25502606) panicked at src/lib.rs:191:33:
+assertion `left == right` failed: case 189 mismatch with a reasonably descriptive message
+  left: 189
+ right: 190
+
+---- tests::failing_case_190 stdout ----
+
+thread 'tests::failing_case_190' (25502607) panicked at src/lib.rs:192:33:
+assertion `left == right` failed: case 190 mismatch with a reasonably descriptive message
+  left: 190
+ right: 191
+
+---- tests::failing_case_191 stdout ----
+
+thread 'tests::failing_case_191' (25502608) panicked at src/lib.rs:193:33:
+assertion `left == right` failed: case 191 mismatch with a reasonably descriptive message
+  left: 191
+ right: 192
+
+---- tests::failing_case_192 stdout ----
+
+thread 'tests::failing_case_192' (25502609) panicked at src/lib.rs:194:33:
+assertion `left == right` failed: case 192 mismatch with a reasonably descriptive message
+  left: 192
+ right: 193
+
+---- tests::failing_case_193 stdout ----
+
+thread 'tests::failing_case_193' (25502610) panicked at src/lib.rs:195:33:
+assertion `left == right` failed: case 193 mismatch with a reasonably descriptive message
+  left: 193
+ right: 194
+
+---- tests::failing_case_194 stdout ----
+
+thread 'tests::failing_case_194' (25502611) panicked at src/lib.rs:196:33:
+assertion `left == right` failed: case 194 mismatch with a reasonably descriptive message
+  left: 194
+ right: 195
+
+---- tests::failing_case_195 stdout ----
+
+thread 'tests::failing_case_195' (25502612) panicked at src/lib.rs:197:33:
+assertion `left == right` failed: case 195 mismatch with a reasonably descriptive message
+  left: 195
+ right: 196
+
+---- tests::failing_case_196 stdout ----
+
+thread 'tests::failing_case_196' (25502613) panicked at src/lib.rs:198:33:
+assertion `left == right` failed: case 196 mismatch with a reasonably descriptive message
+  left: 196
+ right: 197
+
+---- tests::failing_case_197 stdout ----
+
+thread 'tests::failing_case_197' (25502614) panicked at src/lib.rs:199:33:
+assertion `left == right` failed: case 197 mismatch with a reasonably descriptive message
+  left: 197
+ right: 198
+
+---- tests::failing_case_198 stdout ----
+
+thread 'tests::failing_case_198' (25502615) panicked at src/lib.rs:200:33:
+assertion `left == right` failed: case 198 mismatch with a reasonably descriptive message
+  left: 198
+ right: 199
+
+---- tests::failing_case_199 stdout ----
+
+thread 'tests::failing_case_199' (25502616) panicked at src/lib.rs:201:33:
+assertion `left == right` failed: case 199 mismatch with a reasonably descriptive message
+  left: 199
+ right: 200
+
+---- tests::failing_case_200 stdout ----
+
+thread 'tests::failing_case_200' (25502617) panicked at src/lib.rs:202:33:
+assertion `left == right` failed: case 200 mismatch with a reasonably descriptive message
+  left: 200
+ right: 201
+
+---- tests::failing_case_201 stdout ----
+
+thread 'tests::failing_case_201' (25502618) panicked at src/lib.rs:203:33:
+assertion `left == right` failed: case 201 mismatch with a reasonably descriptive message
+  left: 201
+ right: 202
+
+---- tests::failing_case_202 stdout ----
+
+thread 'tests::failing_case_202' (25502619) panicked at src/lib.rs:204:33:
+assertion `left == right` failed: case 202 mismatch with a reasonably descriptive message
+  left: 202
+ right: 203
+
+---- tests::failing_case_203 stdout ----
+
+thread 'tests::failing_case_203' (25502620) panicked at src/lib.rs:205:33:
+assertion `left == right` failed: case 203 mismatch with a reasonably descriptive message
+  left: 203
+ right: 204
+
+---- tests::failing_case_204 stdout ----
+
+thread 'tests::failing_case_204' (25502621) panicked at src/lib.rs:206:33:
+assertion `left == right` failed: case 204 mismatch with a reasonably descriptive message
+  left: 204
+ right: 205
+
+---- tests::failing_case_205 stdout ----
+
+thread 'tests::failing_case_205' (25502622) panicked at src/lib.rs:207:33:
+assertion `left == right` failed: case 205 mismatch with a reasonably descriptive message
+  left: 205
+ right: 206
+
+---- tests::failing_case_206 stdout ----
+
+thread 'tests::failing_case_206' (25502623) panicked at src/lib.rs:208:33:
+assertion `left == right` failed: case 206 mismatch with a reasonably descriptive message
+  left: 206
+ right: 207
+
+---- tests::failing_case_207 stdout ----
+
+thread 'tests::failing_case_207' (25502624) panicked at src/lib.rs:209:33:
+assertion `left == right` failed: case 207 mismatch with a reasonably descriptive message
+  left: 207
+ right: 208
+
+---- tests::failing_case_208 stdout ----
+
+thread 'tests::failing_case_208' (25502625) panicked at src/lib.rs:210:33:
+assertion `left == right` failed: case 208 mismatch with a reasonably descriptive message
+  left: 208
+ right: 209
+
+---- tests::failing_case_209 stdout ----
+
+thread 'tests::failing_case_209' (25502626) panicked at src/lib.rs:211:33:
+assertion `left == right` failed: case 209 mismatch with a reasonably descriptive message
+  left: 209
+ right: 210
+
+---- tests::failing_case_210 stdout ----
+
+thread 'tests::failing_case_210' (25502627) panicked at src/lib.rs:212:33:
+assertion `left == right` failed: case 210 mismatch with a reasonably descriptive message
+  left: 210
+ right: 211
+
+---- tests::failing_case_211 stdout ----
+
+thread 'tests::failing_case_211' (25502628) panicked at src/lib.rs:213:33:
+assertion `left == right` failed: case 211 mismatch with a reasonably descriptive message
+  left: 211
+ right: 212
+
+---- tests::failing_case_212 stdout ----
+
+thread 'tests::failing_case_212' (25502629) panicked at src/lib.rs:214:33:
+assertion `left == right` failed: case 212 mismatch with a reasonably descriptive message
+  left: 212
+ right: 213
+
+---- tests::failing_case_213 stdout ----
+
+thread 'tests::failing_case_213' (25502630) panicked at src/lib.rs:215:33:
+assertion `left == right` failed: case 213 mismatch with a reasonably descriptive message
+  left: 213
+ right: 214
+
+---- tests::failing_case_214 stdout ----
+
+thread 'tests::failing_case_214' (25502631) panicked at src/lib.rs:216:33:
+assertion `left == right` failed: case 214 mismatch with a reasonably descriptive message
+  left: 214
+ right: 215
+
+---- tests::failing_case_215 stdout ----
+
+thread 'tests::failing_case_215' (25502632) panicked at src/lib.rs:217:33:
+assertion `left == right` failed: case 215 mismatch with a reasonably descriptive message
+  left: 215
+ right: 216
+
+---- tests::failing_case_216 stdout ----
+
+thread 'tests::failing_case_216' (25502633) panicked at src/lib.rs:218:33:
+assertion `left == right` failed: case 216 mismatch with a reasonably descriptive message
+  left: 216
+ right: 217
+
+---- tests::failing_case_217 stdout ----
+
+thread 'tests::failing_case_217' (25502634) panicked at src/lib.rs:219:33:
+assertion `left == right` failed: case 217 mismatch with a reasonably descriptive message
+  left: 217
+ right: 218
+
+---- tests::failing_case_218 stdout ----
+
+thread 'tests::failing_case_218' (25502635) panicked at src/lib.rs:220:33:
+assertion `left == right` failed: case 218 mismatch with a reasonably descriptive message
+  left: 218
+ right: 219
+
+---- tests::failing_case_219 stdout ----
+
+thread 'tests::failing_case_219' (25502636) panicked at src/lib.rs:221:33:
+assertion `left == right` failed: case 219 mismatch with a reasonably descriptive message
+  left: 219
+ right: 220
+
+---- tests::failing_case_220 stdout ----
+
+thread 'tests::failing_case_220' (25502637) panicked at src/lib.rs:222:33:
+assertion `left == right` failed: case 220 mismatch with a reasonably descriptive message
+  left: 220
+ right: 221
+
+---- tests::failing_case_221 stdout ----
+
+thread 'tests::failing_case_221' (25502638) panicked at src/lib.rs:223:33:
+assertion `left == right` failed: case 221 mismatch with a reasonably descriptive message
+  left: 221
+ right: 222
+
+---- tests::failing_case_222 stdout ----
+
+thread 'tests::failing_case_222' (25502639) panicked at src/lib.rs:224:33:
+assertion `left == right` failed: case 222 mismatch with a reasonably descriptive message
+  left: 222
+ right: 223
+
+---- tests::failing_case_223 stdout ----
+
+thread 'tests::failing_case_223' (25502640) panicked at src/lib.rs:225:33:
+assertion `left == right` failed: case 223 mismatch with a reasonably descriptive message
+  left: 223
+ right: 224
+
+---- tests::failing_case_224 stdout ----
+
+thread 'tests::failing_case_224' (25502641) panicked at src/lib.rs:226:33:
+assertion `left == right` failed: case 224 mismatch with a reasonably descriptive message
+  left: 224
+ right: 225
+
+---- tests::failing_case_225 stdout ----
+
+thread 'tests::failing_case_225' (25502642) panicked at src/lib.rs:227:33:
+assertion `left == right` failed: case 225 mismatch with a reasonably descriptive message
+  left: 225
+ right: 226
+
+---- tests::failing_case_226 stdout ----
+
+thread 'tests::failing_case_226' (25502643) panicked at src/lib.rs:228:33:
+assertion `left == right` failed: case 226 mismatch with a reasonably descriptive message
+  left: 226
+ right: 227
+
+---- tests::failing_case_227 stdout ----
+
+thread 'tests::failing_case_227' (25502644) panicked at src/lib.rs:229:33:
+assertion `left == right` failed: case 227 mismatch with a reasonably descriptive message
+  left: 227
+ right: 228
+
+---- tests::failing_case_228 stdout ----
+
+thread 'tests::failing_case_228' (25502645) panicked at src/lib.rs:230:33:
+assertion `left == right` failed: case 228 mismatch with a reasonably descriptive message
+  left: 228
+ right: 229
+
+---- tests::failing_case_229 stdout ----
+
+thread 'tests::failing_case_229' (25502646) panicked at src/lib.rs:231:33:
+assertion `left == right` failed: case 229 mismatch with a reasonably descriptive message
+  left: 229
+ right: 230
+
+---- tests::failing_case_230 stdout ----
+
+thread 'tests::failing_case_230' (25502647) panicked at src/lib.rs:232:33:
+assertion `left == right` failed: case 230 mismatch with a reasonably descriptive message
+  left: 230
+ right: 231
+
+---- tests::failing_case_231 stdout ----
+
+thread 'tests::failing_case_231' (25502648) panicked at src/lib.rs:233:33:
+assertion `left == right` failed: case 231 mismatch with a reasonably descriptive message
+  left: 231
+ right: 232
+
+---- tests::failing_case_232 stdout ----
+
+thread 'tests::failing_case_232' (25502649) panicked at src/lib.rs:234:33:
+assertion `left == right` failed: case 232 mismatch with a reasonably descriptive message
+  left: 232
+ right: 233
+
+---- tests::failing_case_233 stdout ----
+
+thread 'tests::failing_case_233' (25502650) panicked at src/lib.rs:235:33:
+assertion `left == right` failed: case 233 mismatch with a reasonably descriptive message
+  left: 233
+ right: 234
+
+---- tests::failing_case_234 stdout ----
+
+thread 'tests::failing_case_234' (25502651) panicked at src/lib.rs:236:33:
+assertion `left == right` failed: case 234 mismatch with a reasonably descriptive message
+  left: 234
+ right: 235
+
+---- tests::failing_case_235 stdout ----
+
+thread 'tests::failing_case_235' (25502652) panicked at src/lib.rs:237:33:
+assertion `left == right` failed: case 235 mismatch with a reasonably descriptive message
+  left: 235
+ right: 236
+
+---- tests::failing_case_236 stdout ----
+
+thread 'tests::failing_case_236' (25502653) panicked at src/lib.rs:238:33:
+assertion `left == right` failed: case 236 mismatch with a reasonably descriptive message
+  left: 236
+ right: 237
+
+---- tests::failing_case_237 stdout ----
+
+thread 'tests::failing_case_237' (25502654) panicked at src/lib.rs:239:33:
+assertion `left == right` failed: case 237 mismatch with a reasonably descriptive message
+  left: 237
+ right: 238
+
+---- tests::failing_case_238 stdout ----
+
+thread 'tests::failing_case_238' (25502655) panicked at src/lib.rs:240:33:
+assertion `left == right` failed: case 238 mismatch with a reasonably descriptive message
+  left: 238
+ right: 239
+
+---- tests::failing_case_239 stdout ----
+
+thread 'tests::failing_case_239' (25502656) panicked at src/lib.rs:241:33:
+assertion `left == right` failed: case 239 mismatch with a reasonably descriptive message
+  left: 239
+ right: 240
+
+---- tests::failing_case_240 stdout ----
+
+thread 'tests::failing_case_240' (25502657) panicked at src/lib.rs:242:33:
+assertion `left == right` failed: case 240 mismatch with a reasonably descriptive message
+  left: 240
+ right: 241
+
+---- tests::failing_case_241 stdout ----
+
+thread 'tests::failing_case_241' (25502658) panicked at src/lib.rs:243:33:
+assertion `left == right` failed: case 241 mismatch with a reasonably descriptive message
+  left: 241
+ right: 242
+
+---- tests::failing_case_242 stdout ----
+
+thread 'tests::failing_case_242' (25502659) panicked at src/lib.rs:244:33:
+assertion `left == right` failed: case 242 mismatch with a reasonably descriptive message
+  left: 242
+ right: 243
+
+---- tests::failing_case_243 stdout ----
+
+thread 'tests::failing_case_243' (25502660) panicked at src/lib.rs:245:33:
+assertion `left == right` failed: case 243 mismatch with a reasonably descriptive message
+  left: 243
+ right: 244
+
+---- tests::failing_case_244 stdout ----
+
+thread 'tests::failing_case_244' (25502661) panicked at src/lib.rs:246:33:
+assertion `left == right` failed: case 244 mismatch with a reasonably descriptive message
+  left: 244
+ right: 245
+
+---- tests::failing_case_245 stdout ----
+
+thread 'tests::failing_case_245' (25502662) panicked at src/lib.rs:247:33:
+assertion `left == right` failed: case 245 mismatch with a reasonably descriptive message
+  left: 245
+ right: 246
+
+---- tests::failing_case_246 stdout ----
+
+thread 'tests::failing_case_246' (25502663) panicked at src/lib.rs:248:33:
+assertion `left == right` failed: case 246 mismatch with a reasonably descriptive message
+  left: 246
+ right: 247
+
+---- tests::failing_case_247 stdout ----
+
+thread 'tests::failing_case_247' (25502664) panicked at src/lib.rs:249:33:
+assertion `left == right` failed: case 247 mismatch with a reasonably descriptive message
+  left: 247
+ right: 248
+
+---- tests::failing_case_248 stdout ----
+
+thread 'tests::failing_case_248' (25502665) panicked at src/lib.rs:250:33:
+assertion `left == right` failed: case 248 mismatch with a reasonably descriptive message
+  left: 248
+ right: 249
+
+---- tests::failing_case_249 stdout ----
+
+thread 'tests::failing_case_249' (25502666) panicked at src/lib.rs:251:33:
+assertion `left == right` failed: case 249 mismatch with a reasonably descriptive message
+  left: 249
+ right: 250
+
+---- tests::failing_case_250 stdout ----
+
+thread 'tests::failing_case_250' (25502667) panicked at src/lib.rs:252:33:
+assertion `left == right` failed: case 250 mismatch with a reasonably descriptive message
+  left: 250
+ right: 251
+
+---- tests::failing_case_251 stdout ----
+
+thread 'tests::failing_case_251' (25502668) panicked at src/lib.rs:253:33:
+assertion `left == right` failed: case 251 mismatch with a reasonably descriptive message
+  left: 251
+ right: 252
+
+---- tests::failing_case_252 stdout ----
+
+thread 'tests::failing_case_252' (25502669) panicked at src/lib.rs:254:33:
+assertion `left == right` failed: case 252 mismatch with a reasonably descriptive message
+  left: 252
+ right: 253
+
+---- tests::failing_case_253 stdout ----
+
+thread 'tests::failing_case_253' (25502670) panicked at src/lib.rs:255:33:
+assertion `left == right` failed: case 253 mismatch with a reasonably descriptive message
+  left: 253
+ right: 254
+
+---- tests::failing_case_254 stdout ----
+
+thread 'tests::failing_case_254' (25502671) panicked at src/lib.rs:256:33:
+assertion `left == right` failed: case 254 mismatch with a reasonably descriptive message
+  left: 254
+ right: 255
+
+---- tests::failing_case_255 stdout ----
+
+thread 'tests::failing_case_255' (25502672) panicked at src/lib.rs:257:33:
+assertion `left == right` failed: case 255 mismatch with a reasonably descriptive message
+  left: 255
+ right: 256
+
+---- tests::failing_case_256 stdout ----
+
+thread 'tests::failing_case_256' (25502673) panicked at src/lib.rs:258:33:
+assertion `left == right` failed: case 256 mismatch with a reasonably descriptive message
+  left: 256
+ right: 257
+
+---- tests::failing_case_257 stdout ----
+
+thread 'tests::failing_case_257' (25502674) panicked at src/lib.rs:259:33:
+assertion `left == right` failed: case 257 mismatch with a reasonably descriptive message
+  left: 257
+ right: 258
+
+---- tests::failing_case_259 stdout ----
+
+thread 'tests::failing_case_259' (25502676) panicked at src/lib.rs:261:33:
+assertion `left == right` failed: case 259 mismatch with a reasonably descriptive message
+  left: 259
+ right: 260
+
+---- tests::failing_case_258 stdout ----
+
+thread 'tests::failing_case_258' (25502675) panicked at src/lib.rs:260:33:
+assertion `left == right` failed: case 258 mismatch with a reasonably descriptive message
+  left: 258
+ right: 259
+
+---- tests::failing_case_260 stdout ----
+
+thread 'tests::failing_case_260' (25502677) panicked at src/lib.rs:262:33:
+assertion `left == right` failed: case 260 mismatch with a reasonably descriptive message
+  left: 260
+ right: 261
+
+---- tests::failing_case_261 stdout ----
+
+thread 'tests::failing_case_261' (25502678) panicked at src/lib.rs:263:33:
+assertion `left == right` failed: case 261 mismatch with a reasonably descriptive message
+  left: 261
+ right: 262
+
+---- tests::failing_case_262 stdout ----
+
+thread 'tests::failing_case_262' (25502679) panicked at src/lib.rs:264:33:
+assertion `left == right` failed: case 262 mismatch with a reasonably descriptive message
+  left: 262
+ right: 263
+
+---- tests::failing_case_263 stdout ----
+
+thread 'tests::failing_case_263' (25502680) panicked at src/lib.rs:265:33:
+assertion `left == right` failed: case 263 mismatch with a reasonably descriptive message
+  left: 263
+ right: 264
+
+---- tests::failing_case_264 stdout ----
+
+thread 'tests::failing_case_264' (25502681) panicked at src/lib.rs:266:33:
+assertion `left == right` failed: case 264 mismatch with a reasonably descriptive message
+  left: 264
+ right: 265
+
+---- tests::failing_case_265 stdout ----
+
+thread 'tests::failing_case_265' (25502682) panicked at src/lib.rs:267:33:
+assertion `left == right` failed: case 265 mismatch with a reasonably descriptive message
+  left: 265
+ right: 266
+
+---- tests::failing_case_266 stdout ----
+
+thread 'tests::failing_case_266' (25502683) panicked at src/lib.rs:268:33:
+assertion `left == right` failed: case 266 mismatch with a reasonably descriptive message
+  left: 266
+ right: 267
+
+---- tests::failing_case_267 stdout ----
+
+thread 'tests::failing_case_267' (25502684) panicked at src/lib.rs:269:33:
+assertion `left == right` failed: case 267 mismatch with a reasonably descriptive message
+  left: 267
+ right: 268
+
+---- tests::failing_case_268 stdout ----
+
+thread 'tests::failing_case_268' (25502685) panicked at src/lib.rs:270:33:
+assertion `left == right` failed: case 268 mismatch with a reasonably descriptive message
+  left: 268
+ right: 269
+
+---- tests::failing_case_269 stdout ----
+
+thread 'tests::failing_case_269' (25502686) panicked at src/lib.rs:271:33:
+assertion `left == right` failed: case 269 mismatch with a reasonably descriptive message
+  left: 269
+ right: 270
+
+---- tests::failing_case_270 stdout ----
+
+thread 'tests::failing_case_270' (25502687) panicked at src/lib.rs:272:33:
+assertion `left == right` failed: case 270 mismatch with a reasonably descriptive message
+  left: 270
+ right: 271
+
+---- tests::failing_case_271 stdout ----
+
+thread 'tests::failing_case_271' (25502688) panicked at src/lib.rs:273:33:
+assertion `left == right` failed: case 271 mismatch with a reasonably descriptive message
+  left: 271
+ right: 272
+
+---- tests::failing_case_272 stdout ----
+
+thread 'tests::failing_case_272' (25502689) panicked at src/lib.rs:274:33:
+assertion `left == right` failed: case 272 mismatch with a reasonably descriptive message
+  left: 272
+ right: 273
+
+---- tests::failing_case_273 stdout ----
+
+thread 'tests::failing_case_273' (25502690) panicked at src/lib.rs:275:33:
+assertion `left == right` failed: case 273 mismatch with a reasonably descriptive message
+  left: 273
+ right: 274
+
+---- tests::failing_case_274 stdout ----
+
+thread 'tests::failing_case_274' (25502691) panicked at src/lib.rs:276:33:
+assertion `left == right` failed: case 274 mismatch with a reasonably descriptive message
+  left: 274
+ right: 275
+
+---- tests::failing_case_275 stdout ----
+
+thread 'tests::failing_case_275' (25502692) panicked at src/lib.rs:277:33:
+assertion `left == right` failed: case 275 mismatch with a reasonably descriptive message
+  left: 275
+ right: 276
+
+---- tests::failing_case_276 stdout ----
+
+thread 'tests::failing_case_276' (25502693) panicked at src/lib.rs:278:33:
+assertion `left == right` failed: case 276 mismatch with a reasonably descriptive message
+  left: 276
+ right: 277
+
+---- tests::failing_case_277 stdout ----
+
+thread 'tests::failing_case_277' (25502694) panicked at src/lib.rs:279:33:
+assertion `left == right` failed: case 277 mismatch with a reasonably descriptive message
+  left: 277
+ right: 278
+
+---- tests::failing_case_279 stdout ----
+
+thread 'tests::failing_case_279' (25502696) panicked at src/lib.rs:281:33:
+assertion `left == right` failed: case 279 mismatch with a reasonably descriptive message
+  left: 279
+ right: 280
+
+---- tests::failing_case_278 stdout ----
+
+thread 'tests::failing_case_278' (25502695) panicked at src/lib.rs:280:33:
+assertion `left == right` failed: case 278 mismatch with a reasonably descriptive message
+  left: 278
+ right: 279
+
+---- tests::failing_case_280 stdout ----
+
+thread 'tests::failing_case_280' (25502697) panicked at src/lib.rs:282:33:
+assertion `left == right` failed: case 280 mismatch with a reasonably descriptive message
+  left: 280
+ right: 281
+
+---- tests::failing_case_281 stdout ----
+
+thread 'tests::failing_case_281' (25502698) panicked at src/lib.rs:283:33:
+assertion `left == right` failed: case 281 mismatch with a reasonably descriptive message
+  left: 281
+ right: 282
+
+---- tests::failing_case_282 stdout ----
+
+thread 'tests::failing_case_282' (25502699) panicked at src/lib.rs:284:33:
+assertion `left == right` failed: case 282 mismatch with a reasonably descriptive message
+  left: 282
+ right: 283
+
+---- tests::failing_case_283 stdout ----
+
+thread 'tests::failing_case_283' (25502700) panicked at src/lib.rs:285:33:
+assertion `left == right` failed: case 283 mismatch with a reasonably descriptive message
+  left: 283
+ right: 284
+
+---- tests::failing_case_284 stdout ----
+
+thread 'tests::failing_case_284' (25502701) panicked at src/lib.rs:286:33:
+assertion `left == right` failed: case 284 mismatch with a reasonably descriptive message
+  left: 284
+ right: 285
+
+---- tests::failing_case_285 stdout ----
+
+thread 'tests::failing_case_285' (25502702) panicked at src/lib.rs:287:33:
+assertion `left == right` failed: case 285 mismatch with a reasonably descriptive message
+  left: 285
+ right: 286
+
+---- tests::failing_case_286 stdout ----
+
+thread 'tests::failing_case_286' (25502703) panicked at src/lib.rs:288:33:
+assertion `left == right` failed: case 286 mismatch with a reasonably descriptive message
+  left: 286
+ right: 287
+
+---- tests::failing_case_287 stdout ----
+
+thread 'tests::failing_case_287' (25502704) panicked at src/lib.rs:289:33:
+assertion `left == right` failed: case 287 mismatch with a reasonably descriptive message
+  left: 287
+ right: 288
+
+---- tests::failing_case_288 stdout ----
+
+thread 'tests::failing_case_288' (25502705) panicked at src/lib.rs:290:33:
+assertion `left == right` failed: case 288 mismatch with a reasonably descriptive message
+  left: 288
+ right: 289
+
+---- tests::failing_case_289 stdout ----
+
+thread 'tests::failing_case_289' (25502706) panicked at src/lib.rs:291:33:
+assertion `left == right` failed: case 289 mismatch with a reasonably descriptive message
+  left: 289
+ right: 290
+
+---- tests::failing_case_290 stdout ----
+
+thread 'tests::failing_case_290' (25502707) panicked at src/lib.rs:292:33:
+assertion `left == right` failed: case 290 mismatch with a reasonably descriptive message
+  left: 290
+ right: 291
+
+---- tests::failing_case_291 stdout ----
+
+thread 'tests::failing_case_291' (25502708) panicked at src/lib.rs:293:33:
+assertion `left == right` failed: case 291 mismatch with a reasonably descriptive message
+  left: 291
+ right: 292
+
+---- tests::failing_case_292 stdout ----
+
+thread 'tests::failing_case_292' (25502709) panicked at src/lib.rs:294:33:
+assertion `left == right` failed: case 292 mismatch with a reasonably descriptive message
+  left: 292
+ right: 293
+
+---- tests::failing_case_293 stdout ----
+
+thread 'tests::failing_case_293' (25502710) panicked at src/lib.rs:295:33:
+assertion `left == right` failed: case 293 mismatch with a reasonably descriptive message
+  left: 293
+ right: 294
+
+---- tests::failing_case_294 stdout ----
+
+thread 'tests::failing_case_294' (25502711) panicked at src/lib.rs:296:33:
+assertion `left == right` failed: case 294 mismatch with a reasonably descriptive message
+  left: 294
+ right: 295
+
+---- tests::failing_case_295 stdout ----
+
+thread 'tests::failing_case_295' (25502712) panicked at src/lib.rs:297:33:
+assertion `left == right` failed: case 295 mismatch with a reasonably descriptive message
+  left: 295
+ right: 296
+
+---- tests::failing_case_296 stdout ----
+
+thread 'tests::failing_case_296' (25502713) panicked at src/lib.rs:298:33:
+assertion `left == right` failed: case 296 mismatch with a reasonably descriptive message
+  left: 296
+ right: 297
+
+---- tests::failing_case_297 stdout ----
+
+thread 'tests::failing_case_297' (25502714) panicked at src/lib.rs:299:33:
+assertion `left == right` failed: case 297 mismatch with a reasonably descriptive message
+  left: 297
+ right: 298
+
+---- tests::failing_case_299 stdout ----
+
+thread 'tests::failing_case_299' (25502716) panicked at src/lib.rs:301:33:
+assertion `left == right` failed: case 299 mismatch with a reasonably descriptive message
+  left: 299
+ right: 300
+
+---- tests::failing_case_298 stdout ----
+
+thread 'tests::failing_case_298' (25502715) panicked at src/lib.rs:300:33:
+assertion `left == right` failed: case 298 mismatch with a reasonably descriptive message
+  left: 298
+ right: 299
+
+---- tests::failing_case_300 stdout ----
+
+thread 'tests::failing_case_300' (25502717) panicked at src/lib.rs:302:33:
+assertion `left == right` failed: case 300 mismatch with a reasonably descriptive message
+  left: 300
+ right: 301
+
+---- tests::failing_case_301 stdout ----
+
+thread 'tests::failing_case_301' (25502718) panicked at src/lib.rs:303:33:
+assertion `left == right` failed: case 301 mismatch with a reasonably descriptive message
+  left: 301
+ right: 302
+
+---- tests::failing_case_302 stdout ----
+
+thread 'tests::failing_case_302' (25502719) panicked at src/lib.rs:304:33:
+assertion `left == right` failed: case 302 mismatch with a reasonably descriptive message
+  left: 302
+ right: 303
+
+---- tests::failing_case_303 stdout ----
+
+thread 'tests::failing_case_303' (25502720) panicked at src/lib.rs:305:33:
+assertion `left == right` failed: case 303 mismatch with a reasonably descriptive message
+  left: 303
+ right: 304
+
+---- tests::failing_case_304 stdout ----
+
+thread 'tests::failing_case_304' (25502721) panicked at src/lib.rs:306:33:
+assertion `left == right` failed: case 304 mismatch with a reasonably descriptive message
+  left: 304
+ right: 305
+
+---- tests::failing_case_305 stdout ----
+
+thread 'tests::failing_case_305' (25502722) panicked at src/lib.rs:307:33:
+assertion `left == right` failed: case 305 mismatch with a reasonably descriptive message
+  left: 305
+ right: 306
+
+---- tests::failing_case_306 stdout ----
+
+thread 'tests::failing_case_306' (25502723) panicked at src/lib.rs:308:33:
+assertion `left == right` failed: case 306 mismatch with a reasonably descriptive message
+  left: 306
+ right: 307
+
+---- tests::failing_case_307 stdout ----
+
+thread 'tests::failing_case_307' (25502724) panicked at src/lib.rs:309:33:
+assertion `left == right` failed: case 307 mismatch with a reasonably descriptive message
+  left: 307
+ right: 308
+
+---- tests::failing_case_308 stdout ----
+
+thread 'tests::failing_case_308' (25502725) panicked at src/lib.rs:310:33:
+assertion `left == right` failed: case 308 mismatch with a reasonably descriptive message
+  left: 308
+ right: 309
+
+---- tests::failing_case_309 stdout ----
+
+thread 'tests::failing_case_309' (25502726) panicked at src/lib.rs:311:33:
+assertion `left == right` failed: case 309 mismatch with a reasonably descriptive message
+  left: 309
+ right: 310
+
+---- tests::failing_case_310 stdout ----
+
+thread 'tests::failing_case_310' (25502727) panicked at src/lib.rs:312:33:
+assertion `left == right` failed: case 310 mismatch with a reasonably descriptive message
+  left: 310
+ right: 311
+
+---- tests::failing_case_311 stdout ----
+
+thread 'tests::failing_case_311' (25502728) panicked at src/lib.rs:313:33:
+assertion `left == right` failed: case 311 mismatch with a reasonably descriptive message
+  left: 311
+ right: 312
+
+---- tests::failing_case_312 stdout ----
+
+thread 'tests::failing_case_312' (25502729) panicked at src/lib.rs:314:33:
+assertion `left == right` failed: case 312 mismatch with a reasonably descriptive message
+  left: 312
+ right: 313
+
+---- tests::failing_case_313 stdout ----
+
+thread 'tests::failing_case_313' (25502730) panicked at src/lib.rs:315:33:
+assertion `left == right` failed: case 313 mismatch with a reasonably descriptive message
+  left: 313
+ right: 314
+
+---- tests::failing_case_314 stdout ----
+
+thread 'tests::failing_case_314' (25502731) panicked at src/lib.rs:316:33:
+assertion `left == right` failed: case 314 mismatch with a reasonably descriptive message
+  left: 314
+ right: 315
+
+---- tests::failing_case_315 stdout ----
+
+thread 'tests::failing_case_315' (25502732) panicked at src/lib.rs:317:33:
+assertion `left == right` failed: case 315 mismatch with a reasonably descriptive message
+  left: 315
+ right: 316
+
+---- tests::failing_case_316 stdout ----
+
+thread 'tests::failing_case_316' (25502733) panicked at src/lib.rs:318:33:
+assertion `left == right` failed: case 316 mismatch with a reasonably descriptive message
+  left: 316
+ right: 317
+
+---- tests::failing_case_317 stdout ----
+
+thread 'tests::failing_case_317' (25502734) panicked at src/lib.rs:319:33:
+assertion `left == right` failed: case 317 mismatch with a reasonably descriptive message
+  left: 317
+ right: 318
+
+---- tests::failing_case_318 stdout ----
+
+thread 'tests::failing_case_318' (25502735) panicked at src/lib.rs:320:33:
+assertion `left == right` failed: case 318 mismatch with a reasonably descriptive message
+  left: 318
+ right: 319
+
+---- tests::failing_case_319 stdout ----
+
+thread 'tests::failing_case_319' (25502736) panicked at src/lib.rs:321:33:
+assertion `left == right` failed: case 319 mismatch with a reasonably descriptive message
+  left: 319
+ right: 320
+
+---- tests::failing_case_320 stdout ----
+
+thread 'tests::failing_case_320' (25502737) panicked at src/lib.rs:322:33:
+assertion `left == right` failed: case 320 mismatch with a reasonably descriptive message
+  left: 320
+ right: 321
+
+---- tests::failing_case_321 stdout ----
+
+thread 'tests::failing_case_321' (25502738) panicked at src/lib.rs:323:33:
+assertion `left == right` failed: case 321 mismatch with a reasonably descriptive message
+  left: 321
+ right: 322
+
+---- tests::failing_case_322 stdout ----
+
+thread 'tests::failing_case_322' (25502739) panicked at src/lib.rs:324:33:
+assertion `left == right` failed: case 322 mismatch with a reasonably descriptive message
+  left: 322
+ right: 323
+
+---- tests::failing_case_323 stdout ----
+
+thread 'tests::failing_case_323' (25502740) panicked at src/lib.rs:325:33:
+assertion `left == right` failed: case 323 mismatch with a reasonably descriptive message
+  left: 323
+ right: 324
+
+---- tests::failing_case_324 stdout ----
+
+thread 'tests::failing_case_324' (25502741) panicked at src/lib.rs:326:33:
+assertion `left == right` failed: case 324 mismatch with a reasonably descriptive message
+  left: 324
+ right: 325
+
+---- tests::failing_case_325 stdout ----
+
+thread 'tests::failing_case_325' (25502742) panicked at src/lib.rs:327:33:
+assertion `left == right` failed: case 325 mismatch with a reasonably descriptive message
+  left: 325
+ right: 326
+
+---- tests::failing_case_326 stdout ----
+
+thread 'tests::failing_case_326' (25502743) panicked at src/lib.rs:328:33:
+assertion `left == right` failed: case 326 mismatch with a reasonably descriptive message
+  left: 326
+ right: 327
+
+---- tests::failing_case_327 stdout ----
+
+thread 'tests::failing_case_327' (25502744) panicked at src/lib.rs:329:33:
+assertion `left == right` failed: case 327 mismatch with a reasonably descriptive message
+  left: 327
+ right: 328
+
+---- tests::failing_case_328 stdout ----
+
+thread 'tests::failing_case_328' (25502745) panicked at src/lib.rs:330:33:
+assertion `left == right` failed: case 328 mismatch with a reasonably descriptive message
+  left: 328
+ right: 329
+
+---- tests::failing_case_329 stdout ----
+
+thread 'tests::failing_case_329' (25502746) panicked at src/lib.rs:331:33:
+assertion `left == right` failed: case 329 mismatch with a reasonably descriptive message
+  left: 329
+ right: 330
+
+---- tests::failing_case_330 stdout ----
+
+thread 'tests::failing_case_330' (25502747) panicked at src/lib.rs:332:33:
+assertion `left == right` failed: case 330 mismatch with a reasonably descriptive message
+  left: 330
+ right: 331
+
+---- tests::failing_case_331 stdout ----
+
+thread 'tests::failing_case_331' (25502748) panicked at src/lib.rs:333:33:
+assertion `left == right` failed: case 331 mismatch with a reasonably descriptive message
+  left: 331
+ right: 332
+
+---- tests::failing_case_332 stdout ----
+
+thread 'tests::failing_case_332' (25502749) panicked at src/lib.rs:334:33:
+assertion `left == right` failed: case 332 mismatch with a reasonably descriptive message
+  left: 332
+ right: 333
+
+---- tests::failing_case_333 stdout ----
+
+thread 'tests::failing_case_333' (25502750) panicked at src/lib.rs:335:33:
+assertion `left == right` failed: case 333 mismatch with a reasonably descriptive message
+  left: 333
+ right: 334
+
+---- tests::failing_case_334 stdout ----
+
+thread 'tests::failing_case_334' (25502751) panicked at src/lib.rs:336:33:
+assertion `left == right` failed: case 334 mismatch with a reasonably descriptive message
+  left: 334
+ right: 335
+
+---- tests::failing_case_335 stdout ----
+
+thread 'tests::failing_case_335' (25502752) panicked at src/lib.rs:337:33:
+assertion `left == right` failed: case 335 mismatch with a reasonably descriptive message
+  left: 335
+ right: 336
+
+---- tests::failing_case_336 stdout ----
+
+thread 'tests::failing_case_336' (25502753) panicked at src/lib.rs:338:33:
+assertion `left == right` failed: case 336 mismatch with a reasonably descriptive message
+  left: 336
+ right: 337
+
+---- tests::failing_case_337 stdout ----
+
+thread 'tests::failing_case_337' (25502754) panicked at src/lib.rs:339:33:
+assertion `left == right` failed: case 337 mismatch with a reasonably descriptive message
+  left: 337
+ right: 338
+
+---- tests::failing_case_338 stdout ----
+
+thread 'tests::failing_case_338' (25502755) panicked at src/lib.rs:340:33:
+assertion `left == right` failed: case 338 mismatch with a reasonably descriptive message
+  left: 338
+ right: 339
+
+---- tests::failing_case_339 stdout ----
+
+thread 'tests::failing_case_339' (25502756) panicked at src/lib.rs:341:33:
+assertion `left == right` failed: case 339 mismatch with a reasonably descriptive message
+  left: 339
+ right: 340
+
+---- tests::failing_case_340 stdout ----
+
+thread 'tests::failing_case_340' (25502757) panicked at src/lib.rs:342:33:
+assertion `left == right` failed: case 340 mismatch with a reasonably descriptive message
+  left: 340
+ right: 341
+
+---- tests::failing_case_341 stdout ----
+
+thread 'tests::failing_case_341' (25502758) panicked at src/lib.rs:343:33:
+assertion `left == right` failed: case 341 mismatch with a reasonably descriptive message
+  left: 341
+ right: 342
+
+---- tests::failing_case_342 stdout ----
+
+thread 'tests::failing_case_342' (25502759) panicked at src/lib.rs:344:33:
+assertion `left == right` failed: case 342 mismatch with a reasonably descriptive message
+  left: 342
+ right: 343
+
+---- tests::failing_case_343 stdout ----
+
+thread 'tests::failing_case_343' (25502760) panicked at src/lib.rs:345:33:
+assertion `left == right` failed: case 343 mismatch with a reasonably descriptive message
+  left: 343
+ right: 344
+
+---- tests::failing_case_344 stdout ----
+
+thread 'tests::failing_case_344' (25502761) panicked at src/lib.rs:346:33:
+assertion `left == right` failed: case 344 mismatch with a reasonably descriptive message
+  left: 344
+ right: 345
+
+---- tests::failing_case_345 stdout ----
+
+thread 'tests::failing_case_345' (25502762) panicked at src/lib.rs:347:33:
+assertion `left == right` failed: case 345 mismatch with a reasonably descriptive message
+  left: 345
+ right: 346
+
+---- tests::failing_case_346 stdout ----
+
+thread 'tests::failing_case_346' (25502763) panicked at src/lib.rs:348:33:
+assertion `left == right` failed: case 346 mismatch with a reasonably descriptive message
+  left: 346
+ right: 347
+
+---- tests::failing_case_347 stdout ----
+
+thread 'tests::failing_case_347' (25502764) panicked at src/lib.rs:349:33:
+assertion `left == right` failed: case 347 mismatch with a reasonably descriptive message
+  left: 347
+ right: 348
+
+---- tests::failing_case_348 stdout ----
+
+thread 'tests::failing_case_348' (25502765) panicked at src/lib.rs:350:33:
+assertion `left == right` failed: case 348 mismatch with a reasonably descriptive message
+  left: 348
+ right: 349
+
+---- tests::failing_case_349 stdout ----
+
+thread 'tests::failing_case_349' (25502766) panicked at src/lib.rs:351:33:
+assertion `left == right` failed: case 349 mismatch with a reasonably descriptive message
+  left: 349
+ right: 350
+
+---- tests::failing_case_350 stdout ----
+
+thread 'tests::failing_case_350' (25502767) panicked at src/lib.rs:352:33:
+assertion `left == right` failed: case 350 mismatch with a reasonably descriptive message
+  left: 350
+ right: 351
+
+---- tests::failing_case_351 stdout ----
+
+thread 'tests::failing_case_351' (25502768) panicked at src/lib.rs:353:33:
+assertion `left == right` failed: case 351 mismatch with a reasonably descriptive message
+  left: 351
+ right: 352
+
+---- tests::failing_case_352 stdout ----
+
+thread 'tests::failing_case_352' (25502769) panicked at src/lib.rs:354:33:
+assertion `left == right` failed: case 352 mismatch with a reasonably descriptive message
+  left: 352
+ right: 353
+
+---- tests::failing_case_353 stdout ----
+
+thread 'tests::failing_case_353' (25502770) panicked at src/lib.rs:355:33:
+assertion `left == right` failed: case 353 mismatch with a reasonably descriptive message
+  left: 353
+ right: 354
+
+---- tests::failing_case_354 stdout ----
+
+thread 'tests::failing_case_354' (25502771) panicked at src/lib.rs:356:33:
+assertion `left == right` failed: case 354 mismatch with a reasonably descriptive message
+  left: 354
+ right: 355
+
+---- tests::failing_case_355 stdout ----
+
+thread 'tests::failing_case_355' (25502772) panicked at src/lib.rs:357:33:
+assertion `left == right` failed: case 355 mismatch with a reasonably descriptive message
+  left: 355
+ right: 356
+
+---- tests::failing_case_356 stdout ----
+
+thread 'tests::failing_case_356' (25502773) panicked at src/lib.rs:358:33:
+assertion `left == right` failed: case 356 mismatch with a reasonably descriptive message
+  left: 356
+ right: 357
+
+---- tests::failing_case_357 stdout ----
+
+thread 'tests::failing_case_357' (25502774) panicked at src/lib.rs:359:33:
+assertion `left == right` failed: case 357 mismatch with a reasonably descriptive message
+  left: 357
+ right: 358
+
+---- tests::failing_case_358 stdout ----
+
+thread 'tests::failing_case_358' (25502775) panicked at src/lib.rs:360:33:
+assertion `left == right` failed: case 358 mismatch with a reasonably descriptive message
+  left: 358
+ right: 359
+
+---- tests::failing_case_359 stdout ----
+
+thread 'tests::failing_case_359' (25502776) panicked at src/lib.rs:361:33:
+assertion `left == right` failed: case 359 mismatch with a reasonably descriptive message
+  left: 359
+ right: 360
+
+---- tests::failing_case_360 stdout ----
+
+thread 'tests::failing_case_360' (25502777) panicked at src/lib.rs:362:33:
+assertion `left == right` failed: case 360 mismatch with a reasonably descriptive message
+  left: 360
+ right: 361
+
+---- tests::failing_case_362 stdout ----
+
+thread 'tests::failing_case_362' (25502779) panicked at src/lib.rs:364:33:
+assertion `left == right` failed: case 362 mismatch with a reasonably descriptive message
+  left: 362
+ right: 363
+
+---- tests::failing_case_361 stdout ----
+
+thread 'tests::failing_case_361' (25502778) panicked at src/lib.rs:363:33:
+assertion `left == right` failed: case 361 mismatch with a reasonably descriptive message
+  left: 361
+ right: 362
+
+---- tests::failing_case_363 stdout ----
+
+thread 'tests::failing_case_363' (25502780) panicked at src/lib.rs:365:33:
+assertion `left == right` failed: case 363 mismatch with a reasonably descriptive message
+  left: 363
+ right: 364
+
+---- tests::failing_case_364 stdout ----
+
+thread 'tests::failing_case_364' (25502781) panicked at src/lib.rs:366:33:
+assertion `left == right` failed: case 364 mismatch with a reasonably descriptive message
+  left: 364
+ right: 365
+
+---- tests::failing_case_365 stdout ----
+
+thread 'tests::failing_case_365' (25502782) panicked at src/lib.rs:367:33:
+assertion `left == right` failed: case 365 mismatch with a reasonably descriptive message
+  left: 365
+ right: 366
+
+---- tests::failing_case_366 stdout ----
+
+thread 'tests::failing_case_366' (25502783) panicked at src/lib.rs:368:33:
+assertion `left == right` failed: case 366 mismatch with a reasonably descriptive message
+  left: 366
+ right: 367
+
+---- tests::failing_case_367 stdout ----
+
+thread 'tests::failing_case_367' (25502784) panicked at src/lib.rs:369:33:
+assertion `left == right` failed: case 367 mismatch with a reasonably descriptive message
+  left: 367
+ right: 368
+
+---- tests::failing_case_368 stdout ----
+
+thread 'tests::failing_case_368' (25502785) panicked at src/lib.rs:370:33:
+assertion `left == right` failed: case 368 mismatch with a reasonably descriptive message
+  left: 368
+ right: 369
+
+---- tests::failing_case_369 stdout ----
+
+thread 'tests::failing_case_369' (25502786) panicked at src/lib.rs:371:33:
+assertion `left == right` failed: case 369 mismatch with a reasonably descriptive message
+  left: 369
+ right: 370
+
+---- tests::failing_case_370 stdout ----
+
+thread 'tests::failing_case_370' (25502787) panicked at src/lib.rs:372:33:
+assertion `left == right` failed: case 370 mismatch with a reasonably descriptive message
+  left: 370
+ right: 371
+
+---- tests::failing_case_371 stdout ----
+
+thread 'tests::failing_case_371' (25502788) panicked at src/lib.rs:373:33:
+assertion `left == right` failed: case 371 mismatch with a reasonably descriptive message
+  left: 371
+ right: 372
+
+---- tests::failing_case_372 stdout ----
+
+thread 'tests::failing_case_372' (25502789) panicked at src/lib.rs:374:33:
+assertion `left == right` failed: case 372 mismatch with a reasonably descriptive message
+  left: 372
+ right: 373
+
+---- tests::failing_case_373 stdout ----
+
+thread 'tests::failing_case_373' (25502790) panicked at src/lib.rs:375:33:
+assertion `left == right` failed: case 373 mismatch with a reasonably descriptive message
+  left: 373
+ right: 374
+
+---- tests::failing_case_374 stdout ----
+
+thread 'tests::failing_case_374' (25502791) panicked at src/lib.rs:376:33:
+assertion `left == right` failed: case 374 mismatch with a reasonably descriptive message
+  left: 374
+ right: 375
+
+---- tests::failing_case_375 stdout ----
+
+thread 'tests::failing_case_375' (25502792) panicked at src/lib.rs:377:33:
+assertion `left == right` failed: case 375 mismatch with a reasonably descriptive message
+  left: 375
+ right: 376
+
+---- tests::failing_case_377 stdout ----
+
+thread 'tests::failing_case_377' (25502794) panicked at src/lib.rs:379:33:
+assertion `left == right` failed: case 377 mismatch with a reasonably descriptive message
+  left: 377
+ right: 378
+
+---- tests::failing_case_376 stdout ----
+
+thread 'tests::failing_case_376' (25502793) panicked at src/lib.rs:378:33:
+assertion `left == right` failed: case 376 mismatch with a reasonably descriptive message
+  left: 376
+ right: 377
+
+---- tests::failing_case_378 stdout ----
+
+thread 'tests::failing_case_378' (25502795) panicked at src/lib.rs:380:33:
+assertion `left == right` failed: case 378 mismatch with a reasonably descriptive message
+  left: 378
+ right: 379
+
+---- tests::failing_case_379 stdout ----
+
+thread 'tests::failing_case_379' (25502796) panicked at src/lib.rs:381:33:
+assertion `left == right` failed: case 379 mismatch with a reasonably descriptive message
+  left: 379
+ right: 380
+
+---- tests::failing_case_380 stdout ----
+
+thread 'tests::failing_case_380' (25502797) panicked at src/lib.rs:382:33:
+assertion `left == right` failed: case 380 mismatch with a reasonably descriptive message
+  left: 380
+ right: 381
+
+---- tests::failing_case_381 stdout ----
+
+thread 'tests::failing_case_381' (25502798) panicked at src/lib.rs:383:33:
+assertion `left == right` failed: case 381 mismatch with a reasonably descriptive message
+  left: 381
+ right: 382
+
+---- tests::failing_case_382 stdout ----
+
+thread 'tests::failing_case_382' (25502799) panicked at src/lib.rs:384:33:
+assertion `left == right` failed: case 382 mismatch with a reasonably descriptive message
+  left: 382
+ right: 383
+
+---- tests::failing_case_383 stdout ----
+
+thread 'tests::failing_case_383' (25502800) panicked at src/lib.rs:385:33:
+assertion `left == right` failed: case 383 mismatch with a reasonably descriptive message
+  left: 383
+ right: 384
+
+---- tests::failing_case_384 stdout ----
+
+thread 'tests::failing_case_384' (25502801) panicked at src/lib.rs:386:33:
+assertion `left == right` failed: case 384 mismatch with a reasonably descriptive message
+  left: 384
+ right: 385
+
+---- tests::failing_case_385 stdout ----
+
+thread 'tests::failing_case_385' (25502802) panicked at src/lib.rs:387:33:
+assertion `left == right` failed: case 385 mismatch with a reasonably descriptive message
+  left: 385
+ right: 386
+
+---- tests::failing_case_386 stdout ----
+
+thread 'tests::failing_case_386' (25502803) panicked at src/lib.rs:388:33:
+assertion `left == right` failed: case 386 mismatch with a reasonably descriptive message
+  left: 386
+ right: 387
+
+---- tests::failing_case_387 stdout ----
+
+thread 'tests::failing_case_387' (25502804) panicked at src/lib.rs:389:33:
+assertion `left == right` failed: case 387 mismatch with a reasonably descriptive message
+  left: 387
+ right: 388
+
+---- tests::failing_case_388 stdout ----
+
+thread 'tests::failing_case_388' (25502805) panicked at src/lib.rs:390:33:
+assertion `left == right` failed: case 388 mismatch with a reasonably descriptive message
+  left: 388
+ right: 389
+
+---- tests::failing_case_389 stdout ----
+
+thread 'tests::failing_case_389' (25502806) panicked at src/lib.rs:391:33:
+assertion `left == right` failed: case 389 mismatch with a reasonably descriptive message
+  left: 389
+ right: 390
+
+---- tests::failing_case_390 stdout ----
+
+thread 'tests::failing_case_390' (25502807) panicked at src/lib.rs:392:33:
+assertion `left == right` failed: case 390 mismatch with a reasonably descriptive message
+  left: 390
+ right: 391
+
+---- tests::failing_case_391 stdout ----
+
+thread 'tests::failing_case_391' (25502808) panicked at src/lib.rs:393:33:
+assertion `left == right` failed: case 391 mismatch with a reasonably descriptive message
+  left: 391
+ right: 392
+
+---- tests::failing_case_392 stdout ----
+
+thread 'tests::failing_case_392' (25502809) panicked at src/lib.rs:394:33:
+assertion `left == right` failed: case 392 mismatch with a reasonably descriptive message
+  left: 392
+ right: 393
+
+---- tests::failing_case_393 stdout ----
+
+thread 'tests::failing_case_393' (25502810) panicked at src/lib.rs:395:33:
+assertion `left == right` failed: case 393 mismatch with a reasonably descriptive message
+  left: 393
+ right: 394
+
+---- tests::failing_case_394 stdout ----
+
+thread 'tests::failing_case_394' (25502811) panicked at src/lib.rs:396:33:
+assertion `left == right` failed: case 394 mismatch with a reasonably descriptive message
+  left: 394
+ right: 395
+
+---- tests::failing_case_395 stdout ----
+
+thread 'tests::failing_case_395' (25502812) panicked at src/lib.rs:397:33:
+assertion `left == right` failed: case 395 mismatch with a reasonably descriptive message
+  left: 395
+ right: 396
+
+---- tests::failing_case_396 stdout ----
+
+thread 'tests::failing_case_396' (25502813) panicked at src/lib.rs:398:33:
+assertion `left == right` failed: case 396 mismatch with a reasonably descriptive message
+  left: 396
+ right: 397
+
+---- tests::failing_case_397 stdout ----
+
+thread 'tests::failing_case_397' (25502814) panicked at src/lib.rs:399:33:
+assertion `left == right` failed: case 397 mismatch with a reasonably descriptive message
+  left: 397
+ right: 398
+
+---- tests::failing_case_398 stdout ----
+
+thread 'tests::failing_case_398' (25502815) panicked at src/lib.rs:400:33:
+assertion `left == right` failed: case 398 mismatch with a reasonably descriptive message
+  left: 398
+ right: 399
+
+---- tests::failing_case_399 stdout ----
+
+thread 'tests::failing_case_399' (25502816) panicked at src/lib.rs:401:33:
+assertion `left == right` failed: case 399 mismatch with a reasonably descriptive message
+  left: 399
+ right: 400
+
+
+failures:
+    tests::failing_case_000
+    tests::failing_case_001
+    tests::failing_case_002
+    tests::failing_case_003
+    tests::failing_case_004
+    tests::failing_case_005
+    tests::failing_case_006
+    tests::failing_case_007
+    tests::failing_case_008
+    tests::failing_case_009
+    tests::failing_case_010
+    tests::failing_case_011
+    tests::failing_case_012
+    tests::failing_case_013
+    tests::failing_case_014
+    tests::failing_case_015
+    tests::failing_case_016
+    tests::failing_case_017
+    tests::failing_case_018
+    tests::failing_case_019
+    tests::failing_case_020
+    tests::failing_case_021
+    tests::failing_case_022
+    tests::failing_case_023
+    tests::failing_case_024
+    tests::failing_case_025
+    tests::failing_case_026
+    tests::failing_case_027
+    tests::failing_case_028
+    tests::failing_case_029
+    tests::failing_case_030
+    tests::failing_case_031
+    tests::failing_case_032
+    tests::failing_case_033
+    tests::failing_case_034
+    tests::failing_case_035
+    tests::failing_case_036
+    tests::failing_case_037
+    tests::failing_case_038
+    tests::failing_case_039
+    tests::failing_case_040
+    tests::failing_case_041
+    tests::failing_case_042
+    tests::failing_case_043
+    tests::failing_case_044
+    tests::failing_case_045
+    tests::failing_case_046
+    tests::failing_case_047
+    tests::failing_case_048
+    tests::failing_case_049
+    tests::failing_case_050
+    tests::failing_case_051
+    tests::failing_case_052
+    tests::failing_case_053
+    tests::failing_case_054
+    tests::failing_case_055
+    tests::failing_case_056
+    tests::failing_case_057
+    tests::failing_case_058
+    tests::failing_case_059
+    tests::failing_case_060
+    tests::failing_case_061
+    tests::failing_case_062
+    tests::failing_case_063
+    tests::failing_case_064
+    tests::failing_case_065
+    tests::failing_case_066
+    tests::failing_case_067
+    tests::failing_case_068
+    tests::failing_case_069
+    tests::failing_case_070
+    tests::failing_case_071
+    tests::failing_case_072
+    tests::failing_case_073
+    tests::failing_case_074
+    tests::failing_case_075
+    tests::failing_case_076
+    tests::failing_case_077
+    tests::failing_case_078
+    tests::failing_case_079
+    tests::failing_case_080
+    tests::failing_case_081
+    tests::failing_case_082
+    tests::failing_case_083
+    tests::failing_case_084
+    tests::failing_case_085
+    tests::failing_case_086
+    tests::failing_case_087
+    tests::failing_case_088
+    tests::failing_case_089
+    tests::failing_case_090
+    tests::failing_case_091
+    tests::failing_case_092
+    tests::failing_case_093
+    tests::failing_case_094
+    tests::failing_case_095
+    tests::failing_case_096
+    tests::failing_case_097
+    tests::failing_case_098
+    tests::failing_case_099
+    tests::failing_case_100
+    tests::failing_case_101
+    tests::failing_case_102
+    tests::failing_case_103
+    tests::failing_case_104
+    tests::failing_case_105
+    tests::failing_case_106
+    tests::failing_case_107
+    tests::failing_case_108
+    tests::failing_case_109
+    tests::failing_case_110
+    tests::failing_case_111
+    tests::failing_case_112
+    tests::failing_case_113
+    tests::failing_case_114
+    tests::failing_case_115
+    tests::failing_case_116
+    tests::failing_case_117
+    tests::failing_case_118
+    tests::failing_case_119
+    tests::failing_case_120
+    tests::failing_case_121
+    tests::failing_case_122
+    tests::failing_case_123
+    tests::failing_case_124
+    tests::failing_case_125
+    tests::failing_case_126
+    tests::failing_case_127
+    tests::failing_case_128
+    tests::failing_case_129
+    tests::failing_case_130
+    tests::failing_case_131
+    tests::failing_case_132
+    tests::failing_case_133
+    tests::failing_case_134
+    tests::failing_case_135
+    tests::failing_case_136
+    tests::failing_case_137
+    tests::failing_case_138
+    tests::failing_case_139
+    tests::failing_case_140
+    tests::failing_case_141
+    tests::failing_case_142
+    tests::failing_case_143
+    tests::failing_case_144
+    tests::failing_case_145
+    tests::failing_case_146
+    tests::failing_case_147
+    tests::failing_case_148
+    tests::failing_case_149
+    tests::failing_case_150
+    tests::failing_case_151
+    tests::failing_case_152
+    tests::failing_case_153
+    tests::failing_case_154
+    tests::failing_case_155
+    tests::failing_case_156
+    tests::failing_case_157
+    tests::failing_case_158
+    tests::failing_case_159
+    tests::failing_case_160
+    tests::failing_case_161
+    tests::failing_case_162
+    tests::failing_case_163
+    tests::failing_case_164
+    tests::failing_case_165
+    tests::failing_case_166
+    tests::failing_case_167
+    tests::failing_case_168
+    tests::failing_case_169
+    tests::failing_case_170
+    tests::failing_case_171
+    tests::failing_case_172
+    tests::failing_case_173
+    tests::failing_case_174
+    tests::failing_case_175
+    tests::failing_case_176
+    tests::failing_case_177
+    tests::failing_case_178
+    tests::failing_case_179
+    tests::failing_case_180
+    tests::failing_case_181
+    tests::failing_case_182
+    tests::failing_case_183
+    tests::failing_case_184
+    tests::failing_case_185
+    tests::failing_case_186
+    tests::failing_case_187
+    tests::failing_case_188
+    tests::failing_case_189
+    tests::failing_case_190
+    tests::failing_case_191
+    tests::failing_case_192
+    tests::failing_case_193
+    tests::failing_case_194
+    tests::failing_case_195
+    tests::failing_case_196
+    tests::failing_case_197
+    tests::failing_case_198
+    tests::failing_case_199
+    tests::failing_case_200
+    tests::failing_case_201
+    tests::failing_case_202
+    tests::failing_case_203
+    tests::failing_case_204
+    tests::failing_case_205
+    tests::failing_case_206
+    tests::failing_case_207
+    tests::failing_case_208
+    tests::failing_case_209
+    tests::failing_case_210
+    tests::failing_case_211
+    tests::failing_case_212
+    tests::failing_case_213
+    tests::failing_case_214
+    tests::failing_case_215
+    tests::failing_case_216
+    tests::failing_case_217
+    tests::failing_case_218
+    tests::failing_case_219
+    tests::failing_case_220
+    tests::failing_case_221
+    tests::failing_case_222
+    tests::failing_case_223
+    tests::failing_case_224
+    tests::failing_case_225
+    tests::failing_case_226
+    tests::failing_case_227
+    tests::failing_case_228
+    tests::failing_case_229
+    tests::failing_case_230
+    tests::failing_case_231
+    tests::failing_case_232
+    tests::failing_case_233
+    tests::failing_case_234
+    tests::failing_case_235
+    tests::failing_case_236
+    tests::failing_case_237
+    tests::failing_case_238
+    tests::failing_case_239
+    tests::failing_case_240
+    tests::failing_case_241
+    tests::failing_case_242
+    tests::failing_case_243
+    tests::failing_case_244
+    tests::failing_case_245
+    tests::failing_case_246
+    tests::failing_case_247
+    tests::failing_case_248
+    tests::failing_case_249
+    tests::failing_case_250
+    tests::failing_case_251
+    tests::failing_case_252
+    tests::failing_case_253
+    tests::failing_case_254
+    tests::failing_case_255
+    tests::failing_case_256
+    tests::failing_case_257
+    tests::failing_case_258
+    tests::failing_case_259
+    tests::failing_case_260
+    tests::failing_case_261
+    tests::failing_case_262
+    tests::failing_case_263
+    tests::failing_case_264
+    tests::failing_case_265
+    tests::failing_case_266
+    tests::failing_case_267
+    tests::failing_case_268
+    tests::failing_case_269
+    tests::failing_case_270
+    tests::failing_case_271
+    tests::failing_case_272
+    tests::failing_case_273
+    tests::failing_case_274
+    tests::failing_case_275
+    tests::failing_case_276
+    tests::failing_case_277
+    tests::failing_case_278
+    tests::failing_case_279
+    tests::failing_case_280
+    tests::failing_case_281
+    tests::failing_case_282
+    tests::failing_case_283
+    tests::failing_case_284
+    tests::failing_case_285
+    tests::failing_case_286
+    tests::failing_case_287
+    tests::failing_case_288
+    tests::failing_case_289
+    tests::failing_case_290
+    tests::failing_case_291
+    tests::failing_case_292
+    tests::failing_case_293
+    tests::failing_case_294
+    tests::failing_case_295
+    tests::failing_case_296
+    tests::failing_case_297
+    tests::failing_case_298
+    tests::failing_case_299
+    tests::failing_case_300
+    tests::failing_case_301
+    tests::failing_case_302
+    tests::failing_case_303
+    tests::failing_case_304
+    tests::failing_case_305
+    tests::failing_case_306
+    tests::failing_case_307
+    tests::failing_case_308
+    tests::failing_case_309
+    tests::failing_case_310
+    tests::failing_case_311
+    tests::failing_case_312
+    tests::failing_case_313
+    tests::failing_case_314
+    tests::failing_case_315
+    tests::failing_case_316
+    tests::failing_case_317
+    tests::failing_case_318
+    tests::failing_case_319
+    tests::failing_case_320
+    tests::failing_case_321
+    tests::failing_case_322
+    tests::failing_case_323
+    tests::failing_case_324
+    tests::failing_case_325
+    tests::failing_case_326
+    tests::failing_case_327
+    tests::failing_case_328
+    tests::failing_case_329
+    tests::failing_case_330
+    tests::failing_case_331
+    tests::failing_case_332
+    tests::failing_case_333
+    tests::failing_case_334
+    tests::failing_case_335
+    tests::failing_case_336
+    tests::failing_case_337
+    tests::failing_case_338
+    tests::failing_case_339
+    tests::failing_case_340
+    tests::failing_case_341
+    tests::failing_case_342
+    tests::failing_case_343
+    tests::failing_case_344
+    tests::failing_case_345
+    tests::failing_case_346
+    tests::failing_case_347
+    tests::failing_case_348
+    tests::failing_case_349
+    tests::failing_case_350
+    tests::failing_case_351
+    tests::failing_case_352
+    tests::failing_case_353
+    tests::failing_case_354
+    tests::failing_case_355
+    tests::failing_case_356
+    tests::failing_case_357
+    tests::failing_case_358
+    tests::failing_case_359
+    tests::failing_case_360
+    tests::failing_case_361
+    tests::failing_case_362
+    tests::failing_case_363
+    tests::failing_case_364
+    tests::failing_case_365
+    tests::failing_case_366
+    tests::failing_case_367
+    tests::failing_case_368
+    tests::failing_case_369
+    tests::failing_case_370
+    tests::failing_case_371
+    tests::failing_case_372
+    tests::failing_case_373
+    tests::failing_case_374
+    tests::failing_case_375
+    tests::failing_case_376
+    tests::failing_case_377
+    tests::failing_case_378
+    tests::failing_case_379
+    tests::failing_case_380
+    tests::failing_case_381
+    tests::failing_case_382
+    tests::failing_case_383
+    tests::failing_case_384
+    tests::failing_case_385
+    tests::failing_case_386
+    tests::failing_case_387
+    tests::failing_case_388
+    tests::failing_case_389
+    tests::failing_case_390
+    tests::failing_case_391
+    tests::failing_case_392
+    tests::failing_case_393
+    tests::failing_case_394
+    tests::failing_case_395
+    tests::failing_case_396
+    tests::failing_case_397
+    tests::failing_case_398
+    tests::failing_case_399
+
+test result: FAILED. 0 passed; 400 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--lib`

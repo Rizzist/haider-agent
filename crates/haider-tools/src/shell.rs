@@ -166,13 +166,19 @@ pub fn reduce_tool_output(tool: &str, output: &str, failed: bool) -> ReducedTool
     reduce_tool_output_with_budget(tool, output, failed, REDUCED_TOOL_OUTPUT_MAX_BYTES)
 }
 
-// One adapter path for foreground previews and smaller Rust background digests.
-pub(crate) fn reduce_tool_output_with_budget(
+/// Uses the same adapters with a caller-owned presentation budget, capped at
+/// the foreground limit.
+/// Foreground presenters can reserve terminal, paging and truncation metadata
+/// before selecting complete Rust bodies; background digests use this path too.
+#[must_use]
+pub fn reduce_tool_output_with_budget(
     tool: &str,
     output: &str,
     failed: bool,
     max_bytes: usize,
 ) -> ReducedToolOutput {
+    // Caller reservations can lower the hard ceiling, never raise it.
+    let max_bytes = max_bytes.min(REDUCED_TOOL_OUTPUT_MAX_BYTES);
     // Reserve marker/envelope space after budgeting the JSON-escaped content.
     let rust_budget = max_bytes.saturating_sub(512);
     let input_projection_bytes = provider_request_text_projection_bytes(output);

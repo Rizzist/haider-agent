@@ -147,8 +147,10 @@ Named slow-test warnings, Cargo target lists and rerun hints survive partial run
 
 The 64 KiB foreground output and 4 KiB background-notice caps are hard ceilings,
 including all accounting and elision markers and terminal diagnoses. The worker
-reserves the actor's appended exit/reason line, and the actor enforces the ceiling
-again for legacy journal projections and typed truncation footers. Background digests reserve room
+reserves the actor's appended exit/reason line, paging hint and typed truncation
+footer before selecting complete bodies. If their combined size requires a smaller
+budget, it selects bodies again from the safe capture in one linear pass. The actor
+enforces the ceiling again for legacy journal projections. Background digests reserve room
 for the notice metadata and paging pointer, and the complete notice is clamped
 again for legacy facts. If the remaining identity index
 cannot fit, it keeps the first N remaining identities and an exact

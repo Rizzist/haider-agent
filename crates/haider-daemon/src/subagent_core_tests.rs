@@ -6172,6 +6172,29 @@ fn process_repair_index_obeys_envelope_and_execution_limit_caps() {
 
 #[test]
 fn process_presentation_caps_include_paging_and_json_control_characters() {
+    let complete_view = |bounded: &haider_protocol::tool::BoundedResult, terminal: &str| {
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let mut projected = bounded.clone();
+        projected.preview = payload["output"].as_str().expect("model view").to_owned();
+        projected.truncation = None;
+        if !terminal.is_empty() {
+            if !projected.preview.is_empty() && !projected.preview.ends_with('\n') {
+                projected.preview.push('\n');
+            }
+            projected.preview.push_str(terminal);
+        }
+        if let Some(marker) = &bounded.truncation {
+            projected.declare_truncation(marker.clone());
+        }
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&projected.preview)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            "worker must budget the entire actor projection before its final safety cap"
+        );
+        assert!(bounded.preview.len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        projected.preview
+    };
     let output = (0..150)
         .map(|n| {
             format!(
@@ -6198,7 +6221,8 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
         );
         assert!(bounded.payload_text().len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
         assert!(view.contains("error[E0308]: mismatch 0"));
-        assert!(view.contains("process_output_with_paging_byte_cap"));
+        assert!(view.contains("haider_elision_v1"));
+        complete_view(&bounded, "[exit_code=1]");
         if has_artifact {
             assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
         }
@@ -6255,7 +6279,41 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
                 haider_tools::provider_request_text_projection_bytes(&view)
                     <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
             );
+            complete_view(&bounded, &line);
         }
+    }
+    // The actual 400-failure CLI probe fit before its typed footer, then
+    // exceeded the cap by seven bytes and lost most bodies at the actor cap.
+    for (name, raw, minimum_bodies) in [
+        (
+            "gen-many-fail-tests",
+            include_str!("../../haider-tools/tests/fixtures/output_budget/gen-many-fail-tests.log"),
+            155,
+        ),
+        (
+            "gen-over-cap-build",
+            include_str!("../../haider-tools/tests/fixtures/output_budget/gen-over-cap-build.log"),
+            155,
+        ),
+    ] {
+        let mut input = process_accounting_fixture(name, raw, true);
+        input.call_id = format!("sol3-{name}-exec");
+        input.exit_code = Some(101);
+        input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:footer"));
+        let terminal = format!("[exit_code={}]", input.exit_code.expect("failure exit"));
+        let bounded = crate::worker::process_result(input);
+        let view = complete_view(&bounded, &terminal);
+        let bodies = if name == "gen-many-fail-tests" {
+            view.matches("assertion `left == right` failed:").count()
+        } else {
+            view.matches("expected due to this").count()
+        };
+        assert!(
+            bodies >= minimum_bodies,
+            "{name}: only {bodies} complete bodies"
+        );
+        assert!(haider_tools::provider_request_text_projection_bytes(&view) >= 64_000);
+        assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
     }
     let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
     let bounded =
