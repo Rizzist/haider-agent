@@ -5,7 +5,7 @@
 #[cfg(target_os = "macos")]
 pub use haider_tools::presence::{
     PRESENCE_EVIDENCE_CAPTURABLE_ENV, PresenceCommand, PresenceEvent, PresenceMark, PresencePoint,
-    SYNTHETIC_INPUT_TAG, art, encode_event, parse_command_line,
+    PresenceSurface, SYNTHETIC_INPUT_TAG, art, encode_event, parse_command_line,
 };
 
 #[cfg(target_os = "macos")]
@@ -26,4 +26,5 @@ fn main() {
 #[cfg(not(target_os = "macos"))]
 fn main() {
     eprintln!("NATIVE_GATE: SKIP: AppKit is available only on macOS");
+    std::process::exit(77);
 }

@@ -198,6 +198,59 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
     command(&mut helper, &show("generation one"));
     until(|| posted.lock().unwrap().len() == 1).await;
     let stale_id = posted.lock().unwrap()[0].0;
+    // Exercise the actual D-Bus loop, not only its posting state. Observe-only
+    // capture bursts announce once; the first close is the only settle owed.
+    for seq in 800..810 {
+        command(
+            &mut helper,
+            &PresenceCommand::Conceal {
+                surface: screen,
+                seq,
+            },
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let line = rx.recv().await.unwrap();
+                if line.contains(&format!("\"event\":\"ack\",\"seq\":{seq}")) {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("capture-burst conceal ack");
+        command(&mut helper, &PresenceCommand::Reveal { surface: screen });
+    }
+    // A following ack establishes that the final Reveal was processed.
+    command(
+        &mut helper,
+        &PresenceCommand::Pointer {
+            surface: screen,
+            seq: 810,
+            mark: PresenceMark::Observe,
+            point: None,
+        },
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if rx
+                .recv()
+                .await
+                .unwrap()
+                .contains("\"event\":\"ack\",\"seq\":810")
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("capture-burst barrier");
+    assert_eq!(
+        posted.lock().unwrap().len(),
+        1,
+        "ten captures never re-post"
+    );
+    eprintln!("LINUX_CAPTURE_BURST: 10 captures, 1 announcement");
+
     command(
         &mut helper,
         &PresenceCommand::Hide {

@@ -19,7 +19,7 @@
 //! screen; it is posted with low urgency so the desktop retires the popup
 //! into its notification list quickly, where Stop stays available.
 
-use super::overlay_linux_logic::{LinuxPopupState, confirm_close};
+use super::overlay_linux_logic::{LinuxPopupState, conceal_popup};
 use super::{
     LinuxNotificationPlan, LinuxStopRouter, PresenceCommand, PresenceEvent, PresenceMark,
     encode_event, parse_command_line,
@@ -58,9 +58,6 @@ fn emit(event: &PresenceEvent) {
     let _ = writeln!(stdout, "{}", encode_event(event));
     let _ = stdout.flush();
 }
-
-/// Time for the desktop to retire a closed popup before a capture starts.
-const CONCEAL_SETTLE: Duration = Duration::from_millis(200);
 
 struct Notifier {
     connection: zbus::Connection,
@@ -240,15 +237,15 @@ async fn run_async() -> i32 {
                             popup.hide();
                             let _ = notifier.close().await;
                         }
-                        // The popup is an ordinary window: close it around a
-                        // model-facing capture, then post it again.
+                        // Only a popup actually closed needs a compositor
+                        // settle. Capture-only Reveal never re-posts it.
                         PresenceCommand::Conceal { seq, .. } => {
                             popup.conceal();
-                            if let Err(message) = confirm_close(notifier.close(), Duration::from_millis(300)).await {
+                            let had_popup = notifier.id != 0;
+                            if let Err(message) = conceal_popup(had_popup, notifier.close()).await {
                                 emit(&PresenceEvent::ConcealFailed { seq, message });
                                 continue;
                             }
-                            tokio::time::sleep(CONCEAL_SETTLE).await;
                             emit(&PresenceEvent::Ack { seq });
                         }
                         PresenceCommand::Reveal { .. } => {

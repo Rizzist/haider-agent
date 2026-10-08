@@ -84,7 +84,7 @@ pub use computer::{
     PassthroughScreenshotRedaction, ScreenshotRedactionPolicy, ScreenshotRedactionRegion,
     UnavailableComputerBackend, bound_computer_screenshot_png, computer_manifest,
     configured_screenshot_redaction_policy, crop_screenshot_png, open_system_permission_settings,
-    platform_computer_backend,
+    platform_computer_backend, presence_action_point,
 };
 pub use error::{FsEditAnchorMismatch, ToolError, ToolResult};
 pub use filesystem::apply_fs_edit_text;

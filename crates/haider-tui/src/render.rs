@@ -1681,7 +1681,7 @@ fn cu_presence_header_chip<'a>(model: &AppModel, theme: &Theme) -> Option<Vec<Sp
 /// left-aligned product line on the same row is never cleared. `left_used`
 /// is the display width the product line already occupies; a chip that
 /// would overlap it (narrow terminal) is dropped, presence last.
-fn render_header_voice_chip(
+fn render_header_chips(
     model: &AppModel,
     theme: &Theme,
     frame: &mut Frame<'_>,
@@ -2224,7 +2224,7 @@ fn render_launcher(
     );
     // The voice/dictation chip in the TOP-RIGHT of the launcher header (owner:
     // moved off the status bar).
-    render_header_voice_chip(model, theme, frame, header_area, header_top_used);
+    render_header_chips(model, theme, frame, header_area, header_top_used);
     // Replace the half-block header mark with the crisp حيدر image on a
     // graphics terminal — same 24×2 footprint at the band's lead cell.
     if header_art && header_area.height >= crate::mark::HEADER_ROWS {
@@ -6816,7 +6816,7 @@ fn render_session(
     );
     // The voice/dictation chip in the TOP-RIGHT of the header (owner: moved off
     // the status bar), opposite the left-aligned wordmark/product line.
-    render_header_voice_chip(model, theme, frame, header_area, header_top_used);
+    render_header_chips(model, theme, frame, header_area, header_top_used);
     // Replace the half-block header mark with the crisp حيدر image on a graphics
     // terminal — same 24×2 footprint, at the fixed slot after the back chip and
     // its two-space gap. No-op (half-block art stays) when header_fits chose the

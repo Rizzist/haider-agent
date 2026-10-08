@@ -472,7 +472,7 @@ pub fn absorb_into_view(
                 // turn ends.
                 view.projection.set_voice_live(false);
             }
-            view.projection.apply(payload);
+            view.projection.apply_at(payload, at_ms);
             if matches!(payload, EventPayload::MenuAnswered(_)) {
                 crate::session::broadcast(&mut view.chips, payload);
             }

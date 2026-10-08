@@ -487,7 +487,7 @@ impl SessionState {
         match self.branch_state.scope_of(payload, branch) {
             BranchScope::Aggregate => {
                 self.branch_state.apply_aggregate_to_parked(payload);
-                self.absorb_envelope(payload);
+                self.absorb_envelope_at(payload, Some(at_ms));
             }
             BranchScope::Active => self.absorb_scoped(payload, agent, at_ms),
             BranchScope::ParkedMain => {
@@ -541,7 +541,7 @@ impl SessionState {
                     chip_apply(chip, payload, at_ms);
                 }
             }
-            Destination::Session => self.absorb_envelope(payload),
+            Destination::Session => self.absorb_envelope_at(payload, Some(at_ms)),
         }
     }
 
@@ -550,6 +550,10 @@ impl SessionState {
     /// demo driver's background arm calls this directly with its scripted
     /// payloads (which carry no envelope, so no scope and no cursor).
     pub fn absorb_envelope(&mut self, payload: &EventPayload) {
+        self.absorb_envelope_at(payload, None);
+    }
+
+    fn absorb_envelope_at(&mut self, payload: &EventPayload, at_ms: Option<u64>) {
         if let EventPayload::Usage(usage) = payload {
             self.cache_usage.note(usage);
         }
@@ -565,7 +569,10 @@ impl SessionState {
             // as the active path.
             self.projection.set_voice_live(false);
         }
-        self.projection.apply(payload);
+        match at_ms {
+            Some(at_ms) => self.projection.apply_at(payload, at_ms),
+            None => self.projection.apply(payload),
+        }
         if matches!(payload, EventPayload::MenuAnswered(_)) {
             broadcast(&mut self.chips, payload);
         }
@@ -716,7 +723,7 @@ pub fn chip_apply(chip: &mut ChipModel, payload: &EventPayload, at_ms: u64) {
         chip.transcript
             .push_user_from_main(text.clone(), attachments.len());
     } else {
-        chip.transcript.apply(payload);
+        chip.transcript.apply_at(payload, at_ms);
     }
 }
 

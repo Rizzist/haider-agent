@@ -21,8 +21,8 @@ use haider_protocol::computer::ComputerAction;
 use haider_protocol::mobile::MobileAction;
 use haider_tools::presence::{
     CONCEAL_ACK_SEQ_START, CONCEAL_ACK_TIMEOUT, POINTER_ACK_TIMEOUT, PRESENCE_IDLE_TIMEOUT,
-    PresenceCommand, PresenceEndReason, PresenceEvent, PresenceMachine, PresenceMark,
-    PresencePoint, PresenceRefusal, PresenceSurface,
+    PRESENCE_STARTUP_TIMEOUT, PresenceCommand, PresenceEndReason, PresenceEvent, PresenceMachine,
+    PresenceMark, PresencePoint, PresenceRefusal, PresenceSurface,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,7 +41,9 @@ pub(crate) type RendererFactory =
 
 /// One live rendering of a surface.
 pub(crate) trait PresenceRenderer: Send {
-    /// Delivers one command. `false` means the renderer is gone.
+    /// Enqueues one command in order. `false` means the renderer is gone.
+    /// The controller holds its state lock here; implementations must not
+    /// perform blocking I/O (the desktop helper uses a writer thread).
     fn send(&mut self, command: &PresenceCommand) -> bool;
     /// Whether [`PresenceEvent::Ack`] replies are produced for pointers.
     fn acknowledges_pointers(&self) -> bool {
@@ -52,6 +54,11 @@ pub(crate) trait PresenceRenderer: Send {
     /// helper whose OS refused capture exclusion).
     fn capturable(&self) -> bool {
         false
+    }
+    /// A cold process reports Ready before its conceal-ack deadline starts.
+    /// In-process renderers are ready immediately by default.
+    fn readiness(&self) -> Option<tokio::sync::watch::Receiver<Option<Instant>>> {
+        None
     }
     /// Retires the renderer after its final `Hide`.
     fn close(&mut self) {}
@@ -75,6 +82,8 @@ struct CaptureConceal {
     outstanding_seq: Option<u64>,
     /// Whether the current Conceal has been acknowledged.
     acked: tokio::sync::watch::Sender<bool>,
+    sent_at: Option<Instant>,
+    acked_at: Option<Instant>,
     failed: bool,
 }
 
@@ -85,6 +94,8 @@ impl Default for CaptureConceal {
             sent: false,
             outstanding_seq: None,
             acked: tokio::sync::watch::Sender::new(false),
+            sent_at: None,
+            acked_at: None,
             failed: false,
         }
     }
@@ -94,7 +105,7 @@ struct State {
     machine: PresenceMachine<String>,
     hooks: HashMap<String, LeaseHooks>,
     renderers: BTreeMap<PresenceSurface, Box<dyn PresenceRenderer>>,
-    acks: HashMap<u64, oneshot::Sender<()>>,
+    acks: HashMap<u64, (PresenceSurface, oneshot::Sender<()>)>,
     captures: BTreeMap<PresenceSurface, CaptureConceal>,
     /// Outstanding Conceal sequence numbers and their surface.
     conceal_acks: HashMap<u64, PresenceSurface>,
@@ -136,7 +147,7 @@ impl CuPresence {
     }
 
     /// Delays every Stop hook's turn cancellation (tests only).
-    #[cfg(test)]
+    #[cfg(all(test, not(feature = "android-standalone")))]
     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {
         *lock(&self.stop_cancel_delay) = delay;
     }
@@ -187,7 +198,7 @@ impl CuPresence {
                 .is_some_and(|renderer| renderer.acknowledges_pointers())
         {
             let (sender, receiver) = oneshot::channel();
-            state.acks.insert(seq, sender);
+            state.acks.insert(seq, (surface, sender));
             Some(receiver)
         } else {
             None
@@ -265,6 +276,7 @@ impl CuPresence {
                 })
             })
             .unwrap_or(CONCEAL_ACK_SEQ_START);
+        let sent_at = Instant::now();
         let sent = state
             .renderers
             .get_mut(&surface)
@@ -276,6 +288,8 @@ impl CuPresence {
             capture.sent = true;
             capture.outstanding_seq = Some(seq);
             capture.failed = false;
+            capture.sent_at = Some(sent_at);
+            capture.acked_at = None;
             capture.acked.send_replace(false);
         }
         sent
@@ -331,12 +345,25 @@ impl CuPresence {
         }
     }
 
-    fn capture_verified(&self, surface: PresenceSurface) -> bool {
-        let state = lock(&self.state);
-        state
+    fn capture_deadline(&self, surface: PresenceSurface, ready_at: Option<Instant>) -> Instant {
+        let sent_at = lock(&self.state)
             .captures
             .get(&surface)
-            .is_some_and(|capture| !capture.failed && (!capture.sent || *capture.acked.borrow()))
+            .and_then(|capture| capture.sent_at)
+            .unwrap_or_else(Instant::now);
+        ready_at.map_or(sent_at, |ready_at| ready_at.max(sent_at)) + CONCEAL_ACK_TIMEOUT
+    }
+
+    fn capture_verified(&self, surface: PresenceSurface, deadline: Instant) -> bool {
+        let state = lock(&self.state);
+        state.captures.get(&surface).is_some_and(|capture| {
+            !capture.failed
+                && (!capture.sent
+                    || (*capture.acked.borrow()
+                        && capture
+                            .acked_at
+                            .is_some_and(|acked_at| acked_at <= deadline)))
+        })
     }
 
     fn fail_capture_seq(&self, surface: PresenceSurface, seq: u64) {
@@ -387,9 +414,16 @@ impl CuPresence {
                 self.stop(surface);
             }
             PresenceEvent::Ack { seq } => {
+                let received_at = Instant::now();
                 let mut state = lock(&self.state);
-                if let Some(sender) = state.acks.remove(&seq) {
-                    let _ = sender.send(());
+                if state
+                    .acks
+                    .get(&seq)
+                    .is_some_and(|(owner, _)| *owner == surface)
+                {
+                    if let Some((_, sender)) = state.acks.remove(&seq) {
+                        let _ = sender.send(());
+                    }
                 } else if state.conceal_acks.get(&seq) == Some(&surface)
                     && state
                         .captures
@@ -399,6 +433,7 @@ impl CuPresence {
                     state.conceal_acks.remove(&seq);
                     if let Some(capture) = state.captures.get_mut(&surface) {
                         capture.outstanding_seq = None;
+                        capture.acked_at = Some(received_at);
                         capture.acked.send_replace(true);
                     }
                 }
@@ -516,7 +551,7 @@ impl CuPresence {
                 }
                 // Pending acknowledgements can no longer arrive; release any
                 // capture waiting on this renderer's Conceal ack.
-                state.acks.clear();
+                state.acks.retain(|_, (owner, _)| *owner != surface);
                 state.conceal_acks.retain(|_, pending| *pending != surface);
                 if let Some(capture) = state.captures.get_mut(&surface) {
                     capture.sent = false;
@@ -689,15 +724,39 @@ impl PresenceLease {
             presence: Arc::clone(&self.presence),
             surface: PresenceSurface::Screen,
         };
-        if let Some(mut ack) = ack
+        let ready = lock(&self.presence.state)
+            .renderers
+            .get(&PresenceSurface::Screen)
+            .and_then(|renderer| renderer.readiness());
+        let ready_at = match ready {
+            Some(mut ready) => match tokio::time::timeout(
+                PRESENCE_STARTUP_TIMEOUT,
+                ready.wait_for(|ready| ready.is_some()),
+            )
+            .await
+            {
+                Ok(Ok(ready_at)) => Ok(*ready_at),
+                _ => Err(()),
+            },
+            None => Ok(None),
+        };
+        let deadline = self
+            .presence
+            .capture_deadline(PresenceSurface::Screen, ready_at.ok().flatten());
+        if ready_at.is_err() {
+            self.presence.fail_capture_wait(PresenceSurface::Screen);
+        } else if let Some(mut ack) = ack
             && !matches!(
-                tokio::time::timeout(CONCEAL_ACK_TIMEOUT, ack.wait_for(|acked| *acked)).await,
+                tokio::time::timeout_at(deadline.into(), ack.wait_for(|acked| *acked)).await,
                 Ok(Ok(_))
             )
         {
             self.presence.fail_capture_wait(PresenceSurface::Screen);
         }
-        if self.presence.capture_verified(PresenceSurface::Screen) {
+        if self
+            .presence
+            .capture_verified(PresenceSurface::Screen, deadline)
+        {
             Ok(guard)
         } else {
             Err("presence panels could not be verified absent from the capture".into())
@@ -794,11 +853,11 @@ fn run_cancel_hook(
 mod overlay {
     use super::{EventSink, PresenceRenderer};
     use haider_tools::presence::{PresenceCommand, PresenceEvent, presence_helper_command};
-    use std::io::{BufRead as _, BufReader, Write as _};
-    use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::io::{BufRead as _, BufReader};
+    use std::process::{Child, Command, Stdio};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU8, Ordering};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     const READY_UNKNOWN: u8 = 0;
     const READY_EXCLUDED: u8 = 1;
@@ -812,11 +871,17 @@ mod overlay {
     /// The conceal is queued on stdin after `Show`, so the helper handles it
     /// in order; an excluded helper simply acks it.
     #[derive(Debug)]
-    pub(super) struct ReadyState(AtomicU8);
+    pub(super) struct ReadyState {
+        exclusion: AtomicU8,
+        ready: tokio::sync::watch::Sender<Option<Instant>>,
+    }
 
     impl Default for ReadyState {
         fn default() -> Self {
-            Self(AtomicU8::new(READY_UNKNOWN))
+            Self {
+                exclusion: AtomicU8::new(READY_UNKNOWN),
+                ready: tokio::sync::watch::Sender::new(None),
+            }
         }
     }
 
@@ -831,19 +896,41 @@ mod overlay {
                 } else {
                     READY_CAPTURABLE
                 };
-                self.0.store(state, Ordering::Release);
+                self.exclusion.store(state, Ordering::Release);
+                self.ready.send_if_modified(|ready| {
+                    if ready.is_some() {
+                        return false;
+                    }
+                    *ready = Some(Instant::now());
+                    true
+                });
             }
         }
 
         pub(super) fn capturable(&self) -> bool {
-            self.0.load(Ordering::Acquire) != READY_EXCLUDED
+            self.exclusion.load(Ordering::Acquire) != READY_EXCLUDED
+        }
+
+        pub(super) fn readiness(&self) -> tokio::sync::watch::Receiver<Option<Instant>> {
+            self.ready.subscribe()
         }
     }
 
     pub(super) struct OverlayProcess {
         child: Option<Child>,
-        stdin: Option<ChildStdin>,
+        stdin: Option<std::sync::mpsc::Sender<PresenceCommand>>,
         ready: Arc<ReadyState>,
+    }
+
+    #[cfg(test)]
+    impl OverlayProcess {
+        pub(super) fn with_sender(sender: std::sync::mpsc::Sender<PresenceCommand>) -> Self {
+            Self {
+                child: None,
+                stdin: Some(sender),
+                ready: Arc::new(ReadyState::default()),
+            }
+        }
     }
 
     pub(super) fn spawn(sink: EventSink) -> Option<OverlayProcess> {
@@ -879,6 +966,7 @@ mod overlay {
         let stdout = child.stdout.take()?;
         let ready = Arc::new(ReadyState::default());
         let reader_ready = Arc::clone(&ready);
+        let reader_sink = Arc::clone(&sink);
         let reader = std::thread::Builder::new()
             .name("cu-presence-events".into())
             .spawn(move || {
@@ -887,7 +975,7 @@ mod overlay {
                     match serde_json::from_str::<PresenceEvent>(line.trim()) {
                         Ok(event) => {
                             reader_ready.record(&event);
-                            sink(event);
+                            reader_sink(event);
                         }
                         Err(error) => tracing::debug!(?error, "unparseable presence overlay event"),
                     }
@@ -898,24 +986,59 @@ mod overlay {
             let _ = child.wait();
             return None;
         }
+        let stdin = match stdin.and_then(|stdin| spawn_writer(stdin, sink.clone()).ok()) {
+            Some(stdin) => stdin,
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        };
         Some(OverlayProcess {
             child: Some(child),
-            stdin,
+            stdin: Some(stdin),
             ready,
         })
     }
 
+    /// Ordered writes happen on this thread, never while CuPresence holds
+    /// its state lock. Dropping the last sender drains commands and closes
+    /// stdin; the child reaper bounds a helper stuck reading its pipe.
+    pub(super) fn spawn_writer(
+        mut writer: impl std::io::Write + Send + 'static,
+        sink: EventSink,
+    ) -> std::io::Result<std::sync::mpsc::Sender<PresenceCommand>> {
+        let (sender, receiver) = std::sync::mpsc::channel::<PresenceCommand>();
+        std::thread::Builder::new()
+            .name("cu-presence-writes".into())
+            .spawn(move || {
+                for command in receiver {
+                    let Ok(line) = serde_json::to_string(&command) else {
+                        continue;
+                    };
+                    if let Err(error) = writeln!(writer, "{line}").and_then(|()| writer.flush()) {
+                        if let PresenceCommand::Conceal { seq, .. } = command {
+                            sink(PresenceEvent::ConcealFailed {
+                                seq,
+                                message: format!("presence stdin failed: {error}"),
+                            });
+                        }
+                        break;
+                    }
+                }
+            })?;
+        Ok(sender)
+    }
+
     impl PresenceRenderer for OverlayProcess {
         fn send(&mut self, command: &PresenceCommand) -> bool {
-            let Some(stdin) = self.stdin.as_mut() else {
-                return false;
-            };
-            let Ok(line) = serde_json::to_string(command) else {
-                return true;
-            };
-            writeln!(stdin, "{line}")
-                .and_then(|()| stdin.flush())
-                .is_ok()
+            self.stdin
+                .as_ref()
+                .is_some_and(|sender| sender.send(command.clone()).is_ok())
+        }
+
+        fn readiness(&self) -> Option<tokio::sync::watch::Receiver<Option<Instant>>> {
+            Some(self.ready.readiness())
         }
 
         fn acknowledges_pointers(&self) -> bool {

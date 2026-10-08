@@ -93,44 +93,15 @@ pub const STOPPED_LEASE_RETENTION: Duration = Duration::from_secs(600);
 /// screen before a model-facing capture. Missing acks refuse capture.
 pub const CONCEAL_ACK_TIMEOUT: Duration = Duration::from_millis(600);
 
+/// Separate bounded allowance for a cold helper to report Ready.
+pub const PRESENCE_STARTUP_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Upper bound the daemon waits for an overlay to acknowledge a pointer
 /// command before the input is posted (the overlay moves its Stop badge out
 /// of the way of a synthetic click). Missing acks never block control.
 pub const POINTER_ACK_TIMEOUT: Duration = Duration::from_millis(250);
 
-/// What is being controlled. Each surface renders its own indicator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PresenceSurface {
-    /// The local desktop driven by the `computer` tool.
-    Screen,
-    /// The Android device driven by the `mobile` tool.
-    Phone,
-    /// A browser attached for automation (webextract-2 contract).
-    Browser,
-}
-
-impl PresenceSurface {
-    /// The badge / chip text shown while presence is active.
-    #[must_use]
-    pub const fn badge_label(self) -> &'static str {
-        match self {
-            Self::Screen => "Haider is controlling this screen",
-            Self::Phone => "Haider is controlling your phone",
-            Self::Browser => "Haider is controlling this browser",
-        }
-    }
-
-    /// Short noun used by the TUI header chip.
-    #[must_use]
-    pub const fn noun(self) -> &'static str {
-        match self {
-            Self::Screen => "screen",
-            Self::Phone => "phone",
-            Self::Browser => "browser",
-        }
-    }
-}
+pub use haider_protocol::presence::PresenceSurface;
 
 /// How the agent pointer marks one action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1287,3 +1287,6 @@ async fn conceal_sequence_rollover_stays_out_of_the_pointer_ack_range() {
     drop(action);
     lease.end(false);
 }
+
+#[path = "cu_presence_cleanup_tests.rs"]
+mod cleanup;

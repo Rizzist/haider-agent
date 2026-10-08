@@ -361,3 +361,46 @@ fn screenshot_region_arguments_validate_and_broker_roundtrip() {
     invalid["action"] = serde_json::json!("cursor_position");
     assert!(ComputerOperation::from_tool_args(invalid).is_err());
 }
+
+#[test]
+fn presence_point_covers_coordinate_actions_and_drag_destination_only() {
+    use haider_protocol::computer::{ScreenPoint, ScrollDirection};
+    use haider_tools::presence_action_point;
+    for (x, y) in [(0, 0), (1, 2), (u32::MAX, u32::MAX)] {
+        let point = ScreenPoint { x, y };
+        for action in [
+            ComputerAction::LeftClick { x, y },
+            ComputerAction::MouseMove { x, y },
+            ComputerAction::Inspect { x, y },
+            ComputerAction::Scroll {
+                x,
+                y,
+                direction: ScrollDirection::Down,
+                amount: 1,
+            },
+            ComputerAction::LeftClickDrag {
+                from: ScreenPoint { x: 123, y: 456 },
+                to: point,
+            },
+        ] {
+            assert_eq!(presence_action_point(&action), Some(point), "{action:?}");
+        }
+    }
+    for action in [
+        ComputerAction::Screenshot,
+        ComputerAction::CursorPosition,
+        ComputerAction::RightClick,
+        ComputerAction::MiddleClick,
+        ComputerAction::DoubleClick,
+        ComputerAction::TripleClick,
+        ComputerAction::LeftMouseDown,
+        ComputerAction::LeftMouseUp,
+        ComputerAction::Type {
+            text: "مرحبا".into(),
+        },
+        ComputerAction::Key { keys: "ESC".into() },
+        ComputerAction::Wait { ms: 0 },
+    ] {
+        assert_eq!(presence_action_point(&action), None, "{action:?}");
+    }
+}

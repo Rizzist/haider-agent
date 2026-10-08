@@ -33,7 +33,7 @@ pub(super) fn run() {
             .is_none_or(|windows| windows.is_empty())
     {
         eprintln!("NATIVE_GATE: SKIP: no window-server session or primary screen");
-        return;
+        std::process::exit(77);
     }
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
@@ -42,6 +42,7 @@ pub(super) fn run() {
         Ok(overlay) => overlay,
         Err(error) => panic!("create the real overlay panels: {error}"),
     };
+    overlay.capturable = true;
     for panel in [&overlay.pointer, &overlay.ring, &overlay.badge] {
         panel.setSharingType(NSWindowSharingType::ReadOnly);
     }
@@ -114,12 +115,16 @@ pub(super) fn run() {
         }
         CATransaction::flush();
         wait_until_on_screen(&numbers);
-        let ack = overlay.conceal_capturable(100 + index as u64, |_| {});
+        let ack = overlay.apply(PresenceCommand::Conceal {
+            surface: super::super::PresenceSurface::Screen,
+            seq: 100 + index as u64,
+        });
         assert_eq!(
             ack,
-            PresenceEvent::Ack {
+            Some(PresenceEvent::Ack {
                 seq: 100 + index as u64
-            }
+            }),
+            "the real Conceal command handler must hide and verify every panel",
         );
         wait_until_off_screen(&numbers);
     }

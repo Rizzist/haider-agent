@@ -110,8 +110,9 @@ again.
   macOS evidence mode) never re-show the pointer, ring or badge from an
   animation frame, a `Show`, or a badge relocation while concealed.
   The Linux helper likewise records Show labels and Pointer bodies without
-  posting notifications during conceal. Reveal posts the latest state once;
-  Hide leaves nothing to restore. Stop actions already queued for a closed
+  posting notifications during conceal. Reveal posts a deferred Show/Pointer
+  update once, but a capture-only Reveal does not re-post on Linux. Hide
+  leaves nothing to restore. Stop actions already queued for a closed
   notification still reach the daemon during conceal; a Show label refresh
   does not re-arm a Stop in the same notification generation.
 * Pre-existing turn-cancel race, fixed at the source: when a cancellation
@@ -127,8 +128,13 @@ again.
 being driven: the macOS badge is a non-activating `NSPanel` owned by an
 accessory (no Dock icon) process; the Windows badge answers
 `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`; the Android chip is
-`FLAG_NOT_FOCUSABLE`; the Chrome infobar is browser chrome. ESC in the TUI
-remains a second Stop.
+`FLAG_NOT_FOCUSABLE`; the Chrome infobar is browser chrome. Esc in the parent
+TUI session cancels that session's turn. In a subagent
+transcript, Esc returns to the parent without cancelling either run; use the
+fleet's confirmed Destroy action (`agent.cancel`) to cancel one child. The
+desktop badge Stop applies to every live run
+that used that desktop surface, including subagents, regardless of which
+transcript the TUI is viewing.
 
 **The agent cannot press its own Stop.** Every mouse event Haider synthesises
 carries `SYNTHETIC_INPUT_TAG` (macOS `kCGEventSourceUserData`, Windows
@@ -170,7 +176,11 @@ Wire (`haider_tools::presence`):
 `point` is in global desktop coordinates with a top-left origin (Quartz
 points on macOS, virtual-screen pixels on Windows), produced by the backend's
 own `presence_point` mapping from the delivered screenshot pixel, so the
-arrow lands exactly where the input will.
+arrow lands exactly where the input will. Both desktop backends use the same
+action-point selector: click, move, inspect and scroll use their coordinates;
+a drag marks its destination (the native gesture still starts at `from`).
+Coordinate-less clicks, button down/up, keys, typing and waits keep the last
+pointer position, and observation without coordinates adds no new point.
 
 The art (gold arrow with dark outline and white halo, click ring, dark pill
 badge with red live dot and red **Stop** button) is rasterised once in
@@ -180,10 +190,10 @@ badge with red live dot and red **Stop** button) is rasterised once in
 
 | Platform | Mechanism | Deterministic? |
 | --- | --- | --- |
-| macOS | every panel sets `NSWindowSharingNone`; the backend captures with `CGDisplayCreateImage`, which omits sharing-none windows | yes — verified live on macOS 26 (Darwin 25.6): with the overlay on screen (window server lists it at level 1000, sharing state 0) the model-facing CAS image contains neither pointer nor badge, and `screencapture` omits it too |
+| macOS | every panel sets `NSWindowSharingNone`; the backend captures with `CGDisplayCreateImage`, which omits sharing-none windows | verified live only on macOS 26 (Darwin 25.6); this is not proof for earlier macOS releases: with the overlay on screen (window server lists it at level 1000, sharing state 0) the model-facing CAS image contains neither pointer nor badge, and `screencapture` omits it too |
 | Windows | `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on every overlay window (Windows 10 2004+); if refused, `SW_HIDE` on all three, `IsWindowVisible` checks, and a bounded `DwmFlush` before ack | fallback cross-compiled and unit-tested; native Windows capture remains unverified |
 | Linux | no pointer overlay; the notification popup is concealed (closed) around each model-facing capture (below) | no — best effort, see below |
-| any helper reporting `capture_excluded:false` | the daemon sends `conceal` before each `screenshot`/`inspect` and waits ≤ 600 ms for verification; missing or failed verification refuses capture | fail closed on verification failure |
+| any helper reporting `capture_excluded:false` | the daemon sends `conceal` before each `screenshot`/`inspect` and allows ≤ 2 s for a cold helper to report Ready, then waits ≤ 600 ms for conceal verification; missing or failed verification refuses capture | fail closed on verification failure |
 
 The overlay is click-through everywhere except the badge (`ignoresMouseEvents`
 / `WS_EX_TRANSPARENT`).
@@ -222,8 +232,12 @@ Failure is reported as `conceal_failed`; production keeps sharing-none.
   * Screenshots: the popup is an ordinary window. The helper reports
     `capture_excluded:false`, so the daemon asks it to `conceal` before every
     model-facing `screenshot`/`inspect`: it closes the notification, waits
-    200 ms for the desktop to retire the popup, acks, and re-posts it on
-    `reveal`. A close error or timeout sends `conceal_failed` and refuses the
+    200 ms for the desktop to retire an actually closed popup, then acks.
+    A capture-only `reveal` never re-posts it, so a screenshot burst announces
+    presence once and only the first shot pays that settle delay. A new
+    non-observation action (or a Show/Pointer received while concealed) can
+    post a new notification. Stop remains in the TUI while the notification
+    is absent. A close error or timeout sends `conceal_failed` and refuses the
     capture. This is best effort: a desktop that animates the popup out more
     slowly, or keeps closed notifications on screen, can still leak it into a
     capture; the model then sees Haider's own notification (not user data).
@@ -237,8 +251,9 @@ Failure is reported as `conceal_failed`; production keeps sharing-none.
   notification (on a desktop with a notification server), a Stop that reaches
   the run from the notification when the server supports actions and from
   the TUI (Esc) or CLI otherwise, and best-effort absence from model
-  screenshots. There is **no agent pointer** on Linux. Nothing here has run
-  on a real Linux desktop; it is compile/Clippy-checked only.
+  screenshots. There is **no agent pointer** on Linux. The real helper is
+  exercised against a fake D-Bus notification server; no
+  compositor or physical Linux desktop exclusion is proven by that test.
 
 ## 4. Android
 
@@ -346,8 +361,14 @@ silently.
 
 While the current run has used `computer`/`mobile` within the idle window the
 session header's top-right shows `[ ◉ controlling screen · esc stop ]` (or
-`phone`), left of the voice chip. It clears at run end and after 30 s idle.
-ESC is the existing turn cancel. The pre-existing transient "◉ controlling
+`phone`), left of the voice chip. It clears at run end and 30 s after the
+committed action event, including
+when delivery is delayed or history is replayed. Older events cannot replace
+a newer surface. Esc cancels the parent session's turn; from a subagent
+transcript it first
+returns to the parent without cancelling. Use the fleet's confirmed Destroy
+action to cancel one child, or the desktop badge Stop for the whole surface.
+The pre-existing transient "◉ controlling
 your screen — esc to stop" banner (in-flight control actions only) is
 unchanged.
 
@@ -388,7 +409,10 @@ CARGO_TARGET_DIR="$PWD/target-presence-gate" \
 
 The executable prints `NATIVE_GATE: PASS` when visible panels are refused
 and an actual `orderOut` is acknowledged. It prints `NATIVE_GATE: SKIP` with
-a reason when no window-server session or primary screen exists; a skip is
-not a passing local gate. Run it 20 times under the lane's concurrent test
-load before accepting a macOS presence change. CI runners without an AppKit
-window-server session cannot supply this gate.
+a reason and exits 77 when no window-server session or primary screen exists;
+a skip is not a passing local gate. The gate exercises the real Conceal
+command handler as well as its verification routine. Run it 20 times under
+the lane's concurrent test load before accepting a macOS presence change. A
+hosted macOS runner can run this feature-gated executable when its
+logged-in session has a primary screen and window server; a headless runner
+exits 77. The current CI workflows do not invoke this optional gate.
