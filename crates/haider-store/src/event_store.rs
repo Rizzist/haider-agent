@@ -29115,6 +29115,11 @@ mod run_head_projection_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
+#[path = "turn_ordinal_call_site_tests.rs"]
+mod turn_ordinal_call_site_tests;
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
 mod streaming_usage_checkpoint_tests {
     use super::*;
     use crate::usage_ledger::reduce_journal_usage;
