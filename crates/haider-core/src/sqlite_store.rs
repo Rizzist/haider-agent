@@ -67,6 +67,7 @@ struct StoreOwner {
     store: Mutex<Option<Store>>,
     fault: tokio::sync::watch::Sender<Option<ProfileStoreFault>>,
     hook_dispatch_decode_count: AtomicU64,
+    account_revision_epoch: AtomicU64,
     #[cfg(test)]
     injected_append_error: Mutex<Option<HaiderError>>,
     #[cfg(test)]
@@ -170,6 +171,7 @@ impl SqliteStoreHandle {
                 store: Mutex::new(Some(store)),
                 fault,
                 hook_dispatch_decode_count: AtomicU64::new(0),
+                account_revision_epoch: AtomicU64::new(0),
                 #[cfg(test)]
                 injected_append_error: Mutex::new(None),
                 #[cfg(test)]
@@ -1436,7 +1438,9 @@ impl SqliteStoreHandle {
     ) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| store.finalize_login_receipt(&command_id, &response))
+            owner.with_account_revision_write(|store| {
+                store.finalize_login_receipt(&command_id, &response)
+            })
         })
         .await
     }
@@ -1484,7 +1488,9 @@ impl SqliteStoreHandle {
     ) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| store.finalize_account_add_receipt(&command_id, &response))
+            owner.with_account_revision_write(|store| {
+                store.finalize_account_add_receipt(&command_id, &response)
+            })
         })
         .await
     }
@@ -1495,8 +1501,26 @@ impl SqliteStoreHandle {
     ) -> Result<Option<u64>, HaiderError> {
         let owner = self.owner.clone();
         let alias = alias.clone();
-        run_blocking(move || owner.with_store(|store| store.account_incarnation_revision(&alias)))
-            .await
+        loop {
+            let owner = owner.clone();
+            let alias = alias.clone();
+            let (revision, epoch) = run_blocking(move || {
+                owner.with_store(|store| {
+                    let revision = store.account_incarnation_revision(&alias)?;
+                    Ok((
+                        revision,
+                        owner.account_revision_epoch.load(Ordering::Relaxed),
+                    ))
+                })
+            })
+            .await?;
+            // An account revision may change after the blocking read completes but
+            // before this future is polled. Repeat that retired read without
+            // taking a SQLite lock on the runtime thread.
+            if self.owner.account_revision_epoch.load(Ordering::Acquire) == epoch {
+                return Ok(revision);
+            }
+        }
     }
 
     pub async fn account_add_receipts(
@@ -2067,7 +2091,7 @@ impl SqliteStoreHandle {
     ) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| {
+            owner.with_account_revision_write(|store| {
                 store.ensure_committed_management_revision(&command_id, &method)
             })
         })
@@ -3214,6 +3238,18 @@ impl CasSink for SqliteStoreHandle {
 }
 
 impl StoreOwner {
+    fn with_account_revision_write<T>(
+        &self,
+        operation: impl FnOnce(&Store) -> Result<T, HaiderError>,
+    ) -> Result<T, HaiderError> {
+        self.with_store(|store| {
+            // Advance under the same lock as revision reads, before the
+            // operation, so failed attempts also refresh completed reads.
+            self.account_revision_epoch.fetch_add(1, Ordering::Release);
+            operation(store)
+        })
+    }
+
     fn with_store<T>(
         &self,
         operation: impl FnOnce(&Store) -> Result<T, HaiderError>,
@@ -3520,5 +3556,392 @@ mod error_wave_tests {
             "healthy write clears latch"
         );
         handle.close().await.expect("close");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod account_read_completion_tests {
+    use super::*;
+    use std::future::Future;
+    use std::sync::Condvar;
+    use std::task::{Context, Waker};
+
+    #[derive(Clone, Copy)]
+    enum Change {
+        AddReplacement,
+        LoginReplacement,
+        AddReplay,
+        LoginReplay,
+        OtherAlias,
+        RejectedIntake,
+        Unchanged,
+        LegacyAddRepair,
+        LegacyLoginRepair,
+        OtherAliasRepair,
+        RepairReplay,
+        RejectedRepair,
+    }
+
+    struct ReleaseWorker(Arc<(Mutex<bool>, Condvar)>);
+
+    impl Drop for ReleaseWorker {
+        fn drop(&mut self) {
+            let mut release = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+            *release = true;
+            self.0.1.notify_one();
+        }
+    }
+
+    fn descriptor(alias: &str) -> haider_protocol::credential::CredentialDescriptor {
+        use haider_protocol::credential::{AuthMethod, CredentialDescriptor, CredentialStatus};
+        CredentialDescriptor {
+            alias: CredentialAlias::new(alias),
+            provider: "fake-provider".into(),
+            base_url: None,
+            auth_method: AuthMethod::ApiKey,
+            identity: "synthetic@example.invalid".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        }
+    }
+
+    async fn add(store: &SqliteStoreHandle, command: &str, alias: &str) -> u64 {
+        store
+            .account_add_claim_receipt(command.into(), command.into(), "{}".into())
+            .await
+            .expect("claim synthetic add");
+        store
+            .finalize_account_add_receipt(
+                command.into(),
+                haider_store::AccountAddReceiptResponse {
+                    descriptor: descriptor(alias),
+                },
+            )
+            .await
+            .expect("commit synthetic add")
+    }
+
+    async fn login(store: &SqliteStoreHandle, command: &str, alias: &str) -> u64 {
+        store
+            .login_claim_receipt(command.into(), command.into(), "{}".into())
+            .await
+            .expect("claim synthetic login");
+        store
+            .finalize_login_receipt(
+                command.into(),
+                haider_store::LoginReceiptResponse {
+                    descriptor: descriptor(alias),
+                },
+            )
+            .await
+            .expect("commit synthetic login")
+    }
+
+    fn seed_legacy_profile(root: &Path, change: Change) -> u64 {
+        let store = Store::open(root).expect("seed legacy fixture");
+        let mut first = 0;
+        if matches!(change, Change::OtherAliasRepair) {
+            store
+                .account_add_claim_receipt("original", "original", "{}")
+                .expect("claim original");
+            first = store
+                .finalize_account_add_receipt(
+                    "original",
+                    &haider_store::AccountAddReceiptResponse {
+                        descriptor: descriptor("completed-read-alias"),
+                    },
+                )
+                .expect("commit original");
+        }
+        let alias = if matches!(change, Change::OtherAliasRepair) {
+            "other-alias"
+        } else {
+            "completed-read-alias"
+        };
+        if matches!(change, Change::LegacyLoginRepair) {
+            store
+                .login_claim_receipt("legacy", "legacy", "{}")
+                .expect("claim legacy login");
+            store
+                .finalize_login_receipt(
+                    "legacy",
+                    &haider_store::LoginReceiptResponse {
+                        descriptor: descriptor(alias),
+                    },
+                )
+                .expect("commit legacy login");
+        } else {
+            store
+                .account_add_claim_receipt("legacy", "legacy", "{}")
+                .expect("claim legacy add");
+            store
+                .finalize_account_add_receipt(
+                    "legacy",
+                    &haider_store::AccountAddReceiptResponse {
+                        descriptor: descriptor(alias),
+                    },
+                )
+                .expect("commit legacy add");
+        }
+        // Seed the documented pre-v6 receipt shape before opening the async
+        // owner. Only this isolated synthetic profile is modified.
+        let connection =
+            rusqlite::Connection::open(store.database_path()).expect("fixture database");
+        assert_eq!(
+            connection
+                .execute(
+                    "UPDATE command_receipts SET final_revision = NULL WHERE command_id = 'legacy'",
+                    [],
+                )
+                .expect("seed missing revision"),
+            1
+        );
+        first
+    }
+
+    fn completed_read_observes(change: Change) {
+        let root = tempfile::tempdir().expect("profile");
+        let legacy = matches!(
+            change,
+            Change::LegacyAddRepair | Change::LegacyLoginRepair | Change::OtherAliasRepair
+        );
+        let seeded = legacy.then(|| seed_legacy_profile(root.path(), change));
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(async {
+                let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+                let alias = CredentialAlias::new("completed-read-alias");
+                let first = if let Some(revision) = seeded {
+                    revision
+                } else if matches!(change, Change::LoginReplay) {
+                    login(&store, "initial-login", alias.as_str()).await
+                } else {
+                    add(&store, "initial-add", alias.as_str()).await
+                };
+                let initial =
+                    if matches!(change, Change::LegacyAddRepair | Change::LegacyLoginRepair) {
+                        None
+                    } else {
+                        Some(first)
+                    };
+                assert_eq!(
+                    store
+                        .account_incarnation_revision(&alias)
+                        .await
+                        .expect("initial revision"),
+                    initial
+                );
+
+                // A single blocking worker and a FIFO sentinel complete the
+                // real SQLite read without polling its waiting caller.
+                let gate = Arc::new((Mutex::new(false), Condvar::new()));
+                let release = ReleaseWorker(gate.clone());
+                let (entered, occupying) = tokio::sync::oneshot::channel();
+                let worker_gate = gate.clone();
+                let worker = tokio::task::spawn_blocking(move || {
+                    entered.send(()).expect("worker entered");
+                    let mut release = worker_gate.0.lock().expect("gate");
+                    while !*release {
+                        release = worker_gate.1.wait(release).expect("wait");
+                    }
+                });
+                occupying.await.expect("worker occupied");
+                let mut read = Box::pin(store.account_incarnation_revision(&alias));
+                let mut context = Context::from_waker(Waker::noop());
+                assert!(read.as_mut().poll(&mut context).is_pending());
+                let sentinel = tokio::task::spawn_blocking(|| ());
+                drop(release);
+                sentinel.await.expect("read completed before sentinel");
+                worker.await.expect("worker released");
+
+                let expected = match change {
+                    Change::AddReplacement => add(&store, "replacement-add", alias.as_str()).await,
+                    Change::LoginReplacement => {
+                        login(&store, "replacement-login", alias.as_str()).await
+                    }
+                    Change::AddReplay => {
+                        let replay = store
+                            .account_add_claim_receipt(
+                                "initial-add".into(),
+                                "initial-add".into(),
+                                "{}".into(),
+                            )
+                            .await
+                            .expect("replay add");
+                        assert_eq!(
+                            replay,
+                            haider_store::AccountAddClaim::Committed(Box::new(
+                                haider_store::AccountAddReceiptResponse {
+                                    descriptor: descriptor(alias.as_str())
+                                }
+                            ),)
+                        );
+                        first
+                    }
+                    Change::LoginReplay => {
+                        let replay = store
+                            .login_claim_receipt(
+                                "initial-login".into(),
+                                "initial-login".into(),
+                                "{}".into(),
+                            )
+                            .await
+                            .expect("replay login");
+                        assert_eq!(
+                            replay,
+                            haider_store::LoginClaim::Committed(Box::new(
+                                haider_store::LoginReceiptResponse {
+                                    descriptor: descriptor(alias.as_str())
+                                }
+                            ),)
+                        );
+                        first
+                    }
+                    Change::OtherAlias => {
+                        assert!(add(&store, "other-alias-add", "other-alias").await > first);
+                        first
+                    }
+                    Change::RejectedIntake => {
+                        assert!(
+                            store
+                                .finalize_account_add_receipt(
+                                    "unclaimed-add".into(),
+                                    haider_store::AccountAddReceiptResponse {
+                                        descriptor: descriptor(alias.as_str())
+                                    },
+                                )
+                                .await
+                                .is_err()
+                        );
+                        first
+                    }
+                    Change::Unchanged => first,
+                    Change::LegacyAddRepair | Change::LegacyLoginRepair => {
+                        let method = if matches!(change, Change::LegacyLoginRepair) {
+                            "account.login_api"
+                        } else {
+                            "account.add"
+                        };
+                        store
+                            .ensure_committed_management_revision("legacy".into(), method.into())
+                            .await
+                            .expect("repair legacy revision")
+                    }
+                    Change::OtherAliasRepair => {
+                        assert!(
+                            store
+                                .ensure_committed_management_revision(
+                                    "legacy".into(),
+                                    "account.add".into()
+                                )
+                                .await
+                                .expect("repair other alias")
+                                > first
+                        );
+                        first
+                    }
+                    Change::RepairReplay => {
+                        assert_eq!(
+                            store
+                                .ensure_committed_management_revision(
+                                    "initial-add".into(),
+                                    "account.add".into()
+                                )
+                                .await
+                                .expect("replay existing revision"),
+                            first
+                        );
+                        first
+                    }
+                    Change::RejectedRepair => {
+                        assert!(
+                            store
+                                .ensure_committed_management_revision(
+                                    "unclaimed".into(),
+                                    "account.add".into()
+                                )
+                                .await
+                                .is_err()
+                        );
+                        first
+                    }
+                };
+                assert_eq!(read.await.expect("completed public read"), Some(expected));
+                assert_eq!(
+                    store
+                        .account_incarnation_revision(&alias)
+                        .await
+                        .expect("fresh read"),
+                    Some(expected)
+                );
+                store.close().await.expect("close");
+            });
+    }
+
+    #[test]
+    fn completed_account_read_observes_identical_add_replacement() {
+        completed_read_observes(Change::AddReplacement);
+    }
+
+    #[test]
+    fn completed_account_read_observes_identical_login_replacement() {
+        completed_read_observes(Change::LoginReplacement);
+    }
+
+    #[test]
+    fn completed_account_read_retains_add_receipt_replay() {
+        completed_read_observes(Change::AddReplay);
+    }
+
+    #[test]
+    fn completed_account_read_retains_login_receipt_replay() {
+        completed_read_observes(Change::LoginReplay);
+    }
+
+    #[test]
+    fn completed_account_read_retains_other_alias_intake() {
+        completed_read_observes(Change::OtherAlias);
+    }
+
+    #[test]
+    fn completed_account_read_retains_rejected_intake() {
+        completed_read_observes(Change::RejectedIntake);
+    }
+
+    #[test]
+    fn completed_account_read_retains_unchanged_account() {
+        completed_read_observes(Change::Unchanged);
+    }
+
+    #[test]
+    fn completed_account_read_observes_legacy_add_revision_repair() {
+        completed_read_observes(Change::LegacyAddRepair);
+    }
+
+    #[test]
+    fn completed_account_read_observes_legacy_login_revision_repair() {
+        completed_read_observes(Change::LegacyLoginRepair);
+    }
+
+    #[test]
+    fn completed_account_read_retains_other_alias_revision_repair() {
+        completed_read_observes(Change::OtherAliasRepair);
+    }
+
+    #[test]
+    fn completed_account_read_retains_repaired_receipt_replay() {
+        completed_read_observes(Change::RepairReplay);
+    }
+
+    #[test]
+    fn completed_account_read_retains_rejected_revision_repair() {
+        completed_read_observes(Change::RejectedRepair);
     }
 }

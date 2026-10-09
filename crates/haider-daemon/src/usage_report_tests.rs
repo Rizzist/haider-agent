@@ -3234,3 +3234,86 @@ async fn legacy_api_intake_revision_also_fences_held_plan_reuse() {
     assert_eq!(current.revision, Some(revision));
     assert!(!current.matches(&before));
 }
+
+#[test]
+fn completed_incarnation_query_cannot_revalidate_identical_alias_reuse() {
+    use std::future::Future;
+    use std::sync::{Condvar, Mutex};
+    use std::task::{Context, Waker};
+
+    struct ReleaseGate(Arc<(Mutex<bool>, Condvar)>);
+    impl Drop for ReleaseGate {
+        fn drop(&mut self) {
+            let mut release = self.0.0.lock().unwrap_or_else(|error| error.into_inner());
+            *release = true;
+            self.0.1.notify_one();
+        }
+    }
+
+    // The pinned lookup is polled manually. A single blocking worker and FIFO
+    // sentinel prove its database read has finished before the replacement;
+    // no sleeps or machine-speed assumptions select the schedule.
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .expect("runtime")
+        .block_on(async {
+            let account = descriptor("anthropic-oauth", "identical-reused-alias", AuthMethod::OAuth);
+            let alias = account.alias.clone();
+            let (_root, store) = empty_store().await;
+            let add = |command: &'static str| {
+                let store = store.clone();
+                let account = account.clone();
+                async move {
+                    store.account_add_claim_receipt(
+                        command.into(), command.into(),
+                        serde_json::json!({"alias": account.alias, "provider": account.provider}).to_string(),
+                    ).await.expect("claim synthetic intake");
+                    store.finalize_account_add_receipt(
+                        command.into(),
+                        haider_store::AccountAddReceiptResponse { descriptor: account },
+                    ).await.expect("commit synthetic intake")
+                }
+            };
+            let first = add("first-identical-intake").await;
+            let http = Arc::new(StubHttp::new([]));
+            let service = service_with_clock(
+                vec![account.clone()], None, http.clone(),
+                Arc::new(AtomicU64::new(1_777_075_200_000)),
+            ).with_account_store(store.clone());
+            let original = service.current_identity(&account.provider, &alias).await.expect("first identity");
+            assert_eq!(original.revision, Some(first));
+
+            let gate = Arc::new((Mutex::new(false), Condvar::new()));
+            let release_gate = ReleaseGate(gate.clone());
+            let (entered, occupying) = tokio::sync::oneshot::channel();
+            let blocker_gate = gate.clone();
+            let blocker = tokio::task::spawn_blocking(move || {
+                entered.send(()).expect("worker entered");
+                let mut release = blocker_gate.0.lock().expect("gate lock");
+                while !*release {
+                    release = blocker_gate.1.wait(release).expect("gate wait");
+                }
+            });
+            occupying.await.expect("blocking worker occupied");
+            let mut lookup = Box::pin(service.account_is_current(&original));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(lookup.as_mut().poll(&mut context).is_pending());
+            let sentinel = tokio::task::spawn_blocking(|| ());
+            drop(release_gate);
+            sentinel.await.expect("metadata read finished before sentinel");
+            blocker.await.expect("blocking worker released");
+
+            let replacement = add("second-identical-intake").await;
+            assert!(replacement > first);
+            assert!(
+                !lookup.await,
+                "completed metadata read must not validate a retired alias incarnation"
+            );
+            assert!(!service.account_is_current(&original).await);
+            let latest = service.current_identity(&account.provider, &alias).await.expect("replacement identity");
+            assert_eq!(latest.revision, Some(replacement));
+            assert_eq!(http.calls.load(Ordering::SeqCst), 0, "metadata test must never fetch a meter");
+        });
+}

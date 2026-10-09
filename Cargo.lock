@@ -1818,6 +1818,7 @@ dependencies = [
  "haider-provider",
  "haider-store",
  "haider-tools",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
