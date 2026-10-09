@@ -482,6 +482,7 @@ async fn recovered_headless_park_keeps_model_selected_before_restart() {
         model: "selected-while-parked".into(),
         output_budget: None,
         expected_pair: None,
+        account_alias: None,
         event_id: EventId::new("parked-model-selected"),
         device_id: DeviceId::new("limit-device"),
     })

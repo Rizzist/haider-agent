@@ -191,6 +191,7 @@ async fn provider_rebind_after_automatic_model_change_builds_current_live_reques
             provider: "fake".into(),
             model: model.into(),
             expected_pair,
+            account_alias: None,
             output_budget: None,
             event_id: EventId::new(format!("selected-{ordinal}")),
             device_id: DeviceId::new("rebind-test-device"),
@@ -549,6 +550,7 @@ async fn provider_rebind_cross_provider_active_recovery_preserves_route_run_mode
                 model: "pending-next-turn-model".into(),
                 output_budget: None,
                 expected_pair: None,
+                account_alias: None,
                 event_id: EventId::new("pending-model-selected"),
                 device_id: device_id.clone(),
             })
@@ -760,6 +762,7 @@ async fn parked_model_selection_inside_same_window_waits_but_outside_window_resu
             provider: "fake".into(),
             model: model.into(),
             expected_pair: None,
+            account_alias: None,
             output_budget: None,
             event_id: EventId::new("parked-selected"),
             device_id: DeviceId::new("parked-device"),
