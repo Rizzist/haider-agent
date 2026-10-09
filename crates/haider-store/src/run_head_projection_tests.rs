@@ -43,7 +43,12 @@ pub(super) fn event(
     )
 }
 
-pub(super) fn state(seq: u64, run_id: &str, branch_id: Option<&str>, state: RunState) -> RawEnvelope {
+pub(super) fn state(
+    seq: u64,
+    run_id: &str,
+    branch_id: Option<&str>,
+    state: RunState,
+) -> RawEnvelope {
     event(seq, Some(run_id), branch_id, EventPayload::RunState(state))
 }
 
