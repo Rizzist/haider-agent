@@ -1354,6 +1354,10 @@ pub(super) struct ObserveDigestCache {
     state: Mutex<ObserveCacheState>,
     next_build: AtomicU64,
     building_admission: Arc<Semaphore>,
+    #[cfg(test)]
+    full_rebuilds: AtomicU64,
+    #[cfg(test)]
+    replay_rows: AtomicU64,
 }
 
 const MAX_OBSERVE_READY_ENTRIES: usize = 256;
@@ -1375,6 +1379,10 @@ impl Default for ObserveDigestCache {
             state: Mutex::new(ObserveCacheState::default()),
             next_build: AtomicU64::new(1),
             building_admission: Arc::new(Semaphore::new(MAX_OBSERVE_BUILDING_ENTRIES)),
+            #[cfg(test)]
+            full_rebuilds: AtomicU64::new(0),
+            #[cfg(test)]
+            replay_rows: AtomicU64::new(0),
         }
     }
 }
@@ -1434,7 +1442,8 @@ struct ObserveFoldSnapshot {
 
 enum CacheStart {
     Ready(ObserveFoldSnapshot),
-    BuildAndInstall(u64),
+    BuildAndInstall(u64, Option<Box<ObserveFold>>, u64),
+    Missing,
     WaitExisting(watch::Receiver<Option<Arc<ObserveFoldSnapshot>>>),
 }
 
@@ -1442,15 +1451,22 @@ struct ObserveBuildGuard {
     cache: Arc<ObserveDigestCache>,
     session_id: SessionId,
     token: u64,
+    prefix: Option<Box<ObserveFold>>,
     armed: bool,
 }
 
 impl ObserveBuildGuard {
-    fn new(cache: Arc<ObserveDigestCache>, session_id: SessionId, token: u64) -> Self {
+    fn new(
+        cache: Arc<ObserveDigestCache>,
+        session_id: SessionId,
+        token: u64,
+        prefix: Option<Box<ObserveFold>>,
+    ) -> Self {
         Self {
             cache,
             session_id,
             token,
+            prefix,
             armed: true,
         }
     }
@@ -1463,7 +1479,8 @@ impl ObserveBuildGuard {
 impl Drop for ObserveBuildGuard {
     fn drop(&mut self) {
         if self.armed {
-            self.cache.abandon(&self.session_id, self.token);
+            self.cache
+                .abandon(&self.session_id, self.token, self.prefix.take());
         }
     }
 }
@@ -1476,6 +1493,20 @@ impl ObserveFold {
             turns: 0,
             metrics: crate::usage_report::SessionFolder::new(initial_model),
             running_tasks: BTreeMap::new(),
+        }
+    }
+
+    fn apply_pending(&mut self, pending: Vec<RawEnvelope>) {
+        for envelope in pending {
+            if envelope.seq <= self.head_seq {
+                continue;
+            }
+            if envelope.seq != self.head_seq.saturating_add(1) {
+                // Keep the last contiguous prefix so the next reader can
+                // repair the missing suffix from the durable journal.
+                break;
+            }
+            self.apply(envelope);
         }
     }
 
@@ -1839,9 +1870,23 @@ impl ObserveFoldSnapshot {
 }
 
 impl ObserveDigestCache {
-    async fn start(&self, session_id: &SessionId, sealed_head: u64) -> CacheStart {
+    async fn start<F, Fut>(
+        &self,
+        session_id: &SessionId,
+        mut read_head: F,
+    ) -> Result<CacheStart, HaiderError>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<u64, HaiderError>>,
+    {
         let mut permit = None;
         loop {
+            // Admission can suspend while commits and other builders advance.
+            // Always seal again after that wait, before inspecting the cache.
+            let sealed_head = read_head().await?;
+            if sealed_head == 0 {
+                return Ok(CacheStart::Missing);
+            }
             let needs_admission = {
                 let mut state = self
                     .state
@@ -1852,32 +1897,46 @@ impl ObserveDigestCache {
                 match state.sessions.get_mut(session_id).map(Box::as_mut) {
                     Some(ObserveCacheEntry::Ready {
                         fold, last_touched, ..
-                    }) if fold.head_seq == sealed_head => {
+                    }) if fold.head_seq >= sealed_head => {
                         *last_touched = touched;
-                        return CacheStart::Ready(fold.snapshot(session_id));
+                        return Ok(CacheStart::Ready(fold.snapshot(session_id)));
                     }
                     Some(ObserveCacheEntry::Building { completion, .. }) => {
-                        return CacheStart::WaitExisting(completion.subscribe());
+                        return Ok(CacheStart::WaitExisting(completion.subscribe()));
                     }
-                    Some(ObserveCacheEntry::Ready { .. }) | None if permit.is_some() => {
-                        let Some(building_permit) = permit.take() else {
-                            continue;
-                        };
-                        state.remove_ready(session_id);
-                        let token = self.next_build.fetch_add(1, Ordering::Relaxed);
-                        let (completion, _) = watch::channel(None);
-                        state.sessions.insert(
-                            session_id.clone(),
-                            Box::new(ObserveCacheEntry::Building {
-                                token,
-                                pending: Vec::new(),
-                                completion,
-                                _permit: building_permit,
-                            }),
-                        );
-                        return CacheStart::BuildAndInstall(token);
+                    Some(ObserveCacheEntry::Ready { .. }) | None => {
+                        // Immediate admission does not suspend or need a
+                        // second head query. Only an awaited permit returns
+                        // to the top of the loop to refresh the seal.
+                        match permit.take().or_else(|| {
+                            Arc::clone(&self.building_admission)
+                                .try_acquire_owned()
+                                .ok()
+                        }) {
+                            Some(building_permit) => {
+                                // Transfer the useful prefix into the single-flight
+                                // builder. A warm mismatch only replays its suffix.
+                                let fold = state.take_ready(session_id).map(Box::new);
+                                #[cfg(test)]
+                                if fold.is_none() {
+                                    self.full_rebuilds.fetch_add(1, Ordering::Relaxed);
+                                }
+                                let token = self.next_build.fetch_add(1, Ordering::Relaxed);
+                                let (completion, _) = watch::channel(None);
+                                state.sessions.insert(
+                                    session_id.clone(),
+                                    Box::new(ObserveCacheEntry::Building {
+                                        token,
+                                        pending: Vec::new(),
+                                        completion,
+                                        _permit: building_permit,
+                                    }),
+                                );
+                                return Ok(CacheStart::BuildAndInstall(token, fold, sealed_head));
+                            }
+                            None => true,
+                        }
                     }
-                    Some(ObserveCacheEntry::Ready { .. }) | None => true,
                 }
             };
             if needs_admission {
@@ -1894,7 +1953,7 @@ impl ObserveDigestCache {
         session_id: SessionId,
         mut fold: ObserveFold,
         build_token: u64,
-    ) -> ObserveFoldSnapshot {
+    ) -> Option<ObserveFoldSnapshot> {
         let mut state = self
             .state
             .lock()
@@ -1903,11 +1962,9 @@ impl ObserveDigestCache {
             state.sessions.get(&session_id).map(Box::as_ref),
             Some(ObserveCacheEntry::Building { token, .. }) if *token == build_token
         ) {
-            return fold.snapshot(&session_id);
+            return None;
         }
-        let Some(entry) = state.sessions.remove(&session_id) else {
-            return fold.snapshot(&session_id);
-        };
+        let entry = state.sessions.remove(&session_id)?;
         let ObserveCacheEntry::Building {
             pending,
             completion,
@@ -1916,40 +1973,41 @@ impl ObserveDigestCache {
         else {
             unreachable!("exact build token selected a non-building entry")
         };
-        let mut contiguous = true;
-        for envelope in pending {
-            if envelope.seq > fold.head_seq {
-                if envelope.seq != fold.head_seq.saturating_add(1) {
-                    // A gap means a writer bypassed the live commit seam.
-                    // Leave the cache absent so the next read replays the
-                    // deterministic journal oracle instead of guessing.
-                    contiguous = false;
-                    break;
-                }
-                fold.apply(envelope);
-            }
-        }
+        fold.apply_pending(pending);
         let snapshot = Arc::new(fold.snapshot(&session_id));
         completion.send_replace(Some(Arc::clone(&snapshot)));
-        if contiguous {
-            state.insert_ready(session_id, fold);
-        }
-        (*snapshot).clone()
+        state.insert_ready(session_id, fold);
+        Some((*snapshot).clone())
     }
 
-    fn abandon(&self, session_id: &SessionId, token: u64) {
+    fn abandon(&self, session_id: &SessionId, token: u64, prefix: Option<Box<ObserveFold>>) {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if matches!(
+        if !matches!(
             state.sessions.get(session_id).map(Box::as_ref),
             Some(ObserveCacheEntry::Building {
                 token: current,
                 ..
             }) if *current == token
         ) {
-            state.sessions.remove(session_id);
+            return;
+        }
+        let Some(entry) = state.sessions.remove(session_id) else {
+            return;
+        };
+        let ObserveCacheEntry::Building { pending, .. } = *entry else {
+            unreachable!("exact build token selected a non-building entry")
+        };
+        // Cancel the owner and wake its waiters without publishing its
+        // snapshot. A warm or partially advanced prefix remains useful;
+        // deletion/replacement cannot restore it through an obsolete token.
+        if let Some(mut prefix) = prefix
+            && prefix.head_seq > 0
+        {
+            prefix.apply_pending(pending);
+            state.insert_ready(session_id.clone(), *prefix);
         }
     }
 
@@ -1967,7 +2025,6 @@ impl ObserveDigestCache {
         let Some(entry) = state.sessions.get_mut(session_id) else {
             return;
         };
-        let mut invalidate = false;
         let mut ready_bytes = None;
         match entry.as_mut() {
             ObserveCacheEntry::Building { pending, .. } => pending.extend_from_slice(envelopes),
@@ -1982,21 +2039,18 @@ impl ObserveDigestCache {
                         continue;
                     }
                     if envelope.seq != fold.head_seq.saturating_add(1) {
-                        invalidate = true;
+                        // Keep the last contiguous prefix. A reader repairs
+                        // the missing suffix from the durable journal.
                         break;
                     }
                     fold.apply(envelope.clone());
                 }
-                if !invalidate {
-                    *deep_bytes = ready_entry_deep_bytes(session_id, fold);
-                    *last_touched = touched;
-                    ready_bytes = Some((old_bytes, *deep_bytes));
-                }
+                *deep_bytes = ready_entry_deep_bytes(session_id, fold);
+                *last_touched = touched;
+                ready_bytes = Some((old_bytes, *deep_bytes));
             }
         }
-        if invalidate {
-            state.remove_ready(session_id);
-        } else if let Some((old_bytes, new_bytes)) = ready_bytes {
+        if let Some((old_bytes, new_bytes)) = ready_bytes {
             state.ready_bytes = state
                 .ready_bytes
                 .saturating_sub(old_bytes)
@@ -2082,6 +2136,19 @@ impl ObserveDigestCache {
 }
 
 impl ObserveCacheState {
+    fn take_ready(&mut self, session_id: &SessionId) -> Option<ObserveFold> {
+        let entry = self.sessions.remove(session_id)?;
+        let ObserveCacheEntry::Ready {
+            fold, deep_bytes, ..
+        } = *entry
+        else {
+            unreachable!("only a ready entry transfers into a new builder")
+        };
+        self.ready_count = self.ready_count.saturating_sub(1);
+        self.ready_bytes = self.ready_bytes.saturating_sub(deep_bytes);
+        Some(fold)
+    }
+
     fn remove_ready(&mut self, session_id: &SessionId) {
         if let Some(entry) = self.sessions.remove(session_id)
             && let ObserveCacheEntry::Ready { deep_bytes, .. } = *entry
@@ -2166,6 +2233,605 @@ mod observe_cache_retention_tests {
             payload: serde_json::json!({"type":"observe_retention_probe"}).into(),
         });
         fold
+    }
+
+    #[tokio::test]
+    async fn observe_incremental_ahead_seal_keeps_ready_prefix() {
+        let cache = ObserveDigestCache::default();
+        let id = SessionId::new("observe-ahead");
+        cache
+            .state
+            .lock()
+            .expect("cache")
+            .insert_ready(id.clone(), fold(&id, 20, 0));
+        let result = cache.start(&id, || async { Ok(19) }).await.expect("seal");
+        let CacheStart::Ready(snapshot) = result else {
+            panic!("newer fold must survive an older seal")
+        };
+        assert_eq!(snapshot.head_seq, 20);
+        assert_eq!(cache.full_rebuilds.load(Ordering::Relaxed), 0);
+        assert_eq!(cache.stats().0, 1);
+    }
+
+    #[tokio::test]
+    async fn observe_incremental_admission_refreshes_seal_and_keeps_prefix() {
+        let immediate_cache = ObserveDigestCache::default();
+        let immediate_id = SessionId::new("observe-immediate-admission");
+        let immediate_reads = AtomicU64::new(0);
+        let CacheStart::BuildAndInstall(token, None, seal) = immediate_cache
+            .start(&immediate_id, || {
+                immediate_reads.fetch_add(1, Ordering::Relaxed);
+                async { Ok(7) }
+            })
+            .await
+            .expect("immediate seal")
+        else {
+            panic!("immediate cold builder")
+        };
+        assert_eq!(seal, 7);
+        assert_eq!(immediate_reads.load(Ordering::Relaxed), 1);
+        immediate_cache.abandon(&immediate_id, token, None);
+
+        let cache = Arc::new(ObserveDigestCache::default());
+        let id = SessionId::new("observe-admission-refresh");
+        cache
+            .state
+            .lock()
+            .expect("cache")
+            .insert_ready(id.clone(), fold(&id, 1, 0));
+        let permits = Arc::clone(&cache.building_admission)
+            .acquire_many_owned(MAX_OBSERVE_BUILDING_ENTRIES as u32)
+            .await
+            .expect("permits");
+        let head = Arc::new(AtomicU64::new(2));
+        let reads = Arc::new(AtomicU64::new(0));
+        let waiter = tokio::spawn({
+            let cache = cache.clone();
+            let id = id.clone();
+            let head = head.clone();
+            let reads = reads.clone();
+            async move {
+                cache
+                    .start(&id, || {
+                        reads.fetch_add(1, Ordering::Relaxed);
+                        let head = head.load(Ordering::Relaxed);
+                        async move { Ok(head) }
+                    })
+                    .await
+                    .expect("seal")
+            }
+        });
+        while reads.load(Ordering::Relaxed) == 0 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!waiter.is_finished());
+        cache.observe_committed(&[fold_envelope(&id, 2), fold_envelope(&id, 3)]);
+        head.store(4, Ordering::Relaxed);
+        drop(permits);
+        let CacheStart::BuildAndInstall(token, Some(prefix), seal) = waiter.await.expect("waiter")
+        else {
+            panic!("admitted builder must retain the advanced warm prefix")
+        };
+        assert_eq!(seal, 4);
+        assert_eq!(prefix.head_seq, 3);
+        assert!(reads.load(Ordering::Relaxed) >= 2);
+        assert_eq!(cache.full_rebuilds.load(Ordering::Relaxed), 0);
+        cache.abandon(&id, token, Some(prefix));
+    }
+
+    fn fold_envelope(id: &SessionId, seq: u64) -> RawEnvelope {
+        EventEnvelope {
+            schema_version: SCHEMA_VERSION,
+            event_id: EventId::new(format!("delta-{id}-{seq}")),
+            seq,
+            session_id: id.clone(),
+            branch_id: None,
+            run_id: None,
+            agent_id: None,
+            device_id: DeviceId::new("delta-test"),
+            authority_epoch: 1,
+            worker_generation: 1,
+            causation_id: None,
+            correlation_id: None,
+            committed_at_ms: seq,
+            render: RenderTargets {
+                ui: true,
+                durable: true,
+                prompt: PromptRender::Omit,
+            },
+            payload: serde_json::json!({"type":"observe_retention_probe"}).into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn observe_incremental_pending_gap_tokens_and_cancellation_preserve_authority() {
+        let cache = Arc::new(ObserveDigestCache::default());
+        let id = SessionId::new("observe-pending-delta");
+        cache
+            .state
+            .lock()
+            .expect("cache")
+            .insert_ready(id.clone(), fold(&id, 10, 0));
+        let CacheStart::BuildAndInstall(token, Some(mut prefix), _) =
+            cache.start(&id, || async { Ok(11) }).await.expect("seal")
+        else {
+            panic!("warm builder")
+        };
+        let CacheStart::WaitExisting(mut waiter) =
+            cache.start(&id, || async { Ok(11) }).await.expect("seal")
+        else {
+            panic!("single flight")
+        };
+        prefix.apply(fold_envelope(&id, 11));
+        cache.observe_committed(&[fold_envelope(&id, 11), fold_envelope(&id, 12)]);
+        assert_eq!(
+            cache
+                .install(id.clone(), *prefix, token)
+                .expect("installed")
+                .head_seq,
+            12
+        );
+        waiter.changed().await.expect("publication");
+        assert_eq!(waiter.borrow().as_ref().expect("snapshot").head_seq, 12);
+        // A discontinuous publication retains the useful prefix, then a
+        // reader repairs the suffix rather than silently applying the gap.
+        cache.observe_committed(&[fold_envelope(&id, 14)]);
+        let CacheStart::BuildAndInstall(token, Some(prefix), _) =
+            cache.start(&id, || async { Ok(14) }).await.expect("seal")
+        else {
+            panic!("gap retains prefix")
+        };
+        assert_eq!(prefix.head_seq, 12);
+        let mut guard = ObserveBuildGuard::new(cache.clone(), id.clone(), token, Some(prefix));
+        let CacheStart::WaitExisting(mut waiter) =
+            cache.start(&id, || async { Ok(14) }).await.expect("seal")
+        else {
+            panic!("single flight before cancellation")
+        };
+        guard
+            .prefix
+            .as_mut()
+            .expect("warm prefix")
+            .apply(fold_envelope(&id, 13));
+        cache.observe_committed(&[fold_envelope(&id, 13), fold_envelope(&id, 14)]);
+        drop(guard);
+        assert!(
+            waiter.changed().await.is_err(),
+            "cancelled owner wakes waiters"
+        );
+        assert_eq!(cache.stats().0, 1, "cancelled owner retains its prefix");
+        assert_eq!(cache.stats().1, 0, "cancelled building token is removed");
+        assert_eq!(
+            cache.building_admission.available_permits(),
+            MAX_OBSERVE_BUILDING_ENTRIES
+        );
+        let CacheStart::Ready(snapshot) =
+            cache.start(&id, || async { Ok(14) }).await.expect("seal")
+        else {
+            panic!("partial read and contiguous pending commit must survive cancellation")
+        };
+        assert_eq!(snapshot.head_seq, 14);
+        // A late old-token install cannot resurrect or overwrite a new owner.
+        let CacheStart::BuildAndInstall(new_token, Some(prefix), _) =
+            cache.start(&id, || async { Ok(15) }).await.expect("seal")
+        else {
+            panic!("new owner")
+        };
+        assert_eq!(prefix.head_seq, 14);
+        assert!(cache.install(id.clone(), *prefix, token).is_none());
+        cache.abandon(&id, token, Some(Box::new(fold(&id, 13, 0))));
+        assert_eq!(cache.stats().1, 1);
+        cache.remove(&id);
+        cache.abandon(&id, new_token, Some(Box::new(fold(&id, 14, 0))));
+        assert!(
+            cache
+                .install(id.clone(), fold(&id, 14, 0), new_token)
+                .is_none()
+        );
+        assert!(!cache.contains(&id), "deletion rejects late install");
+        assert_eq!(cache.full_rebuilds.load(Ordering::Relaxed), 0);
+
+        let CacheStart::BuildAndInstall(cold_token, None, _) = cache
+            .start(&id, || async { Ok(1) })
+            .await
+            .expect("cold seal")
+        else {
+            panic!("deleted cache starts cold")
+        };
+        drop(ObserveBuildGuard::new(
+            cache.clone(),
+            id.clone(),
+            cold_token,
+            None,
+        ));
+        assert!(
+            !cache.contains(&id),
+            "cold cancellation has no prefix to restore"
+        );
+    }
+
+    #[tokio::test]
+    async fn observe_incremental_pending_gap_keeps_last_contiguous_prefix() {
+        let cache = ObserveDigestCache::default();
+        let id = SessionId::new("observe-install-gap");
+        cache
+            .state
+            .lock()
+            .expect("cache")
+            .insert_ready(id.clone(), fold(&id, 10, 0));
+        let CacheStart::BuildAndInstall(token, Some(mut prefix), _) =
+            cache.start(&id, || async { Ok(11) }).await.expect("seal")
+        else {
+            panic!("warm builder")
+        };
+        prefix.apply(fold_envelope(&id, 11));
+        cache.observe_committed(&[fold_envelope(&id, 12), fold_envelope(&id, 14)]);
+        assert_eq!(
+            cache
+                .install(id.clone(), *prefix, token)
+                .expect("installed")
+                .head_seq,
+            12
+        );
+        let CacheStart::BuildAndInstall(token, Some(prefix), _) =
+            cache.start(&id, || async { Ok(14) }).await.expect("seal")
+        else {
+            panic!("pending gap retains its prefix")
+        };
+        assert_eq!(prefix.head_seq, 12);
+        assert_eq!(cache.full_rebuilds.load(Ordering::Relaxed), 0);
+        cache.abandon(&id, token, Some(prefix));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn observe_incremental_reader_between_durability_and_publication_reads_only_delta() {
+        struct Boundary {
+            armed: std::sync::atomic::AtomicBool,
+            durable: tokio::sync::Notify,
+            release: std::sync::Barrier,
+        }
+        impl SessionHubObserver for Boundary {
+            fn observe(&self, observation: HubObservation) {
+                if matches!(observation, HubObservation::Persisted { .. })
+                    && self.armed.swap(false, Ordering::SeqCst)
+                {
+                    self.durable.notify_one();
+                    self.release.wait();
+                }
+            }
+        }
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let id = SessionId::new("observe-publication-boundary");
+        let mut history = (1..=1000)
+            .map(|n| {
+                let mut e = fold_envelope(&id, n);
+                e.seq = 0;
+                e
+            })
+            .collect::<Vec<_>>();
+        store.append(&mut history).await.expect("history");
+        let boundary = Arc::new(Boundary {
+            armed: std::sync::atomic::AtomicBool::new(false),
+            durable: tokio::sync::Notify::new(),
+            release: std::sync::Barrier::new(2),
+        });
+        let hub =
+            SessionHub::with_observer(store.clone(), SessionHubConfig::default(), boundary.clone())
+                .expect("hub");
+        cached_observe_snapshot(&hub, &id, "fake-model")
+            .await
+            .expect("warm");
+        let cache = &hub.inner.observe_digests;
+        let cold_count = cache.full_rebuilds.load(Ordering::Relaxed);
+        boundary.armed.store(true, Ordering::SeqCst);
+        let append = tokio::spawn({
+            let hub = hub.clone();
+            let id = id.clone();
+            async move {
+                let mut event = [fold_envelope(&id, 1001)];
+                event[0].seq = 0;
+                hub.append(&mut event).await.expect("append");
+                event[0].seq
+            }
+        });
+        boundary.durable.notified().await;
+        // The actor is paused after durability and before publication.
+        // Release it before checking results, including any failed read.
+        let read = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            cached_observe_snapshot(&hub, &id, "fake-model"),
+        )
+        .await;
+        boundary.release.wait();
+        let appended_seq = append.await.expect("append joins");
+        let snapshot = read
+            .expect("reader completes while actor paused")
+            .expect("snapshot");
+        assert_eq!(snapshot.head_seq, appended_seq);
+        assert_eq!(cache.full_rebuilds.load(Ordering::Relaxed), cold_count);
+        assert_eq!(cache.replay_rows.load(Ordering::Relaxed), 1);
+        hub.shutdown().await.expect("hub close");
+        store.close().await.expect("store close");
+    }
+
+    #[tokio::test]
+    async fn observe_incremental_suffix_matches_cold_oracle_and_rejects_missing_rows() {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let id = SessionId::new("observe-suffix");
+        let mut events = (1..=1000)
+            .map(|n| {
+                let mut e = fold_envelope(&id, n);
+                e.seq = 0;
+                e
+            })
+            .collect::<Vec<_>>();
+        store.append(&mut events).await.expect("history");
+        let cache = ObserveDigestCache::default();
+        let prefix = rebuild_observe_fold(&store, &id, 998, "fake-model")
+            .await
+            .expect("prefix");
+        cache
+            .state
+            .lock()
+            .expect("cache")
+            .insert_ready(id.clone(), prefix);
+        let CacheStart::BuildAndInstall(token, Some(prefix), seal) = cache
+            .start(&id, || store.latest_seq(&id))
+            .await
+            .expect("seal")
+        else {
+            panic!("warm suffix")
+        };
+        let extended = advance_observe_fold(&store, &id, seal, *prefix, Some(&cache))
+            .await
+            .expect("suffix");
+        let snapshot = cache
+            .install(id.clone(), extended, token)
+            .expect("installed");
+        let cold = rebuild_observe_fold(&store, &id, seal, "fake-model")
+            .await
+            .expect("oracle")
+            .snapshot(&id);
+        assert_eq!(
+            serde_json::to_vec(&snapshot.digest(id.clone(), 1, None, 100, true))
+                .expect("warm bytes"),
+            serde_json::to_vec(&cold.digest(id.clone(), 1, None, 100, true)).expect("cold bytes")
+        );
+        assert_eq!(cache.full_rebuilds.load(Ordering::Relaxed), 0);
+        assert_eq!(cache.replay_rows.load(Ordering::Relaxed), 2);
+        let error =
+            match advance_observe_fold(&store, &id, seal + 1, fold(&id, seal, 0), None).await {
+                Ok(_) => panic!("missing durable row must fail"),
+                Err(error) => error,
+            };
+        assert_eq!(error.code, ErrorCode::StoreCorrupt);
+        store.close().await.expect("close");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn observe_incremental_100_unique_turns_with_list_watch_peer_and_append_readers() {
+        struct CompletingProviderFactory(Arc<haider_provider::FakeProvider>);
+        #[async_trait::async_trait]
+        impl crate::worker::ProviderFactory for CompletingProviderFactory {
+            async fn resolve_for_turn(
+                &self,
+                metadata: &haider_protocol::session::SessionMetadataV1,
+            ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
+                Ok(crate::worker::ResolvedTurnProvider {
+                    provider: self.0.clone(),
+                    provider_name: metadata.provider.clone(),
+                    model: metadata.model.clone(),
+                    context_window: Some(1_000_000),
+                    account_alias: None,
+                    account_incarnation: None,
+                    active_no_auth: false,
+                    initial_rotation: None,
+                    rotation_budget_consumed: false,
+                    attempt_resolver: None,
+                    compaction_promotion: None,
+                })
+            }
+        }
+        #[derive(Default)]
+        struct Sink;
+        impl FrameSink for Sink {
+            fn try_send(&self, _frame: WireFrame) -> Result<(), FrameSendError> {
+                Ok(())
+            }
+        }
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let id = SessionId::new("observe-100-unique");
+        hub.create_internal_session(SessionCreateCommand {
+            command_id: "delta-create".into(),
+            request_digest: "delta-digest".into(),
+            request_json: "{}".into(),
+            session_id: id.clone(),
+            cwd: std::env::current_dir()
+                .expect("cwd")
+                .to_string_lossy()
+                .into_owned(),
+            provider: "fake".into(),
+            model: "fake-model".into(),
+            max_tokens: 4096,
+            max_tokens_source: None,
+            permission_overrides: None,
+            effort: None,
+            fast: false,
+            cache_policy: Default::default(),
+            system_prompt_version: crate::worker::SystemPromptBuilder::VERSION.into(),
+            event_id: EventId::new("delta-created"),
+            device_id: DeviceId::new("delta-device"),
+        })
+        .await
+        .expect("create");
+        cached_observe_snapshot(&hub, &id, "fake-model")
+            .await
+            .expect("warm");
+        let cold_count = hub
+            .inner
+            .observe_digests
+            .full_rebuilds
+            .load(Ordering::Relaxed);
+        let connection = hub
+            .open_connection(
+                CapabilitySet::from([Capability::View, Capability::Control]),
+                Arc::new(Sink),
+                ConnectionTransport::LocalSameUid,
+            )
+            .expect("connection");
+        connection
+            .session_list_watch(RequestId::new("delta-watch"))
+            .expect("watch");
+        let provider = Arc::new(haider_provider::FakeProvider::new(
+            (1..=100)
+                .flat_map(|turn| {
+                    [
+                        haider_provider::FakeStep::EmitText {
+                            text: format!("unique answer {turn}"),
+                        },
+                        haider_provider::FakeStep::Finish {
+                            reason: haider_protocol::provider::FinishReason::EndTurn,
+                        },
+                    ]
+                })
+                .collect(),
+        ));
+        let mut dependencies = crate::worker::WorkerDependencies::unconfigured_for_tests();
+        dependencies.provider_factory = Arc::new(CompletingProviderFactory(provider.clone()));
+        let manager = crate::worker::WorkerManager::start(hub.clone(), dependencies, false);
+        let workers = manager.handle();
+        hub.install_worker_manager(workers.clone())
+            .expect("workers");
+        let readers_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let readers = tokio::spawn({
+            let hub = hub.clone();
+            let id = id.clone();
+            let readers_done = readers_done.clone();
+            async move {
+                while !readers_done.load(Ordering::Acquire) {
+                    session_observe_digest(&hub, id.clone(), 10, true)
+                        .await
+                        .expect("metadata observation");
+                    session_summaries(&hub, std::slice::from_ref(&id))
+                        .await
+                        .expect("list summaries");
+                    hub.peer_session_summaries().await.expect("peer summaries");
+                    tokio::task::yield_now().await;
+                }
+            }
+        });
+        for turn in 1..=100 {
+            let accepted = hub
+                .accept_turn(TurnAcceptCommand {
+                    command_id: format!("delta-turn-{turn}"),
+                    request_digest: format!("delta-digest-{turn}"),
+                    request_json: "{}".into(),
+                    session_id: id.clone(),
+                    worker_generation: store.worker_generation(),
+                    branch_id: None,
+                    run_id: RunId::new(format!("delta-run-{turn}")),
+                    agent_id: None,
+                    text: format!("unique prompt {turn}"),
+                    attachments: Vec::new(),
+                    mode: DeliveryMode::Queue,
+                    queued_event_id: EventId::new(format!("delta-queued-{turn}")),
+                    user_event_id: EventId::new(format!("delta-user-{turn}")),
+                    active_event_id: EventId::new(format!("delta-active-{turn}")),
+                    device_id: DeviceId::new("delta-device"),
+                })
+                .await
+                .expect("accept");
+            let accepted = match accepted {
+                TurnAcceptOutcome::Committed { accepted, .. }
+                | TurnAcceptOutcome::IdempotentReplay { accepted } => accepted,
+            };
+            workers.submit(accepted).await.expect("submit");
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while hub
+                    .session_has_nonterminal_runs(&id)
+                    .await
+                    .expect("settled")
+                {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("turn reaches terminal state");
+            let completed = cached_observe_snapshot(&hub, &id, "fake-model")
+                .await
+                .expect("completed provider turn");
+            assert_eq!(
+                completed.run_id,
+                Some(RunId::new(format!("delta-run-{turn}")))
+            );
+            assert_eq!(completed.run_state, haider_rpc::ObserveRunStateWire::Idle);
+            // Also exercise the general append acknowledgement boundary.
+            let mut event = [fold_envelope(&id, 10_000 + turn)];
+            event[0].seq = 0;
+            hub.append(&mut event).await.expect("append");
+            let cache_head = {
+                let state = hub.inner.observe_digests.state.lock().expect("cache");
+                match state.sessions.get(&id).map(Box::as_ref) {
+                    Some(ObserveCacheEntry::Ready { fold, .. }) => Some(fold.head_seq),
+                    _ => None,
+                }
+            };
+            // A concurrent suffix builder can own the fold; otherwise the
+            // append acknowledgement already publishes this exact head.
+            if let Some(head) = cache_head {
+                assert!(head >= event[0].seq);
+            }
+            connection
+                .session_list(
+                    RequestId::new(format!("list-{turn}")),
+                    None,
+                    20,
+                    haider_rpc::SessionListOrderWire::IdAsc,
+                )
+                .await
+                .expect("list RPC");
+            assert_eq!(
+                hub.inner
+                    .observe_digests
+                    .full_rebuilds
+                    .load(Ordering::Relaxed),
+                cold_count,
+                "turn {turn} rebuilt old history"
+            );
+        }
+        readers_done.store(true, Ordering::Release);
+        readers.await.expect("readers");
+        assert_eq!(
+            provider.requests().len(),
+            100,
+            "all turns reached the provider"
+        );
+        let snapshot = cached_observe_snapshot(&hub, &id, "fake-model")
+            .await
+            .expect("final");
+        assert_eq!(snapshot.turns, 100);
+        assert_eq!(
+            hub.inner
+                .observe_digests
+                .full_rebuilds
+                .load(Ordering::Relaxed),
+            cold_count
+        );
+        eprintln!(
+            "100 completed unique provider turns: requests=100 historical_full_rebuilds=0 suffix_rows={}",
+            hub.inner
+                .observe_digests
+                .replay_rows
+                .load(Ordering::Relaxed)
+        );
+        connection.close().await.expect("connection close");
+        manager.shutdown().await.expect("workers close");
+        hub.shutdown().await.expect("hub close");
+        store.close().await.expect("store close");
     }
 
     #[test]
@@ -2351,7 +3017,10 @@ mod observe_cache_retention_tests {
         }
         let oldest = SessionId::new("observe-ready-0");
         assert!(matches!(
-            cache.start(&oldest, 1).await,
+            cache
+                .start(&oldest, || async { Ok(1) })
+                .await
+                .expect("seal"),
             CacheStart::Ready(_)
         ));
         let newcomer = SessionId::new("observe-ready-new");
@@ -2387,7 +3056,11 @@ mod observe_cache_retention_tests {
     async fn observe_cache_ready_byte_cap_evicts_only_ready() {
         let cache = ObserveDigestCache::default();
         let building = SessionId::new("observe-building-survivor");
-        let CacheStart::BuildAndInstall(_token) = cache.start(&building, 1).await else {
+        let CacheStart::BuildAndInstall(_token, ..) = cache
+            .start(&building, || async { Ok(1) })
+            .await
+            .expect("seal")
+        else {
             panic!("first miss owns the build");
         };
         let ready = SessionId::new("observe-byte-victim");
@@ -2436,24 +3109,33 @@ mod observe_cache_retention_tests {
         let mut owners = Vec::new();
         for index in 0..MAX_OBSERVE_BUILDING_ENTRIES {
             let session_id = SessionId::new(format!("observe-builder-{index}"));
-            let CacheStart::BuildAndInstall(token) = cache.start(&session_id, 1).await else {
+            let CacheStart::BuildAndInstall(token, ..) = cache
+                .start(&session_id, || async { Ok(1) })
+                .await
+                .expect("seal")
+            else {
                 panic!("bounded builder is admitted");
             };
             owners.push((session_id, token));
         }
         let waiting_session = SessionId::new("observe-builder-waiting");
         let waiting_cache = Arc::clone(&cache);
-        let waiter = tokio::spawn(async move { waiting_cache.start(&waiting_session, 1).await });
+        let waiter = tokio::spawn(async move {
+            waiting_cache
+                .start(&waiting_session, || async { Ok(1) })
+                .await
+                .expect("seal")
+        });
         tokio::task::yield_now().await;
         assert!(
             !waiter.is_finished(),
             "the ninth builder waits for admission"
         );
 
-        cache.abandon(&owners[0].0, owners[0].1);
+        cache.abandon(&owners[0].0, owners[0].1, None);
         assert!(matches!(
             waiter.await.expect("admission waiter joins"),
-            CacheStart::BuildAndInstall(_)
+            CacheStart::BuildAndInstall(..)
         ));
     }
 
@@ -2461,13 +3143,23 @@ mod observe_cache_retention_tests {
     async fn concurrent_observers_of_evicted_session_share_one_rebuild() {
         let cache = Arc::new(ObserveDigestCache::default());
         let session_id = SessionId::new("observe-single-flight");
-        let CacheStart::BuildAndInstall(token) = cache.start(&session_id, 1).await else {
+        let CacheStart::BuildAndInstall(token, ..) = cache
+            .start(&session_id, || async { Ok(1) })
+            .await
+            .expect("seal")
+        else {
             panic!("first observer owns rebuild");
         };
-        let CacheStart::WaitExisting(mut completion) = cache.start(&session_id, 1).await else {
+        let CacheStart::WaitExisting(mut completion) = cache
+            .start(&session_id, || async { Ok(1) })
+            .await
+            .expect("seal")
+        else {
             panic!("second observer joins existing rebuild");
         };
-        let owner = cache.install(session_id.clone(), fold(&session_id, 1, 32), token);
+        let owner = cache
+            .install(session_id.clone(), fold(&session_id, 1, 32), token)
+            .expect("installed");
         completion.changed().await.expect("single-flight publishes");
         let waiter = completion
             .borrow_and_update()
@@ -2486,7 +3178,11 @@ mod observe_cache_retention_tests {
     async fn observe_cache_remove_blocks_inflight_build_reinstallation() {
         let cache = ObserveDigestCache::default();
         let session_id = SessionId::new("observe-delete-build-race");
-        let CacheStart::BuildAndInstall(token) = cache.start(&session_id, 1).await else {
+        let CacheStart::BuildAndInstall(token, ..) = cache
+            .start(&session_id, || async { Ok(1) })
+            .await
+            .expect("seal")
+        else {
             panic!("build starts");
         };
         cache.remove(&session_id);
@@ -2879,8 +3575,36 @@ async fn rebuild_observe_fold(
     through_seq: u64,
     initial_model: &str,
 ) -> Result<ObserveFold, HaiderError> {
-    let mut fold = ObserveFold::new(initial_model);
-    let mut cursor = 0;
+    advance_observe_fold(
+        store,
+        session_id,
+        through_seq,
+        ObserveFold::new(initial_model),
+        None,
+    )
+    .await
+}
+
+/// Reads only the missing suffix of a contiguous, already folded prefix.
+async fn advance_observe_fold(
+    store: &dyn StoreHandle,
+    session_id: &SessionId,
+    through_seq: u64,
+    mut fold: ObserveFold,
+    cache: Option<&ObserveDigestCache>,
+) -> Result<ObserveFold, HaiderError> {
+    extend_observe_fold(store, session_id, through_seq, &mut fold, cache).await?;
+    Ok(fold)
+}
+
+async fn extend_observe_fold(
+    store: &dyn StoreHandle,
+    session_id: &SessionId,
+    through_seq: u64,
+    fold: &mut ObserveFold,
+    _cache: Option<&ObserveDigestCache>,
+) -> Result<(), HaiderError> {
+    let mut cursor = fold.head_seq;
     while cursor < through_seq {
         let page = store
             .read_for(
@@ -2890,6 +3614,12 @@ async fn rebuild_observe_fold(
                 REPLAY_PAGE_SIZE,
             )
             .await?;
+        #[cfg(test)]
+        if let Some(cache) = _cache {
+            cache
+                .replay_rows
+                .fetch_add(page.len() as u64, Ordering::Relaxed);
+        }
         if page.is_empty() {
             break;
         }
@@ -2897,6 +3627,13 @@ async fn rebuild_observe_fold(
         for envelope in page {
             if envelope.seq > through_seq {
                 break;
+            }
+            if envelope.seq != cursor.saturating_add(1) {
+                return Err(HaiderError::new(
+                    ErrorCode::StoreCorrupt,
+                    "observe digest journal suffix is not contiguous",
+                    false,
+                ));
             }
             cursor = envelope.seq;
             advanced = true;
@@ -2916,7 +3653,7 @@ async fn rebuild_observe_fold(
             false,
         ));
     }
-    Ok(fold)
+    Ok(())
 }
 
 async fn cached_observe_snapshot(
@@ -2925,35 +3662,62 @@ async fn cached_observe_snapshot(
     initial_model: &str,
 ) -> Result<ObserveFoldSnapshot, SessionHubError> {
     loop {
-        let sealed_head = hub.inner.store.latest_seq(session_id).await?;
-        if sealed_head == 0 {
-            // Deleted/missing sessions never enter the cache. An in-flight
-            // pre-delete builder also cannot reinstall without its exact
-            // Building token, so deletion cannot resurrect an entry.
-            return Ok(ObserveFold::new(initial_model).snapshot(session_id));
-        }
         match hub
             .inner
             .observe_digests
-            .start(session_id, sealed_head)
-            .await
+            .start(session_id, || hub.inner.store.latest_seq(session_id))
+            .await?
         {
-            CacheStart::Ready(snapshot) => return Ok(snapshot),
-            CacheStart::BuildAndInstall(token) => {
+            CacheStart::Missing => return Ok(ObserveFold::new(initial_model).snapshot(session_id)),
+            CacheStart::Ready(snapshot) => {
+                // A fold can advance between sealing and locking. Validate
+                // that newer snapshot, rather than discarding its prefix.
+                if snapshot.head_seq == hub.inner.store.latest_seq(session_id).await? {
+                    return Ok(snapshot);
+                }
+            }
+            CacheStart::BuildAndInstall(token, fold, sealed_head) => {
                 let mut guard = ObserveBuildGuard::new(
                     Arc::clone(&hub.inner.observe_digests),
                     session_id.clone(),
                     token,
+                    fold,
                 );
-                let fold =
-                    rebuild_observe_fold(&hub.inner.store, session_id, sealed_head, initial_model)
-                        .await?;
+                if let Some(prefix) = guard.prefix.as_mut() {
+                    // The guard owns this prefix across awaits, so a cancelled
+                    // suffix read restores its last contiguous progress.
+                    extend_observe_fold(
+                        &hub.inner.store,
+                        session_id,
+                        sealed_head,
+                        prefix,
+                        Some(&hub.inner.observe_digests),
+                    )
+                    .await?;
+                }
+                let fold = match guard.prefix.take() {
+                    Some(fold) => *fold,
+                    None => {
+                        rebuild_observe_fold(
+                            &hub.inner.store,
+                            session_id,
+                            sealed_head,
+                            initial_model,
+                        )
+                        .await?
+                    }
+                };
                 let snapshot = hub
                     .inner
                     .observe_digests
                     .install(session_id.clone(), fold, token);
                 guard.disarm();
-                if snapshot.head_seq == hub.inner.store.latest_seq(session_id).await? {
+                // Cancellation/deletion invalidates the exact build token.
+                // Its old snapshot must not escape even if a recreated
+                // session happens to have the same numeric head.
+                if let Some(snapshot) = snapshot
+                    && snapshot.head_seq == hub.inner.store.latest_seq(session_id).await?
+                {
                     return Ok(snapshot);
                 }
             }
