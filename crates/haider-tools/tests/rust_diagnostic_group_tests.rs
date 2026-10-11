@@ -1,0 +1,909 @@
+#![allow(clippy::expect_used)]
+
+use haider_tools::{
+    OutputAdapter, provider_request_text_projection_bytes, reduce_tool_output,
+    task_completion_digest,
+};
+use serde_json::{Value, json};
+
+fn human(level: &str, file: &str, line: usize, help: &str) -> String {
+    format!(
+        "{level}[E0308]: mismatched types\n  --> {file}:{line}:9\n   |\n{line} | let value: u64 = \"text\";\n   |                 ^^^^^^ expected `u64`, found `&str`\nhelp: {help}\n"
+    )
+}
+
+fn span(file: &str, line: usize, label: &str) -> Value {
+    json!({"file_name":file,"byte_start":line * 10,"byte_end":line * 10 + 6,
+        "line_start":line,"line_end":line,"column_start":9,"column_end":15,
+        "is_primary":true,"text":[{"text":"let value: u64 = \"text\";","highlight_start":9,"highlight_end":15}],
+        "label":label,"suggested_replacement":null,"suggestion_applicability":null,"expansion":null})
+}
+
+fn diagnostic(file: &str, line: usize) -> Value {
+    json!({"reason":"compiler-message","package_id":"path+file:///workspace/a#0.1.0","target":{"name":"a"},
+        "message":{"level":"error","code":{"code":"E0308","explanation":null},"message":"mismatched types",
+        "spans":[span(file,line,"expected `u64`, found `&str`")],
+        "children":[{"level":"help","code":null,"message":"choose a string type","spans":[],"children":[],"rendered":null}],
+        "rendered":null}})
+}
+
+fn reduce(input: &str) -> String {
+    let result = reduce_tool_output("process_exec", input, true);
+    assert_eq!(result.adapter, OutputAdapter::RustCompiler);
+    assert_eq!(result, reduce_tool_output("process_exec", input, true));
+    result.text
+}
+
+fn json_pair(change: impl FnOnce(&mut Value)) -> String {
+    let first = diagnostic("src/a.rs", 2);
+    let mut second = diagnostic("src/b.rs", 20);
+    change(&mut second);
+    reduce(&format!("{first}\n{second}\n"))
+}
+
+#[test]
+fn thirty_human_sites_across_five_files_show_one_cause_and_every_original_location() {
+    let mut input = String::new();
+    for n in 0..30 {
+        input.push_str(&human(
+            "error",
+            &format!("src/file_{}.rs", n % 5),
+            n + 2,
+            "choose a string type",
+        ));
+    }
+    input.push_str("error: could not compile `sample` due to 30 previous errors\n");
+    let output = reduce(&input);
+    assert_eq!(output.matches("error[E0308]: mismatched types").count(), 1);
+    assert!(output.contains("same cause: 30 diagnostics"));
+    assert!(output.contains("shown 30 of 30 errors"));
+    for n in 0..30 {
+        assert!(output.contains(&format!("--> src/file_{}.rs:{}:9", n % 5, n + 2)));
+        assert!(output.contains(&format!("{} | let value: u64", n + 2)));
+    }
+}
+
+#[test]
+fn human_different_messages_help_notes_labels_and_replacements_remain_separate() {
+    let first = human("error", "src/a.rs", 2, "choose a string type");
+    let second = human("error", "src/b.rs", 3, "choose a string type");
+    for changed in [
+        second.replace("mismatched types", "different mismatch"),
+        second.replace("choose a string type", "parse the input"),
+        second.replace("expected `u64`", "expected `i64`"),
+        second.replace("^^^^^^ expected", "------ expected"),
+        format!("{second}   = note: a distinct bound\n"),
+        format!("{second}3 + value.clone()\n"),
+    ] {
+        let output = reduce(&format!(
+            "{}{}",
+            "Checking dependency\n".repeat(200),
+            first.clone() + &changed
+        ));
+        assert!(!output.contains("same cause:"));
+        assert!(output.contains("src/a.rs:2:9") && output.contains("src/b.rs:3:9"));
+    }
+}
+
+#[test]
+fn json_same_code_different_messages_do_not_group() {
+    let output = json_pair(|second| {
+        second["message"]["message"] = json!("expected a string, found integer")
+    });
+    assert!(!output.contains("same cause:"));
+    assert!(
+        output.contains("mismatched types") && output.contains("expected a string, found integer")
+    );
+}
+
+#[test]
+fn json_children_labels_source_metadata_and_code_explanations_are_part_of_cause() {
+    for change in ["help", "note", "label", "unknown", "code"] {
+        let output = json_pair(|second| match change {
+            "help" => second["message"]["children"][0]["message"] = json!("parse the input"),
+            "note" => second["message"]["children"]
+                .as_array_mut()
+                .expect("children")
+                .push(
+                    json!({"level":"note","message":"a distinct bound","spans":[],"children":[]}),
+                ),
+            "label" => second["message"]["spans"][0]["label"] = json!("different label"),
+            "unknown" => second["message"]["future_metadata"] = json!("different"),
+            _ => second["message"]["code"]["explanation"] = json!("different explanation"),
+        });
+        assert!(!output.contains("same cause:"), "merged {change}");
+        assert_eq!(output.matches("error[E0308]: mismatched types").count(), 2);
+    }
+}
+
+#[test]
+fn json_numeric_metadata_never_merges_through_float_rounding() {
+    let mut first = diagnostic("src/a.rs", 2);
+    first["message"]["future"] = json!("DUPLICATE_NUMBERS");
+    let mut second = diagnostic("src/b.rs", 20);
+    second["message"]["future"] = json!("DUPLICATE_NUMBERS");
+    let first = first.to_string().replace(
+        "\"DUPLICATE_NUMBERS\"",
+        "{\"n\":18446744073709551616,\"n\":18446744073709551617}",
+    );
+    let second = second.to_string().replace(
+        "\"DUPLICATE_NUMBERS\"",
+        "{\"n\":18446744073709551617,\"n\":18446744073709551616}",
+    );
+    assert!(!reduce(&format!("{first}\n{second}")).contains("same cause:"));
+    for path in [
+        "/message/future",
+        "/message/code/future",
+        "/message/spans/0/future",
+        "/message/spans/0/text/0/future",
+        "/message/children/0/future",
+    ] {
+        for (a, b) in [
+            ("18446744073709551616", "18446744073709551617"),
+            ("0.100000000000000000001", "0.100000000000000000002"),
+        ] {
+            let mut first = diagnostic("src/a.rs", 2);
+            let mut second = diagnostic("src/b.rs", 20);
+            // Use literal JSON numbers, avoiding Value's rounding in the probe.
+            let (parent, field) = path.rsplit_once('/').expect("metadata path");
+            first.pointer_mut(parent).expect("parent")[field] =
+                json!({"line_start":"EXACT_NUMBER"});
+            second.pointer_mut(parent).expect("parent")[field] =
+                json!({"line_start":"EXACT_NUMBER"});
+            let first = first.to_string().replace("\"EXACT_NUMBER\"", a);
+            let different = second.to_string().replace("\"EXACT_NUMBER\"", b);
+            assert!(
+                !reduce(&format!("{first}\n{different}")).contains("same cause:"),
+                "merged {path}: {a} vs {b}"
+            );
+            let identical = second.to_string().replace("\"EXACT_NUMBER\"", a);
+            assert!(reduce(&format!("{first}\n{identical}")).contains("same cause: 2 diagnostics"));
+        }
+    }
+}
+
+#[test]
+fn single_json_diagnostics_keep_the_previous_raw_rendering() {
+    let wrapped = diagnostic("src/a.rs", 2);
+    let mut direct = wrapped["message"].clone();
+    direct["$message_type"] = json!("diagnostic");
+    for event in [wrapped, direct] {
+        let input = format!("{event}\n");
+        assert_eq!(reduce_tool_output("process_exec", &input, true).text, input);
+    }
+    let input = format!(
+        "running 1 test\ntest good ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n{}\n",
+        diagnostic("src/a.rs", 2)
+    );
+    let output = reduce_tool_output("process_exec", &input, true);
+    assert_eq!(output.adapter, OutputAdapter::Test);
+    assert!(output.text.contains("error[E0308]: mismatched types"));
+    assert!(output.text.contains("src/a.rs:2:9") && output.text.contains("1 passed"));
+}
+
+#[test]
+fn json_object_key_order_does_not_change_the_cause() {
+    let mut first = diagnostic("src/a.rs", 2);
+    first["message"]["future"] = json!("ORDERED_METADATA");
+    let mut second = diagnostic("src/b.rs", 20);
+    second["message"]["future"] = json!("ORDERED_METADATA");
+    let first = first
+        .to_string()
+        .replace("\"ORDERED_METADATA\"", "{\"a\":1,\"b\":{\"c\":2,\"d\":3}}");
+    let second = second
+        .to_string()
+        .replace("\"ORDERED_METADATA\"", "{\"b\":{\"d\":3,\"c\":2},\"a\":1}");
+    assert!(reduce(&format!("{first}\n{second}")).contains("same cause: 2 diagnostics"));
+}
+
+#[test]
+fn json_control_characters_in_filenames_keep_each_complete_location_on_one_line() {
+    let input = ["src/a\nline.rs", "src/b\tline.rs", "src/c\u{1b}line.rs"]
+        .iter()
+        .enumerate()
+        .map(|(index, file)| diagnostic(file, index + 2).to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let output = reduce(&input);
+    assert!(output.contains("same cause: 3 diagnostics"));
+    assert!(output.contains("\"src/a\\nline.rs\":2:9"));
+    assert!(output.contains("\"src/b\\tline.rs\":3:9"));
+    assert!(output.contains("\"src/c\\u{1b}line.rs\":4:9"));
+    assert!(!output.contains('\u{1b}'));
+}
+
+#[test]
+fn human_numeric_repair_expressions_are_literal_without_a_source_gutter() {
+    let first = human("error", "src/a.rs", 2, "choose a string type");
+    let second = human("error", "src/b.rs", 3, "choose a string type");
+    let literal = format!(
+        "{first}help: replace with:\n3 + value.clone()\n{second}help: replace with:\n4 + value.clone()\n"
+    );
+    assert!(!reduce(&literal).contains("same cause:"));
+    let diff = format!(
+        "{first}help: replace with:\n   |\n3 + value.clone()\n{second}help: replace with:\n   |\n4 + value.clone()\n"
+    );
+    let output = reduce(&diff);
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert!(output.contains("3 + value.clone()") && output.contains("4 + value.clone()"));
+}
+
+#[test]
+fn malformed_protocol_shaped_json_keeps_the_raw_record() {
+    for field in [
+        "file",
+        "coordinate",
+        "span-array",
+        "source",
+        "label",
+        "expansion",
+        "child",
+        "rendered",
+        "code",
+    ] {
+        let mut event = diagnostic("src/a.rs", 2);
+        match field {
+            "file" => event["message"]["spans"][0]["file_name"] = json!(null),
+            "coordinate" => event["message"]["spans"][0]["line_start"] = json!("2"),
+            "span-array" => event["message"]["spans"][0] = json!([span("src/a.rs", 2, "label")]),
+            "source" => event["message"]["spans"][0]["text"][0]["text"] = json!(false),
+            "label" => event["message"]["spans"][0]["label"] = json!(17),
+            "expansion" => {
+                event["message"]["spans"][0]["expansion"] =
+                    json!({"span":[],"macro_decl_name":"broken!"})
+            }
+            "child" => event["message"]["children"][0]["level"] = json!(3),
+            "rendered" => event["message"]["rendered"] = json!({"unknown":"keep"}),
+            _ => event["message"]["code"]["code"] = json!(false),
+        }
+        let input = format!("{event}\n");
+        assert_eq!(
+            reduce_tool_output("process_exec", &input, true).text,
+            input,
+            "changed {field}"
+        );
+    }
+}
+
+#[test]
+fn human_source_excerpts_and_caret_layout_are_location_content() {
+    let at = |file: &str, line: usize, source: &str, start: usize, width: usize, label: &str| {
+        format!(
+            "error[E0308]: mismatched types\n  --> {file}:{line}:{}\n   |\n{line} | {source}\n   | {}{} {label}\nhelp: choose a string type\n",
+            start + 1,
+            " ".repeat(start),
+            "^".repeat(width)
+        )
+    };
+    let label = "expected `u64`, found `&str`";
+    // Different excerpts, expressions, caret columns/widths, tabs and Unicode
+    // display widths are what is at each location, not the cause.
+    for (source, start, width) in [
+        ("repeated + repeated", 11, 8),
+        ("alpha + bravo", 8, 5),
+        ("repeated\t+ repeated", 10, 8),
+        ("repeated🦀+ repeated", 10, 8),
+    ] {
+        let first = at("src/a.rs", 2, "let value: u64 = 1;", 17, 1, label);
+        let second = at("src/b.rs", 300, source, start, width, label);
+        let output = reduce(&format!("{first}{second}"));
+        assert!(output.contains("same cause: 2 diagnostics"), "{source}");
+        assert_eq!(output.matches("error[E0308]: mismatched types").count(), 1);
+        // Every location and its own excerpt and caret row stay visible.
+        assert!(
+            output.contains("--> src/a.rs:2:18")
+                && output.contains(&format!("--> src/b.rs:300:{}", start + 1))
+        );
+        assert!(output.contains(&format!("300 | {source}")));
+    }
+    // The label is cause text, wherever its row is drawn.
+    let first = at("src/a.rs", 2, "alpha + bravo", 0, 5, label);
+    let second = at(
+        "src/b.rs",
+        3,
+        "alpha + bravo",
+        0,
+        5,
+        "expected `u64`, found `String`",
+    );
+    assert!(!reduce(&format!("{first}{second}")).contains("same cause:"));
+    let below = "error[E0308]: mismatched types\n  --> src/c.rs:9:5\n   |\n9  |     call(x)\n   |     ^^^^ - expected due to this\n   |     |\n   |     expected `u64`, found `&str`\nhelp: choose a string type\n";
+    let inline = "error[E0308]: mismatched types\n  --> src/d.rs:19:1\n   |\n19 | call(xyz)\n   | ^^^^ --- expected due to this\n   | |\n   | expected `u64`, found `&str`\nhelp: choose a string type\n";
+    let output = reduce(&format!("{below}{inline}"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    let other = inline.replace("expected due to this", "found due to this");
+    assert!(!reduce(&format!("{below}{other}")).contains("same cause:"));
+}
+
+#[test]
+fn human_same_cause_in_a_real_capture_groups_across_different_source_lines() {
+    let input = include_str!("fixtures/output_corpus/26-clippy-gate-windows_clippy.log");
+    let output = reduce(input);
+    assert_eq!(
+        output
+            .matches("error[E0433]: cannot find type `SqliteStoreHandle` in this scope")
+            .count(),
+        1
+    );
+    assert!(output.contains("same cause: 16 diagnostics"), "{output}");
+    let mut sites = 0;
+    let mut lines = input.lines().peekable();
+    while let Some(line) = lines.next() {
+        if line == "error[E0433]: cannot find type `SqliteStoreHandle` in this scope" {
+            let location = lines.next().expect("location");
+            assert!(output.lines().any(|kept| kept == location), "{location}");
+            sites += 1;
+        }
+    }
+    assert_eq!(sites, 16);
+    // Different causes in the same capture stay separate.
+    assert!(output.contains("error[E0425]: cannot find type `SqliteStoreHandle` in this scope"));
+    assert!(output.contains("error[E0422]: cannot find struct, variant or union type `SessionCreateCommand` in this scope"));
+}
+
+#[test]
+fn json_reserved_keys_and_escaped_metadata_remain_literal() {
+    let mut first = diagnostic("src/a.rs", 2);
+    first["message"]["future"] =
+        json!({"$serde_json::private::RawValue":"1", "escaped\\\"🦀":"same"});
+    let mut second = first.clone();
+    second["message"]["spans"][0] = span("src/b.rs", 20, "expected `u64`, found `&str`");
+    assert!(reduce(&format!("{first}\n{second}")).contains("same cause: 2 diagnostics"));
+    second["message"]["future"]["$serde_json::private::RawValue"] = json!("1.0");
+    assert!(!reduce(&format!("{first}\n{second}")).contains("same cause:"));
+}
+
+#[test]
+fn clippy_replacements_are_literal_even_when_they_look_like_locations() {
+    for replacement in ["value.clone()", "src/b.rs:20:9"] {
+        let mut first = diagnostic("src/a.rs", 2);
+        first["message"]["code"]["code"] = json!("clippy::lint");
+        first["message"]["spans"][0]["suggested_replacement"] = json!("src/a.rs:2:9");
+        first["message"]["spans"][0]["suggestion_applicability"] = json!("MachineApplicable");
+        let mut second = first.clone();
+        second["message"]["spans"][0]["file_name"] = json!("src/b.rs");
+        second["message"]["spans"][0]["suggested_replacement"] = json!(replacement);
+        let output = reduce(&format!("{first}\n{second}"));
+        assert!(!output.contains("same cause:"));
+        assert!(output.contains(replacement));
+    }
+}
+
+#[test]
+fn identical_clippy_replacement_templates_group() {
+    let mut first = diagnostic("src/a.rs", 2);
+    first["message"]["code"]["code"] = json!("clippy::lint");
+    first["message"]["spans"][0]["suggested_replacement"] = json!("value.clone()");
+    first["message"]["spans"][0]["suggestion_applicability"] = json!("MachineApplicable");
+    let mut second = first.clone();
+    second["message"]["spans"][0]["file_name"] = json!("src/b.rs");
+    second["message"]["spans"][0]["line_start"] = json!(20);
+    second["message"]["spans"][0]["line_end"] = json!(20);
+    let output = reduce(&format!("{first}\n{second}"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert_eq!(output.matches("help: choose a string type").count(), 1);
+    assert_eq!(output.matches("replacement: value.clone()").count(), 1);
+}
+
+#[test]
+fn clippy_child_suggestions_and_applicability_remain_part_of_the_cause() {
+    let mut first = diagnostic("src/a.rs", 2);
+    first["message"]["code"]["code"] = json!("clippy::lint");
+    let mut suggestion = span("src/a.rs", 2, "suggestion");
+    suggestion["suggested_replacement"] = json!("value.clone()");
+    suggestion["suggestion_applicability"] = json!("MachineApplicable");
+    first["message"]["children"][0]["spans"] = json!([suggestion]);
+    for field in ["suggested_replacement", "suggestion_applicability"] {
+        let mut second = first.clone();
+        second["message"]["spans"][0]["file_name"] = json!("src/b.rs");
+        second["message"]["children"][0]["spans"][0]["file_name"] = json!("src/b.rs");
+        second["message"]["children"][0]["spans"][0][field] = if field == "suggested_replacement" {
+            json!("other.clone()")
+        } else {
+            json!("MaybeIncorrect")
+        };
+        let output = reduce(&format!("{first}\n{second}"));
+        assert!(!output.contains("same cause:"), "merged {field}");
+        assert_eq!(
+            output
+                .matches("error[clippy::lint]: mismatched types")
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
+fn direct_rustc_json_and_unicode_excerpts_group_regardless_of_highlight() {
+    let wrapped = diagnostic("src/a.rs", 2);
+    let mut direct = diagnostic("src/b.rs", 20)["message"].clone();
+    direct["$message_type"] = json!("diagnostic");
+    let output = reduce(&format!("{wrapped}\n{direct}"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert!(output.contains("src/a.rs:2:9") && output.contains("src/b.rs:20:9"));
+    let mut first = diagnostic("src/猫.rs", 2)["message"].clone();
+    first["$message_type"] = json!("diagnostic");
+    first["spans"][0]["text"][0] = json!({"text":"猫 + 猫", "highlight_start":1,"highlight_end":2});
+    let mut second = first.clone();
+    second["spans"][0]["file_name"] = json!("src/狗.rs");
+    second["spans"][0]["column_start"] = json!(5);
+    second["spans"][0]["text"][0]["highlight_start"] = json!(5);
+    second["spans"][0]["text"][0]["highlight_end"] = json!(6);
+    let output = reduce(&format!("{first}\n{second}"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert!(output.contains("src/猫.rs:2:9") && output.contains("src/狗.rs:2:5"));
+    second["spans"][0]["text"][0] =
+        json!({"text":"狗 + 狗 + 狗", "highlight_start":3,"highlight_end":4});
+    let output = reduce(&format!("{first}\n{second}"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert!(output.contains("| 猫 + 猫") && output.contains("| 狗 + 狗 + 狗"));
+    second["spans"][0]["label"] = json!("a different label");
+    assert!(!reduce(&format!("{first}\n{second}")).contains("same cause:"));
+}
+
+#[test]
+fn macro_expansion_primary_secondary_child_and_definition_spans_survive_grouping() {
+    let mut input = Vec::new();
+    for n in [2, 20] {
+        let mut event = diagnostic("src/a.rs", n);
+        event["message"]["spans"][0]["expansion"] = json!({"macro_decl_name":"wrap!", "span":span("src/invoke.rs", n + 1,"invocation"),"def_site_span":span("src/macros.rs", n + 2,"definition")});
+        event["message"]["children"][0]["spans"] =
+            json!([span("src/bound.rs", n + 3, "required by this bound")]);
+        event["message"]["spans"]
+            .as_array_mut()
+            .expect("spans")
+            .push(span("src/secondary.rs", n + 4, "secondary"));
+        input.push(event.to_string());
+    }
+    let output = reduce(&input.join("\n"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    for n in [2, 20] {
+        for (file, offset) in [
+            ("a", 0),
+            ("invoke", 1),
+            ("macros", 2),
+            ("bound", 3),
+            ("secondary", 4),
+        ] {
+            assert!(output.contains(&format!("src/{file}.rs:{}:9", n + offset)));
+        }
+    }
+    assert!(output.contains("in this macro invocation: wrap!"));
+    assert!(output.contains("required by this bound"));
+}
+
+#[test]
+fn human_macro_and_secondary_spans_survive_grouping() {
+    let mut input = String::new();
+    for n in [2, 20] {
+        input.push_str(&human("error", "src/a.rs", n, "choose a string type"));
+        input.push_str(&format!("   ::: src/macros.rs:{}:1\n   = note: in this macro invocation\nnote: required by this bound\n  --> src/bound.rs:{}:4\n", n+1,n+2));
+    }
+    let output = reduce(&input);
+    assert!(output.contains("same cause: 2 diagnostics"));
+    for n in [2, 20] {
+        assert!(output.contains(&format!("src/macros.rs:{}:1", n + 1)));
+        assert!(output.contains(&format!("src/bound.rs:{}:4", n + 2)));
+    }
+}
+
+#[test]
+fn nested_macro_expansions_keep_all_invocations_and_definition_sites() {
+    let mut input = Vec::new();
+    for base in [1, 101] {
+        let mut event = diagnostic("src/a.rs", base);
+        let mut nested = span("src/nested.rs", base, "nested invocation");
+        for depth in 1..=24 {
+            let mut outer = span("src/nested.rs", base + depth, "nested invocation");
+            outer["expansion"] = json!({"macro_decl_name":"wrap!", "span":nested,"def_site_span":span("src/definition.rs",base+depth,"definition")});
+            nested = outer;
+        }
+        event["message"]["spans"][0]["expansion"] =
+            json!({"macro_decl_name":"root!","span":nested,"def_site_span":null});
+        input.push(event.to_string());
+    }
+    let output = reduce(&input.join("\n"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    for base in [1, 101] {
+        for depth in 0..=24 {
+            assert!(output.contains(&format!("src/nested.rs:{}:9", base + depth)));
+            if depth > 0 {
+                assert!(output.contains(&format!("src/definition.rs:{}:9", base + depth)));
+            }
+        }
+    }
+}
+
+#[test]
+fn json_span_roles_macro_names_and_unknown_source_fields_keep_causes_separate() {
+    for field in ["role", "macro", "source"] {
+        let mut first = diagnostic("src/a.rs", 2);
+        first["message"]["spans"][0]["expansion"] = json!({"macro_decl_name":"a!","span":span("src/macros.rs",3,"invocation"),"def_site_span":null});
+        let mut second = first.clone();
+        second["message"]["spans"][0]["file_name"] = json!("src/b.rs");
+        match field {
+            "role" => second["message"]["spans"][0]["is_primary"] = json!(false),
+            "macro" => second["message"]["spans"][0]["expansion"]["macro_decl_name"] = json!("b!"),
+            _ => second["message"]["spans"][0]["text"][0]["future_metadata"] = json!("different"),
+        }
+        let output = reduce(&format!("{first}\n{second}"));
+        assert!(!output.contains("same cause:"), "merged {field}");
+        assert_eq!(output.matches("error[E0308]: mismatched types").count(), 2);
+    }
+}
+
+#[test]
+fn levels_never_merge_and_errors_precede_warnings() {
+    let input = format!(
+        "{}{}",
+        "Checking dependency\n".repeat(200),
+        human("warning", "src/w.rs", 2, "choose a string type")
+            + &human("error", "src/e.rs", 3, "choose a string type")
+    );
+    let output = reduce(&input);
+    assert!(!output.contains("same cause:"));
+    assert!(
+        output.find("error[E0308]").expect("error")
+            < output.find("warning[E0308]").expect("warning")
+    );
+    let output = json_pair(|second| second["message"]["level"] = json!("warning"));
+    assert!(!output.contains("same cause:"));
+}
+
+#[test]
+fn internal_compiler_error_json_keeps_its_exact_level_in_the_cause() {
+    let mut first = diagnostic("src/a.rs", 2);
+    first["message"]["level"] = json!("error: internal compiler error");
+    first["message"]["code"] = Value::Null;
+    first["message"]["message"] = json!("compiler failed");
+    let mut second = first.clone();
+    second["message"]["spans"][0]["file_name"] = json!("src/b.rs");
+    let output = reduce(&format!("{first}\n{second}"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    second["message"]["level"] = json!("error");
+    let output = reduce(&format!("{first}\n{second}"));
+    assert!(!output.contains("same cause:"));
+    assert!(output.contains("error: internal compiler error: compiler failed"));
+    assert!(output.contains("error: compiler failed"));
+}
+
+#[test]
+fn grouped_warnings_with_errors_preserve_the_ten_location_cap_and_exact_total() {
+    let mut input = human("error", "src/error.rs", 2, "choose a string type");
+    for n in 2..32 {
+        input.push_str(&human(
+            "warning",
+            "src/warning.rs",
+            n,
+            "choose a string type",
+        ));
+    }
+    let output = reduce(&input);
+    assert!(output.contains("30 warnings"));
+    assert!(output.contains("shown 1 of 1 errors, 10 of 30 warnings"));
+    assert_eq!(
+        output.matches("warning[E0308]: mismatched types").count(),
+        1
+    );
+    assert_eq!(output.matches("--> src/warning.rs:").count(), 10);
+    assert!(output.contains("task_output"));
+}
+
+#[test]
+fn multi_crate_groups_keep_each_crate_target_and_location() {
+    let output = json_pair(|second| {
+        second["package_id"] = json!("path+file:///workspace/b#0.1.0");
+        second["target"]["name"] = json!("b");
+    });
+    assert!(output.contains("same cause: 2 diagnostics"));
+    for needle in [
+        "workspace/a#0.1.0",
+        "workspace/b#0.1.0",
+        "target: a",
+        "target: b",
+        "src/a.rs:2:9",
+        "src/b.rs:20:9",
+    ] {
+        assert!(output.contains(needle), "missing {needle}");
+    }
+}
+
+#[test]
+fn json_rendered_presence_does_not_change_cause_or_drop_build_script_lines() {
+    let first = diagnostic("src/a.rs", 2);
+    let mut second = diagnostic("src/b.rs", 20);
+    second["message"]["rendered"] = json!(human("error", "src/b.rs", 20, "choose a string type"));
+    let output = reduce(&format!(
+        "{{\"reason\":\"compiler-artifact\",\"target\":{{}}}}\nbuild script: regenerate bindings\n{first}\n{second}\n{{\"reason\":\"build-finished\",\"success\":false}}\n"
+    ));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert!(output.contains("build script: regenerate bindings"));
+    assert!(!output.contains("compiler-artifact"));
+    assert!(output.contains("build-finished"));
+}
+
+#[test]
+fn spanless_json_totals_are_control_records_but_macro_control_words_are_diagnostics() {
+    let first = diagnostic("src/a.rs", 2);
+    let second = diagnostic("src/b.rs", 20);
+    let total = json!({"$message_type":"diagnostic","level":"error","message":"aborting due to 2 previous errors","code":null,"spans":[],"children":[],"rendered":null});
+    let output = reduce(&format!("{first}\n{second}\n{total}"));
+    assert!(output.starts_with("rust: 2 errors"));
+    assert!(output.contains("aborting due to 2 previous errors"));
+    let mut partial = total.clone();
+    partial["message"] = json!("aborting due to 99 previous errors; 3 warnings emitted");
+    for control in [
+        partial.clone(),
+        json!({"reason":"compiler-message","message":partial}),
+    ] {
+        let output = reduce(&format!("{first}\n{second}\n{control}"));
+        assert!(output.contains("parsed 2 errors; rustc reported 99 errors"));
+        assert!(output.contains("parsed 0 warnings; rustc reported 3 warnings"));
+        assert!(!output.contains("all shown"));
+        let terminal = reduce(&control.to_string());
+        assert!(terminal.contains("parsed 0 errors; rustc reported 99 errors"));
+        let open_test = reduce_tool_output(
+            "process_exec",
+            &format!("running 1 test\n{control}\n"),
+            true,
+        );
+        assert_eq!(open_test.adapter, OutputAdapter::Test);
+        assert!(
+            open_test
+                .text
+                .contains("parsed 0 errors; rustc reported 99 errors")
+        );
+    }
+    let mut macro_error = first.clone();
+    macro_error["message"]["message"] = json!("aborting due to 2 previous errors");
+    let output = reduce(&format!("{macro_error}\n{second}"));
+    assert!(output.starts_with("rust: 2 errors"));
+    assert!(output.contains("error[E0308]: aborting due to 2 previous errors"));
+    let mut child_only = first.clone();
+    child_only["message"]["message"] = json!("aborting due to 2 previous errors");
+    child_only["message"]["code"] = Value::Null;
+    child_only["message"]["spans"] = json!([]);
+    child_only["message"]["children"][0]["spans"] =
+        json!([span("src/child.rs", 11, "macro invocation")]);
+    let mut other = child_only.clone();
+    other["message"]["children"][0]["spans"][0]["line_start"] = json!(22);
+    other["message"]["children"][0]["spans"][0]["line_end"] = json!(22);
+    let output = reduce(&format!("{child_only}\n{other}"));
+    assert!(output.starts_with("rust: 2 errors"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert!(output.contains("src/child.rs:11:9") && output.contains("src/child.rs:22:9"));
+}
+
+#[test]
+fn thousand_locations_are_exact_and_small_digest_is_bounded_with_paging_hint() {
+    let mut input = String::new();
+    for n in 1..=1000 {
+        input.push_str(&diagnostic("src/all.rs", n).to_string());
+        input.push('\n');
+    }
+    let output = reduce(&input);
+    assert!(output.contains("same cause: 1000 diagnostics"));
+    assert!(output.contains("shown 1000 of 1000 errors"));
+    for n in 1..=1000 {
+        assert!(output.contains(&format!("--> src/all.rs:{n}:9")));
+    }
+    let (digest, complete) = task_completion_digest(input.as_bytes(), true).expect("digest");
+    assert!(!complete);
+    assert!(provider_request_text_projection_bytes(&digest) <= 4096);
+    assert!(digest.contains("1000 errors"));
+    assert!(digest.contains("capture") || digest.contains("task_output"));
+    assert!(!digest.contains("shown 1000 of 1000 errors"));
+}
+
+#[test]
+fn runtime_failures_are_not_cause_grouped() {
+    let input = include_str!("fixtures/output_corpus/51-test-generated-test-many.log");
+    let output = reduce_tool_output("process_exec", input, true);
+    assert_eq!(output.adapter, OutputAdapter::Test);
+    assert!(!output.text.contains("same cause:"));
+    for line in input
+        .lines()
+        .filter(|line| line.contains(" ... FAILED") || line.contains("panicked at "))
+    {
+        assert!(output.text.contains(line));
+    }
+}
+
+#[test]
+fn cargo_test_compile_groups_survive_mixed_runtime_output_and_json_interleaving() {
+    let test =
+        "running 1 test\ntest good ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n";
+    let human_errors = human("error", "src/a.rs", 2, "choose a string type")
+        + &human("error", "src/b.rs", 20, "choose a string type");
+    let json_errors = format!(
+        "{}\n{}\n",
+        diagnostic("src/a.rs", 2),
+        diagnostic("src/b.rs", 20)
+    );
+    for errors in [human_errors, json_errors] {
+        let input =
+            format!("{test}{errors}error: could not compile `fixture` due to 2 previous errors\n");
+        let output = reduce_tool_output("process_exec", &input, true);
+        assert_eq!(output.adapter, OutputAdapter::Test);
+        assert_eq!(
+            output
+                .text
+                .matches("error[E0308]: mismatched types")
+                .count(),
+            1
+        );
+        assert!(output.text.contains("same cause: 2 diagnostics"));
+        assert!(output.text.contains("src/a.rs:2:9") && output.text.contains("src/b.rs:20:9"));
+        assert!(output.text.contains("1 passed"));
+    }
+}
+
+#[test]
+fn single_human_diagnostic_and_non_rust_output_keep_existing_rendering() {
+    let input = human("error", "src/a.rs", 2, "choose a string type");
+    let output = reduce(&input);
+    assert_eq!(
+        output,
+        format!(
+            "rust: 1 error (parsed; rustc total unknown), 0 warnings — full output shown verbatim\n{input}"
+        )
+    );
+    for input in [
+        "TypeError: invalid value\n  at script.ts:2:9\n",
+        "plain output\n",
+        "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\"}}\n",
+    ] {
+        let output = reduce_tool_output("process_exec", input, true);
+        assert_ne!(output.adapter, OutputAdapter::RustCompiler);
+        assert_eq!(output.text, input);
+    }
+}
+
+#[test]
+fn literal_grouping_markers_do_not_change_singleton_rendering_or_counts() {
+    let input = human(
+        "error",
+        "src/a.rs",
+        2,
+        "[same cause: 99 diagnostics; additional locations]",
+    );
+    assert_eq!(
+        reduce(&input),
+        format!(
+            "rust: 1 error (parsed; rustc total unknown), 0 warnings — full output shown verbatim\n{input}"
+        )
+    );
+    let giant = format!(
+        "error[E0308]: literal [same cause: 99 diagnostics]\n  --> src/a.rs:2:9\n   | ^^^ expected type\nhelp: {}\n",
+        "long repair text ".repeat(2000)
+    );
+    let (digest, complete) = task_completion_digest(giant.as_bytes(), true).expect("digest");
+    assert!(!complete);
+    assert!(digest.contains("shown 1 of 1 errors"), "{digest}");
+}
+
+#[test]
+fn human_line_endings_unicode_and_location_like_repair_text_do_not_broaden_groups() {
+    let first = human("error", "src/猫.rs", 2, "replace with src/a.rs:2:9");
+    for second in [
+        human("error", "src/狗.rs", 20, "replace with src/b.rs:20:9"),
+        human("error", "src/狗.rs", 20, "replace with src/a.rs:2:9").replace('\n', "\r\n"),
+    ] {
+        let output = reduce(&format!(
+            "{}{}",
+            "Checking dependency\n".repeat(200),
+            first.clone() + &second
+        ));
+        assert!(!output.contains("same cause:"));
+    }
+    let output = reduce(
+        &(first
+            + &human(
+                "error",
+                "C:\\source path\\猫.rs",
+                20,
+                "replace with src/a.rs:2:9",
+            )),
+    );
+    assert!(output.contains("same cause: 2 diagnostics"));
+    assert!(output.contains("C:\\source path\\猫.rs:20:9"));
+}
+
+#[test]
+fn human_location_digit_width_padding_is_not_a_cause_difference() {
+    let first = human("error", "src/a.rs", 2, "choose a string type")
+        .replace("  -->", " -->")
+        .replace("   |", "  |")
+        + "  = note: required by this bound\n";
+    let second = human("error", "src/b.rs", 200, "choose a string type")
+        .replace("  -->", "   -->")
+        .replace("   |", "    |")
+        + "    = note: required by this bound\n";
+    let output = reduce(&(first + &second));
+    assert_eq!(output.matches("error[E0308]: mismatched types").count(), 1);
+    assert!(output.contains("src/a.rs:2:9") && output.contains("src/b.rs:200:9"));
+    assert!(output.contains("same cause: 2 diagnostics"));
+}
+
+/// The layout of rustc 1.95 output for moved `thing` values (as in a real
+/// capture from the output-reducers AX proof): different source lines and
+/// columns, the same labels and the same inline `.clone()` edit.
+fn moved(line: usize, name: &str, edit: &str) -> String {
+    let code = format!(
+        "fn {name}() {{ let thing = String::from(\"{name}\"); drop(thing); println!(\"{{thing}}\"); }}"
+    );
+    let patched = code.replacen("drop(thing)", &format!("drop(thing{edit})"), 1);
+    let row = |cells: &[(usize, &str)]| {
+        let mut row = String::new();
+        for (at, text) in cells {
+            while row.chars().count() < *at {
+                row.push(' ');
+            }
+            row.push_str(text);
+        }
+        row
+    };
+    let moved_at = code.find("thing =").expect("binding");
+    let drop_at = code.find("(thing)").expect("drop") + 1;
+    let use_at = code.find("{thing}").expect("use") + 1;
+    let edit_at = patched.find(edit).expect("edit");
+    let pad = " ".repeat(line.to_string().len());
+    [
+        "error[E0382]: borrow of moved value: `thing`".to_owned(),
+        format!("{pad}--> src/main.rs:{line}:{}", use_at + 1),
+        format!("{pad} |"),
+        format!("{line} | {code}"),
+        format!("{pad} | {}", row(&[(moved_at, "-----"), (drop_at, "-----"), (use_at, "^^^^^ value borrowed here after move")])),
+        format!("{pad} | {}", row(&[(moved_at, "|"), (drop_at, "|")])),
+        format!("{pad} | {}", row(&[(moved_at, "|"), (drop_at, "value moved here")])),
+        format!("{pad} | {}", row(&[(moved_at, "move occurs because `thing` has type `String`, which does not implement the `Copy` trait")])),
+        format!("{pad} |"),
+        "help: consider cloning the value if the performance cost is acceptable".to_owned(),
+        format!("{pad} |"),
+        format!("{line} | {patched}"),
+        format!("{pad} | {}", row(&[(edit_at, &"+".repeat(edit.len()))])),
+        String::new(),
+        String::new(),
+    ]
+    .join("\n")
+}
+
+#[test]
+fn human_inline_suggestion_edits_group_by_the_inserted_text() {
+    let input = [
+        moved(2, "first", ".clone()"),
+        moved(3, "second", ".clone()"),
+        moved(4, "third", ".clone()"),
+    ]
+    .concat()
+        + "error: could not compile `output_ax` (bin \"output_ax\") due to 3 previous errors\n";
+    let output = reduce(&input);
+    assert!(output.contains("same cause: 3 diagnostics"), "{output}");
+    assert_eq!(
+        output
+            .matches("error[E0382]: borrow of moved value")
+            .count(),
+        1
+    );
+    for (line, name) in [(2, "first"), (3, "second"), (4, "third")] {
+        assert!(output.contains(&format!("--> src/main.rs:{line}:")));
+        // Each site keeps its own excerpt and its own patched line.
+        assert!(output.contains(&format!(
+            "{line} | fn {name}() {{ let thing = String::from(\"{name}\"); drop(thing);"
+        )));
+        assert!(output.contains(&format!(
+            "{line} | fn {name}() {{ let thing = String::from(\"{name}\"); drop(thing.clone());"
+        )));
+    }
+    // A different inserted text is a different repair.
+    let input = moved(2, "first", ".clone()") + &moved(3, "second", ".to_owned()");
+    assert!(!reduce(&input).contains("same cause:"));
+    // Without a pure `+`/`~` marker row (or on non-ASCII source) the patched
+    // line itself is the repair text and stays literal.
+    let unmarked = moved(2, "first", ".clone()").replace("++++++++", "++++++++ note");
+    let second = moved(3, "second", ".clone()").replace("++++++++", "++++++++ note");
+    assert!(!reduce(&(unmarked + &second)).contains("same cause:"));
+    let unicode = moved(2, "first", ".clone()").replace("\"first\"", "\"fürst\"");
+    let second = moved(3, "second", ".clone()").replace("\"second\"", "\"sëcond\"");
+    assert!(!reduce(&(unicode + &second)).contains("same cause:"));
+}

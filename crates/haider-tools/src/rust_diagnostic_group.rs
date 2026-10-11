@@ -1,0 +1,555 @@
+//! Cause signatures exclude span coordinates, never repair text. Unknown JSON
+//! fields remain in the signature so new rustc metadata cannot broaden a group.
+
+use serde_json::Value;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Level {
+    Error,
+    Warning,
+}
+
+pub(crate) struct Diagnostic {
+    pub level: Level,
+    pub text: String,
+    pub signature: Option<String>,
+    pub occurrences: usize,
+    pub warning_locations: Vec<String>,
+}
+
+pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
+    if !line.trim_start().starts_with('{') {
+        return None;
+    }
+    let event: Value = serde_json::from_str(line).ok()?;
+    let message = compiler_message(&event)?;
+    let level = match message.get("level")?.as_str()? {
+        "error" | "error: internal compiler error" => Level::Error,
+        "warning" => Level::Warning,
+        _ => return None,
+    };
+    message.get("message")?.as_str()?;
+    message.get("spans")?.as_array()?;
+    message.get("children")?.as_array()?;
+    // Spanless totals are control records, just as in human output. A macro
+    // emitting the same words has a real span and remains a diagnostic.
+    if is_total(message) {
+        return None;
+    }
+    let mut signature = message.clone();
+    normalize_message(&mut signature);
+    canonicalize_objects(&mut signature);
+    let numbers = crate::rust_diagnostic_numbers::signature(line, &event)?;
+    let signature = format!("json:{signature};numbers:{numbers}");
+    // Render from the structured fields even when rustc supplies `rendered`:
+    // it can omit expansion/child spans, and must not become the cause key.
+    let mut text = Vec::new();
+    render_message(message, &mut text);
+    if let Some(package) = event.get("package_id").and_then(Value::as_str) {
+        text.push(format!("   = crate: {package}"));
+    }
+    if let Some(target) = event
+        .get("target")
+        .and_then(|v| v.get("name"))
+        .and_then(Value::as_str)
+    {
+        text.push(format!("   = target: {target}"));
+    }
+    Some(Diagnostic {
+        level,
+        text: text.join("\n"),
+        signature: Some(signature),
+        occurrences: 1,
+        warning_locations: Vec::new(),
+    })
+}
+
+// Object order is not diagnostic metadata, even if another workspace
+// dependency enables serde_json's preserve_order feature.
+fn canonicalize_objects(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            object.sort_keys();
+            object.values_mut().for_each(canonicalize_objects);
+        }
+        Value::Array(array) => array.iter_mut().for_each(canonicalize_objects),
+        _ => {}
+    }
+}
+
+fn compiler_message(event: &Value) -> Option<&Value> {
+    let message = if event.get("reason").and_then(Value::as_str) == Some("compiler-message") {
+        event.get("message")
+    } else if event.get("$message_type").and_then(Value::as_str) == Some("diagnostic") {
+        Some(event)
+    } else {
+        None
+    }?;
+    valid_message(message).then_some(message)
+}
+
+// Treat malformed protocol-shaped records as unknown output. In particular,
+// stripping fields from an invalid span can otherwise hide its only location
+// or round non-coordinate numeric metadata into a false cause match.
+fn valid_message(message: &Value) -> bool {
+    message.get("message").and_then(Value::as_str).is_some()
+        && message.get("level").and_then(Value::as_str).is_some()
+        && message.get("code").is_none_or(|code| {
+            code.is_null()
+                || (code.get("code").and_then(Value::as_str).is_some()
+                    && code
+                        .get("explanation")
+                        .is_none_or(|v| v.is_null() || v.is_string()))
+        })
+        && message
+            .get("rendered")
+            .is_none_or(|v| v.is_null() || v.is_string())
+        && message
+            .get("spans")
+            .and_then(Value::as_array)
+            .is_some_and(|spans| spans.iter().all(valid_span))
+        && message
+            .get("children")
+            .and_then(Value::as_array)
+            .is_some_and(|children| children.iter().all(valid_message))
+}
+
+fn valid_span(span: &Value) -> bool {
+    span.get("file_name").and_then(Value::as_str).is_some()
+        && [
+            "byte_start",
+            "byte_end",
+            "line_start",
+            "line_end",
+            "column_start",
+            "column_end",
+        ]
+        .iter()
+        .all(|key| span.get(*key).and_then(Value::as_u64).is_some())
+        && span.get("is_primary").and_then(Value::as_bool).is_some()
+        && ["label", "suggested_replacement", "suggestion_applicability"]
+            .iter()
+            .all(|key| span.get(*key).is_none_or(|v| v.is_null() || v.is_string()))
+        && span
+            .get("text")
+            .and_then(Value::as_array)
+            .is_some_and(|lines| {
+                lines.iter().all(|line| {
+                    line.get("text").and_then(Value::as_str).is_some()
+                        && ["highlight_start", "highlight_end"]
+                            .iter()
+                            .all(|key| line.get(*key).and_then(Value::as_u64).is_some())
+                })
+            })
+        && span.get("expansion").is_none_or(|expansion| {
+            expansion.is_null()
+                || (expansion
+                    .get("macro_decl_name")
+                    .and_then(Value::as_str)
+                    .is_some()
+                    && expansion.get("span").is_some_and(valid_span)
+                    && expansion
+                        .get("def_site_span")
+                        .is_none_or(|v| v.is_null() || valid_span(v)))
+        })
+}
+
+fn is_total(message: &Value) -> bool {
+    message.get("level").and_then(Value::as_str) == Some("error")
+        && message.get("code").is_some_and(Value::is_null)
+        && message
+            .get("children")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        && message
+            .get("spans")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        && message
+            .get("message")
+            .and_then(Value::as_str)
+            .is_some_and(|text| {
+                text.starts_with("aborting due to ") || text.starts_with("could not compile ")
+            })
+}
+
+pub(crate) fn cargo_summary(line: &str) -> Option<String> {
+    if !line.trim_start().starts_with('{') {
+        return None;
+    }
+    let event: Value = serde_json::from_str(line).ok()?;
+    let message = compiler_message(&event)?;
+    is_total(message).then(|| format!("error: {}", message["message"].as_str().unwrap_or_default()))
+}
+
+pub(crate) fn cargo_progress(line: &str) -> bool {
+    if !line.trim_start().starts_with('{') {
+        return false;
+    }
+    serde_json::from_str::<Value>(line)
+        .ok()
+        .is_some_and(|event| {
+            matches!(
+                event.get("reason").and_then(Value::as_str),
+                Some("compiler-artifact" | "build-script-executed")
+            )
+        })
+}
+
+fn span_line(line: &str) -> bool {
+    let Some(location) = line
+        .trim_start()
+        .strip_prefix("-->")
+        .or_else(|| line.trim_start().strip_prefix(":::"))
+    else {
+        return false;
+    };
+    let mut parts = location.trim().rsplitn(3, ':');
+    matches!((parts.next(), parts.next(), parts.next()), (Some(column), Some(row), Some(file)) if !file.trim().is_empty() && column.parse::<u64>().is_ok() && row.parse::<u64>().is_ok())
+}
+
+fn normalize_message(message: &mut Value) {
+    let Some(object) = message.as_object_mut() else {
+        return;
+    };
+    object.remove("rendered");
+    if object.get("$message_type").and_then(Value::as_str) == Some("diagnostic") {
+        object.remove("$message_type");
+    }
+    if let Some(spans) = object.get_mut("spans").and_then(Value::as_array_mut) {
+        for span in spans {
+            normalize_span(span);
+        }
+    }
+    if let Some(children) = object.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            normalize_message(child);
+        }
+    }
+}
+
+fn normalize_span(span: &mut Value) {
+    let Some(object) = span.as_object_mut() else {
+        return;
+    };
+    for coordinate in [
+        "file_name",
+        "byte_start",
+        "byte_end",
+        "line_start",
+        "line_end",
+        "column_start",
+        "column_end",
+    ] {
+        object.remove(coordinate);
+    }
+    // The excerpt and its highlight columns are the content of this location,
+    // not the cause: the cause is carried by the message, code, labels,
+    // children and literal replacements. Unknown source-line fields stay.
+    if let Some(lines) = object.get_mut("text").and_then(Value::as_array_mut) {
+        for line in lines {
+            if let Some(source) = line.as_object_mut() {
+                for field in ["text", "highlight_start", "highlight_end"] {
+                    source.remove(field);
+                }
+            }
+        }
+    }
+    if let Some(expansion) = object.get_mut("expansion").and_then(Value::as_object_mut) {
+        for field in ["span", "def_site_span"] {
+            if let Some(span) = expansion.get_mut(field) {
+                normalize_span(span);
+            }
+        }
+    }
+}
+
+fn render_message(message: &Value, lines: &mut Vec<String>) {
+    let level = message
+        .get("level")
+        .and_then(Value::as_str)
+        .unwrap_or("note");
+    let code = message
+        .get("code")
+        .and_then(|v| v.get("code"))
+        .and_then(Value::as_str);
+    let code = code.map(|code| format!("[{code}]")).unwrap_or_default();
+    let text = message
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    lines.push(format!("{level}{code}: {text}"));
+    if let Some(spans) = message.get("spans").and_then(Value::as_array) {
+        for span in spans {
+            render_span(span, lines);
+        }
+    }
+    if let Some(children) = message.get("children").and_then(Value::as_array) {
+        for child in children {
+            render_message(child, lines);
+        }
+    }
+}
+
+fn render_span(span: &Value, lines: &mut Vec<String>) {
+    if let (Some(file), Some(line), Some(column)) = (
+        span.get("file_name").and_then(Value::as_str),
+        span.get("line_start").and_then(Value::as_u64),
+        span.get("column_start").and_then(Value::as_u64),
+    ) {
+        // A legal POSIX filename can contain a newline or terminal control.
+        // Quote such paths so each complete location remains one span line.
+        let file = if file.chars().any(char::is_control) {
+            Cow::Owned(format!("{file:?}"))
+        } else {
+            Cow::Borrowed(file)
+        };
+        let marker = if span.get("is_primary").and_then(Value::as_bool) == Some(true) {
+            "-->"
+        } else {
+            ":::"
+        };
+        lines.push(format!("  {marker} {file}:{line}:{column}"));
+    }
+    if let Some(source) = span.get("text").and_then(Value::as_array) {
+        for line in source {
+            if let Some(text) = line.get("text").and_then(Value::as_str) {
+                lines.push(format!("   | {text}"));
+            }
+        }
+    }
+    if let Some(label) = span.get("label").and_then(Value::as_str) {
+        lines.push(format!("   = label: {label}"));
+    }
+    if let Some(replacement) = span.get("suggested_replacement").and_then(Value::as_str) {
+        lines.push(format!("   = replacement: {replacement}"));
+        if let Some(applicability) = span.get("suggestion_applicability").and_then(Value::as_str) {
+            lines.push(format!("   = applicability: {applicability}"));
+        }
+    }
+    if let Some(expansion) = span.get("expansion").filter(|v| !v.is_null()) {
+        if let Some(name) = expansion.get("macro_decl_name").and_then(Value::as_str) {
+            lines.push(format!("   = note: in this macro invocation: {name}"));
+        }
+        for field in ["span", "def_site_span"] {
+            if let Some(span) = expansion.get(field).filter(|v| !v.is_null()) {
+                render_span(span, lines);
+            }
+        }
+    }
+}
+
+/// Human cause signature. Span lines, gutter numbers, source excerpts and
+/// caret padding/width describe a location, so they are removed outside
+/// suggestions; span roles and label text stay. Below a column-0 `help:` or
+/// `suggestion:` child the gutter is a proposed edit, so its text stays
+/// literal (only the line number is removed): numbers or paths in repair text
+/// are never guessed to be location-derived. The one exception is rustc's
+/// inline edit, a patched source line underlined by `+`/`~` markers: its key
+/// is the inserted or replacing text, as in JSON `suggested_replacement`.
+fn human_signature(text: &str) -> Option<String> {
+    let mut has_span = false;
+    let mut signature = Vec::new();
+    let mut labels = Vec::new();
+    let mut in_gutter = false;
+    let mut suggestion = false;
+    let mut patched: Option<(&str, &str)> = None;
+    for line in text.split('\n') {
+        let (body, cr) = match line.strip_suffix('\r') {
+            Some(body) => (body, "\r"),
+            None => (line, ""),
+        };
+        let trimmed = body.trim_start();
+        if let Some((code, code_cr)) = patched.take() {
+            if let Some(edit) = trimmed
+                .strip_prefix('|')
+                .and_then(|markers| inline_edit(code, markers))
+            {
+                signature.push(format!("<edit>{edit}{cr}"));
+                continue;
+            }
+            signature.push(format!("<line>{code}{code_cr}"));
+        }
+        let numbered = trimmed
+            .split_once(char::is_whitespace)
+            .filter(|(number, rest)| {
+                !number.is_empty()
+                    && number.bytes().all(|b| b.is_ascii_digit())
+                    && (rest.trim_start().starts_with('|')
+                        || (in_gutter && rest.trim_start().starts_with(['+', '-', '~'])))
+            })
+            .map(|(_, rest)| rest.trim_start());
+        let gutter = numbered.is_some() || trimmed.starts_with('|') || trimmed == "...";
+        if !gutter || suggestion {
+            flush_labels(&mut labels, &mut signature);
+        }
+        if span_line(body) {
+            in_gutter = false;
+            has_span = true;
+            signature.push(format!("{}<span>{cr}", &trimmed[..3]));
+        } else if let Some(rest) = numbered {
+            in_gutter = true;
+            if suggestion && rest.starts_with('|') {
+                patched = Some((rest, cr));
+            } else if suggestion {
+                signature.push(format!("<line>{rest}{cr}"));
+            }
+        } else if let Some(drawing) = trimmed.strip_prefix('|') {
+            in_gutter = true;
+            if suggestion {
+                signature.push(format!("{trimmed}{cr}"));
+            } else if let Some(label) = annotation_label(drawing) {
+                labels.push(format!("{label}{cr}"));
+            }
+        } else if trimmed == "..." {
+            if suggestion {
+                signature.push(format!("{trimmed}{cr}"));
+            }
+        } else if trimmed.starts_with("= ") {
+            in_gutter = false;
+            signature.push(format!("{trimmed}{cr}"));
+        } else {
+            in_gutter = false;
+            if !body.starts_with(char::is_whitespace) {
+                suggestion = body.starts_with("help:") || body.starts_with("suggestion:");
+            }
+            signature.push(line.to_owned());
+        }
+    }
+    if let Some((code, cr)) = patched {
+        signature.push(format!("<line>{code}{cr}"));
+    }
+    flush_labels(&mut labels, &mut signature);
+    has_span.then(|| format!("human:{}", signature.join("\n")))
+}
+
+// `code` is `| <source>` and `markers` is the row below it after its `|`; both
+// bars share a column, so markers align by character on ASCII, tab-free
+// source. Anything else (Unicode display widths, tabs, deletions, a row with
+// other characters) is not an inline edit and the caller keeps it literal.
+fn inline_edit(code: &str, markers: &str) -> Option<String> {
+    let code = code.strip_prefix('|')?;
+    if !code.is_ascii() || code.contains('\t') || !markers.contains(['+', '~']) {
+        return None;
+    }
+    if !markers.chars().all(|c| matches!(c, ' ' | '+' | '~')) || markers.len() > code.len() {
+        return None;
+    }
+    let mut runs: Vec<(u8, String)> = Vec::new();
+    for (index, marker) in markers.bytes().enumerate() {
+        if marker == b' ' {
+            continue;
+        }
+        let character = char::from(code.as_bytes()[index]);
+        match runs.last_mut() {
+            Some((kind, text)) if *kind == marker && markers.as_bytes()[index - 1] == marker => {
+                text.push(character);
+            }
+            _ => runs.push((marker, character.to_string())),
+        }
+    }
+    Some(
+        runs.into_iter()
+            .map(|(kind, text)| format!("{}{text}", char::from(kind)))
+            .collect::<Vec<_>>()
+            .join("\u{1f}"),
+    )
+}
+
+// Label rows depend on column layout (labels share a row or move below
+// connectors), so one source excerpt's labels form an unordered set.
+fn flush_labels(labels: &mut Vec<String>, signature: &mut Vec<String>) {
+    if !labels.is_empty() {
+        labels.sort();
+        signature.push(format!("<labels>{}", labels.join("\u{1f}")));
+        labels.clear();
+    }
+}
+
+// The marker drawn right before a label keeps its role (`^` primary, `-`
+// secondary); a label below a connector has no marker on its own row.
+fn annotation_label(drawing: &str) -> Option<String> {
+    let drawn = |c: char| c.is_whitespace() || matches!(c, '|' | '_' | '^' | '-' | '/' | '\\');
+    let rest = drawing.trim_start_matches(drawn);
+    let prefix = &drawing[..drawing.len() - rest.len()];
+    let label = rest.trim_end();
+    if label.is_empty() {
+        return None;
+    }
+    let role = prefix.chars().rev().find(|c| matches!(c, '^' | '-'));
+    Some(role.map_or_else(|| label.to_owned(), |role| format!("{role}{label}")))
+}
+
+pub(crate) struct Grouped {
+    pub blocks: Vec<Diagnostic>,
+    pub merged: usize,
+    pub causes: usize,
+}
+
+pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
+    let mut groups: Vec<Vec<Diagnostic>> = Vec::new();
+    let mut keys = HashMap::new();
+    for block in blocks {
+        let key = block
+            .signature
+            .clone()
+            .or_else(|| human_signature(&block.text));
+        let index = key.map(|key| *keys.entry((block.level, key)).or_insert(groups.len()));
+        if let Some(index) = index.filter(|index| *index < groups.len()) {
+            groups[index].push(block);
+        } else {
+            groups.push(vec![block]);
+        }
+    }
+    let mut result = Grouped {
+        blocks: Vec::new(),
+        merged: 0,
+        causes: 0,
+    };
+    for members in groups {
+        let count = members.len();
+        let mut members = members.into_iter();
+        let Some(mut first) = members.next() else {
+            continue;
+        };
+        if count > 1 {
+            result.causes += 1;
+            result.merged += count - 1;
+            let original: HashSet<_> = first.text.split('\n').map(str::to_owned).collect();
+            let mut sites = Vec::new();
+            if first.level == Level::Warning {
+                first.warning_locations.push(primary_location(&first.text));
+            }
+            for (site, member) in members.enumerate() {
+                if first.level == Level::Warning {
+                    first.warning_locations.push(primary_location(&member.text));
+                }
+                sites.push(format!("[{}]", site + 2));
+                // Keep every original span line and every changed gutter line.
+                // This also preserves the frozen corpus's whole-line anchors.
+                for line in member.text.split('\n').skip(1) {
+                    if span_line(line) || !original.contains(line) {
+                        sites.push(line.to_owned());
+                    }
+                }
+            }
+            first.text.push_str(&format!(
+                "\n[same cause: {count} diagnostics; additional locations]\n{}",
+                sites.join("\n")
+            ));
+            first.occurrences = count;
+        }
+        result.blocks.push(first);
+    }
+    result
+}
+
+fn primary_location(text: &str) -> String {
+    text.lines()
+        .find(|line| line.trim_start().starts_with("-->") && span_line(line))
+        .or_else(|| text.lines().find(|line| span_line(line)))
+        .unwrap_or("[no source span]")
+        .to_owned()
+}

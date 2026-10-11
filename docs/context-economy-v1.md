@@ -145,6 +145,19 @@ assertion values retain their labels and both ends with an excerpt marker.
 Failures belong to their test binary, including names repeated in other binaries.
 Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
 
+Repeated compiler diagnostics show one cause and numbered location sets. A
+cause is everything except the location: level, code, message, labels and
+their span roles, children, literal replacements, applicability, macro names
+and unknown metadata. The location is the span coordinates, the source
+excerpt with its highlight columns, and (for human output) gutter numbers and
+caret padding/width. Suggestion gutters below a `help:` stay literal, so
+repair text is never assumed to be location-derived. The derived `rendered`
+field and the diagnostic type tag are ignored. Each group counts every
+diagnostic and lists every span location with that site's own excerpt.
+Groups that exceed the view budget point to the paginated capture. Errors
+precede warnings, and a mixed error/warning view lists at most ten warning
+locations. A single JSON diagnostic keeps its raw line.
+
 The 64 KiB foreground output and 4 KiB background-notice caps are hard ceilings,
 including all accounting and elision markers and terminal diagnoses. The worker
 reserves the actor's appended exit/reason line, paging hint and typed truncation
@@ -156,6 +169,6 @@ again for legacy facts. If the remaining identity index
 cannot fit, it keeps the first N remaining identities and an exact
 `K more omitted; page with task_output` line. The capture remains pageable;
 hints instruct the agent to discover `task_output` with `list_tools` first.
-Medium Rust captures stay verbatim when reduction plus paging/accounting
+Ungrouped human Rust captures stay verbatim when reduction plus paging/accounting
 overhead would grow the view. Generic and unrecognized adapters keep their
 existing adapter rules.

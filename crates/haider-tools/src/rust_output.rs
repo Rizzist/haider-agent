@@ -2,23 +2,13 @@
 //! For process captures, the complete secret-redacted output remains pageable through `task_output`.
 
 use crate::provider_request_text_projection_bytes;
+use crate::rust_diagnostic_group::{self, Diagnostic, Level};
 use crate::test_summary::parse_cargo;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
 const WARNING_LOCATION_CAP: usize = 10;
 const FAILURE_BODY_BYTES: usize = 4096;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Level {
-    Error,
-    Warning,
-}
-
-struct Diagnostic {
-    level: Level,
-    text: String,
-}
 
 fn headline(line: &str, source_location_next: bool) -> Option<Level> {
     let line = line.trim();
@@ -60,7 +50,7 @@ fn cargo_targets_failed(line: &str) -> bool {
 
 /// Even when a body cannot fit, retain the repair identity that the old
 /// reducer exposed: headline, primary span and primary caret label.
-fn diagnostic_index(block: &str) -> String {
+fn diagnostic_index(block: &str, occurrences: usize) -> String {
     let mut lines = block.lines();
     let mut index = vec![lines.next().unwrap_or_default()];
     if let Some(location) = block
@@ -75,12 +65,20 @@ fn diagnostic_index(block: &str) -> String {
     {
         index.push(label);
     }
-    index.join("\n")
+    let mut index = index.join("\n");
+    if occurrences > 1 {
+        index.push('\n');
+        index.push_str(&format!(
+            "[same cause: {occurrences} diagnostics; remaining locations in capture]"
+        ));
+    }
+    index
 }
 
-fn shortened_diagnostic(block: &str, budget: usize) -> String {
-    let mut remaining = budget
-        .saturating_sub(provider_request_text_projection_bytes(&diagnostic_index(block)) + 100);
+fn shortened_diagnostic(block: &str, budget: usize, occurrences: usize) -> String {
+    let mut remaining = budget.saturating_sub(
+        provider_request_text_projection_bytes(&diagnostic_index(block, occurrences)) + 100,
+    );
     let mut lines = Vec::new();
     for (number, line) in block.lines().enumerate() {
         let required = number == 0
@@ -137,6 +135,7 @@ fn omitted_line(count: usize) -> String {
 
 struct BlockSelection {
     views: Vec<Option<String>>,
+    shown: Vec<bool>,
     complete: usize,
     shortened: usize,
     indexed: usize,
@@ -147,10 +146,16 @@ struct BlockSelection {
 /// Whole bodies take priority over the compact identity index. The second
 /// pass keeps a prefix of the remaining identities, never a partial identity.
 /// Oversized individual bodies may be excerpted when their identity fits.
-fn select_blocks(bodies: &[String], budget: usize, shorten_giant: bool) -> BlockSelection {
+fn select_blocks(
+    bodies: &[String],
+    occurrences: &[usize],
+    budget: usize,
+    shorten_giant: bool,
+) -> BlockSelection {
     let costs: Vec<_> = bodies.iter().map(|body| joined_cost(body)).collect();
     let mut selection = BlockSelection {
         views: vec![None; bodies.len()],
+        shown: vec![false; bodies.len()],
         complete: 0,
         shortened: 0,
         indexed: 0,
@@ -161,6 +166,7 @@ fn select_blocks(bodies: &[String], budget: usize, shorten_giant: bool) -> Block
         if costs[n] <= selection.remaining {
             selection.remaining -= costs[n];
             selection.views[n] = Some(body.clone());
+            selection.shown[n] = true;
             selection.complete += 1;
         }
     }
@@ -173,7 +179,7 @@ fn select_blocks(bodies: &[String], budget: usize, shorten_giant: bool) -> Block
             selection.omitted += 1;
             continue;
         }
-        let index = diagnostic_index(body);
+        let index = diagnostic_index(body, occurrences[n]);
         let cost = joined_cost(&index);
         if cost > selection.remaining {
             index_full = true;
@@ -181,7 +187,7 @@ fn select_blocks(bodies: &[String], budget: usize, shorten_giant: bool) -> Block
             continue;
         }
         let shortened = if shorten_giant && costs[n] > budget {
-            shortened_diagnostic(body, selection.remaining.min(8192))
+            shortened_diagnostic(body, selection.remaining.min(8192), occurrences[n])
         } else {
             index.clone()
         };
@@ -189,6 +195,7 @@ fn select_blocks(bodies: &[String], budget: usize, shorten_giant: bool) -> Block
         if shortened != index && shortened_cost <= selection.remaining {
             selection.remaining -= shortened_cost;
             selection.views[n] = Some(shortened);
+            selection.shown[n] = occurrences[n] == 1;
             selection.shortened += 1;
         } else {
             selection.remaining -= cost;
@@ -261,6 +268,9 @@ fn finish_block(block: &mut Vec<&str>, blocks: &mut Vec<Diagnostic>, level: Opti
         blocks.push(Diagnostic {
             level,
             text: block.join("\n"),
+            signature: None,
+            occurrences: 1,
+            warning_locations: Vec::new(),
         });
     }
     block.clear();
@@ -308,15 +318,32 @@ pub(crate) fn has_compiler_output(input: &str) -> bool {
         || lower.contains("could not compile")
         || (lower.contains("error:") && input.contains(" --> "))
         || (lower.contains("warning:") && input.contains(".rs:") && input.contains(" --> "))
+        || input.lines().any(|line| {
+            rust_diagnostic_group::cargo_diagnostic(line).is_some()
+                || rust_diagnostic_group::cargo_summary(line).is_some()
+        })
 }
 
 /// Returns `None` when no Rust diagnostic was parsed, so content detection can
 /// fall back to the previous generic or non-Rust route without losing output.
 pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
+    reduce_compiler_view(input, budget).map(|view| view.text)
+}
+
+pub(crate) struct RustView {
+    pub text: String,
+    pub compact: bool,
+}
+
+pub(crate) fn reduce_compiler_view(input: &str, budget: usize) -> Option<RustView> {
     reduce_compiler_with_budget(input, budget, true)
 }
 
-fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool) -> Option<String> {
+fn reduce_compiler_with_budget(
+    input: &str,
+    budget: usize,
+    retain_unknown: bool,
+) -> Option<RustView> {
     let mut blocks = Vec::new();
     let mut block = Vec::new();
     let mut level = None;
@@ -331,9 +358,20 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     let mut cargo_failed = false;
     let mut last_was_blank = false;
     let mut in_cause = false;
+    let mut structured_json = false;
+    let mut json_diagnostics = 0;
     let mut lines = input.split('\n').peekable();
     while let Some(line) = lines.next() {
         let trimmed = line.trim_start();
+        if let Some(diagnostic) = rust_diagnostic_group::cargo_diagnostic(line) {
+            structured_json = true;
+            json_diagnostics += 1;
+            finish_block(&mut block, &mut blocks, level);
+            level = None;
+            blocks.push(diagnostic);
+            last_was_blank = false;
+            continue;
+        }
         // `compile_error!` and macro diagnostics can contain the exact text
         // of a Cargo control banner. Its following span identifies the block.
         let source_location_next = lines.peek().is_some_and(|next| {
@@ -346,18 +384,25 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
             last_was_blank = false;
             continue;
         }
-        if trimmed.starts_with("error: could not compile")
-            || trimmed.starts_with("error: aborting due to ")
+        let json_summary = rust_diagnostic_group::cargo_summary(line);
+        structured_json |= json_summary.is_some();
+        let cargo_summary = json_summary.as_deref().unwrap_or(line);
+        if cargo_summary
+            .trim_start()
+            .starts_with("error: could not compile")
+            || cargo_summary
+                .trim_start()
+                .starts_with("error: aborting due to ")
         {
             finish_block(&mut block, &mut blocks, level);
             level = None;
             cargo_failed = true;
-            summaries.push(line.to_owned());
-            if let Some(n) = reported_count(line, "previous") {
+            summaries.push(cargo_summary.to_owned());
+            if let Some(n) = reported_count(cargo_summary, "previous") {
                 add_count(&mut reported_errors, &mut errors_overflow, n);
                 reported_error_lines += 1;
             }
-            if let Some(n) = reported_count(line, "warnings") {
+            if let Some(n) = reported_count(cargo_summary, "warnings") {
                 add_count(&mut reported_warnings, &mut warnings_overflow, n);
             }
             continue;
@@ -373,7 +418,7 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
             );
             continue;
         }
-        if progress(line) || trailer(line) {
+        if progress(line) || trailer(line) || rust_diagnostic_group::cargo_progress(line) {
             finish_block(&mut block, &mut blocks, level);
             level = None;
             continue;
@@ -427,46 +472,69 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     }
     let parsed_errors = blocks.iter().filter(|b| b.level == Level::Error).count();
     let parsed_warnings = blocks.len() - parsed_errors;
+    // The lane's singleton negative control preserves the previous raw JSON
+    // rendering. Mixed libtest captures still need their compiler subsection,
+    // which is selected with retain_unknown=false rather than this fallback.
+    if retain_unknown && json_diagnostics == 1 && blocks.len() == 1 {
+        return None;
+    }
     let mut seen = HashSet::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut duplicates = 0;
-    let mut seen_boilerplate: HashMap<String, HashSet<String>> = HashMap::new();
-    for block in blocks {
-        if !seen.insert(block.text.clone()) {
-            duplicates += 1;
+    blocks.retain(|block| {
+        if seen.insert((block.level, block.signature.clone(), block.text.clone())) {
+            true
         } else {
-            // Dedupe on the original whole block, before selectively removing
-            // repeated Clippy policy boilerplate from the display. Ordinary
-            // diagnostics need neither a policy table entry nor another copy.
-            let text = if block.text.lines().any(boilerplate) {
-                let lint = block
-                    .text
-                    .lines()
-                    .find_map(|line| {
-                        line.split_once("https://rust-lang.github.io/rust-clippy/")
-                            .map(|(_, lint)| lint.to_owned())
-                    })
-                    .unwrap_or_else(|| block.text.lines().next().unwrap_or_default().to_owned());
-                // Store the lint key once: cloning and hashing a huge headline
-                // for every policy line would multiply their lengths.
-                let policies = seen_boilerplate.entry(lint).or_default();
-                block
-                    .text
-                    .split('\n')
-                    .filter(|line| {
-                        !boilerplate(line) || policies.insert(line.trim_start().to_owned())
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            } else {
-                block.text
-            };
-            if block.level == Level::Error {
-                errors.push(text);
-            } else {
-                warnings.push(text);
-            }
+            duplicates += 1;
+            false
+        }
+    });
+    let grouped = rust_diagnostic_group::group(blocks);
+    let grouping_summary = if grouped.merged > 0 {
+        format!(
+            "; {} repeated diagnostics grouped into {} causes",
+            grouped.merged, grouped.causes
+        )
+    } else {
+        String::new()
+    };
+    let mut error_counts = Vec::new();
+    let mut warning_counts = Vec::new();
+    let mut grouped_warning_locations = Vec::new();
+    let mut seen_boilerplate: HashMap<String, HashSet<String>> = HashMap::new();
+    for block in grouped.blocks {
+        // Dedupe on the original whole block, before selectively removing
+        // repeated Clippy policy boilerplate from the display. Ordinary
+        // diagnostics need neither a policy table entry nor another copy.
+        let text = if block.text.lines().any(boilerplate) {
+            let lint = block
+                .text
+                .lines()
+                .find_map(|line| {
+                    line.split_once("https://rust-lang.github.io/rust-clippy/")
+                        .map(|(_, lint)| lint.to_owned())
+                })
+                .unwrap_or_else(|| block.text.lines().next().unwrap_or_default().to_owned());
+            // Store the lint key once: cloning and hashing a huge headline
+            // for every policy line would multiply their lengths.
+            let policies = seen_boilerplate.entry(lint).or_default();
+            block
+                .text
+                .split('\n')
+                .filter(|line| !boilerplate(line) || policies.insert(line.trim_start().to_owned()))
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            block.text
+        };
+        if block.level == Level::Error {
+            error_counts.push(block.occurrences);
+            errors.push(text);
+        } else {
+            warning_counts.push(block.occurrences);
+            grouped_warning_locations.push(block.warning_locations);
+            warnings.push(text);
         }
     }
     let error_noun = if parsed_errors == 1 {
@@ -513,12 +581,39 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     } else {
         format!("{parsed_warnings} {warning_noun}")
     };
+    let warning_occurrences = warning_counts.clone();
     let warning_views = if parsed_errors > 0 {
-        warnings
+        let mut remaining = WARNING_LOCATION_CAP;
+        let mut views = Vec::new();
+        for ((text, count), locations) in warnings
             .iter()
-            .take(WARNING_LOCATION_CAP)
-            .map(|text| warning_location(text))
-            .collect::<Vec<_>>()
+            .zip(&mut warning_counts)
+            .zip(&grouped_warning_locations)
+        {
+            if remaining == 0 {
+                break;
+            }
+            let shown = (*count).min(remaining);
+            remaining -= shown;
+            let view = if locations.is_empty() {
+                warning_location(text)
+            } else {
+                let header = text.lines().next().unwrap_or_default();
+                format!(
+                    "{header}\n[same cause: {} diagnostics; first {shown} locations; remaining locations in capture]\n{}",
+                    *count,
+                    locations
+                        .iter()
+                        .take(shown)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
+            };
+            *count = shown;
+            views.push(view);
+        }
+        views
     } else {
         warnings
     };
@@ -538,6 +633,7 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     let mut header = format!(
         "rust: {error_count}, {warning_count}; shown {parsed_errors} of {parsed_errors} errors, {parsed_warnings} of {parsed_warnings} warnings"
     );
+    header.push_str(&grouping_summary);
     if parsed_errors > 0 && parsed_warnings > 0 {
         header.push_str(&format!(" (warning cap {WARNING_LOCATION_CAP}: {parsed_warnings} listed by location, {parsed_warnings} counted)"));
     }
@@ -559,21 +655,37 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     header.push_str(" — all errors shown; warning locations shown");
     let mut available =
         budget.saturating_sub(joined_cost(&header) + joined_cost(&controls) + joined_cost(&suffix));
-    let selected_errors = select_blocks(&errors, available, true);
+    let selected_errors = select_blocks(&errors, &error_counts, available, true);
     available = selected_errors.remaining;
     // Warnings follow errors. With errors present, retain at most ten warning
     // locations and count every other parsed warning in the header.
-    let selected_warnings = select_blocks(&warning_views, available, parsed_errors == 0);
-    let shown_errors = selected_errors.complete + selected_errors.shortened;
-    let shown_warnings = selected_warnings.complete + selected_warnings.shortened;
+    let selected_warnings = select_blocks(
+        &warning_views,
+        &warning_occurrences,
+        available,
+        parsed_errors == 0,
+    );
+    let shown_errors: usize = selected_errors
+        .shown
+        .iter()
+        .zip(&error_counts)
+        .filter_map(|(shown, count)| shown.then_some(count))
+        .sum();
+    let shown_warnings: usize = selected_warnings
+        .shown
+        .iter()
+        .zip(&warning_counts)
+        .filter_map(|(shown, count)| shown.then_some(count))
+        .sum();
     let mut summary = format!(
         "rust: {error_count}, {warning_count}; shown {shown_errors} of {parsed_errors} errors, {shown_warnings} of {parsed_warnings} warnings"
     );
+    summary.push_str(&grouping_summary);
     if parsed_errors > 0 && parsed_warnings > 0 {
         summary.push_str(&format!(" (warning cap {WARNING_LOCATION_CAP}: {shown_warnings} listed by location, {} counted)", parsed_warnings.saturating_sub(shown_warnings)));
     }
     if selected_errors.shortened > 0 || selected_errors.indexed > 0 || selected_errors.omitted > 0 {
-        summary.push_str(&format!("; {} blocks shortened; {} error bodies omitted (headline/location index retained for {})", selected_errors.shortened, errors.len().saturating_sub(shown_errors), selected_errors.indexed));
+        summary.push_str(&format!("; {} blocks shortened; {} error bodies omitted (headline/location index retained for {})", selected_errors.shortened, error_counts.iter().sum::<usize>().saturating_sub(shown_errors), selected_errors.indexed));
     }
     if selected_warnings.shortened > 0
         || selected_warnings.indexed > 0
@@ -607,7 +719,15 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
             summary.push_str(" — all shown");
         }
     }
-    let omitted = selected_errors.omitted + selected_warnings.omitted;
+    let omitted: usize = selected_errors
+        .views
+        .iter()
+        .zip(&error_counts)
+        .chain(selected_warnings.views.iter().zip(&warning_counts))
+        .filter_map(|(view, count)| view.is_none().then_some(count))
+        .sum();
+    let grouped_locations_omitted = grouped.merged > 0
+        && (shown_errors < error_counts.iter().sum::<usize>() || shown_warnings < parsed_warnings);
     let mut lines = vec![summary];
     lines.extend(selected_errors.views.into_iter().flatten());
     lines.extend(selected_warnings.views.into_iter().flatten());
@@ -616,9 +736,14 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     }
     if omitted > 0 {
         lines.push(omitted_line(omitted));
+    }
+    if omitted > 0 || grouped_locations_omitted {
         lines.push(PAGE_HINT.to_owned());
     }
-    Some(bound_view(lines.join("\n"), budget))
+    Some(RustView {
+        text: bound_view(lines.join("\n"), budget),
+        compact: structured_json || grouped.merged > 0,
+    })
 }
 
 fn important_test_line(line: &str) -> bool {
@@ -794,6 +919,10 @@ fn compact_failures(
 
 /// Cargo/libtest only. Other test frameworks keep their existing adapter.
 pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
+    reduce_libtest_view(input, budget).map(|view| view.text)
+}
+
+pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView> {
     if !input.lines().any(|line| {
         line.starts_with("test ")
             || line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"))
@@ -937,7 +1066,10 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         let span_next = source_lines.peek().is_some_and(|next| {
             next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
         });
-        let diagnostic = !in_failure_detail && headline(line, span_next).is_some();
+        let diagnostic = !in_failure_detail
+            && (headline(line, span_next).is_some()
+                || rust_diagnostic_group::cargo_diagnostic(line).is_some()
+                || rust_diagnostic_group::cargo_summary(line).is_some());
         if !in_failure_detail
             && (diagnostic
                 || line.trim_start() == "Caused by:"
@@ -972,7 +1104,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         budget / 4
     };
     let compiler = reduce_compiler_with_budget(&compiler_output, compiler_budget, false);
-    let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
+    let compiler_cost = compiler.as_ref().map_or(0, |view| joined_cost(&view.text));
     let test_budget = budget.saturating_sub(compiler_cost);
     let mut controls = lines.clone();
     controls.extend(summary_lines.clone());
@@ -1080,10 +1212,10 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
 fn finish_libtest(
     test: String,
     compiler_output: &str,
-    compiler: Option<String>,
+    compiler: Option<RustView>,
     compiler_budget: usize,
     budget: usize,
-) -> String {
+) -> RustView {
     // A small test section must not leave most of a mixed capture's budget
     // idle. Reclaim its unused reservation for complete compiler bodies in
     // one further linear pass, rather than repeatedly shrinking/rejoining.
@@ -1095,7 +1227,13 @@ fn finish_libtest(
             previous
         }
     });
-    bound_view(combine_test_compiler(test, compiler.as_deref()), budget)
+    RustView {
+        compact: compiler.as_ref().is_some_and(|view| view.compact),
+        text: bound_view(
+            combine_test_compiler(test, compiler.as_ref().map(|view| view.text.as_str())),
+            budget,
+        ),
+    }
 }
 
 fn combine_test_compiler(test: String, compiler: Option<&str>) -> String {

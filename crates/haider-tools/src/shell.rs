@@ -184,10 +184,22 @@ pub fn reduce_tool_output_with_budget(
     let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
     let adapter = detect_output_adapter(tool, &stripped);
+    let mut compact_rust = false;
     let selected = match adapter {
-        OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(&stripped, rust_budget)
-            .unwrap_or_else(|| stripped.clone()),
-        OutputAdapter::Test => reduce_test_output(&stripped, failed, rust_budget),
+        OutputAdapter::RustCompiler => {
+            crate::rust_output::reduce_compiler_view(&stripped, rust_budget)
+                .map(|view| {
+                    compact_rust = view.compact;
+                    view.text
+                })
+                .unwrap_or_else(|| stripped.clone())
+        }
+        OutputAdapter::Test => crate::rust_output::reduce_libtest_view(&stripped, rust_budget)
+            .map(|view| {
+                compact_rust = view.compact;
+                view.text
+            })
+            .unwrap_or_else(|| reduce_test_output(&stripped, failed)),
         OutputAdapter::GithubJson => reduce_github_json(&stripped),
         OutputAdapter::Git => reduce_git_output(&stripped),
         OutputAdapter::PackageManager => reduce_package_output(&stripped),
@@ -208,7 +220,8 @@ pub fn reduce_tool_output_with_budget(
     // whole output (retained head/tail of zero) and force a paging round-trip
     // even for sub-KiB results. Output within the retention window stays whole
     // inline; larger output keeps a bounded, deterministic head/tail window.
-    let retention_window = stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
+    let retention_window = !compact_rust
+        && stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
         && provider_request_text_projection_bytes(&stripped) <= rust_budget;
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
@@ -274,7 +287,11 @@ pub fn reduce_tool_output_with_budget(
         // Allow for the paging pointer and accounting footer that the process
         // presenter appends. A medium Rust capture stays verbatim when the
         // complete reduced view would be larger than the source.
-        if recognized_rust && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
+        if recognized_rust
+            && !compact_rust
+            && !additive_header
+            && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES
+        {
             // A capped warning view must earn its overhead by removing
             // progress noise. For a moderate diagnostic-only capture, keep
             // the complete repair text instead of saving bytes by hiding
@@ -321,6 +338,7 @@ pub fn reduce_tool_output_with_budget(
         .or(ansi_elision)
         .or_else(|| elide_text_head_tail(&selected, max_bytes, "process_output_byte_cap"));
     if recognized_rust
+        && !compact_rust
         && !additive_header
         && output.len() <= max_bytes
         && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES
@@ -461,10 +479,7 @@ pub(crate) fn strip_ansi(input: &str) -> String {
     String::from_utf8_lossy(&output).into_owned()
 }
 
-fn reduce_test_output(input: &str, failed: bool, rust_budget: usize) -> String {
-    if let Some(reduced) = crate::rust_output::reduce_libtest(input, rust_budget) {
-        return reduced;
-    }
+fn reduce_test_output(input: &str, failed: bool) -> String {
     let lines = input.lines().collect::<Vec<_>>();
     if failed {
         let failure_start = lines.iter().position(|line| {
