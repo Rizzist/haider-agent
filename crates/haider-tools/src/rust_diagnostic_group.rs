@@ -491,8 +491,8 @@ fn flush_labels(labels: &mut Vec<String>, signature: &mut Vec<String>) {
 // secondary) and connectors (`|`, `_`, `/`, `\\`); caret widths, columns and
 // padding are location content. The row contributes to the cause:
 // - the role of each marker run (span structure: one span never equals two);
-// - each drawn token without a marker, collapsed to its distinct characters,
-//   so a drawing-only label such as `_` is not erased. A lone `|` counts only
+// - each literal drawn token without a marker, so drawing-only labels such
+//   as `_` and `__` stay distinct. A lone `|` counts only
 //   on a row with markers: elsewhere it is a connector whose rows depend on
 //   column layout;
 // - the label text with its role. rustc writes a label one space after the
@@ -507,7 +507,15 @@ fn annotation_entries(
 ) {
     let drawn = |c: char| matches!(c, ' ' | '|' | '_' | '^' | '-' | '/' | '\\');
     let run = &drawing[..drawing.len() - drawing.trim_start_matches(drawn).len()];
-    let last_marker = run.rfind(['^', '-']);
+    // A marker attached to a word is literal label text, not part of the
+    // preceding span's drawing. Find the start of that token before looking
+    // for the last span marker (e.g. `^^^^ ^^expected` keeps `^^expected`).
+    let drawing_end = if run.len() == drawing.len() {
+        run.len()
+    } else {
+        run.rfind(' ').map_or(0, |space| space + 1)
+    };
+    let last_marker = run[..drawing_end].rfind(['^', '-']);
     let label_start = if run.len() == drawing.len() {
         drawing.len()
     } else if let Some(marker) = last_marker {
@@ -537,9 +545,7 @@ fn annotation_entries(
             && !token.contains(['^', '-'])
             && (!connector_only || last_marker.is_some())
         {
-            let mut collapsed: Vec<char> = token.chars().collect();
-            collapsed.dedup();
-            entries.push(format!("D{:?}", collapsed.into_iter().collect::<String>()));
+            entries.push(format!("D{token:?}"));
         }
     }
     // Only a row with a non-drawing character has a label.

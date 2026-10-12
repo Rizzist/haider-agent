@@ -1074,6 +1074,28 @@ fn human_label_whitespace_is_literal_content() {
 }
 
 #[test]
+fn human_label_drawing_prefix_and_token_multiplicity_stays_literal() {
+    for (left, right) in [
+        ("_", "__"),
+        ("/", "//"),
+        ("\\", "\\\\"),
+        ("|", "||"),
+        ("_/", "__/"),
+        ("/_", "/__"),
+        ("^expected", "^^expected"),
+        ("-expected", "--expected"),
+        ("_^expected", "__^expected"),
+        ("/-expected", "//-expected"),
+    ] {
+        let first = labelled_site("src/a.rs", "^^^^", left);
+        let different = labelled_site("src/b.rs", "^^^^^^", right);
+        assert!(!grouped(&first, &different), "{left:?} vs {right:?}");
+        let same = labelled_site("src/c.rs", "^^^^^^^^", left);
+        assert!(grouped(&first, &same), "identical {left:?}");
+    }
+}
+
+#[test]
 fn human_label_and_edit_separators_are_literal_content() {
     let two_labels = "error[E0308]: mismatched types\n  --> src/a.rs:1:1\n   |\n1  | call(x)\n   | ^^^^ first\n   | ^^^^ second\nhelp: choose a string type\n";
     for joined in [
