@@ -1662,7 +1662,7 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // Union of 971 redaction paging (+42) and 972 task_outcome (+515) additions.
     // 973 wire-schema trim: full manifests remain pinned below. Advertisement
     // omits legacy search fields, string bounds/defaults and repeated prose.
-    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_283;
+    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_300;
     let factory: Arc<dyn TurnToolFactory> = Arc::new(BrokerToolFactory);
     let authorized =
         advertised_tool_definitions(&factory, None, "fake", WebCapabilityDegrade::default());
@@ -1711,7 +1711,18 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     config.tools = authorized;
     config.enable_tool_discovery(Vec::new());
     let tools = config.tool_definitions();
-    let expected_pipe_bytes = EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES;
+    let shell_hint = tools
+        .iter()
+        .find(|tool| tool.name == "process_exec")
+        .expect("process shell hint")
+        .input_schema["properties"]["command"]["description"]
+        .as_str()
+        .expect("platform shell syntax");
+    let shell_hint_bytes = serde_json::to_vec(shell_hint)
+        .expect("escaped shell hint")
+        .len()
+        - 2;
+    let expected_pipe_bytes = EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES + shell_hint_bytes;
     assert_eq!(registered_tools().len(), 34);
     assert_eq!(
         tools.len(),

@@ -16198,7 +16198,7 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
     // Repeated prose for self-explanatory fields belongs in discovery. Keep
     // guidance for fields whose names do not specify their call semantics.
     let redundant_descriptions: &[&str] = match name {
-        "process_exec" => &["command", "cwd", "background", "name"],
+        "process_exec" => &["cwd", "background", "name"],
         "fs_glob" => &["pattern"],
         _ => &[],
     };
@@ -16211,6 +16211,22 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
         {
             property.remove("description");
         }
+    }
+    if name == "process_exec"
+        && let Some(description) = input_schema
+            .get_mut("properties")
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|properties| properties.get_mut("command"))
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|command| command.get_mut("description"))
+    {
+        // Shell syntax is needed to form a valid command, especially on
+        // Windows. Android already names its system shell in the tool prose.
+        #[cfg(unix)]
+        let shell_hint = "POSIX shell program";
+        #[cfg(windows)]
+        let shell_hint = "Windows PowerShell program";
+        *description = shell_hint.into();
     }
     if name == "fs_search" {
         input_schema["properties"]["mode"]["description"] =

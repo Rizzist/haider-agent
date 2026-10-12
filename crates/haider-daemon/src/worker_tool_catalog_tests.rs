@@ -113,6 +113,14 @@ fn wire_schema_trim_keeps_full_process_contract_and_long_runtime_arguments() {
     let entry = registered_tool_by_name("process_exec").expect("process");
     let advertised = provider_definition(&entry.manifest);
     assert!(advertised.description.len() <= 155);
+    #[cfg(unix)]
+    let expected_shell_hint = "POSIX shell program";
+    #[cfg(windows)]
+    let expected_shell_hint = "Windows PowerShell program";
+    assert_eq!(
+        advertised.input_schema["properties"]["command"]["description"],
+        expected_shell_hint
+    );
     assert!(
         tool_manual_line("process_exec")
             .expect("discovery details")
