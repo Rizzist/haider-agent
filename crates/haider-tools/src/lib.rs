@@ -140,7 +140,7 @@ pub use process::{
     task_paging_hint,
 };
 pub use redact::{
-    content_redaction_affected, redact_lockdown_text, redact_output_text,
+    content_redaction_affected, is_redaction_marker, redact_lockdown_text, redact_output_text,
     workspace_receipt_path_sensitive,
 };
 pub use request_input::{RequestInput, RequestInputAnswer, RequestInputKind, RequestInputOption};

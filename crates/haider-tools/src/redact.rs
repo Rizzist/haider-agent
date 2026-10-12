@@ -79,7 +79,7 @@ pub(crate) fn explicit_read_redacted_spans(path: &Path, input: &str) -> Explicit
             } else {
                 vec![RawRedaction {
                     raw: 0..input.len(),
-                    marker: "[REDACTED:sensitive_file]",
+                    marker: SENSITIVE_FILE_MARKER,
                 }]
             },
             whole_file: true,
@@ -176,6 +176,7 @@ pub fn workspace_receipt_path_sensitive(path: &Path) -> bool {
 
 /// Marker that replaces a path the agent must not learn verbatim.
 pub(crate) const SENSITIVE_PATH_MARKER: &str = "[REDACTED:sensitive_path]";
+const SENSITIVE_FILE_MARKER: &str = "[REDACTED:sensitive_file]";
 
 /// Whether a path returned to an agent must be replaced by the marker. The
 /// receipt detector also catches credential assignments embedded in
@@ -969,6 +970,14 @@ fn secret_assignment_spans(input: &str, quoted: &mut QuotedValue) -> Vec<Span> {
         }
     }
     spans
+}
+
+/// Whether the complete value is a marker emitted by this redactor.
+/// Unknown kinds and appended text cannot exempt a credential from scanning.
+pub fn is_redaction_marker(value: &str) -> bool {
+    value == SENSITIVE_FILE_MARKER
+        || value == SENSITIVE_PATH_MARKER
+        || is_existing_redaction_marker(value)
 }
 
 fn is_existing_redaction_marker(value: &str) -> bool {

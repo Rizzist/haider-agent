@@ -1350,3 +1350,62 @@ fn labelled_values_beside_protected_uris_mask_secret_words() {
         }
     }
 }
+
+/// Valid emitted markers are safe to replay beside a protected URI.
+#[test]
+fn labelled_uri_values_keep_existing_redaction_markers() {
+    for kind in [
+        "private_key",
+        "private_key_material",
+        "aws_access_key",
+        "api_key",
+        "github_token",
+        "slack_token",
+        "gitlab_token",
+        "npm_token",
+        "stripe_api_key",
+        "google_api_key",
+        "jwt",
+        "bearer_token",
+        "basic_auth",
+        "password",
+        "secret_value",
+        "high_entropy",
+        "sensitive_path",
+        "sensitive_file",
+    ] {
+        for label in ["password=", "token: ", "Bearer "] {
+            let input = format!(
+                "Denied {label}\"http://localhost:11434/api/chat [REDACTED:{kind}]\"; please wait."
+            );
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
+}
+
+/// A fabricated marker kind cannot vouch for a credential-shaped word.
+#[test]
+fn labelled_uri_values_do_not_trust_unknown_redaction_markers() {
+    for secret in ["qrprobe_secret", "opaque_secr", "secret_qrlower"] {
+        for marker in [format!("[REDACTED:{secret}]"), format!("REDACTED:{secret}")] {
+            for label in ["password=", "token: ", "Bearer ", "Authorization: Bearer "] {
+                for value in [
+                    format!("\"https://api.anthropic.com/v1/messages {marker}\""),
+                    format!("[https://api.anthropic.com/v1/messages {marker}]"),
+                ] {
+                    let input = format!("Denied {label}{value}; please wait.");
+                    for classify in CLASSIFIERS {
+                        let output = local(classify, &input);
+                        assert!(!output.contains(secret), "{input} -> {output}");
+                        assert!(
+                            output.contains("https://api.anthropic.com/v1/messages"),
+                            "{input} -> {output}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

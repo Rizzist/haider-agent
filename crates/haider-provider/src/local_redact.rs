@@ -350,12 +350,7 @@ fn numeric_word(word: &str) -> bool {
 /// A mask emitted by an earlier pass, seen without its brackets.
 fn existing_mask(word: &str) -> bool {
     word == "REDACTED"
-        || word.strip_prefix("REDACTED:").is_some_and(|kind| {
-            !kind.is_empty()
-                && kind
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
-        })
+        || word.starts_with("REDACTED:") && haider_tools::is_redaction_marker(&format!("[{word}]"))
 }
 
 /// A string may itself be JSON-escaped. Its quote delimiter has N preceding
