@@ -176,6 +176,10 @@ fn summary_message_discriminators_preserve_user_and_peer_counts() {
 /// becomes nonzero for these unrelated canonical carriers.
 #[test]
 fn summary_fold_does_not_decode_unrelated_additive_items() {
+    assert!(
+        include_str!("rpc.rs").contains("fold.apply_ref(envelope);"),
+        "cached publication must borrow its committed envelopes"
+    );
     let id = SessionId::new("summary-item-selectors");
     let run = RunId::new("summary-item-selectors-run");
     let mut fold = ObserveFold::new("model");

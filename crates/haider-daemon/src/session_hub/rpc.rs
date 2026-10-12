@@ -1520,6 +1520,10 @@ impl ObserveFold {
     }
 
     fn apply(&mut self, envelope: RawEnvelope) {
+        self.apply_ref(&envelope);
+    }
+
+    fn apply_ref(&mut self, envelope: &RawEnvelope) {
         self.head_seq = self.head_seq.max(envelope.seq);
         if matches!(
             envelope
@@ -1561,8 +1565,8 @@ impl ObserveFold {
         {
             self.turns = self.turns.saturating_add(1);
         }
-        self.metrics.push(&envelope);
-        self.projection.apply(envelope);
+        self.metrics.push(envelope);
+        self.projection.apply_ref(envelope);
     }
 
     fn snapshot(&self, session_id: &SessionId) -> ObserveFoldSnapshot {
@@ -2062,7 +2066,7 @@ impl ObserveDigestCache {
                         // the missing suffix from the durable journal.
                         break;
                     }
-                    fold.apply(envelope.clone());
+                    fold.apply_ref(envelope);
                 }
                 *deep_bytes = ready_entry_deep_bytes(session_id, fold);
                 *last_touched = touched;
@@ -3906,8 +3910,12 @@ impl ObserveProjection {
     }
 
     fn apply(&mut self, envelope: haider_protocol::envelope::RawEnvelope) {
-        self.completions.apply(&envelope);
-        self.graphs.apply_envelope(&envelope);
+        self.apply_ref(&envelope);
+    }
+
+    fn apply_ref(&mut self, envelope: &haider_protocol::envelope::RawEnvelope) {
+        self.completions.apply(envelope);
+        self.graphs.apply_envelope(envelope);
         self.updated_at_ms = self.updated_at_ms.max(envelope.committed_at_ms);
         if let Some(kind) = envelope
             .payload
@@ -3921,8 +3929,8 @@ impl ObserveProjection {
             self.event_kinds.push_back(kind.to_owned());
         }
         let seq = envelope.seq;
-        let branch_id = envelope.branch_id;
-        let run_id = envelope.run_id;
+        let branch_id = envelope.branch_id.clone();
+        let run_id = envelope.run_id.clone();
         if envelope
             .payload
             .get("type")
