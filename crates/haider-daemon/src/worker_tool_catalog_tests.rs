@@ -3,6 +3,19 @@
 use super::*;
 use crate::model_select::SelectionRefusal;
 
+#[test]
+fn wire_schema_trim_preserves_the_foreground_only_android_process_shape() {
+    let schema = serde_json::json!({
+        "type":"object", "properties":{"command":{"type":"string"}, "cwd":{"type":"string"}},
+        "required":["command"], "additionalProperties":false
+    });
+    assert_eq!(
+        advertised_input_schema("process_exec", &schema),
+        schema,
+        "removing redundant prose must not add missing background/name fields"
+    );
+}
+
 /// MUTATION: restore a stripped keyword, forget a nested schema, or remove a
 /// property named `default`. Data values and property names are not keywords.
 #[test]

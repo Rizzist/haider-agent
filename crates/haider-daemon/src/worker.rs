@@ -16203,7 +16203,12 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
         _ => &[],
     };
     for field in redundant_descriptions {
-        if let Some(property) = input_schema["properties"][*field].as_object_mut() {
+        if let Some(property) = input_schema
+            .get_mut("properties")
+            .and_then(serde_json::Value::as_object_mut)
+            .and_then(|properties| properties.get_mut(*field))
+            .and_then(serde_json::Value::as_object_mut)
+        {
             property.remove("description");
         }
     }
