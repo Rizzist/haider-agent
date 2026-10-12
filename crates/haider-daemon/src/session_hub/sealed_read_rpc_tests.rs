@@ -170,6 +170,82 @@ fn summary_message_discriminators_preserve_user_and_peer_counts() {
     );
 }
 
+/// Summary publication consumes only its own typed facts. Opaque additive
+/// items retain their metadata without cloning provider-view/metrics bodies.
+/// MUTATION CHECK: remove the summary discriminator gate; the decode counter
+/// becomes nonzero for these unrelated canonical carriers.
+#[test]
+fn summary_fold_does_not_decode_unrelated_additive_items() {
+    let id = SessionId::new("summary-item-selectors");
+    let run = RunId::new("summary-item-selectors-run");
+    let mut fold = ObserveFold::new("model");
+    let mut seq = 0;
+    for kind in [
+        haider_protocol::cache::PROVIDER_VIEW_ATTEMPT_EXTENSION_KIND,
+        "cache_request_attempt_v1",
+        "agent_metrics",
+        "unknown_extension",
+    ] {
+        for event in ["started", "completed"] {
+            seq += 1;
+            let payload = serde_json::json!({
+                "type":"item", "event":event, "item_id":"opaque-item",
+                "item":{"item":"extension", "kind":kind,
+                    "data":{"body":"x".repeat(1_048_576)}}
+            });
+            let mut fact = envelope(&id, seq, Some(&run), payload);
+            fact.seq = seq;
+            fold.apply(fact);
+        }
+    }
+    assert_eq!(
+        fold.projection.payload_decodes, 0,
+        "unrelated summary items must not decode"
+    );
+    assert_eq!(
+        fold.metrics.item_payload_decodes, 0,
+        "unrelated metrics items must not decode"
+    );
+    assert_eq!(fold.head_seq, seq);
+    assert_eq!(fold.projection.updated_at_ms, seq);
+    assert_eq!(fold.projection.event_kinds.len(), seq as usize);
+
+    // A known completed extension still supplies the same context snapshot.
+    let footprint = haider_protocol::context::ContextFootprint {
+        selection_epoch: None,
+        input_tokens: 7,
+        output_tokens: 2,
+        cached_input_tokens: 3,
+        used_tokens: 12,
+        context_window: Some(100),
+        reserved_output_tokens: 4,
+        soft_threshold_tokens: Some(85),
+        estimated_turns_to_threshold: None,
+        truth: haider_protocol::context::ContextFootprintTruth::Exact,
+        accounting: None,
+    };
+    let payload = serde_json::to_value(EventPayload::Item(
+        haider_protocol::item::ItemEvent::Completed {
+            item_id: haider_protocol::ids::ItemId::new("known-footprint"),
+            item: footprint.extension_item().expect("footprint item"),
+        },
+    ))
+    .expect("footprint carrier");
+    seq += 1;
+    let mut fact = envelope(&id, seq, Some(&run), payload);
+    fact.seq = seq;
+    fold.apply(fact);
+    assert_eq!(
+        fold.projection.payload_decodes, 1,
+        "known footprint must decode"
+    );
+    assert_eq!(fold.projection.footprint, Some(footprint));
+    assert_eq!(
+        fold.metrics.item_payload_decodes, 0,
+        "footprints are not usage items"
+    );
+}
+
 /// Astra r2 probe: a warm fold at 1 with captured seal 2 advances one row.
 #[tokio::test]
 async fn warm_summary_fold_reads_only_its_sealed_suffix() {

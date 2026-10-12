@@ -1338,6 +1338,9 @@ struct ObservedRun {
 
 #[derive(serde::Serialize)]
 struct ObserveProjection {
+    #[cfg(test)]
+    #[serde(skip)]
+    payload_decodes: usize,
     completions: haider_protocol::completion::CompletionProjection,
     event_limit: usize,
     event_kinds: VecDeque<String>,
@@ -3884,6 +3887,8 @@ fn observed_lockdown_manager_status(
 impl ObserveProjection {
     fn new(event_limit: usize) -> Self {
         Self {
+            #[cfg(test)]
+            payload_decodes: 0,
             completions: haider_protocol::completion::CompletionProjection::default(),
             event_limit,
             event_kinds: VecDeque::with_capacity(event_limit),
@@ -3933,12 +3938,53 @@ impl ObserveProjection {
             self.runs.clear();
             return;
         }
-        if let Some(created) =
-            haider_protocol::branch::BranchCreated::from_payload_value(&envelope.payload)
+        if envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            == Some("branch_created")
+            && let Some(created) =
+                haider_protocol::branch::BranchCreated::from_payload_value(&envelope.payload)
         {
             self.branches
                 .insert(created.branch.branch_id.clone(), created.branch);
             return;
+        }
+        // Completion, graph and metadata folds above still see every fact.
+        // This typed union only supplies the fields handled below. In
+        // particular, a provider-view item's opaque body is not summary data.
+        let kind = envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str);
+        let summary_item = matches!(
+            crate::payload_select::completed_extension_kind(&envelope.payload),
+            Some(
+                haider_protocol::context::CONTEXT_FOOTPRINT_EXTENSION_KIND
+                    | haider_protocol::request_budget::PROVIDER_REQUEST_BUDGET_EXTENSION_KIND
+                    | haider_protocol::orchestration::ORCHESTRATION_TERMINAL_EXTENSION
+            )
+        );
+        if !matches!(
+            kind,
+            Some(
+                "user_message"
+                    | "run_state"
+                    | "menu_opened"
+                    | "menu_answered"
+                    | "menu_closed"
+                    | "agent_spawned"
+                    | "agent_chip_state"
+                    | "agent_report"
+                    | "node_committed"
+            )
+        ) && !summary_item
+        {
+            return;
+        }
+        #[cfg(test)]
+        {
+            self.payload_decodes += 1;
         }
         let Ok(payload) = envelope.payload.decode_event() else {
             return;

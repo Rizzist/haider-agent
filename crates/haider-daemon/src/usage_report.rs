@@ -1336,6 +1336,8 @@ fn usd_to_microusd(value: f64) -> u64 {
 
 #[derive(Default)]
 pub(crate) struct SessionFolder {
+    #[cfg(test)]
+    pub(crate) item_payload_decodes: usize,
     stats: SessionLocalStats,
     current_model: String,
     /// BTreeMap (ship-gate round): the folds below accumulate FLOAT costs,
@@ -1356,6 +1358,8 @@ pub(crate) struct SessionFolder {
 impl SessionFolder {
     pub(crate) fn new(initial_model: &str) -> Self {
         Self {
+            #[cfg(test)]
+            item_payload_decodes: 0,
             stats: SessionLocalStats::default(),
             current_model: initial_model.to_owned(),
             chunks: BTreeMap::new(),
@@ -1574,10 +1578,18 @@ impl SessionFolder {
                 self.chunks.insert(key, (usage, model, envelope.seq));
             }
             "item" => {
-                if let Ok(EventPayload::Item(ItemEvent::Completed {
-                    item: TurnItem::Extension { kind, data },
-                    ..
-                })) = envelope.payload.decode_event()
+                if crate::payload_select::completed_extension_kind(&envelope.payload)
+                    == Some(ORCHESTRATION_TERMINAL_EXTENSION)
+                    && let Ok(EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { kind, data },
+                        ..
+                    })) = {
+                        #[cfg(test)]
+                        {
+                            self.item_payload_decodes += 1;
+                        }
+                        envelope.payload.decode_event()
+                    }
                     && kind == ORCHESTRATION_TERMINAL_EXTENSION
                     && let Ok(terminal) = serde_json::from_value::<ScriptTerminalV1>(data)
                 {
@@ -1653,6 +1665,10 @@ impl SessionFolder {
                     return;
                 }
                 let payload = &envelope.payload;
+                #[cfg(test)]
+                {
+                    self.item_payload_decodes += 1;
+                }
                 if let Ok(EventPayload::Item(event)) = payload.decode_event() {
                     match event {
                         ItemEvent::Started { item_id, item }
