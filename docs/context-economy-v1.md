@@ -152,8 +152,8 @@ and unknown metadata. The location is the span coordinates, the source
 excerpt with its highlight columns, and (for human output) gutter numbers and
 caret padding/width. The number of excerpt lines is also location content;
 unknown source-line metadata stays in the key. Group counts include identical copies at
-each site even when their repeated bodies are removed; the warning location cap
-counts those occurrences too. Human labels keep their
+each site even when their repeated bodies are removed. The warning location cap
+applies to retained sites, while shown diagnostic counts keep their multiplicity. Human labels keep their
 primary/secondary role when drawn below connectors, and each marker run's
 role and the literal spelling of every drawing-only token count as cause. Label text after the one
 space that follows its marker is literal, including leading drawing

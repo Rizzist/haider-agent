@@ -135,10 +135,27 @@ fn grouped_warning_duplicate_counts_respect_the_location_cap() {
     let second = human("warning", "src/warning.rs", 3, "choose a string type");
     let output = reduce(&(error.clone() + &first.repeat(12) + &second));
     assert!(output.contains("same cause: 13 diagnostics"), "{output}");
-    assert!(output.contains("shown 1 of 1 errors, 10 of 13 warnings"));
+    assert!(output.contains("shown 1 of 1 errors, 13 of 13 warnings"));
     assert!(output.contains("11 identical duplicate blocks removed"));
-    assert_eq!(output.matches("--> src/warning.rs:2:9").count(), 10);
-    assert!(!output.contains("--> src/warning.rs:3:9"));
+    assert_eq!(output.matches("--> src/warning.rs:").count(), 2);
+    assert!(output.contains("--> src/warning.rs:3:9"));
+    assert!(!output.contains("task_output"));
+
+    let mut capped = error.clone() + &first.repeat(12);
+    for line in 3..15 {
+        capped.push_str(&human(
+            "warning",
+            "src/warning.rs",
+            line,
+            "choose a string type",
+        ));
+    }
+    let output = reduce(&capped);
+    assert!(output.contains("same cause: 24 diagnostics"), "{output}");
+    assert!(output.contains("shown 1 of 1 errors, 21 of 24 warnings"));
+    assert_eq!(output.matches("--> src/warning.rs:").count(), 10);
+    assert_eq!(output.matches("--> src/warning.rs:2:9").count(), 1);
+    assert!(!output.contains("--> src/warning.rs:14:9"));
     assert!(output.contains("task_output"));
 
     let different = second.replace("choose a string type", "choose an integer type");
@@ -146,6 +163,31 @@ fn grouped_warning_duplicate_counts_respect_the_location_cap() {
     assert!(!output.contains("same cause:"));
     assert!(output.contains("13 warnings"));
     assert!(output.contains("src/warning.rs:2:9") && output.contains("src/warning.rs:3:9"));
+}
+
+#[test]
+fn warning_location_cap_counts_sites_across_groups_with_duplicates() {
+    let mut input = human("error", "src/error.rs", 1, "choose a string type")
+        + &human("warning", "src/first.rs", 2, "choose a string type").repeat(12)
+        + &human("warning", "src/first.rs", 3, "choose a string type");
+    for line in 1..9 {
+        input.push_str(&human(
+            "warning",
+            "src/second.rs",
+            line,
+            "choose an integer type",
+        ));
+    }
+    let output = reduce(&input);
+    assert!(
+        output.contains("shown 1 of 1 errors, 21 of 21 warnings"),
+        "{output}"
+    );
+    assert!(output.contains("same cause: 13 diagnostics"));
+    assert!(output.contains("same cause: 8 diagnostics"));
+    assert_eq!(output.matches("--> src/first.rs:").count(), 2);
+    assert_eq!(output.matches("--> src/second.rs:").count(), 8);
+    assert!(!output.contains("task_output"));
 }
 
 #[test]

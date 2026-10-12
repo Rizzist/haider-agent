@@ -596,19 +596,33 @@ fn reduce_compiler_with_budget(
             if remaining == 0 {
                 break;
             }
-            let shown = (*count).min(remaining);
-            remaining -= shown;
+            let location_count = locations.len().max(1).min(remaining);
+            remaining -= location_count;
+            let shown: usize = if locations.is_empty() {
+                *count
+            } else {
+                locations
+                    .iter()
+                    .take(location_count)
+                    .map(|location| location.occurrences)
+                    .sum()
+            };
             let view = if locations.is_empty() {
                 warning_location(text)
             } else {
                 let header = text.lines().next().unwrap_or_default();
+                let remainder = if location_count < locations.len() {
+                    "; remaining locations in capture"
+                } else {
+                    ""
+                };
                 format!(
-                    "{header}\n[same cause: {} diagnostics; first {shown} locations; remaining locations in capture]\n{}",
+                    "{header}\n[same cause: {} diagnostics; first {location_count} locations{remainder}]\n{}",
                     *count,
                     locations
                         .iter()
-                        .take(shown)
-                        .cloned()
+                        .take(location_count)
+                        .map(|location| location.text.clone())
                         .collect::<Vec<_>>()
                         .join("\n")
                 )

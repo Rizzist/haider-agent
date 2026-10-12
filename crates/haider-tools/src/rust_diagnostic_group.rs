@@ -17,7 +17,12 @@ pub(crate) struct Diagnostic {
     pub text: String,
     pub signature: Option<String>,
     pub occurrences: usize,
-    pub warning_locations: Vec<String>,
+    pub warning_locations: Vec<WarningLocation>,
+}
+
+pub(crate) struct WarningLocation {
+    pub text: String,
+    pub occurrences: usize,
 }
 
 pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
@@ -613,14 +618,17 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
             let original: HashSet<_> = first.text.split('\n').map(str::to_owned).collect();
             let mut sites = Vec::new();
             if first.level == Level::Warning {
-                first.warning_locations = vec![primary_location(&first.text); first.occurrences];
+                first.warning_locations.push(WarningLocation {
+                    text: primary_location(&first.text),
+                    occurrences: first.occurrences,
+                });
             }
             for (site, member) in members.enumerate() {
                 if first.level == Level::Warning {
-                    first.warning_locations.extend(std::iter::repeat_n(
-                        primary_location(&member.text),
-                        member.occurrences,
-                    ));
+                    first.warning_locations.push(WarningLocation {
+                        text: primary_location(&member.text),
+                        occurrences: member.occurrences,
+                    });
                 }
                 sites.push(format!("[{}]", site + 2));
                 // Keep every original span line and every changed gutter line.
