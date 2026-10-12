@@ -222,9 +222,9 @@ fn enforce_process_model_cap(projection: &mut ModelToolResultProjection) -> bool
     {
         return false;
     }
-    let elided = haider_tools::mark_text_elision(
+    let elided = haider_tools::mark_text_elision_with_provider_budget(
         &projection.preview,
-        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES.saturating_sub(2) / 6,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
         "process_provider_projection_byte_cap",
         0,
         false,

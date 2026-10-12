@@ -70,6 +70,56 @@ pub fn estimated_text_tokens(text: &str) -> usize {
     estimated_tokens(provider_request_text_projection_bytes(text))
 }
 
+/// Marks a head/tail elision within the serialized provider text budget.
+/// Measure the actual escaping instead of reserving six bytes for every byte
+/// of ordinary output. The search retains only candidates proven to fit.
+#[must_use]
+pub fn mark_text_elision_with_provider_budget(
+    selected: &str,
+    max_bytes: usize,
+    scope: &str,
+    omitted_bytes_at_least: usize,
+    omitted_bytes_exact: bool,
+) -> haider_protocol::context::ElidedText {
+    let render = |limit| {
+        crate::mark_text_elision(
+            selected,
+            limit,
+            scope,
+            omitted_bytes_at_least,
+            omitted_bytes_exact,
+        )
+    };
+    let mut best = render(0);
+    if provider_request_text_projection_bytes(&best.text) > max_bytes {
+        // A tiny caller budget cannot hold even the disclosure marker.
+        best.text.clear();
+        best.savings = OutputSavings::from_provider_request_bytes(
+            scope,
+            provider_request_text_projection_bytes(selected).saturating_add(omitted_bytes_at_least),
+            provider_request_text_projection_bytes(""),
+            selected.len().saturating_add(omitted_bytes_at_least),
+            omitted_bytes_exact,
+        );
+        best.savings.retained_head_bytes = Some(0);
+        best.savings.retained_tail_bytes = Some(0);
+        return best;
+    }
+    let mut low = 0;
+    let mut high = max_bytes.saturating_sub(2);
+    while low < high {
+        let limit = low + (high - low).div_ceil(2);
+        let candidate = render(limit);
+        if provider_request_text_projection_bytes(&candidate.text) <= max_bytes {
+            low = limit;
+            best = candidate;
+        } else {
+            high = limit - 1;
+        }
+    }
+    best
+}
+
 /// Adds a machine-readable marker for a semantic reduction. `input` is the
 /// original model candidate and `selected` is the adapter-selected content.
 /// The omitted byte delta is exact only when `selected` is a verbatim subset.
@@ -275,6 +325,11 @@ pub fn reduce_tool_output_with_budget(
         // presenter appends. A medium Rust capture stays verbatim when the
         // complete reduced view would be larger than the source.
         if recognized_rust && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
+            // A verbatim fallback is available only when its provider
+            // projection fits. Small savings cannot override the hard cap.
+            if input_projection_bytes > max_bytes {
+                return true;
+            }
             // A capped warning view must earn its overhead by removing
             // progress noise. For a moderate diagnostic-only capture, keep
             // the complete repair text instead of saving bytes by hiding
@@ -323,6 +378,7 @@ pub fn reduce_tool_output_with_budget(
     if recognized_rust
         && !additive_header
         && output.len() <= max_bytes
+        && input_projection_bytes <= max_bytes
         && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES
     {
         let rendered = elided
@@ -335,9 +391,44 @@ pub fn reduce_tool_output_with_budget(
             elided = None;
         }
     }
-    let reduced = elided
+    let mut reduced = elided
         .as_ref()
         .map_or_else(|| selected.clone(), |elided| elided.text.clone());
+    if provider_request_text_projection_bytes(&reduced) > max_bytes {
+        // Content detection can fall back to an unrecognized capture. Bound
+        // that path too, using the unmarked selection so markers do not nest.
+        let scope = elided.as_ref().map_or_else(
+            || "process_output_provider_byte_cap".to_owned(),
+            |elided| elided.savings.scope.clone(),
+        );
+        let source: &str = if selected.is_empty() && !stripped.is_empty() {
+            &stripped
+        } else {
+            &selected
+        };
+        let exact = elided.as_ref().map_or(output == source, |elided| {
+            elided.savings.omitted_bytes_exact
+        });
+        let mut capped = mark_text_elision_with_provider_budget(
+            source,
+            max_bytes,
+            &scope,
+            output.len().saturating_sub(source.len()),
+            exact,
+        );
+        let mut savings = OutputSavings::from_provider_request_bytes(
+            &scope,
+            input_projection_bytes,
+            provider_request_text_projection_bytes(&capped.text),
+            usize::try_from(capped.savings.omitted_bytes).unwrap_or(usize::MAX),
+            exact,
+        );
+        savings.retained_head_bytes = capped.savings.retained_head_bytes;
+        savings.retained_tail_bytes = capped.savings.retained_tail_bytes;
+        capped.savings = savings;
+        reduced = capped.text.clone();
+        elided = Some(capped);
+    }
     let before_tokens = estimated_tokens(input_projection_bytes);
     let after_tokens = estimated_text_tokens(&reduced);
     ReducedToolOutput {
