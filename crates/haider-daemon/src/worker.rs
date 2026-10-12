@@ -15178,9 +15178,7 @@ fn registered_tool_catalog() -> &'static RegisteredToolCatalog {
             .filter(|entry| entry.route != RegisteredToolRoute::ToolScript)
             .map(|entry| ToolDefinition {
                 name: entry.manifest.name.clone(),
-                description: tool_manual_line(&entry.manifest.name)
-                    .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
-                    .unwrap_or_else(|| entry.manifest.description.clone()),
+                description: discovery_description(&entry.manifest),
                 input_schema: entry.manifest.input_schema.clone(),
             })
             .collect::<Vec<_>>()
@@ -16128,16 +16126,24 @@ pub(crate) fn loom_run_tail(workflow: &haider_protocol::loom::LoomWorkflow) -> S
         .map_or(tail, |elided| elided.text)
 }
 
-fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
+fn discovery_description(manifest: &ToolManifest) -> String {
     // One native description per tool, with structural schemas. Preserve the
     // actbias what/when descriptions verbatim. Other tools inherit the former
     // manual's semantics without repeating signatures already in the schema.
-    let description = match manifest.name.as_str() {
+    match manifest.name.as_str() {
         // Act-bias: keep the model-native discovery and mutation affordances
         // self-explanatory. These descriptions are pinned verbatim.
         "fs_glob" | "fs_search" | "fs_write" | "fs_edit" | "write" | "edit" | "fs_path" => {
             manifest.description.clone()
         }
+        _ => tool_manual_line(&manifest.name)
+            .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
+            .unwrap_or_else(|| manifest.description.clone()),
+    }
+}
+
+fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
+    let description = match manifest.name.as_str() {
         "process_exec" if crate::android_policy::enabled() => {
             "Run an Android system-shell command as the app UID; Ask by default, 60 s / 1 MiB. Foreground only. Call list_tools for containment details.".into()
         }
@@ -16156,9 +16162,7 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
         "todo_write" => {
             "Replace the whole plan; keep stable ids and one processing item. dep blocks until its id completes; [] clears the plan.".into()
         }
-        _ => tool_manual_line(&manifest.name)
-            .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
-            .unwrap_or_else(|| manifest.description.clone()),
+        _ => discovery_description(manifest),
     };
     ToolDefinition {
         name: manifest.name.clone(),

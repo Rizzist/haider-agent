@@ -263,6 +263,15 @@ fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
     );
     let details = &registered_tool_catalog().discovery_definitions;
     assert!(!details.iter().any(|tool| tool.name == "tool_script"));
+    let glob = details
+        .iter()
+        .find(|tool| tool.name == "fs_glob")
+        .expect("glob details");
+    assert_eq!(
+        glob.description,
+        haider_tools::fs_glob_manifest().description,
+        "discovery keeps the native choice/keyword guidance"
+    );
     let process = details
         .iter()
         .find(|tool| tool.name == "process_exec")
