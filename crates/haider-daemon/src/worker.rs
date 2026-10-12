@@ -2682,6 +2682,15 @@ pub trait TurnToolFactory: Send + Sync {
         ToolCapabilityProfile::Coding
     }
 
+    /// Injected profiles remain explicit. The production broker selects its
+    /// default from durable session mode, including after replay/compaction.
+    fn tool_capability_profile_for_mode(
+        &self,
+        _mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        self.tool_capability_profile()
+    }
+
     /// Immutable definition storage for turn-time filtering. Injected
     /// factories retain the owned compatibility hook above; the production
     /// registry overrides this so nested schemas are not rebuilt before every
@@ -2833,6 +2842,14 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
     fn tool_capability_profile(&self) -> ToolCapabilityProfile {
         self.profile
             .unwrap_or_else(|| self.inner.tool_capability_profile())
+    }
+
+    fn tool_capability_profile_for_mode(
+        &self,
+        mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        self.profile
+            .unwrap_or_else(|| self.inner.tool_capability_profile_for_mode(mode))
     }
 
     async fn create(
@@ -7471,8 +7488,12 @@ async fn perform_manual_compaction(
     };
     let durable_tools = durable_session_tool_state(lease, lease.session_id()).await?;
     let mobile_use_active = durable_tools.mobile_use_active;
+    let tool_profile = dependencies
+        .tool_factory
+        .tool_capability_profile_for_mode(metadata.interaction_mode);
     let orchestration_child_tools = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        tool_profile,
         grant,
         lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
         &durable_tools.promoted_tools,
@@ -7513,10 +7534,7 @@ async fn perform_manual_compaction(
         lockdown.is_some(),
         durable_tools.promoted_tools,
     ) {
-        post_compaction_config.enable_tool_discovery_with_profile(
-            dependencies.tool_factory.tool_capability_profile(),
-            configured,
-        );
+        post_compaction_config.enable_tool_discovery_with_profile(tool_profile, configured);
     }
     let post_compaction_tools = post_compaction_config.shared_tool_definitions();
     let post_compaction_tool_digest = post_compaction_config.canonical_tool_pack_digest();
@@ -9415,8 +9433,12 @@ async fn start_turn(
         .as_ref()
         .map(|execution| &execution.grant)
         .or(delegation_grant.as_ref());
+    let tool_profile = dependencies
+        .tool_factory
+        .tool_capability_profile_for_mode(metadata.interaction_mode);
     let orchestration_child_tools = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        tool_profile,
         orchestration_grant,
         lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
         &promoted_tools,
@@ -9633,10 +9655,7 @@ async fn start_turn(
         lockdown.is_some(),
         promoted_tools,
     ) {
-        config.enable_tool_discovery_with_profile(
-            dependencies.tool_factory.tool_capability_profile(),
-            configured,
-        );
+        config.enable_tool_discovery_with_profile(tool_profile, configured);
     }
     // Cache prefix law: common policy is the complete system prompt; native
     // semantics follow in the advertised schemas. Session/task/identity state
@@ -15024,6 +15043,21 @@ fn tool_script_definition_for_names(
     }
 }
 
+fn configured_tool_profile(
+    value: Option<&str>,
+    mode: SessionInteractionModeV1,
+) -> ToolCapabilityProfile {
+    value
+        .and_then(ToolCapabilityProfile::from_name)
+        .unwrap_or_else(|| {
+            if mode.is_interactive() {
+                ToolCapabilityProfile::Coding
+            } else {
+                ToolCapabilityProfile::HeadlessCoding
+            }
+        })
+}
+
 fn configured_tool_exposure(value: Option<&str>) -> Option<Vec<String>> {
     let names = value
         .unwrap_or_default()
@@ -15060,6 +15094,7 @@ fn initial_tool_exposure_for_turn(
 
 fn orchestration_entry_child_tools(
     factory: &dyn TurnToolFactory,
+    profile: ToolCapabilityProfile,
     grant: Option<&Grant>,
     lockdown_tools: Option<&[String]>,
     promoted: &[String],
@@ -15069,8 +15104,7 @@ fn orchestration_entry_child_tools(
         initial_tool_exposure_for_turn(factory, grant, lockdown_tools.is_some(), promoted.to_vec())
             .map(|mut names| {
                 names.extend(
-                    factory
-                        .tool_capability_profile()
+                    profile
                         .initial_tools()
                         .iter()
                         .map(|name| (*name).to_owned()),
@@ -16744,11 +16778,14 @@ impl TurnToolFactory for AndroidToolFactory {
 #[async_trait]
 impl TurnToolFactory for BrokerToolFactory {
     fn tool_capability_profile(&self) -> ToolCapabilityProfile {
-        std::env::var("HAIDER_TOOL_PROFILE")
-            .ok()
-            .as_deref()
-            .and_then(ToolCapabilityProfile::from_name)
-            .unwrap_or_default()
+        self.tool_capability_profile_for_mode(SessionInteractionModeV1::Interactive)
+    }
+
+    fn tool_capability_profile_for_mode(
+        &self,
+        mode: SessionInteractionModeV1,
+    ) -> ToolCapabilityProfile {
+        configured_tool_profile(std::env::var("HAIDER_TOOL_PROFILE").ok().as_deref(), mode)
     }
 
     fn initial_tool_exposure(&self) -> Option<Vec<String>> {

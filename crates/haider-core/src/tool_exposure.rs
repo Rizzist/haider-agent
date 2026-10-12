@@ -21,6 +21,16 @@ const CODING_TOOLS: &[&str] = &[
     "task_outcome",
     "list_tools",
 ];
+const HEADLESS_CODING_TOOLS: &[&str] = &[
+    "fs_read",
+    "fs_glob",
+    "fs_search",
+    "fs_edit",
+    "fs_write",
+    "process_exec",
+    "spawn_subagent",
+    "list_tools",
+];
 /// Initial schema presentation, intersected with the installed authorized
 /// catalog. Profiles do not grant permissions or remove discoverable tools.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -28,6 +38,8 @@ pub enum ToolCapabilityProfile {
     /// General coding, including first-request delegation and task tracking.
     #[default]
     Coding,
+    /// Headless coding keeps delegation; task tracking is one discovery away.
+    HeadlessCoding,
     /// Locate and inspect files; mutations remain available through discovery.
     Inspection,
     /// Filesystem/process workflows without task-tracking or delegation schemas.
@@ -42,6 +54,7 @@ impl ToolCapabilityProfile {
     pub fn from_name(name: &str) -> Option<Self> {
         match name.trim() {
             "coding" => Some(Self::Coding),
+            "headless" => Some(Self::HeadlessCoding),
             "inspection" => Some(Self::Inspection),
             "automation" => Some(Self::Automation),
             "discovery" => Some(Self::Discovery),
@@ -56,6 +69,7 @@ impl ToolCapabilityProfile {
     pub fn initial_tools(self) -> &'static [&'static str] {
         match self {
             Self::Coding => CODING_TOOLS,
+            Self::HeadlessCoding => HEADLESS_CODING_TOOLS,
             Self::Inspection => &["list_tools", "fs_read", "fs_glob", "fs_search"],
             Self::Automation => &[
                 "list_tools",
@@ -198,6 +212,9 @@ impl HarnessConfig {
             // A restricted catalog without discovery must remain reachable.
             // This also preserves explicit child/lockdown/standalone packs.
             let can_discover = full.iter().any(|tool| tool.name == "list_tools");
+            let can_discover_tracking = ["todo_write", "task_outcome"]
+                .iter()
+                .all(|name| full.iter().any(|tool| tool.name == *name));
             full.iter()
                 .filter(|tool| {
                     !can_discover
@@ -208,6 +225,16 @@ impl HarnessConfig {
                         || exposure.promoted.contains(&tool.name)
                 })
                 .map(|tool| {
+                    if tool.name == "list_tools"
+                        && exposure.profile == ToolCapabilityProfile::HeadlessCoding
+                        && can_discover_tracking
+                    {
+                        let mut definition = tool.clone();
+                        definition.description.push_str(
+                            " For task tracking use filter=\"todo_write,task_outcome\" to enable both in one call.",
+                        );
+                        return definition;
+                    }
                     if can_discover
                         && !exposure.promoted.contains(&tool.name)
                         && let Some(default) = default_delegation_definition(tool)
@@ -288,18 +315,33 @@ impl HarnessConfig {
             return result;
         };
         let filter = filter.to_ascii_lowercase();
-        let exact = catalog
-            .iter()
-            .any(|tool| tool.name.eq_ignore_ascii_case(&filter));
+        // Each comma-separated term keeps the existing exact-name priority.
+        // Union in catalog order, so repeated names cannot consume row slots
+        // or change the advertised pack's stable order.
+        let filters = filter
+            .split(',')
+            .map(str::trim)
+            .filter(|term| !term.is_empty())
+            .map(|term| {
+                (
+                    term,
+                    catalog
+                        .iter()
+                        .any(|tool| tool.name.eq_ignore_ascii_case(term)),
+                )
+            })
+            .collect::<Vec<_>>();
         let matches = catalog
             .iter()
             .filter(|tool| {
-                if exact {
-                    tool.name.eq_ignore_ascii_case(&filter)
-                } else {
-                    tool.name.to_ascii_lowercase().contains(&filter)
-                        || tool.description.to_ascii_lowercase().contains(&filter)
-                }
+                filters.iter().any(|(term, exact)| {
+                    if *exact {
+                        tool.name.eq_ignore_ascii_case(term)
+                    } else {
+                        tool.name.to_ascii_lowercase().contains(*term)
+                            || tool.description.to_ascii_lowercase().contains(*term)
+                    }
+                })
             })
             .collect::<Vec<_>>();
         let selected = matches

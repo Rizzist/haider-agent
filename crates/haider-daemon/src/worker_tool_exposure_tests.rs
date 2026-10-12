@@ -702,6 +702,252 @@ fn capability_profile_configuration_composes_with_explicit_exposure() {
     assert!(dependencies.tool_factory.initial_tool_exposure().is_none());
 }
 
+#[test]
+fn headless_default_and_explicit_profile_precedence_cover_both_modes() {
+    for mode in [
+        SessionInteractionModeV1::Interactive,
+        SessionInteractionModeV1::Autonomous,
+    ] {
+        let default = if mode.is_interactive() {
+            ToolCapabilityProfile::Coding
+        } else {
+            ToolCapabilityProfile::HeadlessCoding
+        };
+        for value in [None, Some(""), Some("unknown"), Some("CODING")] {
+            assert_eq!(configured_tool_profile(value, mode), default);
+        }
+        for (name, profile) in [
+            ("coding", ToolCapabilityProfile::Coding),
+            ("headless", ToolCapabilityProfile::HeadlessCoding),
+            ("inspection", ToolCapabilityProfile::Inspection),
+            ("automation", ToolCapabilityProfile::Automation),
+            ("discovery", ToolCapabilityProfile::Discovery),
+        ] {
+            assert_eq!(
+                configured_tool_profile(Some(&format!(" {name} ")), mode),
+                profile
+            );
+            for profile_first in [false, true] {
+                let dependencies = DaemonDependencies::default();
+                let dependencies = if profile_first {
+                    dependencies
+                        .with_tool_capability_profile(profile)
+                        .with_tool_exposure(Some(vec!["todo_write".into(), "task_outcome".into()]))
+                } else {
+                    dependencies
+                        .with_tool_exposure(Some(vec!["todo_write".into(), "task_outcome".into()]))
+                        .with_tool_capability_profile(profile)
+                };
+                let factory = dependencies.tool_factory;
+                assert_eq!(factory.tool_capability_profile_for_mode(mode), profile);
+                let mut config = capability_profile_config(profile, None);
+                config.tools = advertised_tool_definitions(
+                    &factory,
+                    None,
+                    "fake",
+                    WebCapabilityDegrade::default(),
+                );
+                config.shared_tools = None;
+                config.enable_tool_discovery_with_profile(
+                    profile,
+                    initial_tool_exposure_for_turn(factory.as_ref(), None, false, Vec::new())
+                        .expect("explicit exposure"),
+                );
+                for name in ["todo_write", "task_outcome"] {
+                    assert!(
+                        config
+                            .tool_definitions()
+                            .iter()
+                            .any(|tool| tool.name == name)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn headless_pack_removes_only_tracking_and_tui_pack_matches_existing_golden() {
+    let interactive = capability_profile_config(
+        configured_tool_profile(None, SessionInteractionModeV1::Interactive),
+        None,
+    );
+    let headless = capability_profile_config(
+        configured_tool_profile(None, SessionInteractionModeV1::Autonomous),
+        None,
+    );
+    let fixture = if cfg!(windows) {
+        "capability_profiles.windows.json"
+    } else {
+        "capability_profiles.json"
+    };
+    let golden: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(fixture),
+        )
+        .expect("existing TUI golden"),
+    )
+    .expect("golden JSON");
+    assert_eq!(
+        serde_json::to_value(interactive.tool_definitions()).expect("pack"),
+        golden["coding"]
+    );
+    let mut expected = interactive
+        .tool_definitions()
+        .iter()
+        .filter(|tool| !["todo_write", "task_outcome"].contains(&tool.name.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    expected
+        .iter_mut()
+        .find(|tool| tool.name == "list_tools")
+        .expect("discovery door")
+        .description
+        .push_str(
+            " For task tracking use filter=\"todo_write,task_outcome\" to enable both in one call.",
+        );
+    assert_eq!(headless.tool_definitions(), expected);
+    assert_eq!(headless.tool_definitions().len(), 8);
+    assert_eq!(interactive.tool_definitions().len(), 10);
+    assert!(
+        headless
+            .tool_definitions()
+            .iter()
+            .any(|tool| tool.name == "spawn_subagent")
+    );
+    for (name, config) in [("tui", interactive), ("headless", headless)] {
+        let bytes = serde_json::to_vec(config.tool_definitions())
+            .expect("pack bytes")
+            .len();
+        let native_bytes: usize = config
+            .tool_definitions()
+            .iter()
+            .map(|tool| {
+                tool.name.len()
+                    + tool.description.len()
+                    + serde_json::to_vec(&tool.input_schema)
+                        .expect("schema")
+                        .len()
+            })
+            .sum();
+        println!(
+            "tracking_pack={name} tools={} native_bytes={native_bytes} json_bytes={bytes}",
+            config.tool_definitions().len()
+        );
+    }
+}
+
+#[tokio::test]
+async fn headless_dual_discovery_replays_from_sqlite_and_turn_setup() {
+    use haider_provider::{FakeProvider, FakeStep};
+    let root = tempfile::tempdir().expect("test profile");
+    let store = haider_core::SqliteStoreHandle::open(root.path())
+        .await
+        .expect("SQLite");
+    let provider = Arc::new(FakeProvider::new(vec![
+        FakeStep::EmitToolCall {
+            call_id: "tracking".into(),
+            name: "list_tools".into(),
+            args: serde_json::json!({"filter":" TODO_WRITE,task_OUTCOME "}),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::ToolUse,
+        },
+        FakeStep::EmitToolCall {
+            call_id: "todos".into(),
+            name: "todo_write".into(),
+            args: serde_json::json!({"items":[{"id":1,"text":"Complete fixture","state":"completed"}]}),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::ToolUse,
+        },
+        FakeStep::EmitToolCall {
+            call_id: "outcome".into(),
+            name: "task_outcome".into(),
+            args: serde_json::json!({"status":"failure","reason":"Deliberate fixture failure"}),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::ToolUse,
+        },
+    ]));
+    let mut config = capability_profile_config(ToolCapabilityProfile::HeadlessCoding, None);
+    config.worker_generation = store.worker_generation();
+    let (actor, handle) =
+        HarnessActor::new_with_dispatcher(config, provider.clone(), Arc::new(store.clone()), None);
+    let task = tokio::spawn(actor.run());
+    let turn = handle
+        .submit_turn(haider_core::SubmitTurn::new("tracking fixture"))
+        .await
+        .expect("submit");
+    let terminal = turn.wait().await.expect("terminal");
+    assert_eq!(terminal.state, RunState::Errored);
+    assert_eq!(
+        terminal.error.expect("explicit task failure").code,
+        ErrorCode::TaskFailed
+    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    for name in ["todo_write", "task_outcome"] {
+        assert!(!requests[0].tools.iter().any(|tool| tool.name == name));
+        assert!(requests[1].tools.iter().any(|tool| tool.name == name));
+    }
+    handle.stop().await.expect("stop");
+    task.await.expect("join");
+    let session = SessionId::new("profile");
+    let replay = durable_session_tool_state(&store, &session)
+        .await
+        .expect("durable discovery");
+    for name in ["todo_write", "task_outcome"] {
+        assert!(replay.promoted_tools.iter().any(|tool| tool == name));
+    }
+    store.close().await.expect("close first SQLite store");
+    let store = haider_core::SqliteStoreHandle::open(root.path())
+        .await
+        .expect("reopen SQLite");
+    let restored = durable_session_tool_state(&store, &session)
+        .await
+        .expect("cold replay");
+    assert_eq!(restored.promoted_tools, replay.promoted_tools);
+    let setup = reduce_turn_setup_journal_cached(
+        &store,
+        &session,
+        &TurnSetupReductionCache::default(),
+        TurnSetupReductionSelector {
+            run_id: RunId::new("next-run"),
+            branch_id: None,
+            agent_id: None,
+            provider: "fake".into(),
+            model: "fake".into(),
+            account_scope: None,
+            auth_scope: "none".into(),
+        },
+    )
+    .await
+    .expect("recorded session setup");
+    assert_eq!(
+        setup.durable_tool_state().promoted_tools,
+        restored.promoted_tools
+    );
+    let mut config = capability_profile_config(ToolCapabilityProfile::HeadlessCoding, None);
+    config.tools = registered_provider_definitions().to_vec();
+    config.shared_tools = None;
+    config.enable_tool_discovery_with_profile(
+        ToolCapabilityProfile::HeadlessCoding,
+        restored.promoted_tools,
+    );
+    for name in ["todo_write", "task_outcome"] {
+        assert!(
+            config
+                .tool_definitions()
+                .iter()
+                .any(|tool| tool.name == name)
+        );
+    }
+    store.close().await.expect("close reopened SQLite");
+}
+
 struct ProfileFixtureDispatcher;
 
 #[async_trait]
@@ -744,6 +990,7 @@ async fn capability_profiles_keep_eight_request_economy_shape_and_committed_need
     let mut previous_messages = None;
     for profile in [
         ToolCapabilityProfile::Coding,
+        ToolCapabilityProfile::HeadlessCoding,
         ToolCapabilityProfile::Automation,
     ] {
         let mut steps = Vec::new();

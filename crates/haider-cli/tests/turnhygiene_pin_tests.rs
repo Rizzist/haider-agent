@@ -1068,8 +1068,6 @@ fn provider_request_body_is_budget_independent_and_matches_the_golden_ledger() {
             .collect::<Vec<_>>(),
         [
             "list_tools",
-            "todo_write",
-            "task_outcome",
             "fs_read",
             "fs_glob",
             "fs_search",
@@ -1078,7 +1076,7 @@ fn provider_request_body_is_budget_independent_and_matches_the_golden_ledger() {
             "process_exec",
             "spawn_subagent",
         ],
-        "cold, warm and budgeted coding turns retain the exact core tier"
+        "cold, warm and budgeted headless turns retain the exact core tier"
     );
     let native_command_description = if cfg!(windows) {
         WINDOWS_PROCESS_COMMAND_DESCRIPTION

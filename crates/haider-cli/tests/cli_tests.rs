@@ -3458,7 +3458,7 @@ fn task_outcome_real_cli_distinguishes_typed_failure_from_failure_text() {
             0,
         ),
         (
-            r#"[{"step":"emit_tool_call","call_id":"outcome-1","name":"task_outcome","args":{"status":"failure","reason":"Required input is unavailable"}},{"step":"finish","reason":"tool_use"}]"#,
+            r#"[{"step":"emit_tool_call","call_id":"discover-outcome","name":"list_tools","args":{"filter":"todo_write,task_outcome"}},{"step":"finish","reason":"tool_use"},{"step":"emit_tool_call","call_id":"outcome-1","name":"task_outcome","args":{"status":"failure","reason":"Required input is unavailable"}},{"step":"finish","reason":"tool_use"}]"#,
             1,
         ),
     ];
