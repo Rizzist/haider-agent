@@ -1006,3 +1006,95 @@ fn human_inline_suggestion_edits_group_by_the_inserted_text() {
     let second = moved(3, "second", ".clone()").replace("\"second\"", "\"sëcond\"");
     assert!(!reduce(&(unicode + &second)).contains("same cause:"));
 }
+
+fn labelled_site(file: &str, marker: &str, label: &str) -> String {
+    format!(
+        "error[E0308]: mismatched types\n  --> {file}:1:1\n   |\n1  | call(x)\n   | {marker} {label}\nhelp: choose a string type\n"
+    )
+}
+
+fn grouped(first: &str, second: &str) -> bool {
+    reduce(&format!("{first}{second}")).contains("same cause: 2 diagnostics")
+}
+
+#[test]
+fn human_label_text_starting_with_drawing_characters_stays_literal() {
+    for prefix in ["_", "/", "\\", "|", "^", "-"] {
+        for label in [
+            format!("{prefix}expected here"),
+            format!("{prefix} expected here"),
+        ] {
+            let first = labelled_site("src/a.rs", "^^^^", &label);
+            let plain = labelled_site("src/b.rs", "^^^^", "expected here");
+            assert!(!grouped(&first, &plain), "label={label:?}");
+            // The same literal label under a different caret width groups.
+            let same = labelled_site("src/c.rs", "^^^^^^", &label);
+            assert!(grouped(&first, &same), "label={label:?}");
+        }
+    }
+    // A literal leading dash is not a secondary marker for the primary label.
+    let primary = labelled_site("src/a.rs", "^^^^", "-expected here");
+    let secondary = labelled_site("src/b.rs", "----", "expected here");
+    assert!(!grouped(&primary, &secondary));
+}
+
+#[test]
+fn human_drawing_only_labels_and_extra_spans_are_cause_content() {
+    for label in ["_", "/", "\\", "|", "^", "-", "__", "^^"] {
+        let first = labelled_site("src/a.rs", "^^^^", label);
+        let unlabelled = labelled_site("src/b.rs", "^^^^", "");
+        assert!(!grouped(&first, &unlabelled), "label={label:?}");
+        let same = labelled_site("src/c.rs", "^^^^^^^^", label);
+        assert!(grouped(&first, &same), "label={label:?}");
+    }
+    // Negative control: an unlabelled caret's width is location content.
+    let first = labelled_site("src/a.rs", "^^^^", "");
+    let wide = labelled_site("src/b.rs", "^^^^^^^^", "");
+    assert!(grouped(&first, &wide));
+}
+
+#[test]
+fn human_label_whitespace_is_literal_content() {
+    for label in [
+        " expected here",
+        "expected here ",
+        " expected here ",
+        "\texpected here",
+        "expected here\t",
+        "\u{3000}expected here",
+        "expected here\u{3000}",
+        "\u{a0}expected here",
+    ] {
+        let first = labelled_site("src/a.rs", "^^^^", label);
+        let plain = labelled_site("src/b.rs", "^^^^", "expected here");
+        assert!(!grouped(&first, &plain), "label={label:?}");
+        let same = labelled_site("src/c.rs", "^^^^^^", label);
+        assert!(grouped(&first, &same), "label={label:?}");
+    }
+}
+
+#[test]
+fn human_label_and_edit_separators_are_literal_content() {
+    let two_labels = "error[E0308]: mismatched types\n  --> src/a.rs:1:1\n   |\n1  | call(x)\n   | ^^^^ first\n   | ^^^^ second\nhelp: choose a string type\n";
+    for joined in [
+        "first\u{1f}^second",
+        "first\u{1f}second",
+        "first,L(Some('^'), true, \"second\")",
+    ] {
+        let one = labelled_site("src/b.rs", "^^^^", joined);
+        assert!(!grouped(two_labels, &one), "label={joined:?}");
+    }
+    let edit = |file: &str, code: &str, markers: &str| {
+        format!(
+            "error[E0308]: mismatched types\n  --> {file}:1:1\n   |\n1  | call(x)\n   | ^^^^ expected here\nhelp: try the edit\n   |\n1  | {code}\n   | {markers}\n"
+        )
+    };
+    let one_run = edit("src/a.rs", "a\u{1f}+b", "++++");
+    let two_runs = edit("src/b.rs", "a b", "+ +");
+    assert!(!grouped(&one_run, &two_runs));
+    let one_run = edit("src/a.rs", "a\", '+', \"b", "+++++++++++");
+    assert!(!grouped(&one_run, &two_runs));
+    // Negative control: the same runs at another column still group.
+    let shifted = edit("src/c.rs", "  a b", "  + +");
+    assert!(grouped(&two_runs, &shifted));
+}

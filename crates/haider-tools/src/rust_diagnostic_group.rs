@@ -415,8 +415,8 @@ fn human_signature(text: &str) -> Option<String> {
             in_gutter = true;
             if suggestion {
                 signature.push(format!("{trimmed}{cr}"));
-            } else if let Some(label) = annotation_label(drawing, &mut annotation_roles) {
-                labels.push(format!("{label}{cr}"));
+            } else {
+                annotation_entries(drawing, cr, &mut annotation_roles, &mut labels);
             }
         } else if trimmed == "..." {
             if suggestion {
@@ -465,32 +465,63 @@ fn inline_edit(code: &str, markers: &str) -> Option<String> {
             _ => runs.push((marker, character.to_string())),
         }
     }
-    Some(
-        runs.into_iter()
-            .map(|(kind, text)| format!("{}{text}", char::from(kind)))
-            .collect::<Vec<_>>()
-            .join("\u{1f}"),
-    )
+    // Debug-quoted runs: a separator character inside inserted text can never
+    // make one inserted string equal several runs.
+    let runs: Vec<(char, String)> = runs
+        .into_iter()
+        .map(|(kind, text)| (char::from(kind), text))
+        .collect();
+    Some(format!("{runs:?}"))
 }
 
-// Label rows depend on column layout (labels share a row or move below
-// connectors), so one source excerpt's labels form an unordered set.
+// Annotation entries form an unordered set per excerpt, because rustc moves
+// labels between rows depending on columns. Each entry is self-delimiting
+// (a role tag or a Debug-quoted string), so no label text can collide with
+// a separator or with another entry kind.
 fn flush_labels(labels: &mut Vec<String>, signature: &mut Vec<String>) {
     if !labels.is_empty() {
         labels.sort();
-        signature.push(format!("<labels>{}", labels.join("\u{1f}")));
+        signature.push(format!("<labels>{}", labels.join(",")));
         labels.clear();
     }
 }
 
-// Labels keep their role (`^` primary, `-` secondary), including labels drawn
-// below connectors at the column of a marker on an earlier annotation row.
-fn annotation_label(drawing: &str, roles: &mut Vec<(Range<usize>, char)>) -> Option<String> {
-    let drawn = |c: char| c.is_whitespace() || matches!(c, '|' | '_' | '^' | '-' | '/' | '\\');
-    let rest = drawing.trim_start_matches(drawn);
-    let prefix = &drawing[..drawing.len() - rest.len()];
+// One annotation row below a source line (`drawing` follows the gutter `|`).
+// The drawing is the leading run of ASCII spaces, markers (`^` primary, `-`
+// secondary) and connectors (`|`, `_`, `/`, `\\`); caret widths, columns and
+// padding are location content. The row contributes to the cause:
+// - the role of each marker run (span structure: one span never equals two);
+// - each drawn token without a marker, collapsed to its distinct characters,
+//   so a drawing-only label such as `_` is not erased. A lone `|` counts only
+//   on a row with markers: elsewhere it is a connector whose rows depend on
+//   column layout;
+// - the label text with its role. rustc writes a label one space after the
+//   row's last marker, so everything after that space (more spaces, drawing
+//   characters) is literal label text. Without a marker on the row, the label
+//   is drawn below a connector and takes the role of the marker in its column.
+fn annotation_entries(
+    drawing: &str,
+    cr: &str,
+    roles: &mut Vec<(Range<usize>, char)>,
+    entries: &mut Vec<String>,
+) {
+    let drawn = |c: char| matches!(c, ' ' | '|' | '_' | '^' | '-' | '/' | '\\');
+    let run = &drawing[..drawing.len() - drawing.trim_start_matches(drawn).len()];
+    let last_marker = run.rfind(['^', '-']);
+    let label_start = if run.len() == drawing.len() {
+        drawing.len()
+    } else if let Some(marker) = last_marker {
+        marker + 1
+    } else {
+        run.rfind(' ').map_or(0, |space| space + 1)
+    };
+    let prefix = &drawing[..label_start];
+    let mut previous = None;
     for (column, marker) in prefix.char_indices() {
         if matches!(marker, '^' | '-') {
+            if previous != Some(marker) {
+                entries.push(format!("R{marker}"));
+            }
             match roles.last_mut() {
                 Some((columns, role)) if *role == marker && columns.end == column => {
                     columns.end = column + 1;
@@ -498,23 +529,43 @@ fn annotation_label(drawing: &str, roles: &mut Vec<(Range<usize>, char)>) -> Opt
                 _ => roles.push((column..column + 1, marker)),
             }
         }
+        previous = Some(marker);
     }
-    let label = rest.trim_end();
+    for token in prefix.split(' ') {
+        let connector_only = token.chars().all(|c| c == '|');
+        if !token.is_empty()
+            && !token.contains(['^', '-'])
+            && (!connector_only || last_marker.is_some())
+        {
+            let mut collapsed: Vec<char> = token.chars().collect();
+            collapsed.dedup();
+            entries.push(format!("D{:?}", collapsed.into_iter().collect::<String>()));
+        }
+    }
+    // Only a row with a non-drawing character has a label.
+    let label = &drawing[label_start..];
     if label.is_empty() {
-        return None;
+        return;
     }
-    let role = prefix
-        .chars()
-        .rev()
-        .find(|c| matches!(c, '^' | '-'))
-        .or_else(|| {
+    let (role, spaced, label) = match last_marker {
+        Some(marker) => {
+            let role = drawing[marker..].chars().next();
+            match label.strip_prefix(' ') {
+                Some(label) => (role, true, label),
+                None => (role, false, label),
+            }
+        }
+        None => (
             roles
                 .iter()
                 .rev()
-                .find(|(columns, _)| columns.contains(&prefix.len()))
-                .map(|(_, role)| *role)
-        });
-    Some(role.map_or_else(|| label.to_owned(), |role| format!("{role}{label}")))
+                .find(|(columns, _)| columns.contains(&label_start))
+                .map(|(_, role)| *role),
+            true,
+            label,
+        ),
+    };
+    entries.push(format!("L{:?}", (role, spaced, format!("{label}{cr}"))));
 }
 
 pub(crate) struct Grouped {

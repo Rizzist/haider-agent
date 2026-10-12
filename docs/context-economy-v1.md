@@ -152,7 +152,11 @@ and unknown metadata. The location is the span coordinates, the source
 excerpt with its highlight columns, and (for human output) gutter numbers and
 caret padding/width. The number of excerpt lines is also location content;
 unknown source-line metadata stays in the key. Human labels keep their
-primary/secondary role when drawn below connectors. Suggestion gutters below a
+primary/secondary role when drawn below connectors, and each marker run's
+role and every drawing-only token count as cause. Label text after the one
+space that follows its marker is literal, including leading drawing
+characters and whitespace; each key part is quoted, so no separator inside
+a label or an inline edit can make different causes collide. Suggestion gutters below a
 `help:` stay literal, so repair text is never assumed to be location-derived;
 the one exception is rustc's inline `+`/`~` edit on ASCII, tab-free lines,
 which is keyed on the inserted text like JSON `suggested_replacement`. The
