@@ -2698,6 +2698,9 @@ pub struct HarnessConfig {
     /// Daemon-owned immutable pack; standalone embedders keep using `tools`.
     shared_tools: Option<Arc<[ToolDefinition]>>,
     tool_exposure: Option<tool_exposure::ToolExposure>,
+    /// Rich call documentation, used only by list_tools and intersected with
+    /// the current authorized provider catalog. Never sent as wire schemas.
+    tool_discovery_details: Option<Arc<[ToolDefinition]>>,
     /// Canonical digest of `tools` when the daemon installed an immutable
     /// tool-pack view. Standalone embedders that mutate `tools` directly leave
     /// this unset and retain canonical on-demand behavior.
@@ -2919,6 +2922,7 @@ impl HarnessConfig {
             tools: Vec::new(),
             shared_tools: None,
             tool_exposure: None,
+            tool_discovery_details: None,
             tool_pack_digest: None,
             enforce_advertised_tool_ceiling: false,
             provider_lockdown: false,

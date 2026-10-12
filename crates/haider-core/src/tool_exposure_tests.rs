@@ -49,6 +49,36 @@ fn names(config: &HarnessConfig) -> Vec<&str> {
         .collect()
 }
 
+#[test]
+fn rich_discovery_details_preserve_authorization_and_compact_promotion() {
+    let mut config = config();
+    let mut details = definition("process_exec");
+    details.description = "Detailed teardown: TERM, grace, then KILL".into();
+    details.input_schema = serde_json::json!({"type":"object", "properties":{"command":{"type":"string", "maxLength":8192}}});
+    let mut forbidden = definition("not_authorized");
+    forbidden.description = "Detailed teardown".into();
+    let before = config.tool_definitions().to_vec();
+    let digest = config.canonical_tool_pack_digest();
+    config.install_tool_discovery_details(vec![details.clone(), forbidden].into());
+    assert_eq!(config.tool_definitions(), before);
+    assert_eq!(config.canonical_tool_pack_digest(), digest);
+    for filter in ["process_exec", "teardown"] {
+        let result = config.discovered_tool_result(serde_json::json!({"filter":filter}));
+        let payload: serde_json::Value = serde_json::from_str(&result.preview).expect("discovery");
+        assert_eq!(payload["tools"], serde_json::json!([details]));
+        config.promote_committed_tools(&result);
+        assert_eq!(
+            config.tool_definitions(),
+            before,
+            "promotion keeps compact schemas"
+        );
+        assert_eq!(config.canonical_tool_pack_digest(), digest);
+    }
+    let result = config.discovered_tool_result(serde_json::json!({"filter":"not_authorized"}));
+    let payload: serde_json::Value = serde_json::from_str(&result.preview).expect("discovery");
+    assert_eq!(payload["tools"], serde_json::json!([]));
+}
+
 fn full_spawn_definition() -> ToolDefinition {
     let manifest = haider_tools::spawn_subagent_manifest();
     ToolDefinition {

@@ -9627,6 +9627,9 @@ async fn start_turn(
     let shared_tool_packs =
         scoped_orchestration_tool_packs(shared_tool_packs.as_ref(), &orchestration_child_tools);
     config.install_shared_tool_packs(shared_tool_packs, &provider_request_state);
+    config.install_tool_discovery_details(Arc::clone(
+        &registered_tool_catalog().discovery_definitions,
+    ));
     if let Some(configured) = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
         provider_grant,
@@ -14291,6 +14294,7 @@ pub(crate) struct RegisteredTool {
 struct RegisteredToolCatalog {
     tools: Arc<[RegisteredTool]>,
     provider_definitions: Arc<[ToolDefinition]>,
+    discovery_definitions: Arc<[ToolDefinition]>,
     provider_definition_pack: Arc<ToolDefinitionPack>,
     routes: HashMap<String, RegisteredToolRoute>,
     tool_indices: HashMap<String, usize>,
@@ -15108,7 +15112,8 @@ fn scoped_orchestration_tool_packs(
     packs: &SharedToolPacks,
     child_tools: &[String],
 ) -> SharedToolPacks {
-    let definition = tool_script_definition_for_names(registered_tools(), Some(child_tools));
+    let mut definition = tool_script_definition_for_names(registered_tools(), Some(child_tools));
+    definition.input_schema = advertised_input_schema(&definition.name, &definition.input_schema);
     let replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
         definitions
             .iter()
@@ -15166,6 +15171,20 @@ fn registered_tool_catalog() -> &'static RegisteredToolCatalog {
             .map(|entry| provider_definition(&entry.manifest))
             .collect::<Vec<_>>()
             .into();
+        let discovery_definitions = tools
+            .iter()
+            // Its wrapper catalog is grant-scoped per turn. Discovery must use
+            // that scoped definition, never the global wrapper inventory.
+            .filter(|entry| entry.route != RegisteredToolRoute::ToolScript)
+            .map(|entry| ToolDefinition {
+                name: entry.manifest.name.clone(),
+                description: tool_manual_line(&entry.manifest.name)
+                    .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
+                    .unwrap_or_else(|| entry.manifest.description.clone()),
+                input_schema: entry.manifest.input_schema.clone(),
+            })
+            .collect::<Vec<_>>()
+            .into();
         let provider_definition_pack = Arc::new(ToolDefinitionPack {
             digest: canonical_tool_definitions_digest(&provider_definitions),
             definitions: Arc::clone(&provider_definitions),
@@ -15182,6 +15201,7 @@ fn registered_tool_catalog() -> &'static RegisteredToolCatalog {
         RegisteredToolCatalog {
             tools,
             provider_definitions,
+            discovery_definitions,
             provider_definition_pack,
             routes,
             tool_indices,
@@ -15918,10 +15938,13 @@ fn bounded_search_preview(text: String) -> (String, bool) {
     }
 }
 
-/// Compact native schema. Keep call constraints and parameter semantics:
-/// with no duplicate manual these are the model's only bound disclosures.
-/// Presentation metadata such as titles/examples is omitted.
+/// Model-facing schema only. The registry retains the complete manifest for
+/// dispatch/validation and discovery. String bounds and defaults need not be
+/// repeated on every provider request; structure and parameter semantics do.
 pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
+    if let serde_json::Value::Array(schemas) = schema {
+        return serde_json::Value::Array(schemas.iter().map(stub_schema).collect());
+    }
     let serde_json::Value::Object(map) = schema else {
         return schema.clone();
     };
@@ -15929,24 +15952,14 @@ pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
     for key in [
         "type",
         "enum",
+        "const",
         "required",
         "description",
         "minimum",
         "maximum",
-        "minLength",
-        "maxLength",
         "minItems",
         "maxItems",
         "pattern",
-        "default",
-        "additionalProperties",
-        "anyOf",
-        "oneOf",
-        "allOf",
-        "not",
-        "if",
-        "then",
-        "else",
     ] {
         if let Some(value) = map.get(key) {
             out.insert(key.to_owned(), value.clone());
@@ -15961,6 +15974,19 @@ pub(crate) fn stub_schema(schema: &serde_json::Value) -> serde_json::Value {
     }
     if let Some(items) = map.get("items") {
         out.insert("items".to_owned(), stub_schema(items));
+    }
+    for key in ["additionalProperties", "not", "if", "then", "else"] {
+        if let Some(value) = map.get(key) {
+            out.insert(key.to_owned(), stub_schema(value));
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf"] {
+        if let Some(serde_json::Value::Array(schemas)) = map.get(key) {
+            out.insert(
+                key.to_owned(),
+                serde_json::Value::Array(schemas.iter().map(stub_schema).collect()),
+            );
+        }
     }
     serde_json::Value::Object(out)
 }
@@ -16112,6 +16138,24 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
         "fs_glob" | "fs_search" | "fs_write" | "fs_edit" | "write" | "edit" | "fs_path" => {
             manifest.description.clone()
         }
+        "process_exec" if crate::android_policy::enabled() => {
+            "Run an Android system-shell command as the app UID; Ask by default, 60 s / 1 MiB. Foreground only. Call list_tools for containment details.".into()
+        }
+        "process_exec" => {
+            "Run a shell command; foreground: 60 s / 1 MiB. Use background for durable work, task_output/task_kill to manage it. Call list_tools for teardown details.".into()
+        }
+        "list_tools" => {
+            "List authorized tool names; filter by name/keyword to describe and enable matching tools for this session. Permissions are unchanged.".into()
+        }
+        "task_outcome" => {
+            "End this run with failure (exit 1) and a reason. Call alone with no pending tools; finish normally for success.".into()
+        }
+        "fs_read" => {
+            "Read numbered UTF-8 lines (64 KiB / 2,000 lines); offset/limit page lines, column continues long lines. Secrets stay redacted.".into()
+        }
+        "todo_write" => {
+            "Replace the whole plan; keep stable ids and one processing item. dep blocks until its id completes; [] clears the plan.".into()
+        }
         _ => tool_manual_line(&manifest.name)
             .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
             .unwrap_or_else(|| manifest.description.clone()),
@@ -16119,8 +16163,67 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
     ToolDefinition {
         name: manifest.name.clone(),
         description,
-        input_schema: stub_schema(&manifest.input_schema),
+        input_schema: advertised_input_schema(&manifest.name, &manifest.input_schema),
     }
+}
+
+fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json::Value {
+    let mut input_schema = stub_schema(schema);
+    if let Some(mut orchestration) = schema.get("x-haider-orchestration").cloned() {
+        if let Some(wrappers) = orchestration["wrappers"].as_array_mut() {
+            for wrapper in wrappers {
+                if let Some(name) = wrapper["tool"].as_str().map(str::to_owned) {
+                    wrapper["input_schema"] =
+                        advertised_input_schema(&name, &wrapper["input_schema"]);
+                }
+            }
+        }
+        input_schema["x-haider-orchestration"] = orchestration;
+    }
+    if name == "fs_search" {
+        if let Some(properties) = input_schema["properties"].as_object_mut() {
+            for alias in ["query", "root", "file_glob"] {
+                properties.remove(alias);
+            }
+        }
+        if let Some(schema) = input_schema.as_object_mut() {
+            schema.remove("anyOf");
+        }
+        input_schema["required"] = serde_json::json!(["pattern"]);
+    }
+    // Repeated prose for self-explanatory fields belongs in discovery. Keep
+    // guidance for fields whose names do not specify their call semantics.
+    let redundant_descriptions: &[&str] = match name {
+        "process_exec" => &["command", "cwd", "background", "name"],
+        "fs_glob" => &["pattern"],
+        _ => &[],
+    };
+    for field in redundant_descriptions {
+        if let Some(property) = input_schema["properties"][*field].as_object_mut() {
+            property.remove("description");
+        }
+    }
+    if name == "fs_search" {
+        input_schema["properties"]["mode"]["description"] =
+            "Regex sources: at most 1024 UTF-8 bytes.".into();
+        input_schema["properties"]["multiline"]["description"] =
+            "Make ^/$ match physical line boundaries.".into();
+    }
+    if name == "todo_write" {
+        if let Some(schema) = input_schema["properties"]["items"].as_object_mut() {
+            schema.remove("description");
+        }
+        if let Some(fields) =
+            input_schema["properties"]["items"]["items"]["properties"].as_object_mut()
+        {
+            for field in fields.values_mut() {
+                if let Some(schema) = field.as_object_mut() {
+                    schema.remove("description");
+                }
+            }
+        }
+    }
+    input_schema
 }
 
 struct ToolDefinitionView {

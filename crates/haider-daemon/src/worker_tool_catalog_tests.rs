@@ -3,6 +3,277 @@
 use super::*;
 use crate::model_select::SelectionRefusal;
 
+/// MUTATION: restore a stripped keyword, forget a nested schema, or remove a
+/// property named `default`. Data values and property names are not keywords.
+#[test]
+fn wire_schema_trim_recurses_without_rewriting_argument_names_or_values() {
+    let leaf = serde_json::json!({"type":"string", "minLength":1, "maxLength":8,
+        "default":"x", "description":"meaning", "enum":["default", "maxLength"]});
+    let compact = serde_json::json!({"type":"string", "description":"meaning",
+        "enum":["default", "maxLength"]});
+    let mut full = serde_json::json!({
+        "type":"object", "properties":{"default":leaf.clone(), "maxLength":leaf.clone()},
+        "required":["default"], "additionalProperties":leaf.clone(),
+        "items":{"type":"array", "minItems":1, "maxItems":5, "items":leaf.clone()},
+        "anyOf":[leaf.clone()], "oneOf":[leaf.clone()], "allOf":[leaf.clone()],
+        "if":leaf.clone(), "then":leaf.clone(), "else":leaf.clone(), "not":leaf.clone()
+    });
+    let mut expected = full.clone();
+    for field in ["default", "maxLength"] {
+        expected["properties"][field] = compact.clone();
+    }
+    expected["items"]["items"] = compact.clone();
+    for key in ["anyOf", "oneOf", "allOf"] {
+        expected[key] = serde_json::json!([compact.clone()]);
+    }
+    for key in ["additionalProperties", "if", "then", "else", "not"] {
+        expected[key] = compact.clone();
+    }
+    assert_eq!(stub_schema(&full), expected);
+    assert_eq!(stub_schema(&expected), expected, "projection is idempotent");
+    full["additionalProperties"] = serde_json::json!(false);
+    assert_eq!(stub_schema(&full)["additionalProperties"], false);
+    assert_eq!(stub_schema(&serde_json::json!(true)), true);
+    assert_eq!(
+        stub_schema(&serde_json::json!({"items":[leaf],"const":{"default":"literal"}})),
+        serde_json::json!({"items":[compact],"const":{"default":"literal"}})
+    );
+}
+
+#[test]
+fn wire_schema_trim_search_advertises_canonical_fields_and_keeps_runtime_aliases() {
+    let entry = registered_tool_by_name("fs_search").expect("search");
+    let advertised = provider_definition(&entry.manifest);
+    assert_eq!(
+        advertised.input_schema["required"],
+        serde_json::json!(["pattern"])
+    );
+    assert!(advertised.input_schema.get("anyOf").is_none());
+    for alias in ["query", "root", "file_glob"] {
+        assert!(advertised.input_schema["properties"].get(alias).is_none());
+        assert!(
+            entry.manifest.input_schema["properties"]
+                .get(alias)
+                .is_some()
+        );
+    }
+    assert_eq!(entry.manifest, haider_tools::fs_search_manifest());
+    for args in [
+        serde_json::json!({"query":"needle", "root":"src", "file_glob":{"include":["*.rs"], "exclude":["generated.rs"]}}),
+        serde_json::json!({"pattern":"needle", "path":"src", "glob":"*.rs"}),
+        serde_json::json!({"pattern":"needle", "root":"src"}),
+        serde_json::json!({"query":"needle", "path":"src"}),
+        serde_json::json!({"pattern":"needle", "query":"ignored", "path":"src", "root":"ignored"}),
+    ] {
+        let operation = BrokerToolDispatcher::parse_tool_operation(
+            "fs_search",
+            RegisteredToolRoute::FsSearch,
+            "legacy",
+            &args,
+        )
+        .expect("runtime still accepts");
+        let ParsedToolOperation::FsSearch(search) = operation else {
+            panic!("search operation")
+        };
+        assert_eq!(search.root, PathBuf::from("src"));
+        assert_eq!(search.query, "needle");
+    }
+    for args in [
+        serde_json::json!({"query":""}),
+        serde_json::json!({"query":7}),
+        serde_json::json!({"pattern":"needle", "root":false}),
+    ] {
+        let Err(error) = BrokerToolDispatcher::parse_tool_operation(
+            "fs_search",
+            RegisteredToolRoute::FsSearch,
+            "invalid",
+            &args,
+        ) else {
+            panic!("typed argument rejection")
+        };
+        assert!(matches!(error, ToolError::InvalidArgument { .. }));
+    }
+}
+
+#[test]
+fn wire_schema_trim_keeps_full_process_contract_and_long_runtime_arguments() {
+    let entry = registered_tool_by_name("process_exec").expect("process");
+    let advertised = provider_definition(&entry.manifest);
+    assert!(advertised.description.len() <= 155);
+    assert!(
+        tool_manual_line("process_exec")
+            .expect("discovery details")
+            .contains("TERM")
+    );
+    assert!(entry.manifest.description.contains("descendants"));
+    assert_eq!(
+        entry.manifest.input_schema["properties"]["command"]["maxLength"],
+        8192
+    );
+    assert!(
+        advertised.input_schema["properties"]["command"]
+            .get("maxLength")
+            .is_none()
+    );
+    // Ordinary calls use the existing typed parser; its historical acceptance
+    // of a nonempty long string must not silently become a wire-schema bound.
+    for command in ["x".repeat(8192), "€".repeat(8193)] {
+        assert!(
+            BrokerToolDispatcher::parse_tool_operation(
+                "process_exec",
+                RegisteredToolRoute::ProcessExec,
+                "long",
+                &serde_json::json!({"command":command})
+            )
+            .is_ok()
+        );
+    }
+    for command in [serde_json::json!(""), serde_json::json!(4)] {
+        assert!(matches!(
+            BrokerToolDispatcher::parse_tool_operation(
+                "process_exec",
+                RegisteredToolRoute::ProcessExec,
+                "bad",
+                &serde_json::json!({"command":command})
+            ),
+            Err(ToolError::InvalidArgument { .. })
+        ));
+    }
+}
+
+#[test]
+fn wire_schema_trim_full_manifest_validation_keeps_string_boundaries() {
+    let snapshot = orchestration_wrapper_snapshot(&["process_exec".into(), "fs_search".into()]);
+    for (name, field, limit) in [
+        ("process_exec", "command", 8192),
+        ("fs_search", "query", 65536),
+    ] {
+        let wrapper = snapshot.wrappers.get(name).expect("full wrapper");
+        let manifest = registered_tool_by_name(name).expect("manifest");
+        assert_eq!(wrapper.input_schema, manifest.manifest.input_schema);
+        for character in ["a", "€"] {
+            let valid = serde_json::json!({field:character.repeat(limit)});
+            assert!(crate::orchestration::validate_wrapper_argument(wrapper, &valid).is_ok());
+            let invalid = serde_json::json!({field:character.repeat(limit+1)});
+            assert_eq!(
+                crate::orchestration::validate_wrapper_argument(wrapper, &invalid),
+                Err(format!("$.{field}: string is longer than {limit}"))
+            );
+        }
+        let invalid = serde_json::json!({field:""});
+        // Search rejects through the existing anyOf before reporting its bound.
+        assert!(crate::orchestration::validate_wrapper_argument(wrapper, &invalid).is_err());
+    }
+    let search = snapshot.wrappers.get("fs_search").expect("search");
+    assert!(
+        crate::orchestration::validate_wrapper_argument(
+            search,
+            &serde_json::json!({"query":"needle","root":".","file_glob":{"include":["*.rs"]}})
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
+    fn check(schema: &serde_json::Value) {
+        if let Some(schemas) = schema.as_array() {
+            for schema in schemas {
+                check(schema);
+            }
+        }
+        let Some(object) = schema.as_object() else {
+            return;
+        };
+        for keyword in ["minLength", "maxLength", "default"] {
+            assert!(
+                !object.contains_key(keyword),
+                "advertised keyword {keyword}: {schema}"
+            );
+        }
+        if let Some(properties) = object
+            .get("properties")
+            .and_then(serde_json::Value::as_object)
+        {
+            for property in properties.values() {
+                check(property);
+            }
+        }
+        for keyword in [
+            "items",
+            "additionalProperties",
+            "anyOf",
+            "oneOf",
+            "allOf",
+            "if",
+            "then",
+            "else",
+            "not",
+        ] {
+            if let Some(schema) = object.get(keyword) {
+                check(schema);
+            }
+        }
+        if let Some(wrappers) = object
+            .get("x-haider-orchestration")
+            .and_then(|metadata| metadata["wrappers"].as_array())
+        {
+            for wrapper in wrappers {
+                check(&wrapper["input_schema"]);
+            }
+        }
+    }
+    for definition in registered_provider_definitions().iter() {
+        check(&definition.input_schema);
+    }
+    let definitions = registered_provider_definitions();
+    let digest = canonical_tool_definitions_digest(&definitions);
+    let packs = SharedToolPacks {
+        base: Arc::clone(&definitions),
+        local_web_tool_names: Arc::default(),
+        current: Arc::clone(&definitions),
+        current_digest: digest.clone(),
+        fallback: Some((definitions, digest)),
+        variants: Arc::default(),
+    };
+    let scoped =
+        scoped_orchestration_tool_packs(&packs, &["fs_search".into(), "process_exec".into()]);
+    for definitions in [
+        &scoped.base,
+        &scoped.current,
+        &scoped.fallback.as_ref().expect("fallback").0,
+    ] {
+        for definition in definitions.iter() {
+            check(&definition.input_schema);
+        }
+    }
+    let advertised = scoped
+        .current
+        .iter()
+        .find(|definition| definition.name == "tool_script")
+        .expect("scoped orchestration definition");
+    check(&advertised.input_schema);
+    assert_eq!(advertised.input_schema["properties"]["version"]["const"], 1);
+    assert_eq!(
+        advertised.input_schema["x-haider-orchestration"]["wrappers"]
+            .as_array()
+            .expect("scoped wrappers")
+            .len(),
+        2
+    );
+    let details = &registered_tool_catalog().discovery_definitions;
+    assert!(!details.iter().any(|tool| tool.name == "tool_script"));
+    let process = details
+        .iter()
+        .find(|tool| tool.name == "process_exec")
+        .expect("rich details");
+    assert!(process.description.contains("TERM → 2 s grace → KILL"));
+    assert_eq!(
+        process.input_schema["properties"]["command"]["maxLength"],
+        8192
+    );
+}
+
 #[test]
 fn task_outcome_catalog_is_actor_owned_and_respects_the_grant_ceiling() {
     let tool = registered_tool_by_name("task_outcome").expect("registered outcome tool");

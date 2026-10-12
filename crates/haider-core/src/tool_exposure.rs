@@ -127,6 +127,12 @@ pub(super) struct ToolExposure {
 }
 
 impl HarnessConfig {
+    /// Attach rich discovery documentation without changing advertisement,
+    /// authorization, promotion, or the provider-cache identity.
+    pub fn install_tool_discovery_details(&mut self, details: Arc<[ToolDefinition]>) {
+        self.tool_discovery_details = Some(details);
+    }
+
     /// Enables the coding surface plus durable/configured discoveries. The
     /// already-installed pack remains the complete authorization ceiling.
     pub fn enable_tool_discovery(&mut self, promoted: Vec<String>) {
@@ -293,6 +299,12 @@ impl HarnessConfig {
             .any(|tool| tool.name.eq_ignore_ascii_case(&filter));
         let matches = catalog
             .iter()
+            .map(|tool| {
+                self.tool_discovery_details
+                    .as_deref()
+                    .and_then(|details| details.iter().find(|detail| detail.name == tool.name))
+                    .unwrap_or(tool)
+            })
             .filter(|tool| {
                 if exact {
                     tool.name.eq_ignore_ascii_case(&filter)

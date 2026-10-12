@@ -5596,7 +5596,6 @@ fn chat_request_json_with_boundary(
                     "name": tool.name,
                     "description": tool.description,
                     "parameters": tool.input_schema,
-                    "strict": false,
                 }
             })
         })
