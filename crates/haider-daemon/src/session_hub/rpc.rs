@@ -3946,14 +3946,21 @@ impl ObserveProjection {
             self.runs.clear();
             return;
         }
-        if envelope
+        let branch_created = if envelope
             .payload
             .get("type")
             .and_then(serde_json::Value::as_str)
             == Some("branch_created")
-            && let Some(created) =
-                haider_protocol::branch::BranchCreated::from_payload_value(&envelope.payload)
         {
+            #[cfg(test)]
+            {
+                self.payload_decodes += 1;
+            }
+            haider_protocol::branch::BranchCreated::from_payload_value(&envelope.payload)
+        } else {
+            None
+        };
+        if let Some(created) = branch_created {
             self.branches
                 .insert(created.branch.branch_id.clone(), created.branch);
             return;
