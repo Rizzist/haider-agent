@@ -26301,11 +26301,11 @@ fn bound_process_output_for_paging(
                 return text;
             }
         }
-        // Last resort for pathological escaped content. JSON control bytes
-        // can expand sixfold; selected ordinary Rust bodies already fit.
-        haider_tools::mark_text_elision(
+        // Rust selection already fits; generic or pathological content uses
+        // the actual escaped cost to retain as much head/tail as the cap allows.
+        haider_tools::mark_text_elision_with_provider_budget(
             output,
-            content_budget.saturating_sub(2) / 6,
+            content_budget,
             "process_output_with_paging_byte_cap",
             0,
             false,

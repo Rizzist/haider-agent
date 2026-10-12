@@ -67,6 +67,71 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
             "caller reservations must never raise the foreground ceiling"
         );
     }
+    // A short decoded capture can still exceed the provider cap after JSON
+    // escaping. The medium-output verbatim fallback must respect that cap.
+    for count in [140, 150, 180] {
+        let raw = (0..count)
+            .map(|n| {
+                format!(
+                    "error[E0308]: mismatch {n}\n  --> src/lib.rs:{n}:2\n   | ^^^ {}\n\n",
+                    "\0".repeat(63)
+                )
+            })
+            .collect::<String>();
+        if count == 140 {
+            assert!(provider_request_text_projection_bytes(&raw) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+            assert_eq!(reduce_tool_output("process_exec", &raw, true).text, raw);
+            continue;
+        }
+        let colored = raw.replace("error[E0308]", "\x1b[31merror[E0308]\x1b[0m");
+        for raw in [
+            raw.clone(),
+            raw.replace('\n', "\r\n"),
+            colored.clone(),
+            colored.replace('\n', "\r\n"),
+        ] {
+            assert!(raw.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
+            assert!(provider_request_text_projection_bytes(&raw) > REDUCED_TOOL_OUTPUT_MAX_BYTES);
+            let view = assert_caps(&raw);
+            assert!(view.lines().any(|line| line == "error[E0308]: mismatch 0"));
+            let omitted: usize = view
+                .lines()
+                .find(|line| line.ends_with(" more omitted; page with task_output"))
+                .expect("omission count")
+                .split_whitespace()
+                .next()
+                .expect("count")
+                .parse()
+                .expect("integer");
+            assert_eq!(
+                view.lines()
+                    .filter(|line| line.starts_with("error[E0308]: mismatch "))
+                    .count()
+                    + omitted,
+                count
+            );
+        }
+    }
+    // Unrecognized output shares the same hard first-send ceiling, without
+    // changing the adapter or hiding the identifying head and causal tail.
+    for prefix in ["ordinary capture", "could not compile, custom renderer"] {
+        let raw = format!("{prefix}\n{}\nfinal cause", "\0\"\\猫".repeat(12_000));
+        let view = reduce_tool_output("process_exec", &raw, true);
+        assert!(
+            provider_request_text_projection_bytes(&view.text) <= REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+        assert!(view.text.starts_with(prefix));
+        assert!(view.text.trim_end().ends_with("final cause"));
+        let savings = view.savings.expect("escaped output is bounded");
+        assert_eq!(
+            savings.input_bytes as usize,
+            provider_request_text_projection_bytes(&raw)
+        );
+        assert_eq!(
+            savings.output_bytes as usize,
+            provider_request_text_projection_bytes(&view.text)
+        );
+    }
 }
 
 #[test]

@@ -455,6 +455,15 @@ fn typed_process_savings_is_journal_only_and_recosted_for_model_output() {
                         assert!(
                             haider_tools::provider_request_text_projection_bytes(&first.0) <= cap
                         );
+                        if !malformed_remote
+                            && haider_tools::provider_request_text_projection_bytes(&output) > cap
+                        {
+                            assert!(
+                                haider_tools::provider_request_text_projection_bytes(&first.0)
+                                    >= cap - 64,
+                                "escaped head/tail should use the available provider budget"
+                            );
+                        }
                         if exit == Some(0)
                             && !footer
                             && !malformed_remote

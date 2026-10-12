@@ -923,7 +923,7 @@ fn toolshape_one_mib_process_result_golden_preserves_payload_and_replays() {
     assert!(selected.contains("ORIGINAL-STDOUT!"));
     assert!(selected.contains("ORIGINAL-TAIL!!"));
     assert!(
-        selected.len() > 8 * 1024,
+        selected.len() > 63 * 1024,
         "uses the larger orchestration preview"
     );
     assert!(selected.len() <= haider_tools::ORCHESTRATION_PREVIEW_MAX_BYTES);
