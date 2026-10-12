@@ -1662,7 +1662,7 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // Union of 971 redaction paging (+42) and 972 task_outcome (+515) additions.
     // 973 wire-schema trim: full manifests remain pinned below. Advertisement
     // omits legacy search fields, string bounds/defaults and repeated prose.
-    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_300;
+    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_347;
     let factory: Arc<dyn TurnToolFactory> = Arc::new(BrokerToolFactory);
     let authorized =
         advertised_tool_definitions(&factory, None, "fake", WebCapabilityDegrade::default());

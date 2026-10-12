@@ -16199,7 +16199,6 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
     // guidance for fields whose names do not specify their call semantics.
     let redundant_descriptions: &[&str] = match name {
         "process_exec" => &["cwd", "background", "name"],
-        "fs_glob" => &["pattern"],
         _ => &[],
     };
     for field in redundant_descriptions {
