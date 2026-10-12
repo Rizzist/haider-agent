@@ -39,7 +39,7 @@ fn rust_reducer_keeps_distinct_sites_with_identical_headlines() {
 }
 
 #[test]
-fn rust_reducer_only_deduplicates_identical_complete_blocks() {
+fn rust_reducer_deduplicates_identical_blocks_before_grouping_locations() {
     let mut output = "   Checking dependency v0.1.0\n".repeat(120);
     let repeated = "warning: unused variable: `value`\n  --> src/lib.rs:2:9\n   |\n2  | let value = 1;\n   |     ^^^^^ help: if this is intentional, prefix it with an underscore\n";
     output.push_str(repeated);
@@ -58,7 +58,13 @@ fn rust_reducer_only_deduplicates_identical_complete_blocks() {
             .text
             .matches("warning: unused variable: `value`")
             .count(),
-        2
+        1
+    );
+    assert!(reduced.text.contains("same cause: 3 diagnostics"));
+    assert!(
+        reduced
+            .text
+            .contains("shown 0 of 0 errors, 3 of 3 warnings")
     );
     assert!(reduced.text.contains("src/lib.rs:2:9"));
     assert!(reduced.text.contains("src/lib.rs:8:9"));

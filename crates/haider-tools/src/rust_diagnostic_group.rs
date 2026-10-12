@@ -601,22 +601,26 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
         causes: 0,
     };
     for members in groups {
-        let count = members.len();
+        let site_count = members.len();
+        let count: usize = members.iter().map(|member| member.occurrences).sum();
         let mut members = members.into_iter();
         let Some(mut first) = members.next() else {
             continue;
         };
-        if count > 1 {
+        if site_count > 1 {
             result.causes += 1;
-            result.merged += count - 1;
+            result.merged += site_count - 1;
             let original: HashSet<_> = first.text.split('\n').map(str::to_owned).collect();
             let mut sites = Vec::new();
             if first.level == Level::Warning {
-                first.warning_locations.push(primary_location(&first.text));
+                first.warning_locations = vec![primary_location(&first.text); first.occurrences];
             }
             for (site, member) in members.enumerate() {
                 if first.level == Level::Warning {
-                    first.warning_locations.push(primary_location(&member.text));
+                    first.warning_locations.extend(std::iter::repeat_n(
+                        primary_location(&member.text),
+                        member.occurrences,
+                    ));
                 }
                 sites.push(format!("[{}]", site + 2));
                 // Keep every original span line and every changed gutter line.
@@ -632,6 +636,10 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
                 sites.join("\n")
             ));
             first.occurrences = count;
+        } else {
+            // Identical copies at one site keep the previous deduplicated
+            // rendering. Their count is disclosed by the duplicate footer.
+            first.occurrences = 1;
         }
         result.blocks.push(first);
     }

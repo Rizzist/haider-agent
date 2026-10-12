@@ -478,19 +478,22 @@ fn reduce_compiler_with_budget(
     if retain_unknown && json_diagnostics == 1 && blocks.len() == 1 {
         return None;
     }
-    let mut seen = HashSet::new();
+    let mut seen: HashMap<_, usize> = HashMap::new();
+    let mut unique_blocks: Vec<Diagnostic> = Vec::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut duplicates = 0;
-    blocks.retain(|block| {
-        if seen.insert((block.level, block.signature.clone(), block.text.clone())) {
-            true
-        } else {
+    for block in blocks {
+        let key = (block.level, block.signature.clone(), block.text.clone());
+        if let Some(&index) = seen.get(&key) {
+            unique_blocks[index].occurrences += 1;
             duplicates += 1;
-            false
+        } else {
+            seen.insert(key, unique_blocks.len());
+            unique_blocks.push(block);
         }
-    });
-    let grouped = rust_diagnostic_group::group(blocks);
+    }
+    let grouped = rust_diagnostic_group::group(unique_blocks);
     let grouping_summary = if grouped.merged > 0 {
         format!(
             "; {} repeated diagnostics grouped into {} causes",

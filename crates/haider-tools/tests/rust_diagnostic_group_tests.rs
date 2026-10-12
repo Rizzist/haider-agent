@@ -97,6 +97,58 @@ fn json_same_code_different_messages_do_not_group() {
 }
 
 #[test]
+fn human_groups_count_identical_duplicates_at_each_location() {
+    let first = human("error", "src/a.rs", 2, "choose a string type");
+    let second = human("error", "src/b.rs", 3, "choose a string type");
+    let output = reduce(&format!("{first}{first}{second}{second}{second}"));
+    assert!(output.contains("same cause: 5 diagnostics"), "{output}");
+    assert!(output.contains("shown 5 of 5 errors"), "{output}");
+    assert!(output.contains("3 identical duplicate blocks removed"));
+    assert_eq!(output.matches("error[E0308]: mismatched types").count(), 1);
+    assert!(output.contains("src/a.rs:2:9") && output.contains("src/b.rs:3:9"));
+
+    // Identical-only copies retain the previous deduplication behavior.
+    let repeated = format!("{first}{first}");
+    assert!(reduce(&repeated).ends_with(&repeated));
+    let output = reduce(&("Checking dependency\n".repeat(200) + &repeated));
+    assert!(!output.contains("same cause:"));
+    assert!(output.contains("1 identical duplicate blocks removed"));
+    assert!(output.contains("shown 1 of 2 errors"));
+}
+
+#[test]
+fn json_groups_count_identical_duplicates_at_each_location() {
+    let first = diagnostic("src/a.rs", 2);
+    let second = diagnostic("src/b.rs", 3);
+    let output = reduce(&format!("{first}\n{first}\n{second}\n{second}\n{second}"));
+    assert!(output.contains("same cause: 5 diagnostics"), "{output}");
+    assert!(output.contains("shown 5 of 5 errors"), "{output}");
+    assert!(output.contains("3 identical duplicate blocks removed"));
+    assert_eq!(output.matches("error[E0308]: mismatched types").count(), 1);
+    assert!(output.contains("src/a.rs:2:9") && output.contains("src/b.rs:3:9"));
+}
+
+#[test]
+fn grouped_warning_duplicate_counts_respect_the_location_cap() {
+    let error = human("error", "src/error.rs", 1, "choose a string type");
+    let first = human("warning", "src/warning.rs", 2, "choose a string type");
+    let second = human("warning", "src/warning.rs", 3, "choose a string type");
+    let output = reduce(&(error.clone() + &first.repeat(12) + &second));
+    assert!(output.contains("same cause: 13 diagnostics"), "{output}");
+    assert!(output.contains("shown 1 of 1 errors, 10 of 13 warnings"));
+    assert!(output.contains("11 identical duplicate blocks removed"));
+    assert_eq!(output.matches("--> src/warning.rs:2:9").count(), 10);
+    assert!(!output.contains("--> src/warning.rs:3:9"));
+    assert!(output.contains("task_output"));
+
+    let different = second.replace("choose a string type", "choose an integer type");
+    let output = reduce(&(error + &first.repeat(12) + &different));
+    assert!(!output.contains("same cause:"));
+    assert!(output.contains("13 warnings"));
+    assert!(output.contains("src/warning.rs:2:9") && output.contains("src/warning.rs:3:9"));
+}
+
+#[test]
 fn json_multiline_and_empty_excerpts_are_location_content() {
     for count in [0, 2, 5] {
         let output = json_pair(|second| {
