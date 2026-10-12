@@ -1557,7 +1557,7 @@ fn warm_suffix_and_checkpoint_anchor_reads_request_through_their_seal() {
     let source = include_str!("prompt_history.rs");
     for (signature, bound) in [
         (
-            "async fn compile_provider_projection_with_artifacts(",
+            "\n    async fn compile_provider_projection_with_artifacts(",
             "crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE)",
         ),
         (
@@ -1569,6 +1569,7 @@ fn warm_suffix_and_checkpoint_anchor_reads_request_through_their_seal() {
             "crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE)",
         ),
     ] {
+        assert_eq!(source.matches(signature).count(), 1, "unique sealed reader");
         let start = source.find(signature).expect("sealed prompt reader");
         let rest = &source[start + 1..];
         let end = [
