@@ -321,17 +321,21 @@ fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
     let advertised = scoped
         .current
         .iter()
-        .find(|definition| definition.name == "tool_script")
-        .expect("scoped orchestration definition");
-    check(&advertised.input_schema);
-    assert_eq!(advertised.input_schema["properties"]["version"]["const"], 1);
-    assert_eq!(
-        advertised.input_schema["x-haider-orchestration"]["wrappers"]
-            .as_array()
-            .expect("scoped wrappers")
-            .len(),
-        2
-    );
+        .find(|definition| definition.name == "tool_script");
+    if crate::android_policy::enabled() {
+        assert!(advertised.is_none(), "standalone keeps orchestration unavailable");
+    } else {
+        let advertised = advertised.expect("scoped orchestration definition");
+        check(&advertised.input_schema);
+        assert_eq!(advertised.input_schema["properties"]["version"]["const"], 1);
+        assert_eq!(
+            advertised.input_schema["x-haider-orchestration"]["wrappers"]
+                .as_array()
+                .expect("scoped wrappers")
+                .len(),
+            2
+        );
+    }
     let details = &registered_tool_catalog().discovery_definitions;
     assert!(!details.iter().any(|tool| tool.name == "tool_script"));
     let glob = details
