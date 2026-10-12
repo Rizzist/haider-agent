@@ -3318,6 +3318,34 @@ impl StoreHandle for SqliteStoreHandle {
         .await
     }
 
+    async fn read_reducer_page_through_for(
+        &self,
+        caller: haider_platform::phase_trace::StoreReadCaller,
+        session_id: &SessionId,
+        since_seq: u64,
+        through_seq: u64,
+        limit: usize,
+        byte_budget: usize,
+        payload_kinds: &'static [&'static str],
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.read_reducer_page_through_for(
+                    caller,
+                    &session_id,
+                    since_seq,
+                    through_seq,
+                    limit,
+                    byte_budget,
+                    payload_kinds,
+                )
+            })
+        })
+        .await
+    }
+
     async fn read_reducer_page_with_boundary(
         &self,
         session_id: &SessionId,

@@ -214,7 +214,15 @@ async fn run_link(
     let mut lost_baseline = client.lost_events();
     loop {
         let lost = client.lost_events();
-        if lost > lost_baseline {
+        // A frame is dropped only while the event channel is FULL, so every
+        // frame already queued there was read before the drop. Report the
+        // loss once those frames are forwarded: published ahead of them, the
+        // driver's reattach discards progress the attachment had already
+        // received, and a slow consumer replays the same cursor until its
+        // recovery budget is spent (973 aged initial open). The channel
+        // drains before the loop can wait again, so the report still follows
+        // promptly, including for a dropped final envelope.
+        if lost > lost_baseline && events.is_empty() {
             let reply = LiveReply::EventsLost {
                 count: lost - lost_baseline,
             };

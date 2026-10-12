@@ -1408,3 +1408,183 @@ async fn retracted_prompt_is_excluded_from_cold_warm_compacted_and_evicted_histo
         assert_eq!(projection, cold, "{cache_mode}");
     }
 }
+
+/// Counts rows returned past a reader's seal. Rows a writer committed after
+/// a captured head must be neither fetched nor decoded.
+struct SealWatchStore {
+    inner: MemoryStore,
+    seal: AtomicU64,
+    rows: AtomicUsize,
+    beyond_seal: AtomicUsize,
+}
+
+#[async_trait]
+impl StoreHandle for SealWatchStore {
+    async fn append(&self, envelopes: &mut [RawEnvelope]) -> Result<CommittedRange, HaiderError> {
+        self.inner.append(envelopes).await
+    }
+
+    async fn read(
+        &self,
+        session_id: &SessionId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let page = self.inner.read(session_id, since_seq, limit).await?;
+        let seal = self.seal.load(AtomicOrdering::Relaxed);
+        self.rows.fetch_add(page.len(), AtomicOrdering::Relaxed);
+        self.beyond_seal.fetch_add(
+            page.iter().filter(|envelope| envelope.seq > seal).count(),
+            AtomicOrdering::Relaxed,
+        );
+        Ok(page)
+    }
+
+    async fn latest_seq(&self, session_id: &SessionId) -> Result<u64, HaiderError> {
+        self.inner.latest_seq(session_id).await
+    }
+
+    async fn branch_lineage(
+        &self,
+        session_id: &SessionId,
+        branch_id: Option<&haider_protocol::ids::BranchId>,
+    ) -> Result<Vec<haider_protocol::branch::BranchDescriptor>, HaiderError> {
+        self.inner.branch_lineage(session_id, branch_id).await
+    }
+}
+
+#[test]
+fn sealed_read_limit_is_the_remaining_admitted_rows_capped_by_the_page() {
+    assert_eq!(crate::sealed_read_limit(1, 2, HISTORY_PAGE), 1);
+    assert_eq!(crate::sealed_read_limit(0, 300, HISTORY_PAGE), HISTORY_PAGE);
+    assert_eq!(crate::sealed_read_limit(256, 300, HISTORY_PAGE), 44);
+    assert_eq!(crate::sealed_read_limit(9, 3, HISTORY_PAGE), 0);
+}
+
+/// MUTATION CHECK: request `HISTORY_PAGE` rows in the cold prompt replay
+/// instead of the sealed limit. Expected runtime failure: rows 3..=6, which a
+/// writer committed after the captured head 2, are fetched (`beyond_seal`).
+#[tokio::test]
+async fn cold_prompt_replay_reads_only_through_its_captured_head() {
+    let session_id = SessionId::new("prompt-sealed-cold");
+    let store = SealWatchStore {
+        inner: MemoryStore::new(),
+        seal: AtomicU64::new(2),
+        rows: AtomicUsize::new(0),
+        beyond_seal: AtomicUsize::new(0),
+    };
+    let mut journal = (1..=6)
+        .map(|ordinal| pressure_envelope(&session_id, ordinal))
+        .collect::<Vec<_>>();
+    store.append(&mut journal).await.expect("journal");
+    let cached = replay_cached_session_without_authority(&store, &session_id, 2)
+        .await
+        .expect("sealed cold replay");
+    assert_eq!(cached.head_seq, 2);
+    assert_eq!(store.rows.load(AtomicOrdering::Relaxed), 2);
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+
+    // Mirror control: the newer seal folds every later row.
+    store.seal.store(6, AtomicOrdering::Relaxed);
+    store.rows.store(0, AtomicOrdering::Relaxed);
+    let cached = replay_cached_session_without_authority(&store, &session_id, 6)
+        .await
+        .expect("newer cold replay");
+    assert_eq!(cached.head_seq, 6);
+    assert_eq!(store.rows.load(AtomicOrdering::Relaxed), 6);
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+}
+
+/// Journal-only stores have no SQL reducer index. A filtered read must still
+/// stop scanning at the seal when every matching fact is in the future.
+#[tokio::test]
+async fn sealed_journal_only_reducer_does_not_scan_future_matching_rows() {
+    let session = SessionId::new("sealed-journal-only-reducer");
+    let store = SealWatchStore {
+        inner: MemoryStore::new(),
+        seal: AtomicU64::new(2),
+        rows: AtomicUsize::new(0),
+        beyond_seal: AtomicUsize::new(0),
+    };
+    let mut rows = (1..=6)
+        .map(|n| {
+            let mut row = pressure_envelope(&session, n);
+            row.payload =
+                serde_json::json!({"type": if n <= 2 {"unrelated"} else {"selected"}}).into();
+            row
+        })
+        .collect::<Vec<_>>();
+    store.append(&mut rows).await.expect("journal");
+    let old = store
+        .read_reducer_page_through_for(
+            haider_platform::phase_trace::StoreReadCaller::PromptHistory,
+            &session,
+            0,
+            2,
+            HISTORY_PAGE,
+            usize::MAX,
+            &["selected"],
+        )
+        .await
+        .expect("old seal");
+    assert!(old.is_empty());
+    assert_eq!(store.rows.load(AtomicOrdering::Relaxed), 2);
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+    store.seal.store(6, AtomicOrdering::Relaxed);
+    let advanced = store
+        .read_reducer_page_through_for(
+            haider_platform::phase_trace::StoreReadCaller::PromptHistory,
+            &session,
+            0,
+            6,
+            HISTORY_PAGE,
+            usize::MAX,
+            &["selected"],
+        )
+        .await
+        .expect("new seal");
+    assert_eq!(
+        advanced.iter().map(|row| row.seq).collect::<Vec<_>>(),
+        [3, 4, 5, 6]
+    );
+    assert_eq!(store.beyond_seal.load(AtomicOrdering::Relaxed), 0);
+}
+
+/// The warm prompt suffix and the checkpoint tree-anchor scan are sealed by
+/// a head observed under journal authority; both request through it.
+#[test]
+fn warm_suffix_and_checkpoint_anchor_reads_request_through_their_seal() {
+    let source = include_str!("prompt_history.rs");
+    for (signature, bound) in [
+        (
+            "async fn compile_provider_projection_with_artifacts(",
+            "crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE)",
+        ),
+        (
+            "async fn load_prompt_checkpoint(",
+            "crate::sealed_read_limit(anchor_cursor, decoded.through_seq, HISTORY_PAGE)",
+        ),
+        (
+            "async fn replay_cached_session_without_authority(",
+            "crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE)",
+        ),
+    ] {
+        let start = source.find(signature).expect("sealed prompt reader");
+        let rest = &source[start + 1..];
+        let end = [
+            "\nasync fn ",
+            "\nfn ",
+            "\n    async fn ",
+            "\n    fn ",
+            "\npub",
+        ]
+        .iter()
+        .filter_map(|marker| rest.find(marker))
+        .min()
+        .unwrap_or(rest.len());
+        assert!(
+            rest[..end].contains(bound),
+            "`{signature}` must request through its seal"
+        );
+    }
+}

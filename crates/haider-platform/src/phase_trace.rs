@@ -137,6 +137,12 @@ pub enum Phase {
     StoreJournal,
     ProjectionDigest,
     ProviderAssembly,
+    /// Compiling, revalidating or compacting the conversation the provider
+    /// sees (prompt-history projection, tree head, append-prefix compaction).
+    ProviderViewCompile,
+    /// Shaping one provider request from that view outside provider
+    /// preparation: footprint/token estimates and the attempt-ledger fact.
+    ProviderViewRequest,
     StreamDecode,
     ToolDispatch,
     CompletionRender,
@@ -174,6 +180,8 @@ impl Phase {
             Self::StoreJournal => "store_journal",
             Self::ProjectionDigest => "projection_digest",
             Self::ProviderAssembly => "provider_assembly",
+            Self::ProviderViewCompile => "provider_view_compile",
+            Self::ProviderViewRequest => "provider_view_request",
             Self::StreamDecode => "stream_decode",
             Self::ToolDispatch => "tool_dispatch",
             Self::CompletionRender => "completion_render",

@@ -4565,14 +4565,18 @@ impl SessionHub {
             return Ok(None);
         }
         let end_seq = head.min(after_seq.saturating_add(limit as u64));
-        let envelopes = self
-            .inner
-            .store
-            .read_for(caller, session_id, after_seq, limit)
-            .await?
-            .into_iter()
-            .take_while(|envelope| envelope.seq <= end_seq)
-            .collect();
+        let envelopes = crate::sealed_read::read(
+            &self.inner.store,
+            caller,
+            session_id,
+            after_seq,
+            end_seq,
+            limit,
+        )
+        .await?
+        .into_iter()
+        .take_while(|envelope| envelope.seq <= end_seq)
+        .collect();
         Ok(Some((head, envelopes)))
     }
 

@@ -152,6 +152,26 @@ class PhaseAttributionTests(unittest.TestCase):
         self.assertEqual(result["detail"]["store_event_decode"]["wall_ns"], 40)
         self.assertEqual(result["residual"]["wall_ns"], 20)
 
+    def test_provider_view_phases_name_view_work_inside_turn_scopes(self):
+        # 973 r6: prompt-history compile and request shaping inside the broad
+        # turn scopes are provider-view work; nested store scopes stay exact.
+        result = self.build([record("turn_control", 100, 200, 10),
+                             record("provider_view_compile", 110, 160, 20),
+                             record("store_event_decode", 120, 130, 5),
+                             record("provider_view_request", 170, 180, 5),
+                             record("store_journal", 185, 190, 5)])
+        detail = result["detail"]
+        self.assertEqual(detail["provider_view_compile"]["wall_ns"], 40)
+        self.assertEqual(detail["store_event_decode"]["wall_ns"], 10)
+        self.assertEqual(detail["provider_view_request"]["wall_ns"], 10)
+        self.assertEqual(detail["store_journal"]["wall_ns"], 5)
+        self.assertEqual(detail["turn_control"]["wall_ns"], 35)
+        priority = result["wall_priority_low_to_high"]
+        for broad in ("turn_control", "turn_setup", "provider_assembly"):
+            self.assertLess(priority.index(broad), priority.index("provider_view_compile"))
+        for store in ("store_other", "store_journal", "store_event_decode", "store_provider_view"):
+            self.assertLess(priority.index("provider_view_request"), priority.index(store))
+
     def test_reader_attributes_snapshot_point_reads_to_frozen_caller(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

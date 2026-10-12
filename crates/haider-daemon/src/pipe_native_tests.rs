@@ -1073,3 +1073,35 @@ fn native_pipe_coalesces_255_non_rows_and_covers_the_256th() {
     assert_eq!(cursor.seq, 257);
     assert_eq!(cursor.pending_seq, 257);
 }
+
+/// MUTATION CHECK: read the filtered prewarm page without the seal
+/// (`read_reducer_page_for`). Expected runtime failure: the later reducer rows
+/// committed after the join boundary are fetched and decoded (`beyond_seal`).
+#[tokio::test]
+async fn join_prewarm_reads_no_reducer_rows_past_its_boundary() {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let session_id = SessionId::new("sealed-prewarm");
+    let mut rows = (1..=2)
+        .map(|n| {
+            let mut envelope = state_envelope(&session_id, n);
+            envelope.payload = serde_json::json!({"type": "sealed_prewarm_unknown", "n": n}).into();
+            envelope
+        })
+        .collect::<Vec<_>>();
+    rows.extend((3..=6).map(|n| state_envelope(&session_id, n)));
+    store.append(&mut rows).await.expect("journal");
+    let _ = crate::sealed_read::take_stats();
+    let _ = prewarm_projector(&store, &session_id, 2)
+        .await
+        .expect("prewarm at the old boundary");
+    let stats = crate::sealed_read::take_stats();
+    assert_eq!(stats.beyond_seal, 0, "{stats:?}");
+    assert_eq!(stats.rows, 0, "no reducer row is admitted through seq 2");
+    let _ = prewarm_projector(&store, &session_id, 6)
+        .await
+        .expect("prewarm at the newer boundary");
+    let stats = crate::sealed_read::take_stats();
+    assert_eq!((stats.rows, stats.beyond_seal), (4, 0), "{stats:?}");
+    store.close().await.expect("close");
+}

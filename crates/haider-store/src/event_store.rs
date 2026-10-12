@@ -15009,6 +15009,7 @@ impl Store {
                 caller,
                 session,
                 since_seq,
+                through_seq: None,
                 limit,
                 byte_budget,
                 payload_kinds,
@@ -15018,6 +15019,55 @@ impl Store {
         drop(connection);
         match filtered {
             Ok(envelopes) => Ok(envelopes),
+            Err(FilteredReadError::Decode) => {
+                self.read_page_for(caller, session, since_seq, limit, byte_budget)
+            }
+            Err(FilteredReadError::Store(error)) => Err(error),
+        }
+    }
+
+    /// Filtered page of a sealed reader: rows after `since_seq` through the
+    /// inclusive `through_seq` only. Rows a writer commits after the seal are
+    /// neither fetched nor decoded; the next reader seals the newer head.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_reducer_page_through_for(
+        &self,
+        caller: haider_platform::phase_trace::StoreReadCaller,
+        session: &SessionId,
+        since_seq: u64,
+        through_seq: u64,
+        limit: usize,
+        byte_budget: usize,
+        payload_kinds: &[&str],
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        let limit = usize::try_from(through_seq.saturating_sub(since_seq))
+            .map_or(limit, |remaining| remaining.min(limit));
+        if limit == 0 || payload_kinds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut query_phase = haider_platform::phase_trace::store_scope_for(
+            haider_platform::phase_trace::Phase::StoreQueryReducer,
+            caller,
+        );
+        let connection = self.connection()?;
+        let filtered = read_reducer_page_with_connection(
+            &connection,
+            ReducerPageQuery {
+                caller,
+                session,
+                since_seq,
+                through_seq: Some(through_seq),
+                limit,
+                byte_budget,
+                payload_kinds,
+            },
+            &mut query_phase,
+        );
+        drop(connection);
+        match filtered {
+            Ok(envelopes) => Ok(envelopes),
+            // The unfiltered fallback is contiguous, so its row limit is the
+            // seal bound.
             Err(FilteredReadError::Decode) => {
                 self.read_page_for(caller, session, since_seq, limit, byte_budget)
             }
@@ -15084,6 +15134,7 @@ impl Store {
                 caller,
                 session,
                 since_seq: cursor.after_seq,
+                through_seq: None,
                 limit,
                 byte_budget,
                 payload_kinds,
@@ -23335,6 +23386,12 @@ fn append_envelopes_in_transaction(
     envelopes: &mut [RawEnvelope],
     validate_worker_transitions: bool,
 ) -> StoreResult<AppendTransactionOutcome> {
+    // Every journal append path (single, grouped, provider-view, accept)
+    // shares this transaction body, so it owns the journal scope: a grouped
+    // commit used to leave its validation, encoding and index writes in the
+    // generic store residual. A more specific enclosing scope still wins.
+    let _journal =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::StoreJournal);
     let (session, batch_len) = same_session_batch(envelopes)?;
     let changes_graph_reduction = envelopes
         .iter()
@@ -26987,6 +27044,8 @@ struct ReducerPageQuery<'a> {
     caller: haider_platform::phase_trace::StoreReadCaller,
     session: &'a SessionId,
     since_seq: u64,
+    /// Inclusive seal. A sealed reader never fetches or decodes a later row.
+    through_seq: Option<u64>,
     limit: usize,
     byte_budget: usize,
     payload_kinds: &'a [&'a str],
@@ -27001,12 +27060,14 @@ fn read_reducer_page_with_connection(
         caller,
         session,
         since_seq,
+        through_seq,
         limit,
         byte_budget,
         payload_kinds,
     } = query;
     let trace_enabled = query_phase.enabled();
-    let (sql, parameter_capacity) = reducer_page_sql(payload_kinds.len())?;
+    let (sql, parameter_capacity) =
+        reducer_page_sql_bounded(payload_kinds.len(), through_seq.is_some())?;
     let mut parameters = Vec::with_capacity(parameter_capacity);
     parameters.push(SqlValue::Text(session.as_str().to_owned()));
     parameters.push(SqlValue::Integer(
@@ -27017,6 +27078,11 @@ fn read_reducer_page_with_connection(
             .iter()
             .map(|kind| SqlValue::Text((*kind).to_owned())),
     );
+    if let Some(through_seq) = through_seq {
+        parameters.push(SqlValue::Integer(
+            to_sqlite_integer(through_seq).map_err(FilteredReadError::Store)?,
+        ));
+    }
     parameters.push(SqlValue::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
 
     let mut statement = connection
@@ -27151,24 +27217,40 @@ fn journal_revision_with_connection(
         .transpose()
 }
 
+#[cfg(test)]
 fn reducer_page_sql(payload_kind_count: usize) -> Result<(String, usize), FilteredReadError> {
-    let parameter_capacity = payload_kind_count.checked_add(3).ok_or_else(|| {
-        FilteredReadError::Store(store_error(
-            ErrorCode::InvalidArgument,
-            "reducer payload-kind filter is too large",
-            false,
-        ))
-    })?;
+    reducer_page_sql_bounded(payload_kind_count, false)
+}
+
+/// Parameters: session, after, payload kinds, optional inclusive seal, limit.
+fn reducer_page_sql_bounded(
+    payload_kind_count: usize,
+    sealed: bool,
+) -> Result<(String, usize), FilteredReadError> {
+    let parameter_capacity = payload_kind_count
+        .checked_add(if sealed { 4 } else { 3 })
+        .ok_or_else(|| {
+            FilteredReadError::Store(store_error(
+                ErrorCode::InvalidArgument,
+                "reducer payload-kind filter is too large",
+                false,
+            ))
+        })?;
     let kind_parameters = (0..payload_kind_count)
         .map(|index| format!("?{}", index + 3))
         .collect::<Vec<_>>()
         .join(", ");
+    let seal = if sealed {
+        format!(" AND seq <= ?{}", payload_kind_count + 3)
+    } else {
+        String::new()
+    };
     let limit_parameter = parameter_capacity;
     let sql = format!(
         "SELECT seq, envelope_json, event_id, committed_at_ms
          FROM events INDEXED BY events_payload_kind_session_seq
          WHERE (payload_kind IN ({kind_parameters}) OR payload_kind IS NULL)
-           AND session_id = ?1 AND seq > ?2
+           AND session_id = ?1 AND seq > ?2{seal}
          ORDER BY seq ASC
          LIMIT ?{limit_parameter}"
     );
@@ -29105,6 +29187,60 @@ mod reducer_filter_tests {
                 .iter()
                 .all(|detail| !detail.contains("sqlite_autoindex_events_1"))
         );
+    }
+
+    /// Sparse filtered pages need an SQL seal as well as a row-count cap:
+    /// otherwise a page with no admitted kind skips straight to future rows.
+    /// Legacy NULL hints and byte-bounded first-row admission obey the same
+    /// seal. Advancing that seal must retain all previously excluded facts.
+    /// MUTATION CHECK: omit the SQL `seq <=` condition; the old-seal page
+    /// then contains future rows even though its limit is only two.
+    #[test]
+    fn sealed_reducer_pages_exclude_future_rows_with_sparse_and_legacy_hints() {
+        for legacy in [false, true] {
+            let root = tempfile::tempdir().expect("tempdir");
+            let store = Store::open(root.path()).expect("store");
+            let session = SessionId::new("sealed-sparse-reducer");
+            seed_session(&store, &session);
+            let mut rows = (1..=6).map(|n| fact(&store, &session, format!("sealed-{n}"), None,
+                serde_json::json!({"type": if n <= 2 {"unrelated"} else {"selected"}, "body": "x".repeat(100)})))
+                .collect::<Vec<_>>();
+            store.append(&mut rows).expect("journal");
+            if legacy {
+                let connection = Connection::open(store.database_path()).expect("raw journal");
+                connection
+                    .execute(
+                        "UPDATE events SET payload_kind = NULL WHERE session_id = ?1",
+                        [session.as_str()],
+                    )
+                    .expect("legacy hints");
+            }
+            let read = |through, bytes| {
+                store
+                    .read_reducer_page_through_for(
+                        haider_platform::phase_trace::StoreReadCaller::NativePipe,
+                        &session,
+                        0,
+                        through,
+                        256,
+                        bytes,
+                        &["selected"],
+                    )
+                    .expect("sealed page")
+            };
+            let old = read(2, usize::MAX);
+            assert!(
+                old.iter().all(|row| row.seq <= 2),
+                "future row at old seal (legacy={legacy})"
+            );
+            if !legacy {
+                assert!(old.is_empty(), "no matching admitted fact");
+            }
+            let newer = read(6, usize::MAX);
+            assert_eq!(newer.last().expect("new facts").seq, 6);
+            assert_eq!(read(6, 1).len(), 1, "first row can exceed byte budget");
+            assert!(read(0, usize::MAX).is_empty(), "empty seal");
+        }
     }
 }
 

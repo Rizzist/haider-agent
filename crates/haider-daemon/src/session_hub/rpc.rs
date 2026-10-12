@@ -23,6 +23,10 @@ mod direct_ssh_tests;
 #[path = "activity_wire_tests.rs"]
 mod activity_wire_tests;
 
+#[cfg(test)]
+#[path = "sealed_read_rpc_tests.rs"]
+mod sealed_read_rpc_tests;
+
 use super::*;
 use crate::delegation::{DelegationHandle, MessageCoordinates};
 use base64::Engine as _;
@@ -870,14 +874,15 @@ async fn session_agent_metrics_truth(
     let mut folder = crate::usage_report::SessionFolder::new(initial_model);
     let mut since_seq = 0;
     while since_seq < through_seq {
-        let page = store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
-                session_id,
-                since_seq,
-                REPLAY_PAGE_SIZE,
-            )
-            .await?;
+        let page = crate::sealed_read::read(
+            store,
+            haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
+            session_id,
+            since_seq,
+            through_seq,
+            REPLAY_PAGE_SIZE,
+        )
+        .await?;
         if page.is_empty() {
             break;
         }
@@ -921,14 +926,15 @@ async fn fleet_child_truth(
     let mut latest_state = None;
     let mut since_seq = 0;
     while since_seq < through_seq {
-        let page = store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
-                &record.child_session_id,
-                since_seq,
-                REPLAY_PAGE_SIZE,
-            )
-            .await?;
+        let page = crate::sealed_read::read(
+            store,
+            haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
+            &record.child_session_id,
+            since_seq,
+            through_seq,
+            REPLAY_PAGE_SIZE,
+        )
+        .await?;
         if page.is_empty() {
             break;
         }
@@ -1532,7 +1538,17 @@ impl ObserveFold {
                 }
             }
         }
+        // The commit-time fold sees every envelope, including the current
+        // run's provider-view ledger, whose size grows with the conversation.
+        // Gate the full decode on the discriminator so only message facts pay.
         if envelope.agent_id.is_none()
+            && matches!(
+                envelope
+                    .payload
+                    .get("type")
+                    .and_then(serde_json::Value::as_str),
+                Some("user_message" | "peer.message")
+            )
             && envelope.payload.decode_event().is_ok_and(|payload| {
                 matches!(
                     payload,
@@ -3606,14 +3622,15 @@ async fn extend_observe_fold(
 ) -> Result<(), HaiderError> {
     let mut cursor = fold.head_seq;
     while cursor < through_seq {
-        let page = store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
-                session_id,
-                cursor,
-                REPLAY_PAGE_SIZE,
-            )
-            .await?;
+        let page = crate::sealed_read::read(
+            store,
+            haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
+            session_id,
+            cursor,
+            through_seq,
+            REPLAY_PAGE_SIZE,
+        )
+        .await?;
         #[cfg(test)]
         if let Some(cache) = _cache {
             cache
@@ -12863,17 +12880,15 @@ impl HubConnection {
         let mut admitted = Vec::new();
         let mut cursor = 0;
         while cursor < fork_seq {
-            let page = self
-                .hub
-                .inner
-                .store
-                .read_for(
-                    haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
-                    source_session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
+            let page = crate::sealed_read::read(
+                &self.hub.inner.store,
+                haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
+                source_session_id,
+                cursor,
+                fork_seq,
+                256,
+            )
+            .await?;
             if page.is_empty() {
                 break;
             }
@@ -20579,14 +20594,15 @@ async fn replay_monitor_delivery_range(
         if *cancel.borrow() {
             return false;
         }
-        let page = match hub
-            .read_internal_session_for(
-                haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
-                session_id,
-                *cursor,
-                REPLAY_PAGE_SIZE,
-            )
-            .await
+        let page = match crate::sealed_read::read(
+            &hub.inner.store,
+            haider_platform::phase_trace::StoreReadCaller::SessionHubRpc,
+            session_id,
+            *cursor,
+            high_water,
+            REPLAY_PAGE_SIZE,
+        )
+        .await
         {
             Ok(page) => page,
             Err(_) => {

@@ -6446,7 +6446,10 @@ impl HarnessActor {
                     ordinal: provider_request_ordinal,
                     view: provider_view_ledger.clone(),
                 };
-                let provider_view_data = match serde_json::to_value(provider_view_attempt) {
+                let provider_view_data = match haider_platform::phase_trace::sync(
+                    haider_platform::phase_trace::Phase::ProviderViewRequest,
+                    || serde_json::to_value(provider_view_attempt),
+                ) {
                     Ok(data) => data,
                     Err(error) => {
                         return self
@@ -16852,6 +16855,9 @@ fn estimated_request_shaped_context_footprint(
     messages: &[Message],
     volatile_user_tail: Option<&str>,
 ) -> ContextFootprint {
+    let _phase = haider_platform::phase_trace::scope(
+        haider_platform::phase_trace::Phase::ProviderViewRequest,
+    );
     let Some(tail) = volatile_user_tail else {
         return estimated_context_footprint(config, messages);
     };
@@ -16998,6 +17004,9 @@ pub fn estimate_provider_request_input_tokens(
     tools: &[ToolDefinition],
     attachments: &[ResolvedAttachment],
 ) -> u64 {
+    let _phase = haider_platform::phase_trace::scope(
+        haider_platform::phase_trace::Phase::ProviderViewRequest,
+    );
     let mut projection = messages.to_vec();
     apply_tool_result_image_budget(&mut projection);
     estimate_provider_request_input_tokens_raw(&projection, system_prompt, tools, attachments)

@@ -10226,6 +10226,8 @@ struct WarmHeadlessRunProjection {
 
 #[derive(Default)]
 struct WarmJournalProjection {
+    #[cfg(test)]
+    payload_decodes: usize,
     headless_runs: HashMap<RunId, WarmHeadlessRunProjection>,
     latest_context_savings: Option<ContextSavingsEvent>,
     last_conversation_savings: Option<ContextSavingsEvent>,
@@ -10235,6 +10237,23 @@ struct WarmJournalProjection {
 
 impl WarmJournalProjection {
     fn observe_envelope(&mut self, envelope: &RawEnvelope) -> Result<(), HaiderError> {
+        let kind = envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str);
+        // Commit publication visits every fact, including large provider-view
+        // ledgers and child metric mirrors. Only these discriminators belong
+        // to this reducer; decoding other payload unions clones their whole
+        // JSON value before discovering that they are irrelevant.
+        let payload = if matches!(kind, Some("run_state" | "item")) {
+            #[cfg(test)]
+            {
+                self.payload_decodes += 1;
+            }
+            envelope.payload.decode_event().ok()
+        } else {
+            None
+        };
         if let Some(run_id) = envelope.run_id.as_ref() {
             let remove_non_headless_terminal = {
                 let run = self.headless_runs.entry(run_id.clone()).or_insert_with(|| {
@@ -10246,7 +10265,23 @@ impl WarmJournalProjection {
                         deadline_exceeded: None,
                     }
                 });
-                match HeadlessRunEventPayload::from_payload_value(&envelope.payload) {
+                let headless = if matches!(
+                    kind,
+                    Some(
+                        "headless_run_configured"
+                            | "run_budget_exhausted"
+                            | "run_deadline_exceeded"
+                    )
+                ) {
+                    #[cfg(test)]
+                    {
+                        self.payload_decodes += 1;
+                    }
+                    HeadlessRunEventPayload::from_payload_value(&envelope.payload)
+                } else {
+                    None
+                };
+                match headless {
                     Some(HeadlessRunEventPayload::HeadlessRunConfigured(configured)) => {
                         run.spec = Some(configured);
                     }
@@ -10260,8 +10295,8 @@ impl WarmJournalProjection {
                 }
                 run.spec.is_none()
                     && matches!(
-                        envelope.payload.decode_event(),
-                        Ok(EventPayload::RunState(state)) if state.is_terminal()
+                        payload.as_ref(),
+                        Some(EventPayload::RunState(state)) if state.is_terminal()
                     )
             };
             if remove_non_headless_terminal {
@@ -10269,9 +10304,7 @@ impl WarmJournalProjection {
             }
         }
 
-        let Ok(EventPayload::Item(ItemEvent::Completed { item, .. })) =
-            envelope.payload.decode_event()
-        else {
+        let Some(EventPayload::Item(ItemEvent::Completed { item, .. })) = payload else {
             return Ok(());
         };
         if self.context_savings_error.is_some() {
