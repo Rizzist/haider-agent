@@ -113,6 +113,16 @@ fn wire_schema_trim_keeps_full_process_contract_and_long_runtime_arguments() {
     let entry = registered_tool_by_name("process_exec").expect("process");
     let advertised = provider_definition(&entry.manifest);
     assert!(advertised.description.len() <= 155);
+    if crate::android_policy::enabled() {
+        assert_eq!(advertised.input_schema, entry.manifest.input_schema);
+        assert!(advertised.description.contains("Foreground only"));
+        assert!(
+            tool_manual_line("process_exec")
+                .expect("Android discovery details")
+                .contains("app-UID authority")
+        );
+        return;
+    }
     #[cfg(unix)]
     let expected_shell_hint = "POSIX shell program";
     #[cfg(windows)]
@@ -165,10 +175,11 @@ fn wire_schema_trim_keeps_full_process_contract_and_long_runtime_arguments() {
 #[test]
 fn wire_schema_trim_full_manifest_validation_keeps_string_boundaries() {
     let snapshot = orchestration_wrapper_snapshot(&["process_exec".into(), "fs_search".into()]);
-    for (name, field, limit) in [
-        ("process_exec", "command", 8192),
-        ("fs_search", "query", 65536),
-    ] {
+    let mut boundaries = vec![("fs_search", "query", 65536)];
+    if !crate::android_policy::enabled() {
+        boundaries.push(("process_exec", "command", 8192));
+    }
+    for (name, field, limit) in boundaries {
         let wrapper = snapshot.wrappers.get(name).expect("full wrapper");
         let manifest = registered_tool_by_name(name).expect("manifest");
         assert_eq!(wrapper.input_schema, manifest.manifest.input_schema);
@@ -297,10 +308,17 @@ fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
         .iter()
         .find(|tool| tool.name == "process_exec")
         .expect("rich details");
-    assert!(process.description.contains("TERM → 2 s grace → KILL"));
+    if crate::android_policy::enabled() {
+        assert!(process.description.contains("app-UID authority"));
+    } else {
+        assert!(process.description.contains("TERM → 2 s grace → KILL"));
+    }
     assert_eq!(
-        process.input_schema["properties"]["command"]["maxLength"],
-        8192
+        process.input_schema,
+        registered_tool_by_name("process_exec")
+            .expect("full process manifest")
+            .manifest
+            .input_schema
     );
 }
 
