@@ -10245,7 +10245,23 @@ impl WarmJournalProjection {
         // ledgers and child metric mirrors. Only these discriminators belong
         // to this reducer; decoding other payload unions clones their whole
         // JSON value before discovering that they are irrelevant.
-        let payload = if matches!(kind, Some("run_state" | "item")) {
+        let context_savings = kind == Some("item")
+            && envelope
+                .payload
+                .get("event")
+                .and_then(serde_json::Value::as_str)
+                == Some("completed")
+            && envelope.payload.get("item").is_some_and(|item| {
+                item.get("item").and_then(serde_json::Value::as_str) == Some("extension")
+                    && matches!(
+                        item.get("kind").and_then(serde_json::Value::as_str),
+                        Some(
+                            haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND
+                                | haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND
+                        )
+                    )
+            });
+        let payload = if kind == Some("run_state") || context_savings {
             #[cfg(test)]
             {
                 self.payload_decodes += 1;

@@ -30,6 +30,26 @@ fn warm_commit_projection_does_not_decode_unrelated_payloads() {
             .observe_envelope(&envelope)
             .expect("irrelevant fact");
     }
+    // These large facts use the real additive item carrier. Filtering only
+    // the outer `type` would still decode provider-view and metrics ledgers.
+    for kind in [
+        haider_protocol::cache::PROVIDER_VIEW_ATTEMPT_EXTENSION_KIND,
+        "cache_request_attempt_v1",
+        "agent_metrics",
+        "unknown_extension",
+    ] {
+        for event in ["started", "completed"] {
+            envelope.payload = serde_json::json!({
+                "type": "item", "event": event, "item_id": "unrelated-item",
+                "item": {"item": "extension", "kind": kind,
+                    "data": {"body": "x".repeat(1_048_576)}}
+            })
+            .into();
+            projection
+                .observe_envelope(&envelope)
+                .expect("irrelevant item fact");
+        }
+    }
     assert_eq!(
         projection.payload_decodes, 0,
         "irrelevant facts must not decode"
