@@ -236,13 +236,20 @@ pub fn plan_inline_breakpoints(
         capabilities.marker_mode == CacheMarkerMode::AnthropicExplicit && has_tools && budget > 0;
     budget = budget.saturating_sub(usize::from(mark_final_tool));
 
-    let newest = atomic_boundary_at_or_before(messages, stable_history_end);
+    let newest =
+        atomic_boundary_at_or_before(messages, stable_history_end, capabilities.marker_mode);
     let preferred_oldest = previous_history_end
         .filter(|boundary| *boundary <= stable_history_end)
         .or(latest_compaction_summary_end.filter(|boundary| *boundary <= stable_history_end))
         .or_else(|| (stable_history_end > 0).then_some(1));
-    let oldest = preferred_oldest
-        .and_then(|boundary| atomic_boundary_at_or_after(messages, boundary, stable_history_end));
+    let oldest = preferred_oldest.and_then(|boundary| {
+        atomic_boundary_at_or_after(
+            messages,
+            boundary,
+            stable_history_end,
+            capabilities.marker_mode,
+        )
+    });
     let mut history_ends = Vec::new();
     if budget > 1
         && let Some(oldest) = oldest
@@ -265,10 +272,14 @@ pub fn plan_inline_breakpoints(
     }
 }
 
-fn atomic_boundary_at_or_before(messages: &[Message], boundary: usize) -> Option<usize> {
+fn atomic_boundary_at_or_before(
+    messages: &[Message],
+    boundary: usize,
+    mode: CacheMarkerMode,
+) -> Option<usize> {
     let mut candidate = boundary.min(messages.len());
     while candidate > 0 {
-        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate) {
+        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate, mode) {
             return Some(candidate);
         }
         candidate = candidate.saturating_sub(1);
@@ -280,11 +291,12 @@ fn atomic_boundary_at_or_after(
     messages: &[Message],
     boundary: usize,
     ceiling: usize,
+    mode: CacheMarkerMode,
 ) -> Option<usize> {
     let mut candidate = boundary.max(1);
     let ceiling = ceiling.min(messages.len());
     while candidate <= ceiling {
-        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate) {
+        if !splits_tool_pair(messages, candidate) && annotatable(messages, candidate, mode) {
             return Some(candidate);
         }
         candidate = candidate.saturating_add(1);
@@ -292,11 +304,28 @@ fn atomic_boundary_at_or_after(
     None
 }
 
-fn annotatable(messages: &[Message], boundary: usize) -> bool {
+/// One eligibility rule for the planner, wire overlay and emission ledger.
+/// Empty text cannot receive Anthropic cache controls. Provider-owned blocks
+/// remain untouched even when their apparent text is nonempty.
+pub(crate) fn anthropic_cache_endpoint_eligible(block: &Block) -> bool {
+    match block {
+        Block::ProviderOpaque { .. } => false,
+        Block::Text { text } => !text.is_empty(),
+        _ => true,
+    }
+}
+
+fn annotatable(messages: &[Message], boundary: usize, mode: CacheMarkerMode) -> bool {
     messages
         .get(boundary.saturating_sub(1))
         .and_then(|message| message.blocks.last())
-        .is_some_and(|block| !matches!(block, Block::ProviderOpaque { .. }))
+        .is_some_and(|block| {
+            if mode == CacheMarkerMode::AnthropicExplicit {
+                anthropic_cache_endpoint_eligible(block)
+            } else {
+                !matches!(block, Block::ProviderOpaque { .. })
+            }
+        })
 }
 
 fn splits_tool_pair(messages: &[Message], boundary: usize) -> bool {

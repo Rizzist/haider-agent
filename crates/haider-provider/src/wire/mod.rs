@@ -193,7 +193,10 @@ fn request_json_inner(
                 metadata.cacheable_history_end(),
                 metadata.previous_stable_history_end,
                 metadata.latest_compaction_summary_end,
-                request.system_prompt.is_some(),
+                request
+                    .system_prompt
+                    .as_ref()
+                    .is_some_and(|text| !text.is_empty()),
                 !tools.is_empty(),
                 metadata.stable_prefix_tokens,
             )
@@ -308,7 +311,7 @@ fn annotate_anthropic_message_boundary(
     if source_messages[boundary - 1]
         .blocks
         .last()
-        .is_none_or(|block| matches!(block, Block::ProviderOpaque { .. }))
+        .is_none_or(|block| !crate::cachemaxxing::anthropic_cache_endpoint_eligible(block))
     {
         return;
     }

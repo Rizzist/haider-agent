@@ -8,6 +8,8 @@ mod planner;
 mod provider_view;
 mod telemetry;
 
+pub(crate) use planner::anthropic_cache_endpoint_eligible;
+
 pub use planner::{
     CacheMarkerMode, CachePlacementCapabilities, CacheWritePrice, InlineBreakpointPlan,
     cache_placement_capabilities, plan_inline_breakpoints,
