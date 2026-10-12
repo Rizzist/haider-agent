@@ -1169,3 +1169,184 @@ fn real_provider_prose_negative_controls_are_exact() {
         }
     }
 }
+
+/// Class: a protected URI (sanitized URL, IP route or Node internal path)
+/// inside a labelled quoted or container value never exempts a separate
+/// secret-shaped word in that same value. The URI itself stays visible.
+#[test]
+fn labelled_values_beside_protected_uris_mask_secret_words() {
+    let labels = [
+        "password=",
+        "token: ",
+        "secret is ",
+        "api_keys=",
+        "client_secret: ",
+        "Token ",
+        "Bearer ",
+        "Basic ",
+        "Authorization: Bearer ",
+    ];
+    // (URI, visible part that must survive, a secret may touch it directly,
+    // the URI may touch a closing bracket)
+    let uris = [
+        (
+            "https://api.anthropic.com/v1/messages",
+            "https://api.anthropic.com/v1/messages",
+            true,
+            true,
+        ),
+        (
+            "http://localhost:11434/api/chat",
+            "http://localhost:11434/api/chat",
+            true,
+            true,
+        ),
+        (
+            "192.168.100.100:11434",
+            "192.168.100.100:11434",
+            false,
+            false,
+        ),
+        (
+            "node:internal/process/task_queues:105:5",
+            "node:internal/process/task_queues",
+            true,
+            true,
+        ),
+        (
+            "api.anthropic.com/v1/messages",
+            "api.anthropic.com",
+            false,
+            true,
+        ),
+        ("s3://synthetic/d", "s3://", true, true),
+        ("gs://synthetic/d", "gs://", true, true),
+    ];
+    let secrets = ["Qr6Secret9", "Qr6Secr8", "zq7mk2vx9p", "DEADBEEF"];
+    for label in labels {
+        for (uri, kept, touching, bracketed) in uris {
+            for secret in secrets {
+                let mut values = vec![
+                    format!("[{uri} {secret}]"),
+                    format!("({secret} {uri})"),
+                    format!("{{{uri} {secret}}}"),
+                    format!("<{secret} {uri}>"),
+                    format!("[{uri} {secret}"),
+                    format!("\"{uri} {secret}\""),
+                    format!("\"{secret} {uri}\""),
+                    format!("'{uri} {secret}'"),
+                    format!("\"{uri} {secret}"),
+                    format!("\"{uri} {uri} {secret}\""),
+                    format!("\"see {uri} then {secret} for details\""),
+                    format!("\"{uri} password={secret}\""),
+                    format!("\"\u{e000}0\u{e001} {uri} {secret}\""),
+                    format!("\"{secret}\u{e000}{uri}\""),
+                ];
+                if touching {
+                    values.push(format!("\"{secret}{uri}\""));
+                    values.push(format!("({secret}{uri})"));
+                }
+                if bracketed {
+                    values.push(format!("[[{uri}] {secret}]"));
+                    values.push(format!("[{uri}]{secret}"));
+                }
+                for value in values {
+                    // URL syntax may run across `]` into a glued suffix; the URL
+                    // sanitizer then owns that segment, so only absence is required.
+                    let absorbed = value.ends_with(&format!("]{secret}"));
+                    let input = format!("Denied {label}{value}; please wait.");
+                    for classify in CLASSIFIERS {
+                        let output = local(classify, &input);
+                        assert!(!output.contains(secret), "{input} -> {output}");
+                        assert!(
+                            absorbed
+                                || output.contains(kept)
+                                || output.contains("[long quoted value omitted]"),
+                            "{input} -> {output}"
+                        );
+                        assert!(
+                            output.starts_with("Denied ") && output.ends_with("; please wait."),
+                            "{input} -> {output}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let uri = "http://localhost:11434/api/chat";
+    for classify in CLASSIFIERS {
+        // Dictionary words beside the URI and the secret stay readable.
+        assert_eq!(
+            local(
+                classify,
+                &format!("Denied token: \"see {uri} Qr6Secret9 for details\"; please wait.")
+            ),
+            format!(
+                "Denied token: \"see {uri} [REDACTED:high_entropy] for details\"; please wait."
+            )
+        );
+        assert_eq!(
+            local(classify, &format!("Denied password=[{uri} Qr6Secret9]")),
+            format!("Denied password=[{uri} [REDACTED:high_entropy]]")
+        );
+        // JSON key/value and JSON-escaped quoting.
+        for input in [
+            format!(r#"Denied {{"token": "{uri} Qr6Secret9"}}"#),
+            format!(r#"Denied {{\"token\": \"{uri} Qr6Secret9\"}}"#),
+        ] {
+            let output = local(classify, &input);
+            assert!(!output.contains("Qr6Secret9"), "{input} -> {output}");
+        }
+        // A long random token is masked independently by the entropy scan.
+        let output = local(
+            classify,
+            &format!("Denied token: \"{uri} Xk9mQ2vL7pR4sT1vW5yZ8aB3cGq\"; please wait."),
+        );
+        assert!(!output.contains("Xk9mQ2vL7pR4sT1vW5yZ8aB3cGq"), "{output}");
+    }
+    // Negative controls: no secret evidence beside the URI, so the text is
+    // byte-identical.
+    for (uri, bracketed) in [
+        ("https://api.anthropic.com/v1/messages", true),
+        ("http://localhost:11434/api/chat", true),
+        ("192.168.100.100:11434", false),
+    ] {
+        for label in labels {
+            let mut values = vec![
+                format!("\"{uri}\""),
+                format!("\"see {uri} for details\""),
+                format!("(retry {uri} in 30 seconds)"),
+                format!("\"{uri} {uri}\""),
+                format!("\"Please check {uri} and try again\""),
+                format!("\"{uri} Qr6Sec7\""),
+                format!("\"{uri} abc1234\""),
+                format!("\"{uri} lowercaseword\""),
+                format!("\"{uri} sk-****abcd\""),
+                format!("\"{uri} sk-****abcd expired\""),
+                format!("\"{uri} [REDACTED:high_entropy]\""),
+                format!("\"{uri} [REDACTED:high_entropy] expired\""),
+            ];
+            if bracketed {
+                values.push(format!("[{uri}]"));
+            }
+            for value in values {
+                let input = format!("Denied {label}{value}; please wait.");
+                for classify in CLASSIFIERS {
+                    assert_eq!(local(classify, &input), input, "{input}");
+                }
+            }
+        }
+    }
+    // Line/column numbers after a Node internal path are diagnostics.
+    for label in labels {
+        for value in [
+            "\"node:internal/process/task_queues:105:5 see details\"",
+            "(node:internal/process/task_queues:105:5 see details)",
+        ] {
+            let input = format!("Denied {label}{value}; please wait.");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input, "{input}");
+            }
+        }
+    }
+}

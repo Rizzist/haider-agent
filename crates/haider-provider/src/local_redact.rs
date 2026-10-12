@@ -249,21 +249,113 @@ pub(crate) fn redact_labeled_tokens(text: &str) -> String {
         }
         let end = start + length;
         let value = &text[start..end];
-        let semantic = credential_value(value);
         output.push_str(&text[cursor..start]);
-        if value.contains(['\u{e000}', '\u{e001}']) || !secret_shaped(&semantic) {
+        let masked = if value.contains(['\u{e000}', '\u{e001}']) {
+            mask_beside_protected_uris(value)
+        } else if secret_shaped(&credential_value(value)) {
+            Some(format!("{quote}{MASKED_URL_ATOM}{quote}"))
+        } else {
+            None
+        };
+        if let Some(masked) = masked {
+            output.push_str(&masked);
+            cursor = end;
+        } else {
             // A harmless value can itself introduce a later assignment or
             // auth scheme. Resume at its start so no such label is skipped.
             cursor = start;
-        } else {
-            output.push_str(quote);
-            output.push_str(MASKED_URL_ATOM);
-            output.push_str(quote);
-            cursor = end;
         }
     }
     output.push_str(&text[cursor..]);
     output
+}
+
+/// Edge punctuation of a word inside a quoted or bracketed labelled value.
+const VALUE_WORD_EDGES: &[char] = &[
+    '(', ')', '[', ']', '{', '}', '<', '>', '"', '\'', '\\', '`', ',', '.', ':', ';', '!', '?',
+];
+
+/// A labelled value that contains protected URI markers (sanitized URLs, IP
+/// routes, Node internal paths) keeps those markers, but a URI never vouches
+/// for the rest of the value. The remaining words are judged with the same
+/// secret-shape rule as an ordinary value; when they carry secret evidence,
+/// every remaining word other than a dictionary word is masked in place.
+/// Returns `None` when nothing needs masking.
+fn mask_beside_protected_uris(value: &str) -> Option<String> {
+    #[allow(clippy::expect_used)]
+    static MARKER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("\u{e000}[0-9]+\u{e001}").expect("protected URI marker"));
+    #[allow(clippy::expect_used)]
+    static WORD: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("[^\\s\u{e000}\u{e001}]+").expect("labelled value word"));
+    let mut words = Vec::new();
+    let mut gap_start = 0;
+    let gaps = MARKER
+        .find_iter(value)
+        .map(|marker| (marker.start(), marker.end()))
+        .chain(std::iter::once((value.len(), value.len())));
+    for (marker_start, marker_end) in gaps {
+        for found in WORD.find_iter(&value[gap_start..marker_start]) {
+            let word = found.as_str();
+            let core = word.trim_start_matches(VALUE_WORD_EDGES);
+            let lead = word.len() - core.len();
+            let core = core.trim_end_matches(VALUE_WORD_EDGES);
+            // Earlier masks and provider key-suffix hints carry no evidence.
+            if !core.is_empty() && !existing_mask(core) && !masked_credential_hint(core) {
+                let begin = gap_start + found.start() + lead;
+                words.push((begin, begin + core.len()));
+            }
+        }
+        gap_start = marker_end;
+    }
+    // Line/column and other separated numbers beside a URI are diagnostics,
+    // as whole-digit words are in an ordinary phrase; a value made only of
+    // numbers is still judged as one value.
+    if words
+        .iter()
+        .any(|&(begin, end)| !numeric_word(&value[begin..end]))
+    {
+        words.retain(|&(begin, end)| !numeric_word(&value[begin..end]));
+    }
+    let joined = words
+        .iter()
+        .map(|&(begin, end)| &value[begin..end])
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !secret_shaped(&joined) {
+        return None;
+    }
+    let mut output = String::with_capacity(value.len());
+    let mut cursor = 0;
+    for (begin, end) in words {
+        let word = &value[begin..end];
+        if dictionary_word(word) {
+            continue;
+        }
+        output.push_str(&value[cursor..begin]);
+        output.push_str(MASKED_URL_ATOM);
+        cursor = end;
+    }
+    output.push_str(&value[cursor..]);
+    Some(output)
+}
+
+fn numeric_word(word: &str) -> bool {
+    word.bytes().any(|byte| byte.is_ascii_digit())
+        && word
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b':' | b'.' | b',' | b'-' | b'/'))
+}
+
+/// A mask emitted by an earlier pass, seen without its brackets.
+fn existing_mask(word: &str) -> bool {
+    word == "REDACTED"
+        || word.strip_prefix("REDACTED:").is_some_and(|kind| {
+            !kind.is_empty()
+                && kind
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+        })
 }
 
 /// A string may itself be JSON-escaped. Its quote delimiter has N preceding
