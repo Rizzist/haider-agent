@@ -552,13 +552,11 @@ async fn client_side_event_drops_surface_as_events_lost() {
 /// two-attempt budget was spent ("2 journal replays made no progress").
 ///
 /// The flood is fully read (queued or dropped) before a single reply is
-/// consumed, so the only correct order is: every surviving event, then one
-/// report naming exactly the dropped remainder, then nothing.
+/// consumed, so the final loss report follows every surviving event; all
+/// reports accounting for the dropped remainder, then nothing.
 ///
-/// MUTATION CHECK: drop the `events.is_empty()` condition from the loss probe
-/// at the top of `run_link`'s loop. Expected failure: `EventsLost` arrives
-/// while queued events remain, so events follow the report and the
-/// accounting at the report is short of the flood.
+/// MUTATION CHECK: freeze a zero queue length when observing loss. Expected
+/// failure: surviving events follow the final loss report.
 #[tokio::test]
 async fn loss_report_follows_every_event_queued_before_the_drop() {
     const FLOOD: usize = 3_000;
@@ -634,28 +632,104 @@ async fn loss_report_follows_every_event_queued_before_the_drop() {
 
     let mut events = 0_usize;
     let mut last_seq = 0_u64;
-    let lost = loop {
+    let mut lost = 0_usize;
+    let mut last_was_loss = false;
+    while events + lost < FLOOD {
         match next_reply(&mut link).await {
             LiveReply::Event { envelope, .. } => {
                 events += 1;
                 assert!(envelope.seq > last_seq, "events stay in journal order");
                 last_seq = envelope.seq;
+                last_was_loss = false;
             }
-            LiveReply::EventsLost { count } => break count,
+            LiveReply::EventsLost { count } => {
+                assert!(count > 0);
+                lost += usize::try_from(count).expect("count fits");
+                last_was_loss = true;
+            }
             other => panic!("unexpected reply during the flood: {other:?}"),
         }
-    };
+        assert!(
+            events + lost <= FLOOD,
+            "loss accounting must not invent frames"
+        );
+    }
     assert!(lost > 0, "the flood must overrun the client channel");
-    assert_eq!(
-        events + usize::try_from(lost).expect("count fits"),
-        FLOOD,
-        "the report must follow every surviving queued event ({events} events, {lost} lost)"
+    assert!(
+        last_was_loss,
+        "the final loss report must follow every surviving queued event"
     );
     let after = tokio::time::timeout(Duration::from_millis(300), link.replies.recv()).await;
     assert!(
         after.is_err(),
         "no queued event may follow the loss report: {after:?}"
     );
+}
+
+/// Loss from one attachment must become repairable while another attachment
+/// keeps the connection busy. The peer sends until the test stops it, and a
+/// deliberately slow consumer keeps the client channel under backpressure.
+/// MUTATION CHECK: require `events.is_empty()` before reporting the completed
+/// FIFO prefix; the notification then misses its observation deadline.
+#[tokio::test]
+async fn continuous_other_attachment_traffic_cannot_starve_loss_reporting() {
+    let dir = short_dir();
+    let endpoint = dir.path().join("continuous.sock");
+    let (stop, mut stopped) = tokio::sync::oneshot::channel();
+    let peer = spawn_fake_peer(&endpoint, |mut stream, mut decoder| async move {
+        // The link sends this only after installing its loss baseline.
+        loop {
+            if read_frames(&mut stream, &mut decoder)
+                .await
+                .iter()
+                .any(|frame| matches!(frame, WireFrame::Request { .. }))
+            {
+                break;
+            }
+        }
+        let mut seq = 0;
+        loop {
+            let mut batch = Vec::new();
+            for _ in 0..256 {
+                seq += 1;
+                // The original attachment stops after the initial flood;
+                // another attachment continues indefinitely on this link.
+                let n = if seq <= 3_000 { 8 } else { 9 };
+                let sid = session(n);
+                batch.extend(encoded(&WireFrame::Event {
+                    attachment_id: attachment(n),
+                    session_id: sid.clone(),
+                    envelope: envelope(&sid, seq),
+                }));
+            }
+            tokio::select! {
+                biased;
+                _ = &mut stopped => return,
+                result = stream.write_all(&batch) => result.expect("continuous flood"),
+            }
+        }
+    });
+    let mut link = link_to(dir.path(), &endpoint).await;
+    link.commands
+        .send(LiveCommand::List { cursor: None })
+        .await
+        .expect("start continuous flood");
+    let observed = tokio::time::timeout(BOUND, async {
+        loop {
+            match next_reply(&mut link).await {
+                LiveReply::EventsLost { count } => break count,
+                LiveReply::Event { .. } => tokio::time::sleep(Duration::from_millis(1)).await,
+                other => panic!("unexpected reply during continuous flood: {other:?}"),
+            }
+        }
+    })
+    .await;
+    let _ = stop.send(());
+    tokio::time::timeout(BOUND, peer)
+        .await
+        .expect("peer must stop")
+        .expect("peer task");
+    assert!(observed.expect("loss reporting must not wait for a quiet channel") > 0);
 }
 
 // ------------------------------------------------ 4. pure mapping laws --
