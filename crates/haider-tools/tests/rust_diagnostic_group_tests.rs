@@ -97,6 +97,105 @@ fn json_same_code_different_messages_do_not_group() {
 }
 
 #[test]
+fn json_multiline_and_empty_excerpts_are_location_content() {
+    for count in [0, 2, 5] {
+        let output = json_pair(|second| {
+            second["message"]["spans"][0]["line_end"] = json!(20 + count);
+            second["message"]["spans"][0]["text"] = json!(
+                (0..count)
+                    .map(|n| json!({"text":format!("source line {n}"),"highlight_start":1,"highlight_end":3}))
+                    .collect::<Vec<_>>()
+            );
+        });
+        assert!(output.contains("same cause: 2 diagnostics"), "{output}");
+        assert!(output.contains("src/a.rs:2:9") && output.contains("src/b.rs:20:9"));
+        for n in 0..count {
+            assert!(output.contains(&format!("source line {n}")));
+        }
+    }
+}
+
+#[test]
+fn json_source_metadata_and_exact_numbers_ignore_plain_excerpt_rows() {
+    for field in ["spans", "children"] {
+        let mut first = diagnostic("src/a.rs", 2);
+        if field == "children" {
+            first["message"]["children"][0]["spans"] = json!([span("src/child.rs", 5, "child")]);
+        }
+        let path = if field == "spans" {
+            "/message/spans/0/text"
+        } else {
+            "/message/children/0/spans/0/text"
+        };
+        first.pointer_mut(path).expect("source")[0]["future"] = json!("EXACT_NUMBER");
+        let mut second = first.clone();
+        second["message"]["spans"][0]["file_name"] = json!("src/b.rs");
+        let rows = second
+            .pointer_mut(path)
+            .expect("source")
+            .as_array_mut()
+            .expect("rows");
+        rows.insert(
+            0,
+            json!({"text":"another line","highlight_start":1,"highlight_end":5}),
+        );
+        rows.push(json!({"text":"last line","highlight_start":2,"highlight_end":8}));
+        for (a, b) in [
+            ("18446744073709551616", "18446744073709551617"),
+            ("0.100000000000000000001", "0.100000000000000000002"),
+        ] {
+            let left = first.to_string().replace("\"EXACT_NUMBER\"", a);
+            let same = second.to_string().replace("\"EXACT_NUMBER\"", a);
+            assert!(reduce(&format!("{left}\n{same}")).contains("same cause: 2 diagnostics"));
+            let changed = second.to_string().replace("\"EXACT_NUMBER\"", b);
+            assert!(!reduce(&format!("{left}\n{changed}")).contains("same cause:"));
+        }
+    }
+}
+
+#[test]
+fn human_connector_labels_keep_primary_secondary_roles() {
+    let site = |file: &str, marker: &str, label: &str, inline: bool| {
+        let annotation = if inline {
+            format!("   | {marker} {label}\n")
+        } else {
+            format!("   | {marker}\n   | |\n   | {label}\n")
+        };
+        format!(
+            "error[E0308]: mismatched types\n  --> {file}:1:1\n   |\n1  | call(x)\n{annotation}help: choose a string type\n"
+        )
+    };
+    for role in ["^^^^", "----"] {
+        let first = site("src/a.rs", role, "expected a string", false);
+        let other_role = if role.starts_with('^') {
+            "----"
+        } else {
+            "^^^^"
+        };
+        let changed = site("src/b.rs", other_role, "expected a string", false);
+        assert!(!reduce(&format!("{first}{changed}")).contains("same cause:"));
+        let inline = site("src/c.rs", role, "expected a string", true);
+        assert!(reduce(&format!("{first}{inline}")).contains("same cause: 2 diagnostics"));
+        let different = site("src/d.rs", role, "expected an integer", false);
+        assert!(!reduce(&format!("{first}{different}")).contains("same cause:"));
+    }
+}
+
+#[test]
+fn human_multiple_connector_labels_keep_each_span_role() {
+    let site = |file: &str, left: &str, right: &str| {
+        format!(
+            "error[E0308]: mismatched types\n  --> {file}:1:1\n   |\n1  | call(a, b)\n   | {left}  {right}\n   | |     |\n   | |     found here\n   | expected here\nhelp: choose a string type\n"
+        )
+    };
+    let first = site("src/a.rs", "^^^^", "----");
+    let same = site("src/b.rs", "^^^^", "----");
+    assert!(reduce(&format!("{first}{same}")).contains("same cause: 2 diagnostics"));
+    let swapped = site("src/c.rs", "----", "^^^^");
+    assert!(!reduce(&format!("{first}{swapped}")).contains("same cause:"));
+}
+
+#[test]
 fn json_children_labels_source_metadata_and_code_explanations_are_part_of_cause() {
     for change in ["help", "note", "label", "unknown", "code"] {
         let output = json_pair(|second| match change {

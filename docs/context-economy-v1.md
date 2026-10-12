@@ -150,8 +150,10 @@ cause is everything except the location: level, code, message, labels and
 their span roles, children, literal replacements, applicability, macro names
 and unknown metadata. The location is the span coordinates, the source
 excerpt with its highlight columns, and (for human output) gutter numbers and
-caret padding/width. Suggestion gutters below a `help:` stay literal, so
-repair text is never assumed to be location-derived. The derived `rendered`
+caret padding/width. The number of excerpt lines is also location content;
+unknown source-line metadata stays in the key. Human labels keep their
+primary/secondary role when drawn below connectors. Suggestion gutters below a
+`help:` stay literal, so repair text is never assumed to be location-derived. The derived `rendered`
 field and the diagnostic type tag are ignored. Each group counts every
 diagnostic and lists every span location with that site's own excerpt.
 Groups that exceed the view budget point to the paginated capture. Errors

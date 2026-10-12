@@ -101,9 +101,23 @@ impl Scanner<'_> {
                 self.position += 1;
                 self.whitespace();
                 let mut index = 0;
+                let mut source_index = 0;
                 while self.input.as_bytes().get(self.position)? != &b']' {
-                    self.path.push(index.to_string());
-                    self.walk(role, &value[index])?;
+                    // Source-only rows disappear from the normalized cause.
+                    // Number paths use the same retained metadata row index.
+                    let (child, path_index) = if role == Role::Source {
+                        if crate::rust_diagnostic_group::source_has_metadata(&value[index]) {
+                            let retained = source_index;
+                            source_index += 1;
+                            (role, retained)
+                        } else {
+                            (Role::Ignored, 0)
+                        }
+                    } else {
+                        (role, index)
+                    };
+                    self.path.push(path_index.to_string());
+                    self.walk(child, &value[index])?;
                     self.path.pop();
                     index += 1;
                     self.whitespace();

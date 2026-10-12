@@ -4,6 +4,7 @@
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Level {
@@ -249,13 +250,16 @@ fn normalize_span(span: &mut Value) {
     // not the cause: the cause is carried by the message, code, labels,
     // children and literal replacements. Unknown source-line fields stay.
     if let Some(lines) = object.get_mut("text").and_then(Value::as_array_mut) {
-        for line in lines {
+        for line in &mut *lines {
             if let Some(source) = line.as_object_mut() {
                 for field in ["text", "highlight_start", "highlight_end"] {
                     source.remove(field);
                 }
             }
         }
+        // Empty source records carry only location content. Their number
+        // must not distinguish single-line and multiline occurrences.
+        lines.retain(source_has_metadata);
     }
     if let Some(expansion) = object.get_mut("expansion").and_then(Value::as_object_mut) {
         for field in ["span", "def_site_span"] {
@@ -264,6 +268,14 @@ fn normalize_span(span: &mut Value) {
             }
         }
     }
+}
+
+pub(crate) fn source_has_metadata(source: &Value) -> bool {
+    source.as_object().is_some_and(|fields| {
+        fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "text" | "highlight_start" | "highlight_end"))
+    })
 }
 
 fn render_message(message: &Value, lines: &mut Vec<String>) {
@@ -353,6 +365,7 @@ fn human_signature(text: &str) -> Option<String> {
     let mut has_span = false;
     let mut signature = Vec::new();
     let mut labels = Vec::new();
+    let mut annotation_roles = Vec::new();
     let mut in_gutter = false;
     let mut suggestion = false;
     let mut patched: Option<(&str, &str)> = None;
@@ -384,6 +397,7 @@ fn human_signature(text: &str) -> Option<String> {
         let gutter = numbered.is_some() || trimmed.starts_with('|') || trimmed == "...";
         if !gutter || suggestion {
             flush_labels(&mut labels, &mut signature);
+            annotation_roles.clear();
         }
         if span_line(body) {
             in_gutter = false;
@@ -391,6 +405,7 @@ fn human_signature(text: &str) -> Option<String> {
             signature.push(format!("{}<span>{cr}", &trimmed[..3]));
         } else if let Some(rest) = numbered {
             in_gutter = true;
+            annotation_roles.clear();
             if suggestion && rest.starts_with('|') {
                 patched = Some((rest, cr));
             } else if suggestion {
@@ -400,7 +415,7 @@ fn human_signature(text: &str) -> Option<String> {
             in_gutter = true;
             if suggestion {
                 signature.push(format!("{trimmed}{cr}"));
-            } else if let Some(label) = annotation_label(drawing) {
+            } else if let Some(label) = annotation_label(drawing, &mut annotation_roles) {
                 labels.push(format!("{label}{cr}"));
             }
         } else if trimmed == "..." {
@@ -468,17 +483,37 @@ fn flush_labels(labels: &mut Vec<String>, signature: &mut Vec<String>) {
     }
 }
 
-// The marker drawn right before a label keeps its role (`^` primary, `-`
-// secondary); a label below a connector has no marker on its own row.
-fn annotation_label(drawing: &str) -> Option<String> {
+// Labels keep their role (`^` primary, `-` secondary), including labels drawn
+// below connectors at the column of a marker on an earlier annotation row.
+fn annotation_label(drawing: &str, roles: &mut Vec<(Range<usize>, char)>) -> Option<String> {
     let drawn = |c: char| c.is_whitespace() || matches!(c, '|' | '_' | '^' | '-' | '/' | '\\');
     let rest = drawing.trim_start_matches(drawn);
     let prefix = &drawing[..drawing.len() - rest.len()];
+    for (column, marker) in prefix.char_indices() {
+        if matches!(marker, '^' | '-') {
+            match roles.last_mut() {
+                Some((columns, role)) if *role == marker && columns.end == column => {
+                    columns.end = column + 1;
+                }
+                _ => roles.push((column..column + 1, marker)),
+            }
+        }
+    }
     let label = rest.trim_end();
     if label.is_empty() {
         return None;
     }
-    let role = prefix.chars().rev().find(|c| matches!(c, '^' | '-'));
+    let role = prefix
+        .chars()
+        .rev()
+        .find(|c| matches!(c, '^' | '-'))
+        .or_else(|| {
+            roles
+                .iter()
+                .rev()
+                .find(|(columns, _)| columns.contains(&prefix.len()))
+                .map(|(_, role)| *role)
+        });
     Some(role.map_or_else(|| label.to_owned(), |role| format!("{role}{label}")))
 }
 
