@@ -13,9 +13,11 @@ bounds, required fields, enums, patterns and object structure remain advertised.
 `file_glob` remain accepted by runtime parsing and full-manifest validation.
 
 `list_tools` returns rich descriptions and full schemas for currently authorized
-tools. Process teardown and containment details live there. Promotion continues
-to advertise compact schemas, and discovery never adds authority. Scoped
-Instruct-Pipe wrapper documentation remains scoped to the current child catalog.
+registry tools. Process teardown and containment details live there. Promotion
+continues to advertise compact schemas, and discovery never adds authority.
+`tool_script` discovery keeps its turn-scoped compact wrapper catalog; its runtime
+validator keeps the full contracts. Injected factories retain their declared
+documentation unless they explicitly supply a rich discovery catalog.
 
 Chat Completions omits its redundant `strict: false`. Responses keeps the
 explicit opt-out because its omitted setting attempts strict normalization;
