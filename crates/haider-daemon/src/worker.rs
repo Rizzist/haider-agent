@@ -2690,6 +2690,12 @@ pub trait TurnToolFactory: Send + Sync {
         self.definitions().into()
     }
 
+    /// Optional rich documentation for this factory's own catalog. Injected
+    /// factories keep their declared descriptions/schemas unless they opt in.
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        None
+    }
+
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -2824,6 +2830,10 @@ impl TurnToolFactory for ConfiguredToolExposureFactory {
 
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         self.inner.shared_definitions()
+    }
+
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        self.inner.discovery_details()
     }
 
     fn initial_tool_exposure(&self) -> Option<Vec<String>> {
@@ -9627,9 +9637,9 @@ async fn start_turn(
     let shared_tool_packs =
         scoped_orchestration_tool_packs(shared_tool_packs.as_ref(), &orchestration_child_tools);
     config.install_shared_tool_packs(shared_tool_packs, &provider_request_state);
-    config.install_tool_discovery_details(Arc::clone(
-        &registered_tool_catalog().discovery_definitions,
-    ));
+    if let Some(details) = dependencies.tool_factory.discovery_details() {
+        config.install_tool_discovery_details(details);
+    }
     if let Some(configured) = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
         provider_grant,
@@ -16828,6 +16838,9 @@ impl TurnToolFactory for AndroidToolFactory {
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         registered_provider_definitions()
     }
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -16890,6 +16903,10 @@ impl TurnToolFactory for BrokerToolFactory {
         registered_provider_definitions()
     }
 
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
+
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -16949,6 +16966,10 @@ impl TurnToolFactory for InjectedComputerBrokerToolFactory {
         registered_provider_definitions()
     }
 
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
+    }
+
     async fn create(
         &self,
         context: WorkerToolContext,
@@ -17004,6 +17025,10 @@ impl TurnToolFactory for InjectedMobileBrokerToolFactory {
 
     fn shared_definitions(&self) -> Arc<[ToolDefinition]> {
         registered_provider_definitions()
+    }
+
+    fn discovery_details(&self) -> Option<Arc<[ToolDefinition]>> {
+        Some(Arc::clone(&registered_tool_catalog().discovery_definitions))
     }
 
     async fn create(

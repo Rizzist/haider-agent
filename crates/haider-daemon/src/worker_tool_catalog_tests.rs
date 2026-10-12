@@ -4,6 +4,45 @@ use super::*;
 use crate::model_select::SelectionRefusal;
 
 #[test]
+fn wire_schema_trim_discovery_is_factory_owned() {
+    struct CustomFactory;
+    #[async_trait]
+    impl TurnToolFactory for CustomFactory {
+        fn definitions(&self) -> Vec<ToolDefinition> {
+            vec![ToolDefinition {
+                name: "process_exec".into(),
+                description: "Custom process contract".into(),
+                input_schema: serde_json::json!({"type":"object"}),
+            }]
+        }
+        async fn create(
+            &self,
+            _context: WorkerToolContext,
+        ) -> Result<Option<Arc<dyn ToolDispatcher>>, HaiderError> {
+            Ok(None)
+        }
+    }
+    let configured = |inner| ConfiguredToolExposureFactory {
+        inner,
+        names: Some(Vec::new()),
+        profile: None,
+    };
+    assert!(CustomFactory.discovery_details().is_none());
+    assert!(configured(Arc::new(CustomFactory)).discovery_details().is_none());
+    let details = &registered_tool_catalog().discovery_definitions;
+    for factory in [
+        Arc::new(BrokerToolFactory) as Arc<dyn TurnToolFactory>,
+        Arc::new(AndroidToolFactory),
+        Arc::new(configured(Arc::new(BrokerToolFactory))),
+    ] {
+        assert!(Arc::ptr_eq(
+            &factory.discovery_details().expect("production discovery"),
+            details
+        ));
+    }
+}
+
+#[test]
 fn wire_schema_trim_preserves_the_foreground_only_android_process_shape() {
     let schema = serde_json::json!({
         "type":"object", "properties":{"command":{"type":"string"}, "cwd":{"type":"string"}},
