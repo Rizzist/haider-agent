@@ -3909,6 +3909,7 @@ impl ObserveProjection {
         }
     }
 
+    #[cfg(test)]
     fn apply(&mut self, envelope: haider_protocol::envelope::RawEnvelope) {
         self.apply_ref(&envelope);
     }
