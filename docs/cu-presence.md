@@ -98,7 +98,15 @@ again.
   while a capture holds the surface receives `Conceal` before its first
   `Show` or `Pointer`; a renderer that rejects `Conceal` is retired.
   The capture waits only for the acknowledgement of its current `Conceal`
-  sequence. Late, duplicate, unsent and retired-renderer acknowledgements
+  sequence and the Ready receipt from the same current renderer. Replacing
+  a helper restarts its readiness check, but cannot extend a capture's
+  verification deadline beyond the combined 2 s startup and 600 ms
+  acknowledgement allowance.
+  Ready and Ack receipt times govern even if the async waiter resumes late;
+  a retired request cannot authorize or fail its replacement.
+  Duplicate Ready messages cannot change the first receipt time or the
+  current helper's capture-exclusion decision.
+  Late, duplicate, unsent and retired-renderer acknowledgements
   cannot release a later capture, and old sequences are removed when a new
   conceal is sent. Conceal sequence rollover stays in its reserved high
   range, away from pointer acknowledgements. A typed `conceal_failed` event,
@@ -156,6 +164,9 @@ on the final `Hide`; stdin EOF (including daemon death) makes the helper exit,
 so an orphaned indicator is impossible. `HAIDER_CU_PRESENCE=0` disables the
 overlay (headless/CI); `HAIDER_CU_PRESENCE_HELPER=/abs/path` selects another
 helper. A test binary embedding the daemon never spawns one.
+
+The surface enum lives in `haider_protocol::presence` and is re-exported by
+`haider_tools::presence` for renderer consumers. The TUI uses the same type.
 
 Wire (`haider_tools::presence`):
 

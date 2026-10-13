@@ -1288,5 +1288,694 @@ async fn conceal_sequence_rollover_stays_out_of_the_pointer_ack_range() {
     lease.end(false);
 }
 
-#[path = "cu_presence_cleanup_tests.rs"]
-mod cleanup;
+#[test]
+fn clearing_one_surfaces_pointer_acks_preserves_every_other_surface() {
+    for cleared in [
+        PresenceSurface::Screen,
+        PresenceSurface::Phone,
+        PresenceSurface::Browser,
+    ] {
+        for other in [
+            PresenceSurface::Screen,
+            PresenceSurface::Phone,
+            PresenceSurface::Browser,
+        ] {
+            if cleared == other {
+                continue;
+            }
+            let (presence, _) = presence_with(cleared, true);
+            let factory = lock(&presence.factories).get(&cleared).unwrap().clone();
+            presence.register_renderer(other, factory);
+            let (stop, _) = counting_hook();
+            let mut first = presence
+                .begin(
+                    "first",
+                    cleared,
+                    PresenceMark::Click,
+                    None,
+                    stop.clone(),
+                    stop.clone(),
+                )
+                .unwrap()
+                .unwrap();
+            let mut second = presence
+                .begin(
+                    "second",
+                    other,
+                    PresenceMark::Click,
+                    None,
+                    stop.clone(),
+                    stop,
+                )
+                .unwrap()
+                .unwrap();
+            let second_seq = lock(&presence.state)
+                .acks
+                .iter()
+                .find(|(_, (owner, _))| *owner == other)
+                .map(|(seq, _)| *seq)
+                .unwrap();
+            presence.end("first", PresenceEndReason::RunEnded);
+            assert_eq!(first.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+            assert_eq!(second.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+            presence.on_event(cleared, PresenceEvent::Ack { seq: second_seq });
+            assert_eq!(
+                second.try_recv(),
+                Err(oneshot::error::TryRecvError::Empty),
+                "wrong surface cannot ack another surface"
+            );
+            presence.on_event(other, PresenceEvent::Ack { seq: second_seq });
+            assert_eq!(second.try_recv(), Ok(()));
+        }
+    }
+}
+
+#[test]
+fn blocked_stdin_writer_does_not_hold_the_presence_state_lock() {
+    struct BlockingWriter {
+        entered: std::sync::mpsc::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    }
+    impl std::io::Write for BlockingWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let _ = self.entered.send(());
+            self.release
+                .recv()
+                .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let writer = overlay::spawn_writer(
+        BlockingWriter {
+            entered: entered_tx,
+            release: release_rx,
+        },
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    presence.register_renderer(
+        PresenceSurface::Screen,
+        Arc::new(move |_| {
+            Some(Box::new(overlay::OverlayProcess::with_sender(
+                writer.clone(),
+            )))
+        }),
+    );
+    let (stop, _) = counting_hook();
+    let ack = presence
+        .begin(
+            "write",
+            PresenceSurface::Screen,
+            PresenceMark::Observe,
+            None,
+            stop.clone(),
+            stop,
+        )
+        .unwrap();
+    assert!(ack.is_none());
+    entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    let (read_tx, read) = std::sync::mpsc::channel();
+    let reader_presence = presence.clone();
+    let reader = std::thread::spawn(move || {
+        read_tx
+            .send(reader_presence.is_shown(PresenceSurface::Screen))
+            .unwrap();
+    });
+    let outcome = read.recv_timeout(Duration::from_secs(2));
+    // Always release the writer before asserting so a failed test cannot strand it.
+    drop(release);
+    assert_eq!(outcome, Ok(true));
+    reader.join().unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn helper_startup_has_its_own_bound_and_conceal_wait_starts_at_ready() {
+    // 850 ms cold startup exceeds the old 600 ms capture deadline. The
+    // separate ack delay also proves it is a fresh deadline after Ready.
+    for (startup, ack_delay, emits_ready, expect_ok, block_waiter) in [
+        (0.85, 0.30, true, true, false),
+        (0.0, 0.0, true, true, false),
+        (0.0, 0.85, true, false, false),
+        (0.0, 0.0, false, false, false),
+        (0.0, 0.20, true, true, true),
+        (0.0, 0.85, true, false, true),
+    ] {
+        let script = format!(
+            "sleep {startup}; {}; while IFS= read -r line; do case \"$line\" in *'\"op\":\"conceal\"'*) sleep {ack_delay}; seq=$(printf '%s' \"$line\" | sed -E 's/.*\"seq\":([0-9]+).*/\\1/'); printf '{{\"event\":\"ack\",\"seq\":%s}}\\n' \"$seq\";; esac; done",
+            if emits_ready {
+                "printf '%s\\n' '{\"event\":\"ready\",\"platform\":\"fake\",\"capture_excluded\":false}'"
+            } else {
+                ":"
+            }
+        );
+        let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+        presence.register_renderer(
+            PresenceSurface::Screen,
+            Arc::new(move |sink| {
+                overlay::spawn_program(
+                    std::path::Path::new("/bin/sh"),
+                    &["-c".into(), script.clone()],
+                    sink,
+                )
+                .map(|renderer| Box::new(renderer) as Box<dyn PresenceRenderer>)
+            }),
+        );
+        let (stop, _) = counting_hook();
+        let lease = PresenceLease::new(presence, "startup".into(), stop);
+        let action = lease
+            .begin_computer(
+                &ComputerAction::Screenshot,
+                None,
+                &haider_tools::ComputerCancelToken::new(),
+            )
+            .await
+            .unwrap();
+        let capture = lease.conceal_for_capture();
+        tokio::pin!(capture);
+        if block_waiter {
+            assert!(
+                tokio::time::timeout(Duration::from_millis(100), &mut capture)
+                    .await
+                    .is_err()
+            );
+            // Only the async waiter is delayed. The real pipe reader still
+            // records when Ready and Ack arrive on its separate thread.
+            std::thread::sleep(Duration::from_millis(1100));
+        }
+        let capture = capture.await;
+        assert_eq!(
+            capture.is_ok(),
+            expect_ok,
+            "startup={startup}, ack={ack_delay}, ready={emits_ready}, blocked={block_waiter}"
+        );
+        drop(capture);
+        drop(action);
+        lease.end(false);
+    }
+}
+
+#[test]
+fn duplicate_ready_cannot_extend_a_capture_verification_window() {
+    let ready = overlay::ReadyState::default();
+    let event = PresenceEvent::Ready {
+        platform: "fake".into(),
+        capture_excluded: false,
+    };
+    ready.record(&event);
+    let clock = ready.readiness();
+    let first = *clock.borrow();
+    assert!(first.is_some());
+    ready.record(&event);
+    assert_eq!(*clock.borrow(), first);
+}
+
+#[cfg(unix)]
+async fn renderer_recreation_probe(startup: f64, ready: bool, ack_delay: f64) -> bool {
+    let generation = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    presence.register_renderer(
+        PresenceSurface::Screen,
+        Arc::new(move |sink| {
+            let first = generation.fetch_add(1, Ordering::SeqCst) == 0;
+            let startup = if first { 0.0 } else { startup };
+            let ready = first || ready;
+            let acknowledge = if first {
+                ":".to_owned()
+            } else {
+                format!("sleep {ack_delay}; seq=$(printf '%s' \"$line\" | sed -E 's/.*\"seq\":([0-9]+).*/\\1/'); printf '{{\"event\":\"ack\",\"seq\":%s}}\\n' \"$seq\"")
+            };
+            let script = format!(
+                "sleep {startup}; {}; while IFS= read -r line; do case \"$line\" in *'\"op\":\"conceal\"'*) {acknowledge};; esac; done",
+                if ready { "printf '%s\\n' '{\"event\":\"ready\",\"platform\":\"fake\",\"capture_excluded\":false}'" } else { ":" }
+            );
+            overlay::spawn_program(std::path::Path::new("/bin/sh"), &["-c".into(), script], sink)
+                .map(|renderer| Box::new(renderer) as Box<dyn PresenceRenderer>)
+        }),
+    );
+    let (stop, _) = counting_hook();
+    let lease = PresenceLease::new(presence.clone(), "old-capture".into(), stop.clone());
+    let action = lease
+        .begin_computer(
+            &ComputerAction::Screenshot,
+            None,
+            &haider_tools::ComputerCancelToken::new(),
+        )
+        .await
+        .unwrap();
+    let mut initial_ready = lock(&presence.state)
+        .renderers
+        .get(&PresenceSurface::Screen)
+        .unwrap()
+        .readiness()
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        initial_ready.wait_for(|ready| ready.is_some()),
+    )
+    .await
+    .expect("initial helper setup")
+    .unwrap();
+    let capture = lease.conceal_for_capture();
+    tokio::pin!(capture);
+    std::future::poll_fn(|context| {
+        assert!(
+            std::future::Future::poll(capture.as_mut(), context).is_pending(),
+            "probe must first suspend in the old helper's ack wait"
+        );
+        std::task::Poll::Ready(())
+    })
+    .await;
+    // A dead helper's next send retires it, and the following action recreates
+    // it while the original capture hold remains active. These are production
+    // dispatch paths; close only makes the owned old helper unavailable.
+    lock(&presence.state)
+        .renderers
+        .get_mut(&PresenceSurface::Screen)
+        .unwrap()
+        .close();
+    for _ in 0..2 {
+        presence
+            .begin(
+                "replacement-action",
+                PresenceSurface::Screen,
+                PresenceMark::Observe,
+                None,
+                stop.clone(),
+                stop.clone(),
+            )
+            .unwrap();
+    }
+    let outcome = capture.await.is_ok();
+    drop(action);
+    presence.end("replacement-action", PresenceEndReason::RunEnded);
+    lease.end(false);
+    outcome
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn renderer_recreation_never_reuses_a_retired_helpers_ready() {
+    assert!(
+        !renderer_recreation_probe(0.0, false, 0.0).await,
+        "retired Ready cannot authorize a replacement helper that never becomes Ready"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn renderer_recreation_gives_the_current_helper_its_cold_start_allowance() {
+    assert!(
+        renderer_recreation_probe(0.85, true, 0.30).await,
+        "a replacement helper gets readiness allowance and its own post-Ready ack deadline"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn buffered_ready_after_the_startup_bound_cannot_authorize_capture() {
+    let startup = PRESENCE_STARTUP_TIMEOUT + Duration::from_millis(200);
+    let script = format!(
+        "while IFS= read -r line; do case \"$line\" in *'\"op\":\"conceal\"'*) sleep {}; printf '%s\\n' '{{\"event\":\"ready\",\"platform\":\"fake\",\"capture_excluded\":false}}'; seq=$(printf '%s' \"$line\" | sed -E 's/.*\"seq\":([0-9]+).*/\\1/'); printf '{{\"event\":\"ack\",\"seq\":%s}}\\n' \"$seq\";; esac; done",
+        startup.as_secs_f64()
+    );
+    let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    presence.register_renderer(
+        PresenceSurface::Screen,
+        Arc::new(move |sink| {
+            overlay::spawn_program(
+                std::path::Path::new("/bin/sh"),
+                &["-c".into(), script.clone()],
+                sink,
+            )
+            .map(|renderer| Box::new(renderer) as Box<dyn PresenceRenderer>)
+        }),
+    );
+    let (stop, _) = counting_hook();
+    let lease = PresenceLease::new(presence.clone(), "buffered-late-ready".into(), stop);
+    let action = lease
+        .begin_computer(
+            &ComputerAction::Screenshot,
+            None,
+            &haider_tools::ComputerCancelToken::new(),
+        )
+        .await
+        .unwrap();
+    let startup_deadline = Instant::now() + PRESENCE_STARTUP_TIMEOUT;
+    let capture = lease.conceal_for_capture();
+    tokio::pin!(capture);
+    std::future::poll_fn(|context| {
+        assert!(std::future::Future::poll(capture.as_mut(), context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    // The real reader remains runnable; only the async waiter is delayed.
+    // Require both receipts before resuming so missing setup cannot pass
+    // this probe by merely timing out without exercising buffered Ready.
+    std::thread::sleep(startup + Duration::from_secs(1));
+    let setup_deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (ready_at, acked_at) = {
+            let state = lock(&presence.state);
+            let ready = state
+                .renderers
+                .get(&PresenceSurface::Screen)
+                .unwrap()
+                .readiness()
+                .unwrap();
+            let ready_at = *ready.borrow();
+            let acked_at = state
+                .captures
+                .get(&PresenceSurface::Screen)
+                .and_then(|capture| capture.acked_at);
+            (ready_at, acked_at)
+        };
+        if let (Some(ready_at), Some(_)) = (ready_at, acked_at) {
+            assert!(
+                ready_at > startup_deadline,
+                "probe requires a genuinely late Ready receipt"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < setup_deadline,
+            "probe setup requires buffered Ready and Ack"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let outcome = capture.await.is_ok();
+    drop(action);
+    lease.end(false);
+    assert!(
+        !outcome,
+        "a buffered Ready cannot bypass the bounded startup allowance"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn renderer_recreation_with_excluded_ui_does_not_inherit_retired_failure() {
+    let generation = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    presence.register_renderer(
+        PresenceSurface::Screen,
+        Arc::new(move |sink| {
+            if generation.fetch_add(1, Ordering::SeqCst) == 0 {
+                let script = "printf '%s\\n' '{\"event\":\"ready\",\"platform\":\"fake\",\"capture_excluded\":false}'; while IFS= read -r line; do :; done";
+                overlay::spawn_program(std::path::Path::new("/bin/sh"), &["-c".into(), script.into()], sink)
+                    .map(|renderer| Box::new(renderer) as Box<dyn PresenceRenderer>)
+            } else {
+                // In-process renderers are immediately ready. This one is
+                // guaranteed excluded and therefore owes no Conceal Ack.
+                Some(Box::new(FakeRenderer {
+                    recorded: Arc::new(Recorded::default()),
+                    acks: false,
+                    capturable: false,
+                    fail_conceal: false,
+                }))
+            }
+        }),
+    );
+    let (stop, _) = counting_hook();
+    let lease = PresenceLease::new(
+        presence.clone(),
+        "excluded-replacement".into(),
+        stop.clone(),
+    );
+    let action = lease
+        .begin_computer(
+            &ComputerAction::Screenshot,
+            None,
+            &haider_tools::ComputerCancelToken::new(),
+        )
+        .await
+        .unwrap();
+    let mut initial_ready = lock(&presence.state)
+        .renderers
+        .get(&PresenceSurface::Screen)
+        .unwrap()
+        .readiness()
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        initial_ready.wait_for(|ready| ready.is_some()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let capture = lease.conceal_for_capture();
+    tokio::pin!(capture);
+    std::future::poll_fn(|context| {
+        assert!(std::future::Future::poll(capture.as_mut(), context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    lock(&presence.state)
+        .renderers
+        .get_mut(&PresenceSurface::Screen)
+        .unwrap()
+        .close();
+    for _ in 0..2 {
+        presence
+            .begin(
+                "replacement-action",
+                PresenceSurface::Screen,
+                PresenceMark::Observe,
+                None,
+                stop.clone(),
+                stop.clone(),
+            )
+            .unwrap();
+    }
+    let outcome = capture.await.is_ok();
+    drop(action);
+    presence.end("replacement-action", PresenceEndReason::RunEnded);
+    lease.end(false);
+    assert!(
+        outcome,
+        "an excluded replacement must not inherit the retired helper's failed verification"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn older_capture_restart_budget_does_not_fail_a_later_holder() {
+    let generation = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    presence.register_renderer(
+        PresenceSurface::Screen,
+        Arc::new(move |sink| {
+            let script = if generation.fetch_add(1, Ordering::SeqCst) == 0 {
+                "while IFS= read -r line; do :; done"
+            } else {
+                "sleep 0.85; printf '%s\\n' '{\"event\":\"ready\",\"platform\":\"fake\",\"capture_excluded\":false}'; while IFS= read -r line; do case \"$line\" in *'\"op\":\"conceal\"'*) sleep 0.30; seq=$(printf '%s' \"$line\" | sed -E 's/.*\"seq\":([0-9]+).*/\\1/'); printf '{\"event\":\"ack\",\"seq\":%s}\\n' \"$seq\";; esac; done"
+            };
+            overlay::spawn_program(std::path::Path::new("/bin/sh"), &["-c".into(), script.into()], sink)
+                .map(|renderer| Box::new(renderer) as Box<dyn PresenceRenderer>)
+        }),
+    );
+    let (stop, _) = counting_hook();
+    let lease = PresenceLease::new(presence.clone(), "restart-budgets".into(), stop.clone());
+    let action = lease
+        .begin_computer(
+            &ComputerAction::Screenshot,
+            None,
+            &haider_tools::ComputerCancelToken::new(),
+        )
+        .await
+        .unwrap();
+    let older = lease.conceal_for_capture();
+    tokio::pin!(older);
+    std::future::poll_fn(|context| {
+        assert!(std::future::Future::poll(older.as_mut(), context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    // Leave the older waiter unpolled across its first helper's startup
+    // deadline. Replacement's Ready must fall past its total allowance,
+    // while the later holder still has a fresh allowance to verify it.
+    tokio::time::sleep(PRESENCE_STARTUP_TIMEOUT + Duration::from_millis(200)).await;
+    lock(&presence.state)
+        .renderers
+        .get_mut(&PresenceSurface::Screen)
+        .unwrap()
+        .close();
+    for _ in 0..2 {
+        presence
+            .begin(
+                "replacement-action",
+                PresenceSurface::Screen,
+                PresenceMark::Observe,
+                None,
+                stop.clone(),
+                stop.clone(),
+            )
+            .unwrap();
+    }
+    let later = lease.conceal_for_capture();
+    tokio::pin!(later);
+    std::future::poll_fn(|context| {
+        assert!(std::future::Future::poll(later.as_mut(), context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    assert!(
+        older.await.is_err(),
+        "recreation cannot keep the older capture alive indefinitely"
+    );
+    assert_eq!(presence.capture_holders(PresenceSurface::Screen), 1);
+    let later = later.await.expect("the older holder's exhausted allowance must not fail the current helper for the later holder");
+    drop(later);
+    assert_eq!(presence.capture_holders(PresenceSurface::Screen), 0);
+    drop(action);
+    presence.end("replacement-action", PresenceEndReason::RunEnded);
+    lease.end(false);
+}
+
+#[test]
+fn duplicate_ready_cannot_reclassify_the_current_helpers_capture_exclusion() {
+    for excluded in [false, true] {
+        for duplicate_excluded in [false, true] {
+            let ready = overlay::ReadyState::default();
+            assert!(ready.capturable(), "a helper without Ready is capturable");
+            ready.record(&PresenceEvent::Ready {
+                platform: "initial".into(),
+                capture_excluded: excluded,
+            });
+            assert_eq!(ready.capturable(), !excluded);
+            let clock = ready.readiness();
+            let first = *clock.borrow();
+            ready.record(&PresenceEvent::Ready {
+                platform: "duplicate".into(),
+                capture_excluded: duplicate_excluded,
+            });
+            assert_eq!(*clock.borrow(), first);
+            assert_eq!(
+                ready.capturable(),
+                !excluded,
+                "duplicate Ready cannot change the first capture exclusion decision"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn older_capture_ack_budget_does_not_fail_a_later_holder() {
+    // These renderers are synchronously ready. The older holder must expire
+    // in the new request's Ack wait, independently of the startup-wait case.
+    struct ClosingRenderer {
+        inner: FakeRenderer,
+        closed: bool,
+    }
+    impl PresenceRenderer for ClosingRenderer {
+        fn send(&mut self, command: &PresenceCommand) -> bool {
+            !self.closed && self.inner.send(command)
+        }
+        fn capturable(&self) -> bool {
+            self.inner.capturable()
+        }
+        fn close(&mut self) {
+            self.closed = true;
+            self.inner.close();
+        }
+    }
+    let recorded = Arc::new(Recorded::default());
+    let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    let factory_recorded = recorded.clone();
+    presence.register_renderer(
+        PresenceSurface::Screen,
+        Arc::new(move |sink| {
+            *factory_recorded.sink.lock().unwrap() = Some(sink);
+            factory_recorded.spawned.fetch_add(1, Ordering::SeqCst);
+            Some(Box::new(ClosingRenderer {
+                inner: FakeRenderer {
+                    recorded: factory_recorded.clone(),
+                    acks: false,
+                    capturable: true,
+                    fail_conceal: false,
+                },
+                closed: false,
+            }))
+        }),
+    );
+    let (stop, _) = counting_hook();
+    let lease = PresenceLease::new(presence.clone(), "ack-budgets".into(), stop.clone());
+    let action = lease
+        .begin_computer(
+            &ComputerAction::Screenshot,
+            None,
+            &haider_tools::ComputerCancelToken::new(),
+        )
+        .await
+        .unwrap();
+    let older = lease.conceal_for_capture();
+    tokio::pin!(older);
+    std::future::poll_fn(|context| {
+        assert!(std::future::Future::poll(older.as_mut(), context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    // Keep the older waiter unpolled across its retired request's deadline.
+    // The replacement still has Ack time left when the older total budget
+    // expires. No fake clock or changed production deadline is used.
+    tokio::time::sleep(PRESENCE_STARTUP_TIMEOUT + CONCEAL_ACK_TIMEOUT - Duration::from_millis(250))
+        .await;
+    let replacement_started = Instant::now();
+    lock(&presence.state)
+        .renderers
+        .get_mut(&PresenceSurface::Screen)
+        .unwrap()
+        .close();
+    for _ in 0..2 {
+        presence
+            .begin(
+                "replacement-action",
+                PresenceSurface::Screen,
+                PresenceMark::Observe,
+                None,
+                stop.clone(),
+                stop.clone(),
+            )
+            .unwrap();
+    }
+    assert_eq!(recorded.spawned.load(Ordering::SeqCst), 2);
+    std::future::poll_fn(|context| {
+        assert!(
+            std::future::Future::poll(older.as_mut(), context).is_pending(),
+            "older waiter must reach the current request's Ack wait"
+        );
+        std::task::Poll::Ready(())
+    })
+    .await;
+    let later = lease.conceal_for_capture();
+    tokio::pin!(later);
+    std::future::poll_fn(|context| {
+        assert!(std::future::Future::poll(later.as_mut(), context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    assert!(older.await.is_err());
+    assert_eq!(presence.capture_holders(PresenceSurface::Screen), 1);
+    assert!(
+        Instant::now() + Duration::from_millis(10) < replacement_started + CONCEAL_ACK_TIMEOUT,
+        "fixture must still deliver an on-time Ack for the replacement"
+    );
+    let sink = recorded.sink.lock().unwrap().clone().unwrap();
+    sink(PresenceEvent::Ack {
+        seq: conceal_seq(&recorded),
+    });
+    let later = later
+        .await
+        .expect("an older holder's exhausted Ack budget must not fail the later holder");
+    drop(later);
+    assert_eq!(presence.capture_holders(PresenceSurface::Screen), 0);
+    drop(action);
+    presence.end("replacement-action", PresenceEndReason::RunEnded);
+    lease.end(false);
+}

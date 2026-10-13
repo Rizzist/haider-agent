@@ -82,7 +82,8 @@ struct CaptureConceal {
     outstanding_seq: Option<u64>,
     /// Whether the current Conceal has been acknowledged.
     acked: tokio::sync::watch::Sender<bool>,
-    sent_at: Option<Instant>,
+    /// Retained after Ack so readiness and receipts stay bound to this request.
+    request: Option<(u64, Instant)>,
     acked_at: Option<Instant>,
     failed: bool,
 }
@@ -94,11 +95,20 @@ impl Default for CaptureConceal {
             sent: false,
             outstanding_seq: None,
             acked: tokio::sync::watch::Sender::new(false),
-            sent_at: None,
+            request: None,
             acked_at: None,
             failed: false,
         }
     }
+}
+
+/// A coherent snapshot of the current helper and its Conceal request.
+/// Changes wake the waiter so it cannot keep a retired helper's Ready.
+struct CaptureWait {
+    request: Option<(u64, Instant)>,
+    changes: tokio::sync::watch::Receiver<bool>,
+    ready: Option<tokio::sync::watch::Receiver<Option<Instant>>>,
+    failed: bool,
 }
 
 struct State {
@@ -262,6 +272,16 @@ impl CuPresence {
             .get(&surface)
             .is_some_and(|renderer| renderer.capturable());
         if !capturable {
+            // A replacement whose UI is excluded owes no Conceal Ack, and
+            // must not inherit a retired helper's failed request.
+            state.conceal_acks.retain(|_, pending| *pending != surface);
+            let capture = state.captures.entry(surface).or_default();
+            capture.sent = false;
+            capture.outstanding_seq = None;
+            capture.request = None;
+            capture.acked_at = None;
+            capture.failed = false;
+            capture.acked.send_replace(true);
             return true;
         }
         // Stay in the Conceal sequence range even at u64 rollover. A pointer
@@ -288,7 +308,7 @@ impl CuPresence {
             capture.sent = true;
             capture.outstanding_seq = Some(seq);
             capture.failed = false;
-            capture.sent_at = Some(sent_at);
+            capture.request = Some((seq, sent_at));
             capture.acked_at = None;
             capture.acked.send_replace(false);
         }
@@ -345,25 +365,40 @@ impl CuPresence {
         }
     }
 
-    fn capture_deadline(&self, surface: PresenceSurface, ready_at: Option<Instant>) -> Instant {
-        let sent_at = lock(&self.state)
-            .captures
-            .get(&surface)
-            .and_then(|capture| capture.sent_at)
-            .unwrap_or_else(Instant::now);
-        ready_at.map_or(sent_at, |ready_at| ready_at.max(sent_at)) + CONCEAL_ACK_TIMEOUT
+    fn capture_wait(&self, surface: PresenceSurface) -> Option<CaptureWait> {
+        let state = lock(&self.state);
+        let capture = state.captures.get(&surface)?;
+        Some(CaptureWait {
+            request: capture.request,
+            changes: capture.acked.subscribe(),
+            ready: state
+                .renderers
+                .get(&surface)
+                .and_then(|renderer| renderer.readiness()),
+            failed: capture.failed,
+        })
     }
 
-    fn capture_verified(&self, surface: PresenceSurface, deadline: Instant) -> bool {
+    /// None means the renderer changed while its readiness was awaited.
+    fn capture_verified(
+        &self,
+        surface: PresenceSurface,
+        request: Option<(u64, Instant)>,
+        deadline: Instant,
+    ) -> Option<bool> {
         let state = lock(&self.state);
-        state.captures.get(&surface).is_some_and(|capture| {
+        let capture = state.captures.get(&surface)?;
+        if capture.request != request {
+            return None;
+        }
+        Some(
             !capture.failed
                 && (!capture.sent
                     || (*capture.acked.borrow()
                         && capture
                             .acked_at
-                            .is_some_and(|acked_at| acked_at <= deadline)))
-        })
+                            .is_some_and(|acked_at| acked_at <= deadline))),
+        )
     }
 
     fn fail_capture_seq(&self, surface: PresenceSurface, seq: u64) {
@@ -382,12 +417,18 @@ impl CuPresence {
         }
     }
 
-    fn fail_capture_wait(&self, surface: PresenceSurface) {
+    /// A timeout from a retired helper must not poison its replacement.
+    fn fail_capture_wait(&self, surface: PresenceSurface, request: Option<(u64, Instant)>) -> bool {
         let mut state = lock(&self.state);
-        if let Some(capture) = state.captures.get_mut(&surface) {
-            capture.failed = true;
-            capture.acked.send_replace(true);
+        let Some(capture) = state.captures.get_mut(&surface) else {
+            return false;
+        };
+        if capture.request != request {
+            return false;
         }
+        capture.failed = true;
+        capture.acked.send_replace(true);
+        true
     }
 
     /// Number of capture holds on `surface` (tests).
@@ -719,48 +760,83 @@ impl PresenceLease {
     /// drops the guard and the indicator is revealed (unless another capture
     /// still holds the surface).
     pub(crate) async fn conceal_for_capture(&self) -> Result<RevealGuard, String> {
-        let ack = self.presence.begin_capture(PresenceSurface::Screen);
+        let started_at = Instant::now();
+        // Recreation can rebind readiness, but cannot extend this call forever.
+        let limit = started_at + PRESENCE_STARTUP_TIMEOUT + CONCEAL_ACK_TIMEOUT;
+        let _ = self.presence.begin_capture(PresenceSurface::Screen);
         let guard = RevealGuard {
             presence: Arc::clone(&self.presence),
             surface: PresenceSurface::Screen,
         };
-        let ready = lock(&self.presence.state)
-            .renderers
-            .get(&PresenceSurface::Screen)
-            .and_then(|renderer| renderer.readiness());
-        let ready_at = match ready {
-            Some(mut ready) => match tokio::time::timeout(
-                PRESENCE_STARTUP_TIMEOUT,
-                ready.wait_for(|ready| ready.is_some()),
-            )
-            .await
+        loop {
+            let Some(mut wait) = self.presence.capture_wait(PresenceSurface::Screen) else {
+                break;
+            };
+            if wait.failed {
+                break;
+            }
+            let sent_at = wait.request.map_or(started_at, |(_, sent_at)| sent_at);
+            let startup_deadline = (sent_at + PRESENCE_STARTUP_TIMEOUT).min(limit);
+            let ready_at = match wait.ready.as_mut() {
+                Some(ready) if Instant::now() >= limit => match *ready.borrow() {
+                    Some(at) if at <= startup_deadline => Some(at),
+                    _ => break,
+                },
+                Some(ready) => tokio::select! {
+                    _ = wait.changes.changed() => continue,
+                    result = tokio::time::timeout_at(
+                        startup_deadline.into(), ready.wait_for(|ready| ready.is_some()),
+                    ) => match result {
+                        // Receipt time remains authoritative when the waiter
+                        // resumes after a late Ready has already been buffered.
+                        Ok(Ok(at)) if at.is_some_and(|at| at <= startup_deadline) => *at,
+                        _ => {
+                            if Instant::now() >= limit {
+                                break;
+                            }
+                            if self.presence.fail_capture_wait(PresenceSurface::Screen, wait.request) {
+                                break;
+                            }
+                            continue;
+                        }
+                    },
+                },
+                None => None,
+            };
+            let deadline = (ready_at.map_or(sent_at, |ready_at| ready_at.max(sent_at))
+                + CONCEAL_ACK_TIMEOUT)
+                .min(limit);
+            match self
+                .presence
+                .capture_verified(PresenceSurface::Screen, wait.request, deadline)
             {
-                Ok(Ok(ready_at)) => Ok(*ready_at),
-                _ => Err(()),
-            },
-            None => Ok(None),
-        };
-        let deadline = self
-            .presence
-            .capture_deadline(PresenceSurface::Screen, ready_at.ok().flatten());
-        if ready_at.is_err() {
-            self.presence.fail_capture_wait(PresenceSurface::Screen);
-        } else if let Some(mut ack) = ack
-            && !matches!(
-                tokio::time::timeout_at(deadline.into(), ack.wait_for(|acked| *acked)).await,
-                Ok(Ok(_))
-            )
-        {
-            self.presence.fail_capture_wait(PresenceSurface::Screen);
+                Some(true) => return Ok(guard),
+                None if Instant::now() >= limit => break,
+                None => continue,
+                Some(false) => {}
+            }
+            // This caller's restart budget must not fail another holder
+            // whose later capture still has time to verify the new helper.
+            if Instant::now() >= limit {
+                break;
+            }
+            if Instant::now() >= deadline {
+                if self
+                    .presence
+                    .fail_capture_wait(PresenceSurface::Screen, wait.request)
+                {
+                    break;
+                }
+                continue;
+            }
+            tokio::select! {
+                _ = wait.changes.changed() => {},
+                _ = tokio::time::sleep_until(deadline.into()) => {},
+            }
+            // Re-check receipts before failing: an on-time Ack may have been
+            // buffered while the waiter was delayed past the deadline.
         }
-        if self
-            .presence
-            .capture_verified(PresenceSurface::Screen, deadline)
-        {
-            Ok(guard)
-        } else {
-            Err("presence panels could not be verified absent from the capture".into())
-        }
+        Err("presence panels could not be verified absent from the capture".into())
     }
 
     /// Whether the human already stopped this run. Checked right after
@@ -896,11 +972,13 @@ mod overlay {
                 } else {
                     READY_CAPTURABLE
                 };
-                self.exclusion.store(state, Ordering::Release);
                 self.ready.send_if_modified(|ready| {
                     if ready.is_some() {
                         return false;
                     }
+                    // Ready describes this helper once. A duplicate cannot
+                    // change capture exclusion after a hold was admitted.
+                    self.exclusion.store(state, Ordering::Release);
                     *ready = Some(Instant::now());
                     true
                 });
