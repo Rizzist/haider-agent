@@ -105,6 +105,27 @@ async fn until<F: Fn() -> bool>(condition: F) {
     panic!("timed out waiting for fake notification server/helper");
 }
 
+async fn ack_time(
+    helper: &mut Child,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<String>,
+    value: &PresenceCommand,
+    seq: u64,
+) -> Duration {
+    let start = Instant::now();
+    command(helper, value);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let line = rx.recv().await.expect("helper stdout closed before Ack");
+            if serde_json::from_str::<PresenceEvent>(&line).ok() == Some(PresenceEvent::Ack { seq })
+            {
+                return start.elapsed();
+            }
+        }
+    })
+    .await
+    .expect("production helper Ack")
+}
+
 /// Runs only in the child process spawned by the real-loop test.
 #[test]
 #[ignore = "launched by linux_real_helper_queues_stop_before_close_reply"]
@@ -200,26 +221,64 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
     let stale_id = posted.lock().unwrap()[0].0;
     // Exercise the actual D-Bus loop, not only its posting state. Observe-only
     // capture bursts announce once; the first close is the only settle owed.
+    let mut conceal_times = Vec::new();
+    let mut pointer_times = Vec::new();
+    let mut paired_overheads = Vec::new();
     for seq in 800..810 {
-        command(
+        // Pointer/Observe has the same stdin/stdout scheduling cost but owes
+        // no settle. Alternate the order to avoid attributing load drift to
+        // Conceal. This reaches production's notifier.id -> had_popup seam.
+        let pointer = PresenceCommand::Pointer {
+            surface: screen,
+            seq: seq + 100,
+            mark: PresenceMark::Observe,
+            point: None,
+        };
+        let before = if seq % 2 == 1 {
+            Some(ack_time(&mut helper, &mut rx, &pointer, seq + 100).await)
+        } else {
+            None
+        };
+        let elapsed = ack_time(
             &mut helper,
+            &mut rx,
             &PresenceCommand::Conceal {
                 surface: screen,
                 seq,
             },
-        );
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let line = rx.recv().await.unwrap();
-                if line.contains(&format!("\"event\":\"ack\",\"seq\":{seq}")) {
-                    break;
-                }
-            }
-        })
-        .await
-        .expect("capture-burst conceal ack");
+            seq,
+        )
+        .await;
         command(&mut helper, &PresenceCommand::Reveal { surface: screen });
+        let baseline = match before {
+            Some(elapsed) => elapsed,
+            None => ack_time(&mut helper, &mut rx, &pointer, seq + 100).await,
+        };
+        if seq == 800 {
+            assert!(
+                elapsed >= Duration::from_millis(180),
+                "a real popup owes settle"
+            );
+        } else {
+            conceal_times.push(elapsed.as_secs_f64() * 1000.0);
+            pointer_times.push(baseline.as_secs_f64() * 1000.0);
+            paired_overheads.push((elapsed.as_secs_f64() - baseline.as_secs_f64()) * 1000.0);
+        }
     }
+    paired_overheads.sort_by(f64::total_cmp);
+    let median = paired_overheads[paired_overheads.len() / 2];
+    eprintln!(
+        "LINUX_SETTLE_PAIRS: conceal_ms={conceal_times:?} pointer_ms={pointer_times:?} \
+         median_overhead_ms={median:.3} spread_ms={:.3} load={}",
+        paired_overheads.last().unwrap() - paired_overheads.first().unwrap(),
+        std::fs::read_to_string("/proc/loadavg")
+            .expect("load average")
+            .trim(),
+    );
+    assert!(
+        median < 100.0,
+        "capture-only Conceal must not owe a 200 ms settle: {median:.3} ms"
+    );
     // A following ack establishes that the final Reveal was processed.
     command(
         &mut helper,

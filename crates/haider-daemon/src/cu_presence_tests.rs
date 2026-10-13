@@ -513,6 +513,9 @@ fn overlay_ready_state_treats_no_ready_as_capturable() {
         capture_excluded: true,
     });
     assert!(!state.capturable());
+    // Exclusion belongs to one helper's first Ready. A Windows helper is a
+    // separate instance, not a duplicate Ready from the macOS helper.
+    let state = overlay::ReadyState::default();
     state.record(&PresenceEvent::Ready {
         platform: "windows".into(),
         capture_excluded: false,
