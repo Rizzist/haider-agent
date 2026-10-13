@@ -640,20 +640,174 @@ fn important_test_line(line: &str) -> bool {
         || line == "Couldn't compile the test."
 }
 
+/// Bytes one character adds to the provider's JSON string projection.
+fn json_char_cost(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        c if c < ' ' => 6,
+        c => c.len_utf8(),
+    }
+}
+
+/// End of the longest prefix whose escaped projection fits `budget`.
+fn escaped_prefix_end(line: &str, budget: usize) -> usize {
+    let mut cost = 0;
+    for (at, c) in line.char_indices() {
+        cost += json_char_cost(c);
+        if cost > budget {
+            return at;
+        }
+    }
+    line.len()
+}
+
+/// Start of the longest suffix (not before `floor`) whose escaped
+/// projection fits `budget`.
+fn escaped_suffix_start(line: &str, budget: usize, floor: usize) -> usize {
+    let mut cost = 0;
+    let mut start = line.len();
+    for (at, c) in line[floor..].char_indices().rev() {
+        cost += json_char_cost(c);
+        if cost > budget {
+            break;
+        }
+        start = floor + at;
+    }
+    start
+}
+
 fn failure_line_excerpt(line: &str, budget: usize) -> String {
     if provider_request_text_projection_bytes(line) <= budget {
         return line.to_owned();
     }
     // A single assertion value can itself exceed the preview. Keep its label
     // and both ends, disclosing the body omission rather than losing a name.
-    let half = budget / 4;
-    let head = line.floor_char_boundary(half.min(line.len()));
-    let tail = line.ceil_char_boundary(line.len().saturating_sub(half));
+    // Both ends are measured as escaped, so quote- or control-dense values
+    // cost the same visible budget as plain ones.
+    let quarter = budget / 4;
+    let head = escaped_prefix_end(line, quarter);
+    let tail = escaped_suffix_start(line, quarter, head);
     format!(
         "{} [... failure body shortened ...] {}",
         &line[..head],
         &line[tail..]
     )
+}
+
+/// One assertion value (`left:`/`right:` plus its indented continuation
+/// lines) is excerpted as a unit: a pretty-printed value is bounded like a
+/// single long value, keeping its label, opening rows and closing rows.
+fn value_block_excerpt(lines: &[&str], budget: usize) -> String {
+    let whole = lines.join("\n");
+    if lines.len() == 1 || joined_cost(&whole) <= budget {
+        return failure_line_excerpt(&whole, budget);
+    }
+    let quarter = budget / 4;
+    let first = failure_line_excerpt(lines[0], quarter);
+    let mut used = joined_cost(&first);
+    let mut head = vec![first];
+    let mut next = 1;
+    while next < lines.len() {
+        let cost = joined_cost(lines[next]);
+        if used + cost > quarter {
+            break;
+        }
+        used += cost;
+        head.push(lines[next].to_owned());
+        next += 1;
+    }
+    let mut tail = Vec::new();
+    let mut used = 0;
+    let mut end = lines.len();
+    while end > next {
+        let cost = joined_cost(lines[end - 1]);
+        if used + cost > quarter {
+            break;
+        }
+        used += cost;
+        end -= 1;
+        tail.push(lines[end].to_owned());
+    }
+    if tail.is_empty() && end > next {
+        end -= 1;
+        tail.push(failure_line_excerpt(lines[end], quarter));
+    }
+    tail.reverse();
+    let omitted = end - next;
+    if omitted > 0 {
+        head.push(format!(
+            "    [... failure body shortened: {omitted} value lines omitted ...]"
+        ));
+    }
+    head.extend(tail);
+    head.join("\n")
+}
+
+/// Identity and repair context beyond it are budgeted separately: a failure
+/// whose detail repeats required lines (many panics, a long `Caused by:`
+/// chain, pretty-printed values) keeps its name and primary location and
+/// discloses the rest, instead of crowding out every later identity.
+const VALUE_BLOCK_BYTES: usize = 1536;
+const INDEX_CONTEXT_BYTES: usize = 2048;
+
+struct FailureUnit {
+    text: String,
+    required: bool,
+    important: bool,
+    location: bool,
+}
+
+fn failure_units(detail: &str) -> Vec<FailureUnit> {
+    fn push_value(value: &mut Vec<&str>, units: &mut Vec<FailureUnit>) {
+        if !value.is_empty() {
+            units.push(FailureUnit {
+                text: value_block_excerpt(value, VALUE_BLOCK_BYTES),
+                required: true,
+                important: true,
+                location: false,
+            });
+            value.clear();
+        }
+    }
+    let mut units = Vec::new();
+    let mut value = Vec::new();
+    let mut in_cause = false;
+    let mut in_panic_message = false;
+    for line in detail.lines().filter(|line| !line.trim().is_empty()) {
+        let trimmed = line.trim_start();
+        let starts_value = trimmed.starts_with("left:") || trimmed.starts_with("right:");
+        in_cause = trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
+        let panic_message = in_panic_message;
+        in_panic_message = line.contains("panicked at ");
+        if starts_value || (!value.is_empty() && line.starts_with(char::is_whitespace)) {
+            if starts_value {
+                push_value(&mut value, &mut units);
+            }
+            value.push(line);
+            continue;
+        }
+        push_value(&mut value, &mut units);
+        let location = line.contains("panicked at ")
+            || line.contains("test did not panic as expected")
+            || trimmed.starts_with("Error:");
+        let required = location
+            || panic_message
+            || in_cause
+            || line.contains("panic message:")
+            || line.contains("expected substring:");
+        units.push(FailureUnit {
+            text: failure_line_excerpt(line, VALUE_BLOCK_BYTES),
+            required,
+            important: important_test_line(line),
+            location,
+        });
+    }
+    push_value(&mut value, &mut units);
+    units
+}
+
+fn omitted_repair_lines(count: usize) -> String {
+    format!("[... {count} more repair lines for this failure; page with task_output ...]")
 }
 
 /// One identity/location/value index per failure, without the three redundant
@@ -692,43 +846,43 @@ fn compact_failures(
         }
         body.push(format!("test {} ... FAILED", failure.name));
         let mut index = body.clone();
-        let mut in_value = false;
-        let mut in_cause = false;
-        let mut in_panic_message = false;
         let compiler_body = has_compiler_output(&failure.detail);
-        let mut available = FAILURE_BODY_BYTES;
-        for line in failure
-            .detail
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-        {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("left:") || trimmed.starts_with("right:") {
-                in_value = true;
-            } else if !line.starts_with(char::is_whitespace) {
-                in_value = false;
+        let mut optional_available = FAILURE_BODY_BYTES;
+        let mut required_available = FAILURE_BODY_BYTES;
+        let mut index_available = INDEX_CONTEXT_BYTES;
+        let mut body_omitted = 0;
+        let mut index_omitted = 0;
+        let mut located = false;
+        for unit in failure_units(&failure.detail) {
+            let cost = joined_cost(&unit.text);
+            if unit.location && !located {
+                // The primary location is identity, outside the context caps.
+                located = true;
+                index.push(unit.text.clone());
+                body.push(unit.text);
+            } else if unit.required {
+                if cost <= index_available {
+                    index_available -= cost;
+                    index.push(unit.text.clone());
+                } else {
+                    index_omitted += 1;
+                }
+                if cost <= required_available {
+                    required_available -= cost;
+                    body.push(unit.text);
+                } else {
+                    body_omitted += 1;
+                }
+            } else if cost <= optional_available && (!compiler_body || unit.important) {
+                optional_available -= cost;
+                body.push(unit.text);
             }
-            in_cause =
-                trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
-            let panic_message = in_panic_message;
-            in_panic_message = line.contains("panicked at ");
-            let required = panic_message
-                || trimmed.starts_with("Error:")
-                || in_cause
-                || in_value
-                || line.contains("panicked at ")
-                || line.contains("test did not panic as expected")
-                || line.contains("panic message:")
-                || line.contains("expected substring:");
-            let text = failure_line_excerpt(line, 1536);
-            if required {
-                index.push(text.clone());
-            }
-            let cost = joined_cost(&text);
-            if required || (cost <= available && (!compiler_body || important_test_line(line))) {
-                body.push(text);
-                available = available.saturating_sub(cost);
-            }
+        }
+        if body_omitted > 0 {
+            body.push(omitted_repair_lines(body_omitted));
+        }
+        if index_omitted > 0 {
+            index.push(omitted_repair_lines(index_omitted));
         }
         bodies.push(body.join("\n"));
         indexes.push(index.join("\n"));
