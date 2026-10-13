@@ -118,6 +118,7 @@ mod monitor;
 mod native_process;
 mod oauth;
 mod orchestration;
+mod payload_select;
 mod peer;
 #[cfg(test)]
 #[path = "peer_tests.rs"]
@@ -132,7 +133,6 @@ mod provider_registry;
 #[path = "run_budget_tests.rs"]
 mod run_budget_tests;
 mod runtime;
-mod payload_select;
 mod sealed_read;
 mod session_hub;
 mod shell_registry;
