@@ -28,7 +28,11 @@ fn wire_schema_trim_discovery_is_factory_owned() {
         profile: None,
     };
     assert!(CustomFactory.discovery_details().is_none());
-    assert!(configured(Arc::new(CustomFactory)).discovery_details().is_none());
+    assert!(
+        configured(Arc::new(CustomFactory))
+            .discovery_details()
+            .is_none()
+    );
     let details = &registered_tool_catalog().discovery_definitions;
     for factory in [
         Arc::new(BrokerToolFactory) as Arc<dyn TurnToolFactory>,
@@ -323,7 +327,10 @@ fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
         .iter()
         .find(|definition| definition.name == "tool_script");
     if crate::android_policy::enabled() {
-        assert!(advertised.is_none(), "standalone keeps orchestration unavailable");
+        assert!(
+            advertised.is_none(),
+            "standalone keeps orchestration unavailable"
+        );
     } else {
         let advertised = advertised.expect("scoped orchestration definition");
         check(&advertised.input_schema);
