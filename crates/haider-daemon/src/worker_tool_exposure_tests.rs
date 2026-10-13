@@ -1075,3 +1075,278 @@ async fn capability_profiles_keep_eight_request_economy_shape_and_committed_need
         task.await.expect("join actor");
     }
 }
+
+struct ModeProfileProviderFactory {
+    provider: Arc<haider_provider::FakeProvider>,
+}
+
+#[async_trait]
+impl ProviderFactory for ModeProfileProviderFactory {
+    async fn resolve_for_turn(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        Ok(ResolvedTurnProvider {
+            provider: Arc::clone(&self.provider) as Arc<dyn Provider>,
+            provider_name: metadata.provider.clone(),
+            model: metadata.model.clone(),
+            context_window: Some(32_000),
+            account_alias: None,
+            account_incarnation: None,
+            active_no_auth: false,
+            initial_rotation: None,
+            rotation_budget_consumed: false,
+            attempt_resolver: None,
+            compaction_promotion: None,
+        })
+    }
+}
+
+/// Production profile selection follows the durable session mode at every
+/// site that builds a pack: the live turn setup and the manual-compaction
+/// summarizer (whose pack must equal the turn pack for cache-prefix parity).
+///
+/// MUTATION CHECK: pass a fixed mode at the start_turn site. Expected
+/// failure: one mode's first request carries the other mode's pack.
+/// MUTATION CHECK: pass a fixed mode at the manual-compaction site.
+/// Expected failure: the summarizer request's pack differs from the turn's.
+#[tokio::test]
+async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
+    use haider_provider::{FakeProvider, FakeStep};
+    const TRACKING: [&str; 2] = ["todo_write", "task_outcome"];
+    const HINT: &str = "filter=\"todo_write,task_outcome\"";
+    for mode in [
+        SessionInteractionModeV1::Interactive,
+        SessionInteractionModeV1::Autonomous,
+    ] {
+        let label = if mode.is_interactive() {
+            "mode-tui"
+        } else {
+            "mode-headless"
+        };
+        let root = tempfile::tempdir().expect("test profile");
+        let store = haider_core::SqliteStoreHandle::open(root.path())
+            .await
+            .expect("SQLite");
+        let provider = Arc::new(FakeProvider::new(vec![
+            FakeStep::EmitText {
+                text: "seed answer".into(),
+            },
+            FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            },
+            FakeStep::EmitText {
+                text: "summary of the seed".into(),
+            },
+            FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            },
+            FakeStep::EmitToolCall {
+                call_id: format!("{label}-discover"),
+                name: "list_tools".into(),
+                args: serde_json::json!({"filter": "todo_write,task_outcome"}),
+            },
+            FakeStep::Finish {
+                reason: FinishReason::ToolUse,
+            },
+            FakeStep::EmitText {
+                text: "after discovery".into(),
+            },
+            FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            },
+        ]));
+        let hub = SessionHub::new(
+            store.clone(),
+            crate::session_hub::SessionHubConfig::default(),
+        )
+        .expect("hub");
+        let manager = WorkerManager::start(
+            hub.clone(),
+            WorkerDependencies {
+                diagnostics: None,
+                provider_factory: Arc::new(ModeProfileProviderFactory {
+                    provider: provider.clone(),
+                }),
+                // The production host factory: no injected profile, so the
+                // durable session mode alone selects the initial pack.
+                tool_factory: Arc::new(BrokerToolFactory),
+                delegation: None,
+                web_search: None,
+            },
+            false,
+        );
+        let manager_handle = manager.handle();
+        hub.install_worker_manager(manager_handle.clone())
+            .expect("install manager");
+        let session_id = SessionId::new(format!("{label}-session"));
+        let device_id = DeviceId::new(format!("{label}-device"));
+        hub.create_internal_session_with_interaction_mode(
+            haider_core::SessionCreateCommand {
+                command_id: format!("create-{label}"),
+                request_digest: format!("create-{label}-digest"),
+                request_json: format!(r#"{{"session":"{label}"}}"#),
+                session_id: session_id.clone(),
+                cwd: std::fs::canonicalize(std::env::current_dir().expect("cwd"))
+                    .expect("canonical cwd")
+                    .to_string_lossy()
+                    .into_owned(),
+                provider: "fake".into(),
+                model: "fake-model".into(),
+                max_tokens: 4096,
+                max_tokens_source: None,
+                permission_overrides: None,
+                effort: None,
+                fast: false,
+                cache_policy: Default::default(),
+                system_prompt_version: SystemPromptBuilder::VERSION.into(),
+                event_id: EventId::new(format!("created-{label}")),
+                device_id: device_id.clone(),
+            },
+            mode,
+            None,
+            None,
+        )
+        .await
+        .expect("create session");
+        let run_turn = |name: &'static str| {
+            let hub = hub.clone();
+            let store = store.clone();
+            let manager_handle = manager_handle.clone();
+            let session_id = session_id.clone();
+            let device_id = device_id.clone();
+            async move {
+                let run_id = RunId::new(format!("{label}-{name}"));
+                let accepted = hub
+                    .accept_internal_turn(haider_core::TurnAcceptCommand {
+                        command_id: format!("submit-{label}-{name}"),
+                        request_digest: format!("submit-{label}-{name}-digest"),
+                        request_json: format!(r#"{{"turn":"{label}-{name}"}}"#),
+                        session_id: session_id.clone(),
+                        worker_generation: store.worker_generation(),
+                        run_id: run_id.clone(),
+                        agent_id: None,
+                        branch_id: None,
+                        text: format!("{name} turn"),
+                        attachments: Vec::new(),
+                        mode: DeliveryMode::Queue,
+                        queued_event_id: EventId::new(format!("{label}-{name}-queued")),
+                        user_event_id: EventId::new(format!("{label}-{name}-user")),
+                        active_event_id: EventId::new(format!("{label}-{name}-active")),
+                        device_id,
+                    })
+                    .await
+                    .expect("accept turn");
+                manager_handle.submit(accepted).await.expect("submit turn");
+                tokio::time::timeout(Duration::from_secs(30), async {
+                    loop {
+                        let events = store.read(&session_id, 0, 4096).await.expect("events");
+                        if events.iter().any(|event| {
+                            event.run_id.as_ref() == Some(&run_id)
+                                && event.payload.decode_event().is_ok_and(|payload| {
+                                    matches!(payload, EventPayload::RunState(RunState::Done))
+                                })
+                        }) {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .expect("turn completes");
+            }
+        };
+        run_turn("seed").await;
+        // The Done fact can land a beat before the worker slot releases.
+        let mut attempt = 0;
+        loop {
+            match manager_handle
+                .compact(
+                    session_id.clone(),
+                    format!("compact-{label}"),
+                    store.worker_generation(),
+                    None,
+                )
+                .await
+            {
+                Ok(_) => break,
+                Err(error) if error.code == ErrorCode::Busy && attempt < 200 => {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                Err(error) => panic!("manual compaction failed: {error:?}"),
+            }
+        }
+        run_turn("discover").await;
+
+        let requests = provider.requests();
+        assert_eq!(
+            requests.len(),
+            4,
+            "{label}: seed, summary and two discovery-turn requests"
+        );
+        let names = |index: usize| {
+            requests[index]
+                .tools
+                .iter()
+                .map(|tool| tool.name.clone())
+                .collect::<Vec<_>>()
+        };
+        let tracking = |index: usize| {
+            TRACKING
+                .iter()
+                .filter(|name| names(index).iter().any(|tool| tool == *name))
+                .count()
+        };
+        let hinted = |index: usize| {
+            requests[index]
+                .tools
+                .iter()
+                .find(|tool| tool.name == "list_tools")
+                .expect("discovery door")
+                .description
+                .contains(HINT)
+        };
+        let expected_profile = if mode.is_interactive() {
+            ToolCapabilityProfile::Coding
+        } else {
+            ToolCapabilityProfile::HeadlessCoding
+        };
+        let mut expected_names = expected_profile
+            .initial_tools()
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>();
+        expected_names.sort();
+        let mut first = names(0);
+        first.sort();
+        assert_eq!(first, expected_names, "{label}: initial pack follows mode");
+        assert_eq!(
+            names(1),
+            names(0),
+            "{label}: compaction summarizer pack equals the turn pack"
+        );
+        assert_eq!(names(2), names(0), "{label}: post-compaction turn pack");
+        assert_eq!(
+            hinted(0),
+            !mode.is_interactive(),
+            "{label}: hint only headless"
+        );
+        assert_eq!(
+            hinted(1),
+            hinted(0),
+            "{label}: summarizer keeps the hint state"
+        );
+        if mode.is_interactive() {
+            assert_eq!(tracking(0), 2, "TUI pack keeps both tracking tools");
+            assert_eq!(names(3), names(0), "TUI pack is unchanged by discovery");
+        } else {
+            assert_eq!(tracking(0), 0, "headless pack defers both tracking tools");
+            assert_eq!(tracking(1), 0, "headless summarizer defers both");
+            assert_eq!(tracking(3), 2, "one list_tools call enables both");
+        }
+        manager.shutdown().await.expect("manager shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("store close");
+    }
+}
