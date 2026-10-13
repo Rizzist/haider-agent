@@ -740,14 +740,18 @@ fn headless_default_and_explicit_profile_precedence_cover_both_modes() {
                 };
                 let factory = dependencies.tool_factory;
                 assert_eq!(factory.tool_capability_profile_for_mode(mode), profile);
-                let mut config = capability_profile_config(profile, None);
+                let mut config = HarnessConfig::for_session(
+                    SessionId::new("profile"),
+                    DeviceId::new("profile"),
+                    0,
+                    1,
+                );
                 config.tools = advertised_tool_definitions(
                     &factory,
                     None,
                     "fake",
                     WebCapabilityDegrade::default(),
                 );
-                config.shared_tools = None;
                 config.enable_tool_discovery_with_profile(
                     profile,
                     initial_tool_exposure_for_turn(factory.as_ref(), None, false, Vec::new())
@@ -761,6 +765,194 @@ fn headless_default_and_explicit_profile_precedence_cover_both_modes() {
                             .any(|tool| tool.name == name)
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn exposure_only_wrappers_preserve_mode_defaults_and_full_catalog_bypass() {
+    for mode in [
+        SessionInteractionModeV1::Interactive,
+        SessionInteractionModeV1::Autonomous,
+    ] {
+        let expected_profile = if mode.is_interactive() {
+            ToolCapabilityProfile::Coding
+        } else {
+            ToolCapabilityProfile::HeadlessCoding
+        };
+        for exposure in [
+            Some(Vec::new()),
+            Some(vec!["monitor".into()]),
+            Some(vec!["todo_write".into(), "task_outcome".into()]),
+            None,
+        ] {
+            // Nest exposure-only wrappers too: each must forward the mode,
+            // while the outer wrapper remains authoritative for exposure.
+            for nested in [false, true] {
+                let dependencies = if nested {
+                    DaemonDependencies::default().with_tool_exposure(Some(vec!["ssh_list".into()]))
+                } else {
+                    DaemonDependencies::default()
+                }
+                .with_tool_exposure(exposure.clone());
+                let factory = dependencies.tool_factory;
+                assert_eq!(
+                    factory.tool_capability_profile_for_mode(mode),
+                    expected_profile
+                );
+                let full = advertised_tool_definitions(
+                    &factory,
+                    None,
+                    "fake",
+                    WebCapabilityDegrade::default(),
+                );
+                let mut expected = full
+                    .iter()
+                    .map(|tool| tool.name.clone())
+                    .collect::<BTreeSet<_>>();
+                if let Some(extra) = &exposure {
+                    expected.retain(|name| {
+                        expected_profile.initial_tools().contains(&name.as_str())
+                            || extra.contains(name)
+                    });
+                }
+                let mut config = HarnessConfig::for_session(
+                    SessionId::new("wrapper"),
+                    DeviceId::new("wrapper"),
+                    0,
+                    1,
+                );
+                config.tools = full;
+                if let Some(promoted) =
+                    initial_tool_exposure_for_turn(factory.as_ref(), None, false, Vec::new())
+                {
+                    config.enable_tool_discovery_with_profile(
+                        factory.tool_capability_profile_for_mode(mode),
+                        promoted,
+                    );
+                }
+                let actual = config
+                    .tool_definitions()
+                    .iter()
+                    .map(|tool| tool.name.clone())
+                    .collect::<BTreeSet<_>>();
+                assert_eq!(actual, expected, "{mode:?}, {exposure:?}, nested={nested}");
+                assert!(
+                    !actual.contains("ssh_list") || exposure.is_none(),
+                    "inner exposure must not leak"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn orchestration_child_catalog_uses_selected_profile_and_authorized_promotions() {
+    let factory = configured_factory(Some(Vec::new()));
+    let grant = Grant {
+        tools: [
+            "list_tools",
+            "tool_script",
+            "fs_read",
+            "fs_write",
+            "todo_write",
+            "task_outcome",
+            "test_run",
+            "computer",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        effect_ceiling: vec![EffectClass::FsRead],
+    };
+    for profile in [
+        ToolCapabilityProfile::Coding,
+        ToolCapabilityProfile::HeadlessCoding,
+        ToolCapabilityProfile::Automation,
+    ] {
+        for grant in [None, Some(&grant)] {
+            for promoted in [
+                Vec::new(),
+                vec![
+                    "todo_write".into(),
+                    "task_outcome".into(),
+                    "test_run".into(),
+                    "computer".into(),
+                ],
+            ] {
+                let factory_arc: Arc<dyn TurnToolFactory> =
+                    Arc::new(configured_factory(Some(Vec::new())));
+                let mut config = HarnessConfig::for_session(
+                    SessionId::new("children"),
+                    DeviceId::new("children"),
+                    0,
+                    1,
+                );
+                config.tools = advertised_tool_definitions(
+                    &factory_arc,
+                    grant,
+                    "fake",
+                    WebCapabilityDegrade::default(),
+                );
+                config.enable_tool_discovery_with_profile(profile, promoted.clone());
+                let expected = config
+                    .tool_definitions()
+                    .iter()
+                    .filter(|tool| {
+                        registered_tool_by_name(&tool.name)
+                            .is_some_and(|entry| orchestration_bindable(entry.route))
+                    })
+                    .map(|tool| tool.name.clone())
+                    .collect::<BTreeSet<_>>();
+                let children = orchestration_entry_child_tools(
+                    &factory, profile, grant, None, &promoted, false,
+                );
+                assert_eq!(
+                    children.iter().cloned().collect::<BTreeSet<_>>(),
+                    expected,
+                    "{profile:?}, grant={}, promoted={promoted:?}",
+                    grant.is_some()
+                );
+                assert_eq!(
+                    children.iter().any(|name| name == "todo_write"),
+                    profile == ToolCapabilityProfile::Coding || !promoted.is_empty()
+                );
+                assert!(
+                    !children.iter().any(|name| name == "task_outcome"),
+                    "task outcomes are not child-bindable"
+                );
+                if grant.is_some() {
+                    assert!(
+                        !children
+                            .iter()
+                            .any(|name| name == "fs_write" || name == "computer"),
+                        "promotions cannot widen effect grants"
+                    );
+                }
+                let definition =
+                    tool_script_definition_for_names(registered_tools(), Some(&children));
+                let wrappers = definition.input_schema["x-haider-orchestration"]["wrappers"]
+                    .as_array()
+                    .expect("wrapper schemas");
+                let advertised = wrappers
+                    .iter()
+                    .map(|wrapper| wrapper["tool"].as_str().expect("wrapper name").to_owned())
+                    .collect::<BTreeSet<_>>();
+                assert_eq!(
+                    advertised, expected,
+                    "discovered tool_script advertises exactly the child ceiling"
+                );
+                let snapshot = orchestration_wrapper_snapshot(&children);
+                assert_eq!(
+                    snapshot.wrappers.keys().cloned().collect::<BTreeSet<_>>(),
+                    expected,
+                    "runtime admission uses the advertised ceiling"
+                );
+                assert_eq!(
+                    definition.input_schema["properties"]["catalog_digest"]["const"],
+                    snapshot.catalog_digest
+                );
             }
         }
     }
@@ -930,9 +1122,13 @@ async fn headless_dual_discovery_replays_from_sqlite_and_turn_setup() {
         setup.durable_tool_state().promoted_tools,
         restored.promoted_tools
     );
-    let mut config = capability_profile_config(ToolCapabilityProfile::HeadlessCoding, None);
+    let mut config = HarnessConfig::for_session(
+        session,
+        DeviceId::new("profile"),
+        0,
+        store.worker_generation(),
+    );
     config.tools = registered_provider_definitions().to_vec();
-    config.shared_tools = None;
     config.enable_tool_discovery_with_profile(
         ToolCapabilityProfile::HeadlessCoding,
         restored.promoted_tools,
@@ -1112,6 +1308,15 @@ impl ProviderFactory for ModeProfileProviderFactory {
 /// Expected failure: the summarizer request's pack differs from the turn's.
 #[tokio::test]
 async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
+    assert_session_mode_compaction(false).await;
+}
+
+#[tokio::test]
+async fn durable_tracking_promotions_survive_manual_compaction_without_rediscovery() {
+    assert_session_mode_compaction(true).await;
+}
+
+async fn assert_session_mode_compaction(discover_before_compaction: bool) {
     use haider_provider::{FakeProvider, FakeStep};
     const TRACKING: [&str; 2] = ["todo_write", "task_outcome"];
     const HINT: &str = "filter=\"todo_write,task_outcome\"";
@@ -1128,19 +1333,15 @@ async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
         let store = haider_core::SqliteStoreHandle::open(root.path())
             .await
             .expect("SQLite");
-        let provider = Arc::new(FakeProvider::new(vec![
-            FakeStep::EmitText {
-                text: "seed answer".into(),
-            },
-            FakeStep::Finish {
-                reason: FinishReason::EndTurn,
-            },
-            FakeStep::EmitText {
-                text: "summary of the seed".into(),
-            },
-            FakeStep::Finish {
-                reason: FinishReason::EndTurn,
-            },
+        let answer = |text: &str| {
+            vec![
+                FakeStep::EmitText { text: text.into() },
+                FakeStep::Finish {
+                    reason: FinishReason::EndTurn,
+                },
+            ]
+        };
+        let discovery = vec![
             FakeStep::EmitToolCall {
                 call_id: format!("{label}-discover"),
                 name: "list_tools".into(),
@@ -1155,7 +1356,23 @@ async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
             FakeStep::Finish {
                 reason: FinishReason::EndTurn,
             },
-        ]));
+        ];
+        let steps = if discover_before_compaction {
+            [
+                discovery,
+                answer("summary after discovery"),
+                answer("next turn without discovery"),
+            ]
+            .concat()
+        } else {
+            [
+                answer("seed answer"),
+                answer("summary of the seed"),
+                discovery,
+            ]
+            .concat()
+        };
+        let provider = Arc::new(FakeProvider::new(steps));
         let hub = SessionHub::new(
             store.clone(),
             crate::session_hub::SessionHubConfig::default(),
@@ -1256,7 +1473,23 @@ async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
                 .expect("turn completes");
             }
         };
-        run_turn("seed").await;
+        run_turn(if discover_before_compaction {
+            "discover"
+        } else {
+            "seed"
+        })
+        .await;
+        if discover_before_compaction {
+            let durable = durable_session_tool_state(&store, &session_id)
+                .await
+                .expect("durable tools");
+            for name in TRACKING {
+                assert!(
+                    durable.promoted_tools.iter().any(|tool| tool == name),
+                    "committed discovery: {name}"
+                );
+            }
+        }
         // The Done fact can land a beat before the worker slot releases.
         let mut attempt = 0;
         loop {
@@ -1277,13 +1510,18 @@ async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
                 Err(error) => panic!("manual compaction failed: {error:?}"),
             }
         }
-        run_turn("discover").await;
+        run_turn(if discover_before_compaction {
+            "next"
+        } else {
+            "discover"
+        })
+        .await;
 
         let requests = provider.requests();
         assert_eq!(
             requests.len(),
             4,
-            "{label}: seed, summary and two discovery-turn requests"
+            "{label}: two ordinary turns, one summary, one discovery continuation"
         );
         let names = |index: usize| {
             requests[index]
@@ -1322,29 +1560,53 @@ async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
         first.sort();
         assert_eq!(first, expected_names, "{label}: initial pack follows mode");
         assert_eq!(
-            names(1),
-            names(0),
-            "{label}: compaction summarizer pack equals the turn pack"
-        );
-        assert_eq!(names(2), names(0), "{label}: post-compaction turn pack");
-        assert_eq!(
             hinted(0),
             !mode.is_interactive(),
             "{label}: hint only headless"
         );
-        assert_eq!(
-            hinted(1),
-            hinted(0),
-            "{label}: summarizer keeps the hint state"
-        );
+        if discover_before_compaction {
+            assert_eq!(tracking(1), 2, "one discovery enables both tools");
+            assert_eq!(names(2), names(1), "summarizer retains the promoted pack");
+            assert_eq!(
+                names(3),
+                names(1),
+                "next turn retains both without rediscovery"
+            );
+            assert_eq!(hinted(2), hinted(1), "summarizer preserves the hint state");
+            assert_eq!(hinted(3), hinted(1), "next turn preserves the hint state");
+        } else {
+            assert_eq!(
+                names(1),
+                names(0),
+                "{label}: summarizer equals the turn pack"
+            );
+            assert_eq!(names(2), names(0), "{label}: post-compaction turn pack");
+            assert_eq!(
+                hinted(1),
+                hinted(0),
+                "{label}: summarizer keeps the hint state"
+            );
+        }
         if mode.is_interactive() {
             assert_eq!(tracking(0), 2, "TUI pack keeps both tracking tools");
             assert_eq!(names(3), names(0), "TUI pack is unchanged by discovery");
         } else {
             assert_eq!(tracking(0), 0, "headless pack defers both tracking tools");
-            assert_eq!(tracking(1), 0, "headless summarizer defers both");
+            if !discover_before_compaction {
+                assert_eq!(tracking(1), 0, "headless summarizer defers both");
+            }
             assert_eq!(tracking(3), 2, "one list_tools call enables both");
         }
+        let events = store.read(&session_id, 0, 4096).await.expect("events");
+        let discoveries = events.iter().filter(|event| {
+            event.payload.decode_event().is_ok_and(|payload| matches!(payload,
+                EventPayload::Item(ItemEvent::Started { item: TurnItem::ToolCall { name, .. }, .. }) if name == "list_tools"
+            ))
+        }).count();
+        assert_eq!(
+            discoveries, 1,
+            "compaction and the next turn must not rediscover"
+        );
         manager.shutdown().await.expect("manager shutdown");
         hub.shutdown().await.expect("hub shutdown");
         store.close().await.expect("store close");
