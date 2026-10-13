@@ -141,7 +141,13 @@ surface are Haider's own design.
 
 Rust compiler and libtest reduction selects complete failure/error bodies first,
 then a compact headline/location or test name/panic/assertion index. Long
-assertion values retain their labels and both ends with an excerpt marker.
+assertion values retain their labels and both ends with an excerpt marker;
+a pretty-printed multi-line value keeps its opening and closing rows. Within one
+failure, the name and primary panic location are identity. Other required repair
+lines (assertion messages, values, repeated panics, `Caused by:` chains) share a
+per-failure budget measured as escaped bytes, and the rest are counted in a
+`more repair lines for this failure` marker, so one failure cannot crowd out the
+identities after it.
 Failures belong to their test binary, including names repeated in other binaries.
 Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
 

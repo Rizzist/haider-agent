@@ -381,3 +381,167 @@ fn cap_counts_remain_exact_with_escaping_crlf_and_long_unicode_identities() {
         assert_eq!(shown + omitted, 100);
     }
 }
+
+/// One generated libtest failure. `value` is the complete `left:` value text,
+/// `extra` is appended to the failure's stdout.
+fn generated_failure(name: &str, value: &str, extra: &str) -> String {
+    format!(
+        "---- snapshots::{name} stdout ----\nthread 'snapshots::{name}' panicked at src/lib.rs:7:5:\nassertion `left == right` failed\n  left: {value}\n right: [expected]\n{extra}\n"
+    )
+}
+
+fn generated_suite(failures: &[(String, String, String)]) -> String {
+    let mut raw = format!(
+        "     Running unittests src/lib.rs (target/debug/deps/pretty-0123456789abcdef)\nrunning {} tests\n",
+        failures.len()
+    );
+    for (name, _, _) in failures {
+        raw.push_str(&format!("test snapshots::{name} ... FAILED\n"));
+    }
+    raw.push_str("\nfailures:\n\n");
+    for (name, value, extra) in failures {
+        raw.push_str(&generated_failure(name, value, extra));
+    }
+    raw.push_str("\nfailures:\n");
+    for (name, _, _) in failures {
+        raw.push_str(&format!("    snapshots::{name}\n"));
+    }
+    raw.push_str(&format!(
+        "\ntest result: FAILED. 0 passed; {} failed; 0 ignored; 0 measured; 0 filtered out;\nerror: test failed, to rerun pass `--lib`\n",
+        failures.len()
+    ));
+    raw
+}
+
+/// Foreground view and background digest, both checked against their caps.
+fn capped_views(raw: &str) -> [String; 2] {
+    let foreground = reduce_tool_output("process_exec", raw, true).text;
+    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("background digest");
+    assert!(provider_request_text_projection_bytes(&foreground) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+    assert!(foreground.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+    assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
+    [foreground, digest]
+}
+
+#[test]
+fn aggregate_repair_context_never_crowds_out_a_fitting_identity() {
+    let rows = |count: usize| {
+        let mut value = "[\n    LEFT-BEGIN\n".to_owned();
+        for row in 0..count {
+            value.push_str(&format!(
+                "    row_{row:05}: pretty value pretty value pretty value pretty value ,\n"
+            ));
+        }
+        value + "    LEFT-END\n  ]"
+    };
+    let repeated = "thread 'snapshots::pretty' panicked at src/lib.rs:7:5:\nassertion `left == right` failed\n".repeat(2000);
+    let causes = format!(
+        "Error: outer failure\nCaused by:\n{}",
+        (0..3000)
+            .map(|n| format!("    {n}: nested cause {n}\n"))
+            .collect::<String>()
+    );
+    let one = |value: String, extra: &str| vec![("pretty".to_owned(), value, extra.to_owned())];
+    // Each variant: one failure whose required lines (a pretty-printed value,
+    // escaped values, repeated panics, a long cause chain) far exceed both caps.
+    let variants = [
+        ("multiline value", one(rows(5000), "")),
+        (
+            "quote-escaped value",
+            (0..20)
+                .map(|n| {
+                    let name = if n == 0 {
+                        "pretty".to_owned()
+                    } else {
+                        format!("pretty_{n:03}")
+                    };
+                    (
+                        name,
+                        format!("LEFT-BEGIN {} LEFT-END", "\"".repeat(5000)),
+                        String::new(),
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "control-escaped value",
+            one(
+                format!("LEFT-BEGIN {} LEFT-END", "\u{1}".repeat(20_000)),
+                "",
+            ),
+        ),
+        (
+            "repeated panics",
+            one("LEFT-BEGIN short value LEFT-END".to_owned(), &repeated),
+        ),
+        (
+            "long cause chain",
+            one("LEFT-BEGIN short value LEFT-END".to_owned(), &causes),
+        ),
+    ];
+    for (label, failures) in variants {
+        for newline in ["\n", "\r\n"] {
+            let raw = generated_suite(&failures).replace('\n', newline);
+            for view in capped_views(&raw) {
+                let view = view.replace("\r\n", "\n");
+                for needle in [
+                    "test snapshots::pretty ... FAILED",
+                    "panicked at src/lib.rs:7:5",
+                    "LEFT-BEGIN",
+                    "LEFT-END",
+                    "right: [expected]",
+                ] {
+                    assert!(
+                        view.contains(needle),
+                        "{label} {newline:?}: lost {needle:?}\n{view}"
+                    );
+                }
+                assert!(
+                    view.contains("value lines omitted")
+                        || view.contains("failure body shortened")
+                        || view.contains("more repair lines for this failure"),
+                    "{label}: omission is not disclosed"
+                );
+                for line in view.lines() {
+                    assert!(
+                        provider_request_text_projection_bytes(line) <= 1600,
+                        "{label}: unbounded line of {} bytes",
+                        line.len()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn short_multiline_values_stay_whole_in_compact_and_verbatim_views() {
+    let value = "[\n    LEFT-BEGIN\n    row_00000: pretty value ,\n    row_00001: pretty value ,\n    row_00002: pretty value ,\n    LEFT-END\n  ]";
+    for newline in ["\n", "\r\n"] {
+        // One small failure is shown verbatim; 400 force the compact view.
+        for count in [1, 400] {
+            let failures = (0..count)
+                .map(|n| {
+                    let name = if n == 0 {
+                        "pretty".to_owned()
+                    } else {
+                        format!("pretty_{n:03}")
+                    };
+                    (name, value.to_owned(), String::new())
+                })
+                .collect::<Vec<_>>();
+            let raw = generated_suite(&failures).replace('\n', newline);
+            let [foreground, _] = capped_views(&raw);
+            let foreground = foreground.replace("\r\n", "\n");
+            assert!(
+                foreground.contains(&format!("  left: {value}\n right: [expected]")),
+                "{count} {newline:?}: short value changed\n{foreground}"
+            );
+            assert!(!foreground.contains("value lines omitted"));
+            assert!(!foreground.contains("more repair lines for this failure"));
+            if count == 400 {
+                assert!(foreground.contains("failing names indexed"));
+            }
+        }
+    }
+}
