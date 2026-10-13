@@ -21,6 +21,7 @@ impl ProviderFactory for LimitFactory {
             context_window: None,
             account_alias: None,
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: self.1,
             initial_rotation: None,
             rotation_budget_consumed: false,
@@ -61,11 +62,18 @@ fn manager_with_factory(hub: &SessionHub, factory: Arc<dyn ProviderFactory>) -> 
 
 struct UnknownPreflightFactory {
     provider: Arc<FakeProvider>,
+    quota_account: Option<haider_core::UsageMeterAccount>,
     limited: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
 impl ProviderFactory for UnknownPreflightFactory {
+    async fn quota_account(
+        &self,
+        _: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        Ok(self.quota_account.clone())
+    }
     async fn resolve_for_turn(
         &self,
         metadata: &SessionMetadataV1,
@@ -74,6 +82,7 @@ impl ProviderFactory for UnknownPreflightFactory {
             .resolve_for_turn(metadata)
             .await?;
         resolved.account_alias = Some("unknown-reset-account".into());
+        resolved.quota_account = self.quota_account.clone();
         Ok(resolved)
     }
 
@@ -114,6 +123,7 @@ async fn recovered_unknown_reset_resume_gap_probes_instead_of_reparking_prefligh
     ]));
     let factory = Arc::new(UnknownPreflightFactory {
         provider: provider.clone(),
+        quota_account: None,
         limited: std::sync::atomic::AtomicBool::new(false),
     });
     let first = manager_with_factory(&hub, factory.clone());
@@ -206,6 +216,7 @@ fn recovered_probe_preserves_changed_selection_and_known_reset_preflight() {
         context_window: None,
         account_alias: Some("limited-account".into()),
         account_incarnation: None,
+        quota_account: None,
         active_no_auth: false,
         initial_rotation: None,
         rotation_budget_consumed: false,
@@ -1063,9 +1074,15 @@ impl crate::usage_report::UsageMeterHttp for NoFundingHttp {
     }
 }
 
-struct FundingPreflightFactory(Arc<FakeProvider>);
+struct FundingPreflightFactory(Arc<FakeProvider>, haider_core::UsageMeterAccount);
 #[async_trait]
 impl ProviderFactory for FundingPreflightFactory {
+    async fn quota_account(
+        &self,
+        _: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        Ok(Some(self.1.clone()))
+    }
     async fn resolve_for_turn(
         &self,
         metadata: &SessionMetadataV1,
@@ -1073,7 +1090,8 @@ impl ProviderFactory for FundingPreflightFactory {
         let mut resolved = LimitFactory(self.0.clone(), false)
             .resolve_for_turn(metadata)
             .await?;
-        resolved.account_alias = Some("synthetic-funded-recovery".into());
+        resolved.account_alias = Some(self.1.descriptor.alias.as_str().into());
+        resolved.quota_account = Some(self.1.clone());
         Ok(resolved)
     }
     fn limited_usage_limit(
@@ -1109,23 +1127,28 @@ async fn local_funding_wakes_live_and_recovered_preflight_without_a_meter_reques
         let provider = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
             reason: haider_protocol::provider::FinishReason::EndTurn,
         }]));
-        let factory = Arc::new(FundingPreflightFactory(provider.clone()));
+        let descriptor = haider_protocol::credential::CredentialDescriptor {
+            alias: CredentialAlias::new("synthetic-funded-recovery"),
+            provider: haider_provider::HAIDER_CODE_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: haider_protocol::credential::AuthMethod::ApiKey,
+            identity: "synthetic account".into(),
+            status: haider_protocol::credential::CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: Some(1),
+        };
+        let factory = Arc::new(FundingPreflightFactory(
+            provider.clone(),
+            haider_core::UsageMeterAccount {
+                descriptor: descriptor.clone(),
+                revision: None,
+            },
+        ));
         let install_meter = |hub: &SessionHub| {
             let meter = Arc::new(crate::usage_report::UsageReportService::new(
-                Arc::new(std::sync::Mutex::new(vec![
-                    haider_protocol::credential::CredentialDescriptor {
-                        alias: CredentialAlias::new("synthetic-funded-recovery"),
-                        provider: haider_provider::HAIDER_CODE_PROVIDER_NAME.into(),
-                        base_url: None,
-                        auth_method: haider_protocol::credential::AuthMethod::ApiKey,
-                        identity: "synthetic account".into(),
-                        status: haider_protocol::credential::CredentialStatus::Ok,
-                        active: true,
-                        label: None,
-                        account_identity: None,
-                        created_at_ms: Some(1),
-                    },
-                ])),
+                Arc::new(std::sync::Mutex::new(vec![descriptor.clone()])),
                 None,
                 Arc::new(NoFundingHttp),
             ));
@@ -1206,21 +1229,20 @@ async fn headless_time_budget_completes_while_prepark_meter_cache_is_held() {
     let store = SqliteStoreHandle::open(root.path()).await.expect("store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
     let alias = CredentialAlias::new("unknown-reset-account");
+    let descriptor = haider_protocol::credential::CredentialDescriptor {
+        alias,
+        provider: "fake".into(),
+        base_url: None,
+        auth_method: haider_protocol::credential::AuthMethod::OAuth,
+        identity: "synthetic budget account".into(),
+        status: haider_protocol::credential::CredentialStatus::Ok,
+        active: true,
+        label: None,
+        account_identity: None,
+        created_at_ms: Some(1),
+    };
     let meter = Arc::new(crate::usage_report::UsageReportService::new(
-        Arc::new(std::sync::Mutex::new(vec![
-            haider_protocol::credential::CredentialDescriptor {
-                alias,
-                provider: "fake".into(),
-                base_url: None,
-                auth_method: haider_protocol::credential::AuthMethod::OAuth,
-                identity: "synthetic budget account".into(),
-                status: haider_protocol::credential::CredentialStatus::Ok,
-                active: true,
-                label: None,
-                account_identity: None,
-                created_at_ms: Some(1),
-            },
-        ])),
+        Arc::new(std::sync::Mutex::new(vec![descriptor.clone()])),
         None,
         Arc::new(NoFundingHttp),
     ));
@@ -1236,6 +1258,10 @@ async fn headless_time_budget_completes_while_prepark_meter_cache_is_held() {
         &hub,
         Arc::new(UnknownPreflightFactory {
             provider: provider.clone(),
+            quota_account: Some(haider_core::UsageMeterAccount {
+                descriptor,
+                revision: None,
+            }),
             limited: std::sync::atomic::AtomicBool::new(false),
         }),
     );

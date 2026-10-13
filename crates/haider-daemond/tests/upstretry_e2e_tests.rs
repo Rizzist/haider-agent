@@ -85,6 +85,7 @@ impl ProviderFactory for RoutingFactory {
             context_window: None,
             account_alias: Some("upstretry-fixture-account".into()),
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: true,
             initial_rotation: None,
             rotation_budget_consumed: false,

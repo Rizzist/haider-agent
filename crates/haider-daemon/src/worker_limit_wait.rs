@@ -153,11 +153,14 @@ pub(super) async fn wait_for_recovered_limit_reset(
                 break;
             }
         }
+        let fresh = fresh_turn_metadata(store).await?;
+        let quota_account = factory.quota_account(&fresh).await?;
         if let Some(meter) = store.hub().usage_report_service().map_err(hub_error)?
-            && haider_core::UsageLimitMeter::overage_funded(
+            && haider_core::UsageLimitMeter::overage_funded_for_request(
                 meter.as_ref(),
                 &provider,
                 &haider_protocol::ids::CredentialAlias::new(&account),
+                quota_account.as_ref(),
             )
             .await
         {

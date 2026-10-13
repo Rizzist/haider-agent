@@ -266,6 +266,7 @@ pub struct ResolvedTurnProvider {
     pub account_alias: Option<String>,
     /// Immutable creation identity of the resolved stored credential.
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<haider_core::UsageMeterAccount>,
     /// True only when provider construction selected the synthesized custom
     /// no-auth account rather than a stored credential.
     pub active_no_auth: bool,
@@ -308,6 +309,14 @@ pub trait ProviderFactory: Send + Sync {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError>;
 
+    /// Resolve quota coordinates without constructing or requesting a provider.
+    async fn quota_account(
+        &self,
+        _metadata: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        Ok(None)
+    }
+
     /// Existing account status, read without a provider request. A selected
     /// limited alias enters a durable run wait before first transport.
     fn limited_usage_limit(
@@ -324,6 +333,7 @@ pub trait ProviderFactory: Send + Sync {
         &self,
         _account: &str,
         _limit: &haider_provider::UsageLimitInfo,
+        _quota_account: Option<&haider_core::UsageMeterAccount>,
     ) -> Result<(), HaiderError> {
         Ok(())
     }
@@ -9712,6 +9722,7 @@ async fn start_turn(
         .usage_report_service()
         .map_err(hub_error)?
         .map(|service| service as Arc<dyn haider_core::UsageLimitMeter>);
+    config.quota_account = resolved.quota_account.clone();
     config.preflight_usage_limit = recovered_probe_preflight_limit(
         limit_wait_selection.as_ref(),
         &resolved,

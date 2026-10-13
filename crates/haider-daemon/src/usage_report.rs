@@ -399,38 +399,11 @@ impl std::fmt::Debug for UsageReportService {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct MeterAccountIdentity {
-    descriptor: CredentialDescriptor,
-    revision: Option<u64>,
-}
+pub(crate) type MeterAccountIdentity = haider_core::UsageMeterAccount;
 
-impl MeterAccountIdentity {
-    pub(crate) fn matches_descriptor(&self, descriptor: &CredentialDescriptor) -> bool {
-        same_meter_account(&self.descriptor, descriptor)
-    }
-    pub(crate) fn matches(&self, other: &Self) -> bool {
-        self.revision == other.revision && same_meter_account(&self.descriptor, &other.descriptor)
-    }
-}
-
-/// Ignore selection, health and cosmetic edits; retain the intake identity
-/// and creation generation so alias reuse cannot adopt another account's meter.
+/// Keep the same intake comparison on resolver, report, and request paths.
 fn same_meter_account(left: &CredentialDescriptor, right: &CredentialDescriptor) -> bool {
-    left.provider == right.provider
-        && left.alias == right.alias
-        && left.auth_method == right.auth_method
-        && left.base_url == right.base_url
-        && left.created_at_ms == right.created_at_ms
-        && left.identity == right.identity
-        && left
-            .account_identity
-            .as_ref()
-            .map(|identity| (&identity.account_id, &identity.email, &identity.issuer))
-            == right
-                .account_identity
-                .as_ref()
-                .map(|identity| (&identity.account_id, &identity.email, &identity.issuer))
+    MeterAccountIdentity::same_descriptor(left, right)
 }
 
 const MAX_SNAPSHOT_AGE_MS: u64 = 5 * 60_000;
@@ -443,6 +416,47 @@ fn meter_snapshot_is_fresh(fetched_at_ms: u64, now_ms: u64) -> bool {
 
 #[async_trait::async_trait]
 impl haider_core::UsageLimitMeter for UsageReportService {
+    async fn overage_funded_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        resolved: Option<&haider_core::UsageMeterAccount>,
+    ) -> bool {
+        let Some(resolved) = resolved else {
+            return false;
+        };
+        if resolved.descriptor.provider != provider
+            || resolved.descriptor.alias != *account
+            || !self.account_is_current(resolved).await
+        {
+            return false;
+        }
+        let funded = self.overage_funded(provider, account).await;
+        funded && self.account_is_current(resolved).await
+    }
+
+    async fn cached_limit_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        window: &str,
+        model: &str,
+        resolved: Option<&haider_core::UsageMeterAccount>,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        let resolved = resolved?;
+        if resolved.descriptor.provider != provider
+            || resolved.descriptor.alias != *account
+            || !self.account_is_current(resolved).await
+        {
+            return None;
+        }
+        let reading = self.cached_limit(provider, account, window, model).await;
+        self.account_is_current(resolved)
+            .await
+            .then_some(reading)
+            .flatten()
+    }
+
     async fn overage_funded(&self, provider: &str, account: &CredentialAlias) -> bool {
         if provider != haider_provider::HAIDER_CODE_PROVIDER_NAME {
             return false;
@@ -812,7 +826,8 @@ impl UsageReportService {
     ) -> Option<MeterAccountIdentity> {
         let descriptor = self.current_account(provider, alias)?;
         let revision = if let Some(store) = &self.incarnation_store {
-            store.account_incarnation_revision(alias).await.ok()?
+            let intake = store.account_meter_incarnation(alias).await.ok()??;
+            intake.revision
         } else {
             None
         };

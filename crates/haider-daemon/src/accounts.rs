@@ -1479,10 +1479,18 @@ pub(crate) enum AccountCommand {
         provider: String,
         model: Option<String>,
         failure: Option<(CredentialAlias, RotationTrigger)>,
+        quota_account: Option<haider_core::UsageMeterAccount>,
+        require_quota_match: bool,
+        completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
+    },
+    ResolveSelectedCredential {
+        provider: String,
+        alias: CredentialAlias,
         completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
     },
     MarkLimited {
         alias: CredentialAlias,
+        quota_account: Option<haider_core::UsageMeterAccount>,
         until_ms: u64,
         window: Option<String>,
         reset_unknown: bool,
@@ -1500,6 +1508,7 @@ pub(crate) enum ProviderModelsRefreshResult {
 pub(crate) struct ResolvedAccount {
     pub descriptor: CredentialDescriptor,
     pub rotation: Option<RotationEvent>,
+    pub quota_account: Option<haider_core::UsageMeterAccount>,
 }
 
 #[derive(Debug)]
@@ -2609,8 +2618,39 @@ async fn run_account_actor(
                 provider,
                 model,
                 failure,
+                quota_account,
+                require_quota_match,
                 completed,
             } => {
+                if require_quota_match
+                    && let Some((from, _)) = &failure
+                    && let Some(descriptor) = accounts.get(from).cloned()
+                {
+                    if descriptor.provider != provider {
+                        let _ = completed.send(Err(HaiderError::new(
+                            ErrorCode::InvalidArgument,
+                            "account does not belong to the request provider",
+                            false,
+                        )));
+                        continue;
+                    }
+                    let current = resolved_quota_account(&store, &descriptor).await;
+                    if quota_account.is_none()
+                        || !haider_core::UsageMeterAccount::same_context(
+                            quota_account.as_ref(),
+                            current.as_ref(),
+                        )
+                    {
+                        // The failure belongs to an earlier key/account. Resolve
+                        // its successor without applying the old failure to it.
+                        let _ = completed.send(Ok(ResolvedAccount {
+                            descriptor,
+                            quota_account: current,
+                            rotation: None,
+                        }));
+                        continue;
+                    }
+                }
                 let result = resolve_account(
                     &store,
                     &mut accounts,
@@ -2626,13 +2666,51 @@ async fn run_account_actor(
                 .await;
                 let _ = completed.send(result);
             }
+            AccountCommand::ResolveSelectedCredential {
+                provider,
+                alias,
+                completed,
+            } => {
+                let result = match accounts.get(&alias).cloned() {
+                    Some(descriptor) if descriptor.provider == provider => Ok(ResolvedAccount {
+                        quota_account: resolved_quota_account(&store, &descriptor).await,
+                        descriptor,
+                        rotation: None,
+                    }),
+                    Some(_) => Err(HaiderError::new(
+                        ErrorCode::InvalidArgument,
+                        "selected account does not belong to the session provider",
+                        false,
+                    )),
+                    None => Err(HaiderError::new(
+                        ErrorCode::CredentialMissing,
+                        "selected account is unavailable",
+                        false,
+                    )),
+                };
+                let _ = completed.send(result);
+            }
             AccountCommand::MarkLimited {
                 alias,
+                quota_account,
                 until_ms,
                 window,
                 reset_unknown,
                 completed,
             } => {
+                let current = match accounts.get(&alias) {
+                    Some(descriptor) => resolved_quota_account(&store, descriptor).await,
+                    None => None,
+                };
+                if quota_account.is_none()
+                    || !haider_core::UsageMeterAccount::same_context(
+                        quota_account.as_ref(),
+                        current.as_ref(),
+                    )
+                {
+                    let _ = completed.send(Ok(()));
+                    continue;
+                }
                 let status = merged_limited_status(
                     accounts.get(&alias).map(|descriptor| &descriptor.status),
                     until_ms,
@@ -3836,6 +3914,20 @@ impl RotationCallback for AutomaticAlternate<'_> {
     }
 }
 
+async fn resolved_quota_account(
+    store: &SqliteStoreHandle,
+    descriptor: &CredentialDescriptor,
+) -> Option<haider_core::UsageMeterAccount> {
+    let intake = store
+        .account_meter_incarnation(&descriptor.alias)
+        .await
+        .ok()??;
+    Some(haider_core::UsageMeterAccount {
+        descriptor: descriptor.clone(),
+        revision: intake.revision,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn resolve_account(
     store: &SqliteStoreHandle,
@@ -3947,6 +4039,7 @@ async fn resolve_account(
         let selected = resolver.resolve_descriptor_for_provider_model(provider, model)?;
         let Some(trigger) = trigger.filter(|_| selected.alias != active.alias) else {
             return Ok(ResolvedAccount {
+                quota_account: resolved_quota_account(store, &selected).await,
                 descriptor: selected,
                 rotation: None,
             });
@@ -3967,6 +4060,7 @@ async fn resolve_account(
         );
     }
     Ok(ResolvedAccount {
+        quota_account: resolved_quota_account(store, &selected).await,
         rotation: Some(RotationEvent {
             provider: provider.to_owned(),
             from,
@@ -8685,6 +8779,10 @@ async fn finalize_oauth_commit(
         }
         return;
     };
+    // Execution follows the externally persisted descriptor, independently of
+    // the committed management view. Its pending intake receipt fences meters
+    // until this resolver snapshot and the completed receipt agree.
+    refresh_resolver_snapshot(snapshot, accounts);
     let revision = match store
         .finalize_account_add_receipt(
             command_id.to_owned(),
@@ -8812,15 +8910,18 @@ async fn finalize_and_respond(
     let response = LoginReceiptResponse {
         descriptor: descriptor.clone(),
     };
+    // Publish execution identity before finalization can make meters usable.
+    // Management subscribers still receive only the completed revision below.
+    refresh_resolver_snapshot(snapshot, accounts);
     let revision = match store
         .finalize_login_receipt(command_id.to_owned(), response)
         .await
     {
         Ok(revision) => revision,
         Err(error) => {
-            // The external commit is real (vault + descriptor); the receipt
-            // stays pending and the old management snapshot remains
-            // published until pre-ready reconciliation finalizes it.
+            // The external commit is real (vault + descriptor). Execution
+            // resolves that account, but its pending receipt disables quota
+            // caches until reconciliation; management retains its old revision.
             respond_error(route, ERROR_CODE_PROVIDER_ERROR, &error.message, true);
             return;
         }
@@ -8828,7 +8929,6 @@ async fn finalize_and_respond(
     // A login can flip a SEEDED-inventory provider's availability (G4b
     // decision 6 — bedrock/vertex light Available once a credential
     // exists), so the login publish carries the full provider view.
-    refresh_resolver_snapshot(snapshot, accounts);
     if let Some(management) = management {
         management.publish(
             revision,
@@ -10340,11 +10440,13 @@ impl AccountsProviderFactory {
             oauth_access_fingerprint,
             false,
         )
+        .with_quota_account(resolved.quota_account.clone())
         .with_web_degrade(web_degrade);
         Some(haider_core::ProviderPairSwitchTarget {
             provider,
             account: resolved.descriptor.alias,
             account_incarnation: resolved.descriptor.created_at_ms,
+            quota_account: resolved.quota_account.clone(),
             provider_name: target.provider.clone(),
             model,
             context_window: Some(target_window),
@@ -10469,6 +10571,7 @@ impl AccountsProviderFactory {
         let credential = keyless_construction_credential().ok()?;
         Some((
             ResolvedAccount {
+                quota_account: None,
                 descriptor,
                 rotation: None,
             },
@@ -10541,16 +10644,37 @@ impl AccountsProviderFactory {
             },
         });
         Ok(ResolvedAccount {
+            quota_account: None,
             descriptor,
             rotation,
         })
     }
 
-    fn resolve_selected_account(
+    async fn resolve_account_for_attempt(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        failure: (CredentialAlias, RotationTrigger),
+        quota_account: Option<haider_core::UsageMeterAccount>,
+    ) -> Result<ResolvedAccount, HaiderError> {
+        match &self.broker {
+            Some(broker) => {
+                broker
+                    .resolve_account_for_attempt(provider, model, failure, quota_account)
+                    .await
+            }
+            None => self.resolve_account(provider, model, Some(failure)).await,
+        }
+    }
+
+    async fn resolve_selected_account(
         &self,
         provider: &str,
         alias: &str,
     ) -> Result<ResolvedAccount, HaiderError> {
+        if let Some(broker) = &self.broker {
+            return broker.resolve_selected_account(provider, alias).await;
+        }
         let descriptor = self
             .snapshot
             .lock()
@@ -10579,6 +10703,7 @@ impl AccountsProviderFactory {
             ));
         }
         Ok(ResolvedAccount {
+            quota_account: None,
             descriptor,
             rotation: None,
         })
@@ -10672,7 +10797,10 @@ impl AccountsProviderFactory {
     ) -> Result<(ResolvedAccount, Arc<dyn Provider>, Option<[u8; 32]>, bool), HaiderError> {
         self.admit_persisted_model(metadata)?;
         let selected = match metadata.account_alias.as_deref() {
-            Some(alias) => self.resolve_selected_account(&metadata.provider, alias),
+            Some(alias) => {
+                self.resolve_selected_account(&metadata.provider, alias)
+                    .await
+            }
             None => {
                 self.resolve_account(&metadata.provider, Some(&metadata.model), None)
                     .await
@@ -10701,10 +10829,8 @@ impl AccountsProviderFactory {
                             .cloned()
                     })
                     .ok_or(error)?;
-                ResolvedAccount {
-                    descriptor,
-                    rotation: None,
-                }
+                self.resolve_selected_account(&metadata.provider, descriptor.alias.as_str())
+                    .await?
             }
             // G4a: no credential AT ALL for an auth-None custom profile is
             // the keyless case, not an error. Any other failure — including
@@ -10746,10 +10872,11 @@ impl AccountsProviderFactory {
                     return Err(error);
                 }
                 resolved = self
-                    .resolve_account(
+                    .resolve_account_for_attempt(
                         &metadata.provider,
                         Some(&metadata.model),
-                        Some((resolved.descriptor.alias.clone(), trigger)),
+                        (resolved.descriptor.alias.clone(), trigger),
+                        resolved.quota_account.clone(),
                     )
                     .await?;
                 self.resolve_secret(&resolved.descriptor).await?
@@ -10913,6 +11040,7 @@ struct AccountsAttemptResolver {
     /// Carrying the cursor across hops makes traversal strictly no-wrap even
     /// when a provider occurs more than once with different models.
     fallback_cursor: Option<usize>,
+    quota_account: StdMutex<Option<haider_core::UsageMeterAccount>>,
 }
 
 impl AccountsAttemptResolver {
@@ -10942,6 +11070,7 @@ impl AccountsAttemptResolver {
             oauth_access_fingerprint,
             web_degrade: crate::worker::WebCapabilityDegrade::default(),
             fallback_cursor: None,
+            quota_account: StdMutex::new(None),
         }
     }
 
@@ -10950,20 +11079,41 @@ impl AccountsAttemptResolver {
         self
     }
 
+    fn with_quota_account(mut self, account: Option<haider_core::UsageMeterAccount>) -> Self {
+        self.quota_account = StdMutex::new(account);
+        self
+    }
+
     fn at_fallback_cursor(mut self, cursor: usize) -> Self {
         self.fallback_cursor = Some(cursor);
         self
     }
 
-    fn current_descriptor(&self, alias: &CredentialAlias) -> Option<CredentialDescriptor> {
-        self.factory.snapshot.lock().ok().and_then(|snapshot| {
-            snapshot
-                .iter()
-                .find(|descriptor| {
-                    descriptor.alias == *alias && descriptor.provider == self.metadata.provider
-                })
-                .cloned()
-        })
+    fn current_quota_account(&self) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        self.quota_account
+            .lock()
+            .map(|account| account.clone())
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "request quota identity is unavailable",
+                    false,
+                )
+            })
+    }
+
+    fn install_quota_account(
+        &self,
+        account: Option<haider_core::UsageMeterAccount>,
+    ) -> Result<(), HaiderError> {
+        *self.quota_account.lock().map_err(|_| {
+            HaiderError::new(
+                ErrorCode::Internal,
+                "request quota identity is unavailable",
+                false,
+            )
+        })? = account;
+        Ok(())
     }
 }
 
@@ -10994,17 +11144,21 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             )
             && !self.web_fallback_attempted.swap(true, Ordering::AcqRel)
         {
-            let Some(current) = self.current_descriptor(current_account) else {
-                return Ok(haider_core::ProviderAttemptDecision::Stop);
-            };
+            let resolved = self
+                .factory
+                .resolve_selected_account(&self.metadata.provider, current_account.as_str())
+                .await?;
+            let current = resolved.descriptor;
             let credential = self.factory.resolve_secret(&current).await?;
             let mut tuning = self.tuning.clone();
             tuning.web_tools = false;
             let provider =
                 self.factory
                     .build_provider(&current, credential, &self.metadata, &tuning)?;
+            self.install_quota_account(resolved.quota_account.clone())?;
             return Ok(haider_core::ProviderAttemptDecision::Fallback {
                 provider,
+                quota_account: resolved.quota_account,
                 account: current.alias,
             });
         }
@@ -11046,9 +11200,11 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                 }
             }
             ProviderErrorKind::Authentication => {
-                let Some(current) = self.current_descriptor(current_account) else {
-                    return Ok(haider_core::ProviderAttemptDecision::Stop);
-                };
+                let resolved = self
+                    .factory
+                    .resolve_selected_account(&self.metadata.provider, current_account.as_str())
+                    .await?;
+                let current = resolved.descriptor;
                 // G4b (LV2): the vertex gcloud-refresh credential recovers
                 // in-turn exactly like OAuth — the broker re-mints its
                 // token through the mocked/production shell-out once.
@@ -11070,8 +11226,10 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                                 &self.metadata,
                                 &self.tuning,
                             )?;
+                            self.install_quota_account(resolved.quota_account.clone())?;
                             return Ok(haider_core::ProviderAttemptDecision::Retry {
                                 provider,
+                                quota_account: resolved.quota_account,
                                 account: current.alias,
                             });
                         }
@@ -11112,20 +11270,28 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                 && let Some(broker) = &self.factory.broker
             {
                 broker
-                    .mark_limited(current_account, *until_ms, window.clone(), *reset_unknown)
+                    .mark_limited(
+                        current_account,
+                        *until_ms,
+                        window.clone(),
+                        *reset_unknown,
+                        self.current_quota_account()?,
+                    )
                     .await?;
             }
             return Ok(haider_core::ProviderAttemptDecision::Wait);
         }
-        let resolved = match self
+        let quota_account = self.current_quota_account()?;
+        let resolution = self
             .factory
-            .resolve_account(
+            .resolve_account_for_attempt(
                 &self.metadata.provider,
                 Some(&self.metadata.model),
-                Some((current_account.clone(), trigger)),
+                (current_account.clone(), trigger),
+                quota_account.clone(),
             )
-            .await
-        {
+            .await;
+        let resolved = match resolution {
             Ok(resolved) => resolved,
             // Rotation is an optimization over the provider's own failure, so
             // its bookkeeping must never be MORE fatal than the error that
@@ -11146,6 +11312,23 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             }
             Err(error) => return Err(error),
         };
+        if resolved.rotation.is_none()
+            && !haider_core::UsageMeterAccount::same_context(
+                quota_account.as_ref(),
+                resolved.quota_account.as_ref(),
+            )
+        {
+            let (provider, _) = self
+                .factory
+                .build_attempt_provider(&resolved.descriptor, &self.metadata, &self.tuning)
+                .await?;
+            self.install_quota_account(resolved.quota_account.clone())?;
+            return Ok(haider_core::ProviderAttemptDecision::Retry {
+                provider,
+                account: resolved.descriptor.alias,
+                quota_account: resolved.quota_account,
+            });
+        }
         let Some(rotation) = resolved.rotation else {
             return Ok(haider_core::ProviderAttemptDecision::Stop);
         };
@@ -11153,11 +11336,13 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             .factory
             .build_attempt_provider(&resolved.descriptor, &self.metadata, &self.tuning)
             .await?;
+        self.install_quota_account(resolved.quota_account.clone())?;
         Ok(haider_core::ProviderAttemptDecision::Rotate(
             haider_core::ResolvedProviderAttempt {
                 provider,
                 account: resolved.descriptor.alias,
                 account_incarnation: resolved.descriptor.created_at_ms,
+                quota_account: resolved.quota_account.clone(),
                 rotation,
             },
         ))
@@ -11269,6 +11454,7 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                 oauth_access_fingerprint,
                 false,
             )
+            .with_quota_account(resolved.quota_account.clone())
             .with_web_degrade(self.web_degrade)
             .at_fallback_cursor(index);
             return Ok(haider_core::ProviderAttemptDecision::Switch(
@@ -11276,6 +11462,7 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
                     provider,
                     account: resolved.descriptor.alias,
                     account_incarnation: resolved.descriptor.created_at_ms,
+                    quota_account: resolved.quota_account.clone(),
                     provider_name: entry.provider.clone(),
                     model,
                     context_window,
@@ -11322,6 +11509,7 @@ impl AccountsProviderFactory {
             context_window,
             account_alias: Some(resolved.descriptor.alias.as_str().to_owned()),
             account_incarnation: resolved.descriptor.created_at_ms,
+            quota_account: resolved.quota_account.clone(),
             active_no_auth,
             initial_rotation: resolved.rotation,
             rotation_budget_consumed,
@@ -11334,6 +11522,7 @@ impl AccountsProviderFactory {
                         oauth_access_fingerprint,
                         active_no_auth,
                     )
+                    .with_quota_account(resolved.quota_account.clone())
                     .with_web_degrade(web_degrade),
                 ) as Arc<dyn haider_core::ProviderAttemptResolver>
             }),
@@ -11387,10 +11576,37 @@ impl AccountsProviderFactory {
 
 #[async_trait::async_trait]
 impl crate::worker::ProviderFactory for AccountsProviderFactory {
+    async fn quota_account(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        // A snapshot-only factory has no intake authority. Never infer a quota
+        // context from its display descriptors.
+        if self.broker.is_none() {
+            return Ok(None);
+        }
+        let alias = metadata.account_alias.clone().or_else(|| {
+            self.snapshot
+                .lock()
+                .ok()?
+                .iter()
+                .find(|descriptor| descriptor.provider == metadata.provider && descriptor.active)
+                .map(|descriptor| descriptor.alias.as_str().to_owned())
+        });
+        let Some(alias) = alias else {
+            return Ok(None);
+        };
+        Ok(self
+            .resolve_selected_account(&metadata.provider, &alias)
+            .await?
+            .quota_account)
+    }
+
     async fn record_usage_park(
         &self,
         account: &str,
         limit: &haider_provider::UsageLimitInfo,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
     ) -> Result<(), HaiderError> {
         let stored = self
             .snapshot
@@ -11417,6 +11633,7 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
                         .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60))),
                     Some(limit.window.clone()),
                     limit.resets_at_ms.is_none(),
+                    quota_account.cloned(),
                 )
                 .await?;
         }

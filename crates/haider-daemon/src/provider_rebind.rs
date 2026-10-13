@@ -266,9 +266,10 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         &self,
         account: &haider_protocol::ids::CredentialAlias,
         limit: &haider_provider::UsageLimitInfo,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
     ) -> Result<(), HaiderError> {
         self.factory
-            .record_usage_park(account.as_str(), limit)
+            .record_usage_park(account.as_str(), limit, quota_account)
             .await?;
         *self.parked_limit.lock().map_err(|_| {
             HaiderError::new(
@@ -283,8 +284,16 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
     async fn parked_account_resume_cause(
         &self,
         current_account: Option<&haider_protocol::ids::CredentialAlias>,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
     ) -> Result<Option<haider_protocol::state::RunResumeCauseV1>, HaiderError> {
         let fresh = fresh_turn_metadata(&self.store).await?;
+        // Same-alias replacement and receipt reconciliation are route changes
+        // even when the session's selection revision is unchanged.
+        let current_quota = self.factory.quota_account(&fresh).await?;
+        if !haider_core::UsageMeterAccount::same_context(quota_account, current_quota.as_ref()) {
+            self.parked_selection_pending.store(true, Ordering::Release);
+            return Ok(Some(haider_protocol::state::RunResumeCauseV1::Switch));
+        }
         let parked_limit = self
             .parked_limit
             .lock()
@@ -527,6 +536,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 .account_alias
                 .map(haider_protocol::ids::CredentialAlias::new),
             account_incarnation: resolved.account_incarnation,
+            quota_account: resolved.quota_account.clone(),
             context_window: resolved.context_window,
             cached_input_is_subset: cached_input_is_subset_for_provider(&metadata.provider),
             provider_request_state: request_state,

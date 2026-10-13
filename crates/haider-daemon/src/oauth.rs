@@ -5490,6 +5490,29 @@ impl CredentialBroker {
         model: Option<&str>,
         failure: Option<(CredentialAlias, haider_accounts::RotationTrigger)>,
     ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        self.resolve_account_with_quota(provider, model, failure, None, false)
+            .await
+    }
+
+    pub(crate) async fn resolve_account_for_attempt(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        failure: (CredentialAlias, haider_accounts::RotationTrigger),
+        quota_account: Option<haider_core::UsageMeterAccount>,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        self.resolve_account_with_quota(provider, model, Some(failure), quota_account, true)
+            .await
+    }
+
+    async fn resolve_account_with_quota(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        failure: Option<(CredentialAlias, haider_accounts::RotationTrigger)>,
+        quota_account: Option<haider_core::UsageMeterAccount>,
+        require_quota_match: bool,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
         let (completed, result) = oneshot::channel();
         self.inner
             .status_commands
@@ -5497,6 +5520,40 @@ impl CredentialBroker {
                 provider: provider.to_owned(),
                 model: model.map(str::to_owned),
                 failure,
+                quota_account,
+                require_quota_match,
+                completed,
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "account resolver service is unavailable",
+                    true,
+                )
+            })?;
+        result.await.map_err(|_| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "account resolver service dropped its response",
+                true,
+            )
+        })?
+    }
+
+    /// Resolve an explicit selection under the same account actor that owns
+    /// external intake writes, including its quota revision at resolution.
+    pub(crate) async fn resolve_selected_account(
+        &self,
+        provider: &str,
+        alias: &str,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::ResolveSelectedCredential {
+                provider: provider.to_owned(),
+                alias: CredentialAlias::new(alias),
                 completed,
             })
             .await
@@ -5522,12 +5579,14 @@ impl CredentialBroker {
         until_ms: u64,
         window: Option<String>,
         reset_unknown: bool,
+        quota_account: Option<haider_core::UsageMeterAccount>,
     ) -> Result<(), HaiderError> {
         let (completed, result) = oneshot::channel();
         self.inner
             .status_commands
             .send(crate::accounts::AccountCommand::MarkLimited {
                 alias: alias.clone(),
+                quota_account,
                 until_ms,
                 window,
                 reset_unknown,

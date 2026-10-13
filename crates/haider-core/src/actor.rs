@@ -2757,6 +2757,9 @@ pub struct HarnessConfig {
     /// `usage_account`. This is cache-routing state, not a secret or a
     /// replacement for the operator-facing alias.
     pub account_incarnation: Option<u64>,
+    /// Quota identity captured by the account resolver for this provider route.
+    /// This is independent of the account's creation identity used by caches.
+    pub quota_account: Option<UsageMeterAccount>,
     /// Non-secret provider/model/auth/cache-domain coordinates attached to
     /// usage telemetry after the provider response is decoded.
     pub usage_scope: UsageScope,
@@ -2957,6 +2960,7 @@ impl HarnessConfig {
             tool_result_images_supported: false,
             usage_account: None,
             account_incarnation: None,
+            quota_account: None,
             usage_scope: UsageScope::default(),
             cache_stable_history_end: None,
             cache_current_user_start: None,
@@ -3567,6 +3571,7 @@ pub struct ResolvedProviderAttempt {
     pub provider: Arc<dyn Provider>,
     pub account: CredentialAlias,
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<UsageMeterAccount>,
     pub rotation: RotationEvent,
 }
 
@@ -3607,6 +3612,7 @@ pub struct ProviderPairSwitchTarget {
     pub provider: Arc<dyn Provider>,
     pub account: CredentialAlias,
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<UsageMeterAccount>,
     pub provider_name: String,
     pub model: String,
     pub context_window: Option<u64>,
@@ -3670,12 +3676,14 @@ pub enum ProviderAttemptDecision {
     Retry {
         provider: Arc<dyn Provider>,
         account: CredentialAlias,
+        quota_account: Option<UsageMeterAccount>,
     },
     /// Retry this same logical request using a provider rebuilt without the
     /// rejected hosted capability; core swaps in its local-equivalent pack.
     Fallback {
         provider: Arc<dyn Provider>,
         account: CredentialAlias,
+        quota_account: Option<UsageMeterAccount>,
     },
     /// Commit the supplied durable event, then retry with the alternate.
     Rotate(ResolvedProviderAttempt),
@@ -3686,6 +3694,55 @@ pub enum ProviderAttemptDecision {
     Wait,
     /// Surface the original provider failure.
     Stop,
+}
+
+/// Public, non-secret account coordinates captured with the actual resolution.
+/// `revision == None` identifies an unreceipted legacy account; a missing whole
+/// context means the intake was pending or its metadata could not be read.
+#[derive(Debug, Clone)]
+pub struct UsageMeterAccount {
+    pub descriptor: haider_protocol::credential::CredentialDescriptor,
+    pub revision: Option<u64>,
+}
+
+impl UsageMeterAccount {
+    pub fn matches_descriptor(
+        &self,
+        descriptor: &haider_protocol::credential::CredentialDescriptor,
+    ) -> bool {
+        Self::same_descriptor(&self.descriptor, descriptor)
+    }
+
+    pub fn matches(&self, other: &Self) -> bool {
+        self.revision == other.revision && self.matches_descriptor(&other.descriptor)
+    }
+
+    pub fn same_context(left: Option<&Self>, right: Option<&Self>) -> bool {
+        match (left, right) {
+            (Some(left), Some(right)) => left.matches(right),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    pub fn same_descriptor(
+        left: &haider_protocol::credential::CredentialDescriptor,
+        right: &haider_protocol::credential::CredentialDescriptor,
+    ) -> bool {
+        use haider_protocol::credential::AuthMethod;
+        left.provider == right.provider
+            && left.alias == right.alias
+            && left.auth_method == right.auth_method
+            && left.base_url == right.base_url
+            && left.created_at_ms == right.created_at_ms
+            && left.identity == right.identity
+            // API captured_at is an intake epoch; OAuth captured_at is claim freshness.
+            && (left.auth_method != AuthMethod::ApiKey
+                || left.account_identity.as_ref().map(|identity| identity.captured_at)
+                    == right.account_identity.as_ref().map(|identity| identity.captured_at))
+            && left.account_identity.as_ref().map(|identity| (&identity.account_id, &identity.email, &identity.issuer))
+                == right.account_identity.as_ref().map(|identity| (&identity.account_id, &identity.email, &identity.issuer))
+    }
 }
 
 /// Read-only usage-meter fallback for provider-declared quota windows.
@@ -3704,6 +3761,28 @@ pub trait UsageLimitMeter: Send + Sync + std::fmt::Debug {
         window: &str,
         model: &str,
     ) -> Option<UsageLimitInfo>;
+
+    /// Production meters fence this decision with the request's own intake.
+    /// The default retains the seam for independently injected test meters.
+    async fn overage_funded_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        _resolved: Option<&UsageMeterAccount>,
+    ) -> bool {
+        self.overage_funded(provider, account).await
+    }
+
+    async fn cached_limit_for_request(
+        &self,
+        provider: &str,
+        account: &CredentialAlias,
+        window: &str,
+        model: &str,
+        _resolved: Option<&UsageMeterAccount>,
+    ) -> Option<UsageLimitInfo> {
+        self.cached_limit(provider, account, window, model).await
+    }
 }
 
 /// Provider-neutral live-credential seam. Core owns the event boundary and
@@ -3739,6 +3818,7 @@ pub struct ProviderRebindTarget {
     pub preflight_usage_limit: Option<UsageLimitInfo>,
     pub account: Option<CredentialAlias>,
     pub account_incarnation: Option<u64>,
+    pub quota_account: Option<UsageMeterAccount>,
     pub context_window: Option<u64>,
     pub cached_input_is_subset: bool,
     pub provider_request_state: ProviderDerivedRequestState,
@@ -3769,6 +3849,7 @@ pub trait ProviderRebindResolver: Send + Sync + std::fmt::Debug {
         &self,
         _account: &CredentialAlias,
         _limit: &UsageLimitInfo,
+        _quota_account: Option<&UsageMeterAccount>,
     ) -> Result<(), HaiderError> {
         Ok(())
     }
@@ -3778,6 +3859,7 @@ pub trait ProviderRebindResolver: Send + Sync + std::fmt::Debug {
     async fn parked_account_resume_cause(
         &self,
         _current_account: Option<&CredentialAlias>,
+        _quota_account: Option<&UsageMeterAccount>,
     ) -> Result<Option<haider_protocol::state::RunResumeCauseV1>, HaiderError> {
         Ok(None)
     }
@@ -6076,6 +6158,7 @@ impl HarnessActor {
                             .install_provider_derived_request_state(&target.provider_request_state);
                         self.config.usage_account = target.account.clone();
                         self.config.account_incarnation = target.account_incarnation;
+                        self.config.quota_account = target.quota_account.clone();
                         self.config.usage_scope.provider = target.provider_name;
                         self.config.usage_scope.account_scope = target.account.clone();
                         self.config.usage_scope.auth_scope = target.auth_scope;
@@ -9967,6 +10050,7 @@ impl HarnessActor {
                 ProviderAttemptDecision::Fallback {
                     provider: fallback,
                     account: fallback_account,
+                    quota_account,
                 } => {
                     if !hosted_fallback || fallback_account != current_account {
                         return Err(DriveError::Provider(provider_protocol_error(
@@ -9989,6 +10073,7 @@ impl HarnessActor {
                     .map_err(DriveError::Store)?;
                     *provider = fallback;
                     *account = Some(fallback_account);
+                    self.config.quota_account = quota_account;
                     self.config.activate_provider_tool_fallback();
                     *capability_fallback_consumed = true;
                     return Ok(());
@@ -9996,6 +10081,7 @@ impl HarnessActor {
                 ProviderAttemptDecision::Retry {
                     provider: refreshed,
                     account: refreshed_account,
+                    quota_account,
                 } => {
                     if refreshed_account != current_account {
                         return Err(DriveError::Provider(provider_protocol_error(
@@ -10026,6 +10112,7 @@ impl HarnessActor {
                         }
                         *provider = refreshed;
                         *account = Some(refreshed_account);
+                        self.config.quota_account = quota_account;
                         return Ok(());
                     }
                 }
@@ -10069,6 +10156,7 @@ impl HarnessActor {
                     *provider = resolved.provider;
                     *account = Some(resolved.account);
                     self.config.account_incarnation = resolved.account_incarnation;
+                    self.config.quota_account = resolved.quota_account.clone();
                     *rotation_budget_consumed = true;
                     return Ok(());
                 }
@@ -10337,6 +10425,7 @@ impl HarnessActor {
             u32::from(!self.config.tool_definitions().is_empty()) * 2;
         self.config.usage_account = Some(target.account.clone());
         self.config.account_incarnation = target.account_incarnation;
+        self.config.quota_account = target.quota_account.clone();
         self.config.usage_scope.provider = target.provider_name.clone();
         self.config.usage_scope.model = target.model.clone();
         self.config.usage_scope.account_scope = Some(target.account.clone());

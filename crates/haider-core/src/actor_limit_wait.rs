@@ -15,8 +15,11 @@ impl HarnessActor {
         let Some(account) = account else {
             return Ok(false);
         };
+        let quota_account = self.config.quota_account.clone();
         self.await_parked_resolution(cancel, async {
-            Ok(meter.overage_funded(&provider, account).await)
+            Ok(meter
+                .overage_funded_for_request(&provider, account, quota_account.as_ref())
+                .await)
         })
         .await
     }
@@ -290,10 +293,17 @@ impl HarnessActor {
                 .map_or("unknown", |limit| limit.window.as_str());
             let provider = self.config.usage_scope.provider.clone();
             let model = self.config.model.clone();
+            let quota_account = self.config.quota_account.clone();
             if let Some(cached) = self
                 .await_parked_resolution(cancel, async {
                     Ok(meter
-                        .cached_limit(&provider, account_alias, preferred_window, &model)
+                        .cached_limit_for_request(
+                            &provider,
+                            account_alias,
+                            preferred_window,
+                            &model,
+                            quota_account.as_ref(),
+                        )
                         .await)
                 })
                 .await?
@@ -374,9 +384,10 @@ impl HarnessActor {
         if let (Some(resolver), Some(account)) =
             (self.config.provider_rebind_resolver.clone(), account)
         {
+            let quota_account = self.config.quota_account.clone();
             self.await_parked_resolution(
                 cancel,
-                resolver.record_usage_park(account, &effective_limit),
+                resolver.record_usage_park(account, &effective_limit, quota_account.as_ref()),
             )
             .await?;
         }
@@ -464,9 +475,13 @@ impl HarnessActor {
                 resume_cause = RunResumeCauseV1::Reset;
                 break;
             }
+            let quota_account = self.config.quota_account.clone();
             if let Some(resolver) = self.config.provider_rebind_resolver.clone()
                 && let Some(cause) = self
-                    .await_parked_resolution(cancel, resolver.parked_account_resume_cause(account))
+                    .await_parked_resolution(
+                        cancel,
+                        resolver.parked_account_resume_cause(account, quota_account.as_ref()),
+                    )
                     .await?
             {
                 resume_cause = cause;

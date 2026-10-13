@@ -1720,6 +1720,13 @@ pub struct AccountAddReceiptResponse {
     pub descriptor: CredentialDescriptor,
 }
 
+/// Read-only meter fence. `None` from the lookup means an intake is pending;
+/// a present fence without a revision is an unreceipted legacy account.
+#[derive(Debug, Clone)]
+pub struct AccountMeterIncarnation {
+    pub revision: Option<u64>,
+}
+
 /// Outcome of [`Store::account_add_claim_receipt`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum AccountAddClaim {
@@ -13116,8 +13123,44 @@ impl Store {
         Ok(revision)
     }
 
-    /// Public account-intake revision only: meter consumers need an incarnation
-    /// fence, never the credential or the receipt's request/response payload.
+    /// A meter may use an intake only once its external commit and receipt agree.
+    /// Pending API login, OAuth add and either import door all reserve the alias
+    /// before writing the vault/descriptor. Read that reservation and the latest
+    /// completed intake in one SQLite snapshot, including legacy revisionless rows.
+    pub fn account_meter_incarnation(
+        &self,
+        alias: &haider_protocol::ids::CredentialAlias,
+    ) -> StoreResult<Option<AccountMeterIncarnation>> {
+        let (pending, revision): (bool, Option<i64>) = self
+            .connection()?
+            .query_row(
+                "SELECT EXISTS (
+                    SELECT 1 FROM command_receipts
+                    WHERE method IN (?1, ?2) AND state = 'pending'
+                    AND COALESCE(json_extract(request_json, '$.physical_alias'),
+                                 json_extract(request_json, '$.alias')) = ?3
+                 ), (
+                    SELECT MAX(final_revision) FROM command_receipts
+                    WHERE method IN (?1, ?2) AND state = 'committed'
+                    AND json_extract(response_json, '$.descriptor.alias') = ?3
+                 )",
+                rusqlite::params![ACCOUNT_ADD_METHOD, LOGIN_METHOD, alias.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(map_sqlite_error)?;
+        if pending {
+            return Ok(None);
+        }
+        Ok(Some(AccountMeterIncarnation {
+            revision: revision
+                .map(sql_u64)
+                .transpose()
+                .map_err(map_sqlite_error)?,
+        }))
+    }
+
+    /// Latest committed account-intake revision. This does not fence pending
+    /// external writes; quota consumers must use `account_meter_incarnation`.
     pub fn account_incarnation_revision(
         &self,
         alias: &haider_protocol::ids::CredentialAlias,

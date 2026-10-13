@@ -20,6 +20,438 @@ use crate::oauth::{
     oauth_import_read_count, reset_oauth_import_read_count,
 };
 
+/// A late failure may update only the intake that made the request.
+#[tokio::test]
+async fn intake_meter_account_actor_rejects_predecessor_status_writes() {
+    for legacy in [false, true] {
+        let dir = test_store_dir();
+        let store = open_store(dir.path()).await;
+        let alias = CredentialAlias::new("same-alias-status");
+        let descriptor = CredentialDescriptor {
+            alias: alias.clone(),
+            provider: ANTHROPIC_PROVIDER_NAME.into(),
+            base_url: None,
+            auth_method: AuthMethod::ApiKey,
+            identity: "identical display".into(),
+            status: CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: Some(1),
+        };
+        if !legacy {
+            store
+                .login_claim_receipt(
+                    "A".into(),
+                    "A".into(),
+                    serde_json::json!({"physical_alias": alias}).to_string(),
+                )
+                .await
+                .expect("A claim");
+            store
+                .finalize_login_receipt(
+                    "A".into(),
+                    LoginReceiptResponse {
+                        descriptor: descriptor.clone(),
+                    },
+                )
+                .await
+                .expect("A receipt");
+        }
+        let predecessor = resolved_quota_account(&store, &descriptor)
+            .await
+            .expect("A intake");
+        store
+            .login_claim_receipt(
+                "B".into(),
+                "B".into(),
+                serde_json::json!({"physical_alias": alias}).to_string(),
+            )
+            .await
+            .expect("B claim");
+        let mut accounts =
+            AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                .expect("JSON store");
+        accounts.add(descriptor.clone()).expect("external B");
+        let vault = Arc::new(MemoryVault::new());
+        vault
+            .put(&alias, b"synthetic-B-only")
+            .expect("external B key");
+        let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+        let mut actor = start_account_actor(AccountActorConfig {
+            store: store.clone(),
+            accounts,
+            vault,
+            validator: Arc::new(ProviderCredentialValidator),
+            snapshot: snapshot.clone(),
+            management: None,
+            device_discovery: DeviceDiscoverySnapshot::new(false),
+            profile_id: "synthetic-status".into(),
+            default_model: "unused".into(),
+            providers: test_provider_registry(),
+            provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+            reserved_aliases: HashSet::new(),
+            refresh_fences: RefreshFenceRegistry::default(),
+            source_registry: empty_source_registry(),
+            source_snapshot: empty_source_snapshot(),
+        });
+        for pending in [true, false] {
+            if !pending {
+                store
+                    .finalize_login_receipt(
+                        "B".into(),
+                        LoginReceiptResponse {
+                            descriptor: descriptor.clone(),
+                        },
+                    )
+                    .await
+                    .expect("finish B");
+            }
+            for stale in [Some(predecessor.clone()), None] {
+                let (completed, response) = tokio::sync::oneshot::channel();
+                actor
+                    .commands()
+                    .send(AccountCommand::MarkLimited {
+                        alias: alias.clone(),
+                        quota_account: stale.clone(),
+                        until_ms: unix_ms_after(Duration::from_secs(300)),
+                        window: Some("weekly".into()),
+                        reset_unknown: false,
+                        completed,
+                    })
+                    .await
+                    .expect("late limit");
+                response
+                    .await
+                    .expect("limit response")
+                    .expect("limit ignored");
+                assert_eq!(
+                    snapshot.lock().expect("snapshot")[0].status,
+                    CredentialStatus::Ok
+                );
+                let (completed, response) = tokio::sync::oneshot::channel();
+                actor
+                    .commands()
+                    .send(AccountCommand::ResolveCredential {
+                        provider: ANTHROPIC_PROVIDER_NAME.into(),
+                        model: None,
+                        failure: Some((alias.clone(), RotationTrigger::RefreshFailed)),
+                        quota_account: stale,
+                        require_quota_match: true,
+                        completed,
+                    })
+                    .await
+                    .expect("late auth failure");
+                let resolved = response
+                    .await
+                    .expect("resolve response")
+                    .expect("successor");
+                assert_eq!(resolved.descriptor.status, CredentialStatus::Ok);
+                assert!(resolved.rotation.is_none());
+                assert_eq!(resolved.quota_account.is_none(), pending);
+            }
+        }
+        let current = resolved_quota_account(&store, &descriptor)
+            .await
+            .expect("B intake");
+        let (completed, response) = tokio::sync::oneshot::channel();
+        actor
+            .commands()
+            .send(AccountCommand::MarkLimited {
+                alias: alias.clone(),
+                quota_account: Some(current.clone()),
+                until_ms: unix_ms_after(Duration::from_secs(300)),
+                window: Some("weekly".into()),
+                reset_unknown: false,
+                completed,
+            })
+            .await
+            .expect("current limit");
+        response.await.expect("limit response").expect("B limited");
+        assert!(matches!(
+            snapshot.lock().expect("snapshot")[0].status,
+            CredentialStatus::Limited { .. }
+        ));
+        let (completed, response) = tokio::sync::oneshot::channel();
+        actor
+            .commands()
+            .send(AccountCommand::ResolveCredential {
+                provider: ANTHROPIC_PROVIDER_NAME.into(),
+                model: None,
+                failure: Some((alias.clone(), RotationTrigger::RefreshFailed)),
+                quota_account: Some(current),
+                require_quota_match: true,
+                completed,
+            })
+            .await
+            .expect("current auth failure");
+        assert!(
+            response.await.expect("resolve response").is_err(),
+            "B has no alternate"
+        );
+        assert_eq!(
+            snapshot.lock().expect("snapshot")[0].status,
+            CredentialStatus::Expired
+        );
+        actor.shutdown().await;
+        store.close().await.expect("close");
+    }
+}
+
+/// Memory-only vault that owns a real SQLite writer after the external write.
+/// It selects the same failed-finalization boundary as the independent API probe.
+struct IntakeMeterWriterVault {
+    memory: MemoryVault,
+    database: std::path::PathBuf,
+    fail_receipt: bool,
+    writer: StdMutex<Option<rusqlite::Connection>>,
+}
+
+impl Vault for IntakeMeterWriterVault {
+    fn put(&self, alias: &CredentialAlias, secret: &[u8]) -> haider_accounts::AccountsResult<()> {
+        self.memory.put(alias, secret)?;
+        if self.fail_receipt {
+            let connection =
+                rusqlite::Connection::open(&self.database).expect("owned SQLite writer");
+            connection
+                .execute_batch("BEGIN IMMEDIATE")
+                .expect("receipt contention");
+            *self.writer.lock().expect("writer") = Some(connection);
+        }
+        Ok(())
+    }
+    fn resolve(&self, alias: &CredentialAlias) -> haider_accounts::AccountsResult<SecretHandle> {
+        self.memory.resolve(alias)
+    }
+    fn delete(&self, alias: &CredentialAlias) -> haider_accounts::AccountsResult<()> {
+        self.memory.delete(alias)
+    }
+    fn list(&self) -> haider_accounts::AccountsResult<Vec<CredentialAlias>> {
+        self.memory.list()
+    }
+}
+
+async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add: bool) {
+    use crate::usage_report::{ReqwestUsageMeterHttp, UsageReportService};
+    for fail_receipt in [false, true] {
+        for legacy in [false, true] {
+            let dir = test_store_dir();
+            let store = open_store(dir.path()).await;
+            let alias = CredentialAlias::new(OPENAI_OAUTH_PROVIDER_NAME);
+            let mut accounts =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("real JSON store");
+            let vault = Arc::new(IntakeMeterWriterVault {
+                memory: MemoryVault::new(),
+                database: dir.path().join("store.sqlite"),
+                fail_receipt,
+                writer: StdMutex::new(None),
+            });
+            {
+                let original = openai_import_test_bundle(b"synthetic-A", b"synthetic-refresh-A", 1);
+                vault
+                    .memory
+                    .put(&alias, &original.encode().expect("encode A"))
+                    .expect("seed A");
+                accounts
+                    .add(oauth_descriptor_for(
+                        OPENAI_OAUTH_PROVIDER_NAME,
+                        &alias,
+                        &original,
+                        true,
+                    ))
+                    .expect("persist A");
+                if !legacy {
+                    let identity = OAuthImportIdentity {
+                        source: "codex".into(),
+                        alias: alias.as_str().into(),
+                        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
+                        candidate: None,
+                    };
+                    store
+                        .account_add_claim_receipt(
+                            "original".into(),
+                            "original".into(),
+                            identity.canonical_json().expect("original coordinates"),
+                        )
+                        .await
+                        .expect("claim original");
+                    store
+                        .finalize_account_add_receipt(
+                            "original".into(),
+                            AccountAddReceiptResponse {
+                                descriptor: accounts.get(&alias).expect("A").clone(),
+                            },
+                        )
+                        .await
+                        .expect("commit A");
+                } else {
+                    // The legacy default slot is explicitly repairable without a receipt.
+                    let mut expired = accounts.get(&alias).expect("A").clone();
+                    expired.status = CredentialStatus::Expired;
+                    accounts.replace(expired).expect("legacy slot");
+                }
+            }
+            let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+            let meter = UsageReportService::with_clock(
+                snapshot.clone(),
+                None,
+                Arc::new(ReqwestUsageMeterHttp::new()),
+                Box::new(|| 1_777_075_200_000),
+            )
+            .with_account_store(store.clone());
+            let mut replacement = openai_import_test_bundle(
+                b"synthetic-B",
+                b"synthetic-refresh-B",
+                if add { 1 } else { 2 },
+            );
+            replacement.identity.subject_hash =
+                blake3::hash(b"synthetic-account-B").to_hex().to_string();
+            replacement.identity.display_identity = "account B".into();
+            let providers = test_provider_registry();
+            let mut discoveries = AutomaticCatalogDiscoveryQueue::new(false);
+            let (sink, mut frames) = channel_sink();
+            // No management subscriber or active plan recipient is installed.
+            // Meter behavior must still fence the durable pending intake.
+            let route = LoginRoute {
+                request_id: RequestId::new("replacement"),
+                sink,
+            };
+            if add {
+                handle_oauth_add(
+                    &store,
+                    &mut accounts,
+                    vault.clone(),
+                    &snapshot,
+                    None,
+                    &providers,
+                    &mut discoveries,
+                    "synthetic",
+                    &HashSet::new(),
+                    OAuthAddJob {
+                        command_id: "replacement".into(),
+                        provider: OPENAI_OAUTH_PROVIDER_NAME.into(),
+                        display_alias: alias.as_str().into(),
+                        claim: Some(OAuthReadyClaim::for_account_test(
+                            OPENAI_OAUTH_PROVIDER_NAME,
+                            alias.as_str(),
+                            replacement,
+                        )),
+                        route,
+                    },
+                )
+                .await;
+            } else {
+                handle_oauth_import(
+                    &store,
+                    &mut accounts,
+                    vault.clone(),
+                    &snapshot,
+                    None,
+                    &providers,
+                    &mut discoveries,
+                    &HashSet::new(),
+                    &RefreshFenceRegistry::default(),
+                    OAuthImportJob {
+                        command_id: "replacement".into(),
+                        source: "codex".into(),
+                        route,
+                    },
+                    Some(OAuthImportMaterial {
+                        bundle: replacement,
+                        source_fingerprint: [7; 32],
+                        kimi_device_id: None,
+                        claude_native_owner: false,
+                    }),
+                    response,
+                    matches!(response, OAuthCommitResponse::ImportDevice)
+                        .then(|| "synthetic-confirmed-candidate".into()),
+                    Some([7; 32]),
+                    ClaudeNativeReadEvent::Ordinary,
+                    Arc::new(StrictNoNativeCredentialStore),
+                )
+                .await;
+            }
+            let frame = frames.try_recv().expect("handler response");
+            if fail_receipt {
+                assert_eq!(expect_error(frame).0, ERROR_CODE_PROVIDER_ERROR);
+                vault
+                    .writer
+                    .lock()
+                    .expect("writer")
+                    .take()
+                    .expect("receipt failed under owned contention")
+                    .execute_batch("ROLLBACK")
+                    .expect("release writer");
+                assert!(store.profile_fault().is_none());
+            } else {
+                assert!(!matches!(
+                    frame,
+                    WireFrame::Response {
+                        body: ResponseBody::Error { .. },
+                        ..
+                    }
+                ));
+            }
+            let resolved = resolve_account(
+                &store,
+                &mut accounts,
+                vault.as_ref(),
+                &snapshot,
+                None,
+                &providers,
+                &mut discoveries,
+                OPENAI_OAUTH_PROVIDER_NAME,
+                None,
+                None,
+            )
+            .await
+            .expect("production resolver");
+            assert_eq!(resolved.descriptor.identity, "account B");
+            let saved = vault.memory.resolve(&alias).expect("saved B bundle");
+            let saved = haider_accounts::OAuthTokenBundleV1::decode(saved.expose_secret())
+                .expect("synthetic bundle");
+            assert_eq!(
+                saved.identity.subject_hash,
+                blake3::hash(b"synthetic-account-B").to_hex().to_string()
+            );
+            assert_eq!(
+                snapshot.lock().expect("execution snapshot")[0],
+                resolved.descriptor
+            );
+            assert_eq!(resolved.quota_account.is_none(), fail_receipt);
+            let reloaded =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("reload JSON store");
+            assert_eq!(reloaded.get(&alias), Some(&resolved.descriptor));
+            assert_eq!(
+                meter
+                    .current_identity(OPENAI_OAUTH_PROVIDER_NAME, &alias)
+                    .await
+                    .is_none(),
+                fail_receipt,
+                "failed intake has no usable quota identity; successful control remains metered"
+            );
+            store.close().await.expect("close");
+        }
+    }
+}
+
+#[tokio::test]
+async fn intake_meter_production_oauth_add_failed_receipt() {
+    oauth_intake_meter_receipt_boundary(OAuthCommitResponse::Add, true).await;
+}
+
+#[tokio::test]
+async fn intake_meter_production_legacy_import_failed_receipt() {
+    oauth_intake_meter_receipt_boundary(OAuthCommitResponse::ImportLegacy, false).await;
+}
+
+#[tokio::test]
+async fn intake_meter_production_confirmed_import_failed_receipt() {
+    oauth_intake_meter_receipt_boundary(OAuthCommitResponse::ImportDevice, false).await;
+}
+
 #[test]
 fn separate_usage_windows_on_one_alias_merge_durably_without_overwriting_models() {
     let opus = merged_limited_status(None, 10_000, Some("weekly_opus".into()), false, 1_000);
@@ -1263,8 +1695,8 @@ async fn production_account_factory_dispatches_native_api_key_providers() {
 
 /// MUTATION CHECK: route a pinned session through `active_for_provider`.
 /// The mutable active alias then replaces the exact inactive alias below.
-#[test]
-fn selected_session_account_bypasses_mutable_active_account() {
+#[tokio::test]
+async fn selected_session_account_bypasses_mutable_active_account() {
     let selected_alias = CredentialAlias::new("selected-openai");
     let active_alias = CredentialAlias::new("active-openai");
     let selected = CredentialDescriptor {
@@ -1292,6 +1724,7 @@ fn selected_session_account_bypasses_mutable_active_account() {
     );
     let resolved = factory
         .resolve_selected_account(OPENAI_PROVIDER_NAME, selected_alias.as_str())
+        .await
         .expect("selected account resolves");
     assert_eq!(resolved.descriptor.alias, selected_alias);
     assert!(resolved.rotation.is_none());
@@ -2794,6 +3227,11 @@ async fn retryable_rotation_bookkeeping_failure_waits_instead_of_killing_the_tur
         actor.commands(),
     )
     .expect("broker");
+    let quota_account = broker
+        .resolve_selected_account(OPENAI_PROVIDER_NAME, primary_alias.as_str())
+        .await
+        .expect("capture the originating request's actual account")
+        .quota_account;
     let factory = AccountsProviderFactory::with_broker(
         Arc::clone(&snapshot),
         VaultProvision::Available(vault as Arc<dyn Vault>),
@@ -2832,7 +3270,8 @@ async fn retryable_rotation_bookkeeping_failure_waits_instead_of_killing_the_tur
         ProviderTuning::default(),
         None,
         false,
-    );
+    )
+    .with_quota_account(quota_account);
 
     let decision = resolver
         .resolve(
@@ -3350,6 +3789,7 @@ async fn factory_uses_checked_resolver_and_durably_selects_one_limited_alternate
                 source: haider_provider::UsageLimitSource::BodyTyped,
                 credit_offer: false,
             },
+            None,
         )
         .await
         .expect("a no-auth route has no stored status to mark");
@@ -3362,6 +3802,7 @@ async fn factory_uses_checked_resolver_and_durably_selects_one_limited_alternate
                 source: haider_provider::UsageLimitSource::BodyTyped,
                 credit_offer: false,
             },
+            resolved.quota_account.as_ref(),
         )
         .await
         .expect("record failed rotated account independent of rotation budget");
@@ -3509,35 +3950,47 @@ async fn auth_aware_factory_routes_sanctioned_oauth_descriptors_to_subscription_
     let resolver_snapshot = Arc::clone(&snapshot);
     let status_task = tokio::spawn(async move {
         while let Some(command) = status_receiver.recv().await {
-            if let AccountCommand::ResolveCredential {
-                provider,
-                model: _,
-                failure: None,
-                completed,
-            } = command
-            {
-                let result = resolver_snapshot
-                    .lock()
-                    .ok()
-                    .and_then(|descriptors| {
-                        descriptors
-                            .iter()
-                            .find(|descriptor| descriptor.provider == provider && descriptor.active)
-                            .cloned()
-                    })
-                    .map(|descriptor| ResolvedAccount {
-                        descriptor,
-                        rotation: None,
-                    })
-                    .ok_or_else(|| {
-                        HaiderError::new(
-                            ErrorCode::CredentialMissing,
-                            "test resolver has no active descriptor",
-                            false,
-                        )
-                    });
-                let _ = completed.send(result);
-            }
+            let (provider, selected, completed) = match command {
+                AccountCommand::ResolveCredential {
+                    provider,
+                    failure: None,
+                    completed,
+                    ..
+                } => (provider, None, completed),
+                AccountCommand::ResolveSelectedCredential {
+                    provider,
+                    alias,
+                    completed,
+                } => (provider, Some(alias), completed),
+                _ => continue,
+            };
+            let result = resolver_snapshot
+                .lock()
+                .ok()
+                .and_then(|descriptors| {
+                    descriptors
+                        .iter()
+                        .find(|descriptor| {
+                            descriptor.provider == provider
+                                && selected
+                                    .as_ref()
+                                    .map_or(descriptor.active, |alias| &descriptor.alias == alias)
+                        })
+                        .cloned()
+                })
+                .map(|descriptor| ResolvedAccount {
+                    descriptor,
+                    rotation: None,
+                    quota_account: None,
+                })
+                .ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::CredentialMissing,
+                        "test resolver has no selected descriptor",
+                        false,
+                    )
+                });
+            let _ = completed.send(result);
         }
     });
     let broker = CredentialBroker::new(
@@ -4683,14 +5136,13 @@ fn expect_error(frame: WireFrame) -> (String, bool) {
     }
 }
 
-/// A failed receipt/revision commit cannot publish externally mutated account
-/// state under the prior management revision.
+/// A failed receipt/revision commit retains the prior management revision,
+/// while the execution snapshot reflects the externally persisted account.
 ///
 /// MUTATION CHECK: move `publish_management_snapshot` above
 /// `finalize_login_receipt` in `finalize_and_respond`. Expected runtime
-/// failure: after the injected store close, the descriptor appears in both
-/// published snapshots even though the response is an error and revision is
-/// still zero.
+/// failure: after the fixture store closes, the management descriptor appears
+/// even though the response is an error and its revision is still zero.
 #[tokio::test]
 async fn login_publishes_only_after_receipt_and_revision_commit() {
     struct HeldSuccessValidator {
@@ -4772,7 +5224,11 @@ async fn login_publishes_only_after_receipt_and_revision_commit() {
         !vault.list().expect("vault list").is_empty(),
         "external vault mutation must have succeeded before finalization failed"
     );
-    assert!(snapshot.lock().expect("resolver snapshot").is_empty());
+    assert_eq!(
+        snapshot.lock().expect("resolver snapshot").len(),
+        1,
+        "execution sees the externally saved account despite the failed receipt"
+    );
     let view = management.read().expect("management snapshot");
     assert_eq!(view.revision, 0);
     assert!(view.descriptors.is_empty());
@@ -9429,6 +9885,8 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
             provider: OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
             model: None,
             failure: None,
+            quota_account: None,
+            require_quota_match: false,
             completed,
         })
         .await
@@ -15290,8 +15748,8 @@ fn a_secret_bearing_construction_for_the_supervised_agent_fails_closed() {
 /// MUTATION CHECK: drop the provider comparison from
 /// `resolve_selected_account`. Expected runtime failure: the API-key `gemini`
 /// alias is accepted for a `google-antigravity` session.
-#[test]
-fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias() {
+#[tokio::test]
+async fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias() {
     let work = antigravity_descriptor("google-antigravity-work");
     let personal = antigravity_descriptor("google-antigravity-personal");
     let gemini_key = CredentialDescriptor {
@@ -15320,6 +15778,7 @@ fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias()
     for descriptor in [&work, &personal] {
         let selected = factory
             .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, descriptor.alias.as_str())
+            .await
             .expect("an explicit Google alias selects deterministically");
         assert_eq!(selected.descriptor.alias, descriptor.alias);
         assert!(selected.rotation.is_none(), "an explicit pin never rotates");
@@ -15328,10 +15787,12 @@ fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias()
     // Another provider's alias is refused, in BOTH directions.
     let error = factory
         .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, gemini_key.alias.as_str())
+        .await
         .expect_err("an API-key gemini alias is not a Google Antigravity account");
     assert_eq!(error.code, ErrorCode::InvalidArgument);
     let error = factory
         .resolve_selected_account(GEMINI_PROVIDER_NAME, work.alias.as_str())
+        .await
         .expect_err("a Google Antigravity alias is not an API-key gemini account");
     assert_eq!(error.code, ErrorCode::InvalidArgument);
 
@@ -15343,11 +15804,13 @@ fn account_selection_pins_one_google_alias_and_refuses_another_providers_alias()
     assert!(
         factory
             .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, work.alias.as_str())
+            .await
             .is_err(),
         "the removed alias is gone"
     );
     let survivor = factory
         .resolve_selected_account(GOOGLE_ANTIGRAVITY_PROVIDER_NAME, personal.alias.as_str())
+        .await
         .expect("the surviving Google alias is untouched");
     assert_eq!(survivor.descriptor.alias, personal.alias);
 
@@ -16823,5 +17286,427 @@ fn parked_current_quota_refresh_preserves_timer_and_unknown_cadence() {
             .parked_account_resume_cause(&metadata, current.as_str(), None)
             .is_none(),
         "a quota refresh needs the original park context"
+    );
+}
+
+// Production receipt-failure regression adapted from the independent Astra probe.
+#[tokio::test]
+async fn astra_gate_fixed_display_failed_receipt_held_plan() {
+    production_api_intake_meter_receipt_boundary(true).await;
+}
+
+#[tokio::test]
+async fn intake_meter_production_legacy_api_failed_receipt() {
+    production_api_intake_meter_receipt_boundary(false).await;
+}
+
+async fn production_api_intake_meter_receipt_boundary(with_receipt: bool) {
+    use crate::haider_code_plan::PlanMeterValues;
+    use crate::usage_report::{ReqwestUsageMeterHttp, UsageMeterHttp, UsageReportService};
+    use haider_core::UsageLimitMeter;
+    use haider_protocol::usage::{HaiderCodePlanSnapshotV1, HaiderCodeWeeklyAllowanceV1};
+    struct SyntheticSuccess {
+        lock_path: Option<std::path::PathBuf>,
+        writer: StdMutex<Option<rusqlite::Connection>>,
+    }
+    #[async_trait::async_trait]
+    impl CredentialValidator for SyntheticSuccess {
+        fn supports(&self, provider: &str) -> bool {
+            provider == "haider-code"
+        }
+        async fn validate(
+            &self,
+            _: &str,
+            _: &str,
+            secret: &[u8],
+            _: Option<&str>,
+        ) -> Result<ValidatedIdentity, ValidationError> {
+            assert_eq!(secret, b"ASTRA_SYNTHETIC_REPLACEMENT");
+            if let Some(path) = &self.lock_path {
+                let connection =
+                    rusqlite::Connection::open(path).expect("independent synthetic writer");
+                connection
+                    .execute_batch("BEGIN IMMEDIATE")
+                    .expect("real SQLite write contention after receipt claim");
+                *self.writer.lock().expect("owned writer") = Some(connection);
+            }
+            Ok(ValidatedIdentity {
+                identity: "haider code api key".into(),
+            })
+        }
+    }
+    let mut inherited = Vec::new();
+    for fail_receipt in [false, true] {
+        for credits in [0.0, 5.0] {
+            let dir = test_store_dir();
+            let store = open_store(dir.path()).await;
+            let alias = CredentialAlias::new("astra-held-rekey");
+            let mut accounts =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("real synthetic descriptor file store");
+            accounts
+                .add(CredentialDescriptor {
+                    alias: alias.clone(),
+                    provider: "haider-code".into(),
+                    base_url: None,
+                    auth_method: AuthMethod::ApiKey,
+                    identity: "haider code api key".into(),
+                    status: CredentialStatus::Ok,
+                    active: true,
+                    label: None,
+                    account_identity: Some(api_key_identity(
+                        "haider-code",
+                        b"ASTRA_SYNTHETIC_ORIGINAL",
+                    )),
+                    created_at_ms: None,
+                })
+                .expect("seed synthetic account A");
+            let original = accounts.get(&alias).expect("original").clone();
+            let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+            let vault = MemoryVault::new();
+            vault
+                .put(&alias, b"ASTRA_SYNTHETIC_ORIGINAL")
+                .expect("seed synthetic vault");
+            if with_receipt {
+                store
+                    .account_add_claim_receipt(
+                        "astra-initial".into(),
+                        "astra-initial".into(),
+                        serde_json::json!({"alias":alias,"provider":"haider-code"}).to_string(),
+                    )
+                    .await
+                    .expect("claim initial");
+                store
+                    .finalize_account_add_receipt(
+                        "astra-initial".into(),
+                        haider_store::AccountAddReceiptResponse {
+                            descriptor: original.clone(),
+                        },
+                    )
+                    .await
+                    .expect("commit initial");
+            }
+            let now = 1_777_075_200_000;
+            let meter = UsageReportService::with_clock(
+                snapshot.clone(),
+                None,
+                Arc::new(ReqwestUsageMeterHttp::new()) as Arc<dyn UsageMeterHttp>,
+                Box::new(move || now),
+            )
+            .with_account_store(store.clone());
+            let original_quota = resolved_quota_account(&store, &original)
+                .await
+                .expect("original quota identity");
+            meter
+                .capture_haider_code_plan_status(
+                    &store,
+                    alias.clone(),
+                    HaiderCodePlanSnapshotV1 {
+                        plan: Some("go".into()),
+                        plan_label: None,
+                        weekly_allowance: Some(HaiderCodeWeeklyAllowanceV1 {
+                            percent_remaining: Some(0.0),
+                            state: None,
+                            resets_at_ms: Some(now + 300_000),
+                            grace_until_ms: None,
+                        }),
+                        usage_credits_usd: Some(credits),
+                        auto_topup_enabled: Some(false),
+                        hold: None,
+                        models_live: None,
+                        refresh_after_s: None,
+                        cached: Some(false),
+                    },
+                    PlanMeterValues::default(),
+                )
+                .await
+                .expect("capture A plan without any network request");
+            assert_eq!(
+                meter.overage_funded("haider-code", &alias).await,
+                credits > 0.0
+            );
+            assert_eq!(
+                meter
+                    .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                    .await
+                    .is_some(),
+                credits == 0.0
+            );
+            let validator = SyntheticSuccess {
+                lock_path: fail_receipt.then(|| dir.path().join("store.sqlite")),
+                writer: StdMutex::new(None),
+            };
+            let providers = test_provider_registry();
+            let mut pending = HashMap::new();
+            let mut discoveries = AutomaticCatalogDiscoveryQueue::new(true);
+            let (sink, mut frames) = channel_sink();
+            handle_login(
+                &store,
+                &mut accounts,
+                &vault,
+                &validator,
+                &snapshot,
+                None,
+                &providers,
+                "astra-synthetic",
+                "fake-model",
+                &mut pending,
+                &mut discoveries,
+                &HashSet::new(),
+                LoginJob {
+                    command_id: "astra-replacement".into(),
+                    provider: "haider-code".into(),
+                    display_alias: Some(alias.as_str().into()),
+                    validation_model: Some("fake-model".into()),
+                    replace_existing: true,
+                    secret: Some(Zeroizing::new(b"ASTRA_SYNTHETIC_REPLACEMENT".to_vec())),
+                    route: LoginRoute {
+                        request_id: RequestId::new("astra-replacement"),
+                        sink,
+                    },
+                },
+            )
+            .await;
+            let response = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+                .await
+                .expect("response deadline")
+                .expect("response");
+            if fail_receipt {
+                assert_eq!(expect_error(response).0, ERROR_CODE_PROVIDER_ERROR);
+            } else {
+                assert!(matches!(
+                    response,
+                    WireFrame::Response {
+                        body: ResponseBody::AccountLoginApi { .. },
+                        ..
+                    }
+                ));
+            }
+            if fail_receipt {
+                let writer = validator
+                    .writer
+                    .lock()
+                    .expect("owned writer")
+                    .take()
+                    .expect("contention existed");
+                writer
+                    .execute_batch("ROLLBACK")
+                    .expect("release only our synthetic write transaction");
+                assert!(
+                    store.profile_fault().is_none(),
+                    "StoreLocked is transient and does not latch the profile fault fence"
+                );
+                println!("ASTRA_INTAKE real_sqlite_contention_released=true profile_fault=false");
+            }
+            assert_eq!(
+                vault
+                    .resolve(&alias)
+                    .expect("resolved credential")
+                    .expose_secret(),
+                b"ASTRA_SYNTHETIC_REPLACEMENT"
+            );
+            let resolved = resolve_account(
+                &store,
+                &mut accounts,
+                &vault,
+                &snapshot,
+                None,
+                &providers,
+                &mut discoveries,
+                "haider-code",
+                None,
+                None,
+            )
+            .await
+            .expect("resolve actual account after login response");
+            assert_eq!(resolved.descriptor.identity, "haider code api key");
+            assert_eq!(
+                resolved.quota_account.is_none(),
+                fail_receipt,
+                "the production resolver fences pending intake metadata"
+            );
+            let snapshot_is_a =
+                snapshot.lock().expect("snapshot")[0].account_identity == original.account_identity;
+            assert!(
+                !snapshot_is_a,
+                "execution snapshot publishes B before finalization; management remains committed separately"
+            );
+            let persisted =
+                AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
+                    .expect("reload actual descriptor file after replacement");
+            assert_eq!(
+                persisted.get(&alias).expect("persisted B").account_identity,
+                resolved.descriptor.account_identity,
+                "the executable B descriptor was actually saved to disk"
+            );
+            assert_ne!(
+                resolved.descriptor.account_identity,
+                original.account_identity
+            );
+            println!("ASTRA_INTAKE descriptor_file_is_B=true");
+            let funded = meter.overage_funded("haider-code", &alias).await;
+            let limit = meter
+                .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                .await;
+            println!(
+                "ASTRA_INTAKE with_receipt={with_receipt} fail_receipt={fail_receipt} credits={credits} credential_is_B=true snapshot_is_A={} funded={funded} cached_limit={}",
+                snapshot_is_a,
+                limit.is_some()
+            );
+            if !fail_receipt {
+                assert!(
+                    !funded && limit.is_none(),
+                    "successful replacement negative control"
+                );
+            }
+            if funded || limit.is_some() {
+                inherited.push((fail_receipt, credits, funded, limit.is_some()));
+            }
+            if fail_receipt {
+                assert!(
+                    store.account_incarnation_revision(&alias).await.is_ok(),
+                    "receipt failure did not prevent metadata reads"
+                );
+            }
+            store.close().await.expect("close synthetic store");
+            if !with_receipt && fail_receipt {
+                // Reload the actual external descriptor and durable reservation,
+                // then run the production pre-ready reconciliation on MemoryVault.
+                let restarted_store = open_store(dir.path()).await;
+                let mut restarted_accounts = AccountStore::new(Box::new(JsonFileStore::new(
+                    dir.path(),
+                ))
+                    as Box<dyn StoreLike>)
+                .expect("reload B after restart");
+                assert!(
+                    restarted_store
+                        .account_meter_incarnation(&alias)
+                        .await
+                        .expect("pending survived restart")
+                        .is_none()
+                );
+                let restarted_vault: Arc<dyn Vault> = Arc::new(vault);
+                reconcile_login_receipts(
+                    &restarted_store,
+                    &mut restarted_accounts,
+                    &VaultProvision::Available(restarted_vault.clone()),
+                )
+                .await
+                .expect("reconcile external B");
+                refresh_resolver_snapshot(&snapshot, &restarted_accounts);
+                let restarted_meter = UsageReportService::with_clock(
+                    snapshot.clone(),
+                    None,
+                    Arc::new(ReqwestUsageMeterHttp::new()),
+                    Box::new(move || now),
+                )
+                .with_account_store(restarted_store.clone());
+                assert!(
+                    restarted_meter
+                        .current_identity("haider-code", &alias)
+                        .await
+                        .is_none(),
+                    "an in-place re-key remains ambiguous after restart and cannot use A's quota"
+                );
+                assert!(!restarted_meter.overage_funded("haider-code", &alias).await);
+                assert!(
+                    restarted_meter
+                        .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                        .await
+                        .is_none()
+                );
+                // R10 requires a fresh-stage same-command retry for an in-place
+                // re-key. It must retain B's external identity and finish the
+                // reservation before enabling B's own quota context.
+                let retry_validator = SyntheticSuccess {
+                    lock_path: None,
+                    writer: StdMutex::new(None),
+                };
+                let (retry_sink, mut retry_frames) = channel_sink();
+                handle_login(
+                    &restarted_store,
+                    &mut restarted_accounts,
+                    restarted_vault.as_ref(),
+                    &retry_validator,
+                    &snapshot,
+                    None,
+                    &providers,
+                    "astra-synthetic",
+                    "fake-model",
+                    &mut HashMap::new(),
+                    &mut discoveries,
+                    &HashSet::new(),
+                    LoginJob {
+                        command_id: "astra-replacement".into(),
+                        provider: "haider-code".into(),
+                        display_alias: Some(alias.as_str().into()),
+                        validation_model: Some("fake-model".into()),
+                        replace_existing: true,
+                        secret: Some(Zeroizing::new(b"ASTRA_SYNTHETIC_REPLACEMENT".to_vec())),
+                        route: LoginRoute {
+                            request_id: RequestId::new("astra-replacement-retry"),
+                            sink: retry_sink,
+                        },
+                    },
+                )
+                .await;
+                assert!(matches!(
+                    retry_frames.try_recv().expect("production retry response"),
+                    WireFrame::Response {
+                        body: ResponseBody::AccountLoginApi { .. },
+                        ..
+                    }
+                ));
+                let repaired = restarted_meter
+                    .current_identity("haider-code", &alias)
+                    .await
+                    .expect("B meter identity after reconciliation");
+                assert!(repaired.matches_descriptor(&resolved.descriptor));
+                let fresh_b = HaiderCodePlanSnapshotV1 {
+                    plan: Some("go".into()),
+                    plan_label: None,
+                    weekly_allowance: Some(HaiderCodeWeeklyAllowanceV1 {
+                        percent_remaining: Some(0.0),
+                        state: None,
+                        resets_at_ms: Some(now + 600_000),
+                        grace_until_ms: None,
+                    }),
+                    usage_credits_usd: Some(7.0),
+                    auto_topup_enabled: Some(false),
+                    hold: None,
+                    models_live: None,
+                    refresh_after_s: None,
+                    cached: Some(false),
+                };
+                restarted_meter
+                    .capture_haider_code_plan_status(
+                        &restarted_store,
+                        alias.clone(),
+                        fresh_b,
+                        PlanMeterValues::default(),
+                    )
+                    .await
+                    .expect("synthetic B funding after repair");
+                assert!(
+                    restarted_meter
+                        .overage_funded_for_request("haider-code", &alias, Some(&repaired))
+                        .await
+                );
+                assert!(
+                    !restarted_meter
+                        .overage_funded_for_request("haider-code", &alias, Some(&original_quota))
+                        .await
+                );
+                assert!(restarted_store.profile_fault().is_none());
+                restarted_store
+                    .close()
+                    .await
+                    .expect("close restarted store");
+            }
+        }
+    }
+    assert!(
+        inherited.is_empty(),
+        "replacement credential inherited original account's held plan: {inherited:?}"
     );
 }

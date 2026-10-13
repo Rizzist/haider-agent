@@ -167,6 +167,7 @@ impl ProviderAttemptResolver for RuntimeRotationResolver {
             provider: Arc::clone(&self.target) as Arc<dyn haider_provider::Provider>,
             account: to.clone(),
             account_incarnation: Some(2),
+            quota_account: None,
             rotation: RotationEvent {
                 provider: "fake-a".into(),
                 from: current_account.clone(),
@@ -203,6 +204,7 @@ impl ProviderAttemptResolver for RuntimeFallbackResolver {
             provider: Arc::clone(&self.target) as Arc<dyn haider_provider::Provider>,
             account: CredentialAlias::new("fake-b-account"),
             account_incarnation: Some(2),
+            quota_account: None,
             provider_name: "fake-b".into(),
             model: "model-b".into(),
             context_window: None,
@@ -252,6 +254,7 @@ impl ProviderFactory for RoutingProviderFactory {
                 .as_ref()
                 .map(|_| "fake-a-account".to_owned()),
             account_incarnation: None,
+            quota_account: None,
             active_no_auth: false,
             initial_rotation: None,
             rotation_budget_consumed: false,

@@ -1926,6 +1926,7 @@ async fn ineffective_compaction_promotes_to_a_larger_same_provider_model() {
         provider: promoted.clone(),
         account: CredentialAlias::new("fake-a-primary"),
         account_incarnation: Some(1),
+        quota_account: None,
         provider_name: "fake-a".into(),
         model: "model-large".into(),
         context_window: Some(promoted_window),
@@ -2014,6 +2015,7 @@ async fn compaction_promotion_refuses_a_model_without_a_larger_known_window() {
         provider: promoted.clone(),
         account: CredentialAlias::new("fake-a-primary"),
         account_incarnation: Some(1),
+        quota_account: None,
         provider_name: "fake-a".into(),
         model: "model-not-larger".into(),
         context_window: Some(window),
@@ -5364,6 +5366,7 @@ async fn explicit_model_switch_wakes_parked_run_before_old_reset() {
             max_tokens: Some(1234),
             account: Some(CredentialAlias::new("same-account")),
             account_incarnation: None,
+            quota_account: None,
             context_window: None,
             cached_input_is_subset: false,
             provider_request_state: Default::default(),
@@ -5431,6 +5434,7 @@ async fn explicit_account_switch_wakes_parked_run_before_old_reset() {
             max_tokens: None,
             account: Some(CredentialAlias::new("available-account")),
             account_incarnation: None,
+            quota_account: None,
             context_window: None,
             cached_input_is_subset: false,
             provider_request_state: Default::default(),
@@ -5502,6 +5506,7 @@ async fn assert_selected_limit_reparks(
             max_tokens: None,
             account: Some(CredentialAlias::new("same-account")),
             account_incarnation: None,
+            quota_account: None,
             context_window: None,
             cached_input_is_subset: false,
             provider_request_state: Default::default(),
@@ -7187,6 +7192,7 @@ async fn provider_rebind_initial_rotation_is_durable_before_target_request() {
             max_tokens: None,
             account: Some(rotation.to.clone()),
             account_incarnation: Some(2),
+            quota_account: None,
             context_window: None,
             cached_input_is_subset: false,
             provider_request_state: Default::default(),
@@ -7280,6 +7286,7 @@ async fn provider_rebind_cannot_refund_or_drop_consumed_rotation_budget() {
                 max_tokens: None,
                 account: Some(CredentialAlias::new("rebind-b")),
                 account_incarnation: Some(2),
+                quota_account: None,
                 context_window: None,
                 cached_input_is_subset: false,
                 provider_request_state: Default::default(),
@@ -9412,6 +9419,7 @@ impl ProviderAttemptResolver for CapabilityFallbackResolver {
         );
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(ProviderAttemptDecision::Fallback {
+            quota_account: None,
             provider: Arc::clone(&self.provider),
             account: current_account.clone(),
         })
@@ -9467,6 +9475,7 @@ impl ProviderAttemptResolver for RefreshingAttemptResolver {
         }
         // Same provider + same account = a pure credential refresh (no rotation).
         Ok(ProviderAttemptDecision::Retry {
+            quota_account: None,
             provider: Arc::clone(&self.provider),
             account: current_account.clone(),
         })
@@ -9499,6 +9508,7 @@ impl ProviderAttemptResolver for ScriptedRotationResolver {
             provider,
             account: account.clone(),
             account_incarnation: Some(2),
+            quota_account: None,
             rotation: RotationEvent {
                 provider: "fake".into(),
                 from: current_account.clone(),
@@ -10593,6 +10603,7 @@ async fn funding_wake_preserves_a_model_selection_inside_the_same_window() {
             max_tokens: Some(1234),
             account: Some(CredentialAlias::new("synthetic-funded-selection")),
             account_incarnation: None,
+            quota_account: None,
             context_window: None,
             cached_input_is_subset: false,
             provider_request_state: Default::default(),

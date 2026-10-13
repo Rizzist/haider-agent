@@ -1478,7 +1478,7 @@ impl SqliteStoreHandle {
     ) -> Result<haider_store::LoginClaim, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| {
+            owner.with_account_revision_write(|store| {
                 store.login_claim_receipt(&command_id, &request_digest, &request_json)
             })
         })
@@ -1510,7 +1510,9 @@ impl SqliteStoreHandle {
     ) -> Result<(), HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| store.fail_login_receipt(&command_id, &failure))
+            owner.with_account_revision_write(|store| {
+                store.fail_login_receipt(&command_id, &failure)
+            })
         })
         .await
     }
@@ -1530,7 +1532,7 @@ impl SqliteStoreHandle {
     ) -> Result<haider_store::AccountAddClaim, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
-            owner.with_store(|store| {
+            owner.with_account_revision_write(|store| {
                 store.account_add_claim_receipt(&command_id, &request_digest, &request_json)
             })
         })
@@ -1555,6 +1557,25 @@ impl SqliteStoreHandle {
         &self,
         alias: &CredentialAlias,
     ) -> Result<Option<u64>, HaiderError> {
+        self.read_account_incarnation(alias, Store::account_incarnation_revision)
+            .await
+    }
+
+    /// Pending external intakes have no usable meter incarnation. The same
+    /// completed-read fence covers claim, failure and finalization boundaries.
+    pub async fn account_meter_incarnation(
+        &self,
+        alias: &CredentialAlias,
+    ) -> Result<Option<haider_store::AccountMeterIncarnation>, HaiderError> {
+        self.read_account_incarnation(alias, Store::account_meter_incarnation)
+            .await
+    }
+
+    async fn read_account_incarnation<T: Send + 'static>(
+        &self,
+        alias: &CredentialAlias,
+        read: fn(&Store, &CredentialAlias) -> Result<T, HaiderError>,
+    ) -> Result<T, HaiderError> {
         let owner = self.owner.clone();
         let alias = alias.clone();
         loop {
@@ -1562,7 +1583,7 @@ impl SqliteStoreHandle {
             let alias = alias.clone();
             let (revision, epoch) = run_blocking(move || {
                 owner.with_store(|store| {
-                    let revision = store.account_incarnation_revision(&alias)?;
+                    let revision = read(store, &alias)?;
                     Ok((
                         revision,
                         owner.account_revision_epoch.load(Ordering::Relaxed),
@@ -3649,6 +3670,115 @@ mod account_read_completion_tests {
             *release = true;
             self.0.1.notify_one();
         }
+    }
+
+    fn completed_meter_read_observes_intake(login: bool, other_alias: bool, reject: bool) {
+        let root = tempfile::tempdir().expect("profile");
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(async {
+                let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+                let alias = CredentialAlias::new("completed-read-alias");
+                let first = add(&store, "original", alias.as_str()).await;
+                if reject {
+                    store
+                        .login_claim_receipt(
+                            "pending".into(),
+                            "pending".into(),
+                            serde_json::json!({"physical_alias": alias}).to_string(),
+                        )
+                        .await
+                        .expect("claim before pending read");
+                }
+                let gate = Arc::new((Mutex::new(false), Condvar::new()));
+                let release = ReleaseWorker(gate.clone());
+                let (entered, occupying) = tokio::sync::oneshot::channel();
+                let worker = tokio::task::spawn_blocking(move || {
+                    entered.send(()).expect("worker entered");
+                    let mut ready = gate.0.lock().expect("gate");
+                    while !*ready {
+                        ready = gate.1.wait(ready).expect("wait");
+                    }
+                });
+                occupying.await.expect("occupied");
+                let mut read = Box::pin(store.account_meter_incarnation(&alias));
+                let mut context = Context::from_waker(Waker::noop());
+                assert!(read.as_mut().poll(&mut context).is_pending());
+                let sentinel = tokio::task::spawn_blocking(|| ());
+                drop(release);
+                sentinel.await.expect("read completed");
+                worker.await.expect("released");
+                let target = if other_alias {
+                    "other-alias"
+                } else {
+                    alias.as_str()
+                };
+                let request = if login {
+                    serde_json::json!({"physical_alias": target})
+                } else {
+                    serde_json::json!({"alias": target})
+                }
+                .to_string();
+                if login && !reject {
+                    store
+                        .login_claim_receipt("pending".into(), "pending".into(), request)
+                        .await
+                        .expect("claim login");
+                } else if !reject {
+                    store
+                        .account_add_claim_receipt("pending".into(), "pending".into(), request)
+                        .await
+                        .expect("claim OAuth");
+                }
+                if reject {
+                    store
+                        .fail_login_receipt(
+                            "pending".into(),
+                            haider_store::LoginReceiptFailure {
+                                code: "UNAUTHORIZED".into(),
+                                message: "synthetic rejection".into(),
+                            },
+                        )
+                        .await
+                        .expect("reject");
+                }
+                let current = read.await.expect("completed read");
+                if other_alias || reject {
+                    assert_eq!(
+                        current.expect("original incarnation remains").revision,
+                        Some(first)
+                    );
+                } else {
+                    assert!(
+                        current.is_none(),
+                        "completed stable read must observe the new pending intake"
+                    );
+                }
+                store.close().await.expect("close");
+            });
+    }
+
+    #[test]
+    fn intake_meter_completed_read_observes_api_claim() {
+        completed_meter_read_observes_intake(true, false, false);
+    }
+
+    #[test]
+    fn intake_meter_completed_read_observes_oauth_claim() {
+        completed_meter_read_observes_intake(false, false, false);
+    }
+
+    #[test]
+    fn intake_meter_completed_read_preserves_other_alias() {
+        completed_meter_read_observes_intake(false, true, false);
+    }
+
+    #[test]
+    fn intake_meter_completed_read_preserves_rejected_login() {
+        completed_meter_read_observes_intake(true, false, true);
     }
 
     fn descriptor(alias: &str) -> haider_protocol::credential::CredentialDescriptor {
