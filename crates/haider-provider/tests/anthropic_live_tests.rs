@@ -179,6 +179,7 @@ fn cache_assertion_request(
             },
             cache_epoch: "live-cache-assertion-v1".into(),
             request_view_epoch: None,
+            request_local_start: None,
             header_epoch: String::new(),
             compaction_epoch: "live-root-compaction".into(),
             provider: "anthropic".into(),

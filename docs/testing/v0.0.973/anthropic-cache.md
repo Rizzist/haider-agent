@@ -70,3 +70,46 @@ remove private targets after saving those hashes.
 
 See the lane's private result.md for executed measurements, source and binary
 identities, gate logs, and the lane verdict.
+
+Production-path measurement (haider-daemon `anthropic_cache_runtime_tests`)
+
+The adapter captures above supply typed metadata by hand. The runtime suite
+drives the real daemon path instead: session hub, worker, prompt-history
+compiler, actor, `fs_read`, the compaction service, a daemon restart and the
+real Anthropic HTTP adapter, all against the same loopback recording fake.
+Scenarios: the AHRB eight-request task (17 reads in batches 5/5/3/1/1/1/1),
+eight short turns, four long tool-loop turns (each longer than the 20-block
+lookback), forty turns with one manual compaction after turn 20 and a restart
+after turn 30, and a fast-mode session that crosses the structural-trim tier.
+
+The fake also reports `ideal` (the longest previously written entry that is a
+prefix of the request, ignoring markers and lookback) and per-message unit
+offsets. Each request is classified against the one before it:
+- reusable prefix: the previous request's history up to its newest marker,
+  cut at its request-local snapshot (the daemon's volatile session context,
+  spliced before the current user; a later turn never resends it);
+- rewrite: the reusable prefix is not resent byte-for-byte (compaction/trim);
+- bust: it is resent but read below its cached size (must be zero);
+- missed: read below `ideal` (must be zero).
+
+Placement rule (planner): besides system, final tool and the newest boundary,
+Anthropic requests mark the previous request's reusable end and, when a
+request-local snapshot is spliced in, the last durable boundary before it.
+When those three history anchors need every remaining slot, the final-tool
+marker yields (the system entry already covers the tool schemas). A request
+whose provider-view epoch differs from the previous request's (a new turn's
+snapshot) anchors on the newest durable marker the previous request wrote
+below its live region, so the next turn reads its durable history exactly
+however long the previous turn's tool loop was.
+
+Under the current snapshot placement (CG-M1: the snapshot immediately
+precedes the accepted current user), content after the previous turn's
+snapshot is re-written once per turn; the runtime JSON reports it as
+`snapshot_rewrite`. That is a prompt-layout decision, not a placement defect.
+
+Reproduce (through runtime/build-slot.sh, at least 6 GiB free):
+
+```sh
+HAIDER_CACHE_EVIDENCE_DIR=/absolute/private/runtime \
+  cargo test --locked -p haider-daemon --lib -- anthropic_cache_runtime_tests
+```

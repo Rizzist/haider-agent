@@ -54,78 +54,113 @@ pub fn hash(value: &Value) -> String {
 }
 
 impl PrefixCache {
+    /// Records one request. Keys chain block by block from the account and
+    /// model, so every prefix position has an exact identity without hashing
+    /// the whole prefix again. `ideal` is the longest previously written
+    /// entry that is a prefix of this request anywhere, ignoring markers and
+    /// the lookback window: `read < ideal` is a missed read (placement
+    /// defect), while `ideal` below the preceding request's cached extent
+    /// means the prefix itself changed.
     pub fn observe(&mut self, body: &Value, account: &str, controls_valid: bool) -> Value {
-        let mut prefix = Vec::new();
+        let mut chain = blake3::hash(
+            &serde_json::to_vec(&json!({"account":account,"model":body["model"]}))
+                .expect("synthetic JSON"),
+        );
+        // (key, units) after every block, and the lookup positions (one per
+        // block, except that consecutive tool blocks share a position).
+        let mut blocks: Vec<(String, u64)> = Vec::new();
+        let mut positions: Vec<usize> = Vec::new();
         let mut candidates = Vec::new();
-        let mut positions = Vec::new();
+        // Units at the end of tools+system and after each whole message.
+        let mut header_units = 0_u64;
+        let mut message_end_units = Vec::new();
+        let mut bytes = 1_u64;
+        let mut push = |item: Value, blocks: &mut Vec<(String, u64)>| {
+            let encoded = serde_json::to_vec(&item).expect("synthetic JSON");
+            bytes += encoded.len() as u64 + u64::from(!blocks.is_empty());
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(chain.as_bytes());
+            hasher.update(&encoded);
+            chain = hasher.finalize();
+            blocks.push((chain.to_hex().to_string(), (bytes + 1).div_ceil(4)));
+        };
         for section in ["tools", "system", "messages"] {
-            let blocks = match body.get(section) {
+            let section_blocks = match body.get(section) {
                 Some(Value::Array(blocks)) => blocks.clone(),
                 Some(Value::String(text)) => vec![json!({"type":"text", "text":text})],
                 _ => Vec::new(),
             };
-            for block in blocks {
+            if section == "messages" {
+                header_units = blocks.last().map_or(1, |(_, units)| *units);
+            }
+            for block in section_blocks {
                 if section == "messages" {
                     let mut previous_type = None;
                     for content in block["content"].as_array().expect("content blocks") {
-                        prefix.push(json!({"section":section, "role":block["role"], "block":neutral_block(content)}));
+                        push(
+                            json!({"section":section, "role":block["role"], "block":neutral_block(content)}),
+                            &mut blocks,
+                        );
                         let kind = content["type"].as_str();
                         if kind == previous_type && matches!(kind, Some("tool_use" | "tool_result"))
                         {
                             positions.pop();
                         }
-                        positions.push(prefix.clone());
+                        positions.push(blocks.len() - 1);
                         previous_type = kind;
                         if content.get("cache_control").is_some() {
                             candidates.push((
                                 positions.len(),
-                                prefix.clone(),
+                                blocks.len() - 1,
                                 content["cache_control"].clone(),
                             ));
                         }
                     }
+                    message_end_units.push(blocks.last().map_or(1, |(_, units)| *units));
                 } else {
-                    prefix.push(json!({"section":section, "block":neutral_block(&block)}));
-                    positions.push(prefix.clone());
+                    push(
+                        json!({"section":section, "block":neutral_block(&block)}),
+                        &mut blocks,
+                    );
+                    positions.push(blocks.len() - 1);
                     if block.get("cache_control").is_some() {
                         candidates.push((
                             positions.len(),
-                            prefix.clone(),
+                            blocks.len() - 1,
                             block["cache_control"].clone(),
                         ));
                     }
                 }
             }
         }
-        let units = |prefix: &[Value]| {
-            (serde_json::to_vec(prefix).expect("prefix").len() as u64).div_ceil(4)
-        };
-        let logical = units(&prefix);
+        let logical = blocks.last().map_or(1, |(_, units)| *units);
+        let ideal = blocks
+            .iter()
+            .filter_map(|(key, _)| self.entries.get(key).copied())
+            .max()
+            .unwrap_or(0);
         let mut read = 0;
         let mut written_end = 0;
         let mut hashes = Vec::new();
         let mut one_hour = false;
         let mut writes = Vec::new();
         if controls_valid && candidates.len() <= 4 {
-            for (end, prefix, control) in candidates {
+            for (end, block, control) in candidates {
                 if control["type"] != "ephemeral"
                     || !matches!(control["ttl"].as_str(), Some("5m" | "1h"))
                 {
                     continue;
                 }
-                let tokens = units(&prefix);
+                let (key, tokens) = blocks[block].clone();
                 if tokens < 512 {
                     continue;
                 }
                 // A cold request must never read an entry it creates itself.
                 for position in &positions[end.saturating_sub(20)..end] {
-                    let key =
-                        hash(&json!({"account":account,"model":body["model"],"prefix":position}));
-                    if let Some(cached) = self.entries.get(&key) {
+                    if let Some(cached) = self.entries.get(&blocks[*position].0) {
                         read = read.max(*cached);
                     }
                 }
-                let key = hash(&json!({"account":account,"model":body["model"],"prefix":prefix}));
                 hashes.push(key.clone());
                 writes.push((key, tokens));
                 written_end = written_end.max(tokens);
@@ -134,7 +169,7 @@ impl PrefixCache {
         }
         self.entries.extend(writes);
         let write = written_end.saturating_sub(read);
-        json!({"logical":logical,"read":read,"write":write,"uncached":logical - read,"fresh":logical - read - write,"write_5m":if one_hour {0} else {write},"write_1h":if one_hour {write} else {0},"prefix_hashes":hashes})
+        json!({"logical":logical,"read":read,"ideal":ideal,"write":write,"uncached":logical - read,"fresh":logical - read - write,"write_5m":if one_hour {0} else {write},"write_1h":if one_hour {write} else {0},"prefix_hashes":hashes,"header_units":header_units,"message_end_units":message_end_units})
     }
 }
 
@@ -144,20 +179,54 @@ pub struct RecordingCacheHttp {
     pub task: tokio::task::JoinHandle<()>,
 }
 
+/// One scripted answer from the recording fake.
+pub enum FakeReply {
+    /// Native `tool_use` blocks: each value carries `id`, `name` and `input`.
+    ToolCalls(Vec<Value>),
+    Text(String),
+}
+
+/// Chooses the reply for request `ordinal` from its received JSON body.
+pub type FakeResponder = Box<dyn FnMut(usize, &Value) -> FakeReply + Send>;
+
 impl RecordingCacheHttp {
     pub async fn start(requests: usize, tool_loop: bool) -> Self {
-        Self::start_inner(requests, tool_loop, None).await
+        Self::start_inner(
+            Some(requests),
+            Box::new(move |ordinal, _| {
+                if tool_loop && ordinal % 2 == 0 {
+                    FakeReply::ToolCalls(vec![
+                        json!({"id":format!("cache-call-{ordinal}"),"name":"request_input","input":{"kind":"choice","title":"Fixture","options":[{"key":"ok","label":"OK"}],"default":"ok"}}),
+                    ])
+                } else {
+                    FakeReply::Text("fixture done".into())
+                }
+            }),
+        )
+        .await
     }
 
     pub async fn start_scripted(script: Vec<Vec<Value>>) -> Self {
-        Self::start_inner(script.len(), false, Some(script)).await
+        Self::start_inner(
+            Some(script.len()),
+            Box::new(move |ordinal, _| {
+                let calls = script[ordinal].clone();
+                if calls.is_empty() {
+                    FakeReply::Text("fixture done".into())
+                } else {
+                    FakeReply::ToolCalls(calls)
+                }
+            }),
+        )
+        .await
     }
 
-    async fn start_inner(
-        requests: usize,
-        tool_loop: bool,
-        script: Option<Vec<Vec<Value>>>,
-    ) -> Self {
+    /// Serves until the task is aborted; the responder sees each request.
+    pub async fn start_responding(responder: FakeResponder) -> Self {
+        Self::start_inner(None, responder).await
+    }
+
+    async fn start_inner(requests: Option<usize>, mut responder: FakeResponder) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("fake bind");
@@ -169,7 +238,7 @@ impl RecordingCacheHttp {
         let saved = records.clone();
         let task = tokio::spawn(async move {
             let mut cache = PrefixCache::default();
-            for ordinal in 0..requests {
+            for ordinal in 0..requests.unwrap_or(usize::MAX) {
                 let (mut socket, _) = listener.accept().await.expect("accept");
                 let mut bytes = Vec::new();
                 let split = loop {
@@ -229,33 +298,33 @@ impl RecordingCacheHttp {
                         )
                     })
                     .collect();
+                let reply = responder(ordinal, &body);
+                let reply_kind = match &reply {
+                    FakeReply::ToolCalls(calls) => format!("tool_calls:{}", calls.len()),
+                    FakeReply::Text(_) => "text".to_owned(),
+                };
                 saved
                     .lock()
                     .expect("records")
-                    .push(json!({"ordinal":ordinal,"headers":sanitized,"body":body,"usage":usage}));
-                let calls = if let Some(script) = &script {
-                    script[ordinal].clone()
-                } else if tool_loop && ordinal % 2 == 0 {
-                    vec![
-                        json!({"id":format!("cache-call-{ordinal}"),"name":"request_input","input":{"kind":"choice","title":"Fixture","options":[{"key":"ok","label":"OK"}],"default":"ok"}}),
-                    ]
-                } else {
-                    Vec::new()
-                };
-                let call = !calls.is_empty();
+                    .push(json!({"ordinal":ordinal,"headers":sanitized,"body":body,"usage":usage,"reply":reply_kind}));
+                let call = matches!(reply, FakeReply::ToolCalls(_));
                 let start = json!({"type":"message_start","message":{"id":format!("msg-{ordinal}"),"type":"message","role":"assistant","model":body["model"],"content":[],"usage":{"input_tokens":usage["fresh"],"output_tokens":0,"cache_read_input_tokens":usage["read"],"cache_creation_input_tokens":usage["write"],"cache_creation":{"ephemeral_5m_input_tokens":usage["write_5m"],"ephemeral_1h_input_tokens":usage["write_1h"]}}}});
                 let delta = json!({"type":"message_delta","delta":{"stop_reason":if call {"tool_use"} else {"end_turn"}},"usage":{"output_tokens":3}});
                 let stop = json!({"type":"message_stop"});
                 let mut events = vec![start];
-                if call {
-                    for (index, call) in calls.iter().enumerate() {
-                        events.push(json!({"type":"content_block_start","index":index,"content_block":{"type":"tool_use","id":call["id"],"name":call["name"],"input":{}}}));
-                        events.push(json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta","partial_json":call["input"].to_string()}}));
-                        events.push(json!({"type":"content_block_stop","index":index}));
+                match &reply {
+                    FakeReply::ToolCalls(calls) => {
+                        for (index, call) in calls.iter().enumerate() {
+                            events.push(json!({"type":"content_block_start","index":index,"content_block":{"type":"tool_use","id":call["id"],"name":call["name"],"input":{}}}));
+                            events.push(json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta","partial_json":call["input"].to_string()}}));
+                            events.push(json!({"type":"content_block_stop","index":index}));
+                        }
                     }
-                } else {
-                    events.push(json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":"fixture done"}}));
-                    events.push(json!({"type":"content_block_stop","index":0}));
+                    FakeReply::Text(text) => {
+                        events.push(json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}));
+                        events.push(json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":text}}));
+                        events.push(json!({"type":"content_block_stop","index":0}));
+                    }
                 }
                 events.extend([delta, stop]);
                 let response = events

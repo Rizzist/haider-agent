@@ -6116,7 +6116,7 @@ impl HarnessActor {
             if let Some(trace) = self.config.turn_trace.as_ref() {
                 trace.register_request(&request_correlation);
             }
-            let previous_stable_history_end = previous_provider_view
+            let mut previous_stable_history_end = previous_provider_view
                 .as_ref()
                 .and_then(|view| usize::try_from(view.stable_history_end).ok())
                 .or_else(|| {
@@ -6258,6 +6258,28 @@ impl HarnessActor {
                 usage_account.as_ref(),
                 request_view_snapshot.as_deref(),
             );
+            // The snapshot is request-local: mark where it was spliced, and
+            // anchor on the part of the previous request this one resends.
+            // A new turn (or a refreshed snapshot) no longer carries the old
+            // snapshot, so the old entries past it can never be read again.
+            cache_metadata.request_local_start = volatile_user_tail
+                .is_some()
+                .then_some(snapshot_insert_at)
+                .filter(|start| *start < request_stable_history_end);
+            if let Some(view) = previous_provider_view.as_ref() {
+                let current_view_epoch = cache_metadata
+                    .request_view_epoch
+                    .as_deref()
+                    .unwrap_or(&cache_metadata.cache_epoch);
+                let reusable =
+                    haider_provider::reusable_previous_history_end(view, current_view_epoch);
+                if reusable != view.stable_history_end
+                    && let Ok(reusable) = usize::try_from(reusable)
+                {
+                    previous_stable_history_end = Some(wake_remap.boundary(reusable));
+                    cache_metadata.previous_stable_history_end = previous_stable_history_end;
+                }
+            }
             // Built-in adapters render directly from the daemon's Arc-backed
             // definitions. Standalone/injected providers retain the owned Vec
             // compatibility path below.
@@ -6410,6 +6432,10 @@ impl HarnessActor {
                 usage_account.as_ref(),
                 request_view_snapshot.as_deref(),
             );
+            cache_metadata.request_local_start = volatile_user_tail
+                .is_some()
+                .then_some(snapshot_insert_at)
+                .filter(|start| *start < request_stable_history_end);
             provider_request.cache_metadata = Some(cache_metadata.clone());
             if let Some(provider_view) = prepared
                 .as_ref()
@@ -10263,7 +10289,12 @@ impl HarnessActor {
             if let Some((tier, retained_pairs)) = structural_tier {
                 let estimated_tokens_before =
                     estimated_request_savings_tokens(&self.config, messages, volatile_user_tail);
-                let trimmed = trim_stale_tool_pairs(messages, *current_turn_start, retained_pairs);
+                let trimmed = trim_stale_tool_pairs_in_batches(
+                    messages,
+                    *current_turn_start,
+                    retained_pairs,
+                    structural_trim_batch(retained_pairs),
+                );
                 if trimmed.removed_pairs > 0 {
                     *current_turn_start = current_turn_start
                         .saturating_sub(trimmed.removed_messages_before_protected_start);
@@ -16428,6 +16459,7 @@ fn prompt_cache_metadata(
         current_user_start,
         previous_stable_history_end,
         latest_compaction_summary_end,
+        request_local_start: None,
         prefix_digests,
         cache_epoch,
         request_view_epoch,
@@ -16638,10 +16670,34 @@ struct MessageBlockCoordinate {
 /// Drops complete, unambiguous stale tool-call/result pairs while retaining
 /// every other block byte-for-byte. Current-turn pairs and image-bearing
 /// results are protected regardless of the requested pair count.
+#[cfg(test)]
 fn trim_stale_tool_pairs(
     messages: &mut Vec<Message>,
     protected_start: usize,
     retained_pairs: usize,
+) -> StructuralTrimOutcome {
+    trim_stale_tool_pairs_in_batches(messages, protected_start, retained_pairs, 1)
+}
+
+/// Stale pairs that must accumulate beyond the retained count before a
+/// structural trim runs. A trim removes the OLDEST pairs, so it rewrites the
+/// provider prefix from near its start: trimming one pair per turn would
+/// re-write (and re-bill) almost the whole cached history every turn. With a
+/// batch, one trim leaves exactly `retained_pairs` and the prefix then stays
+/// byte-stable until another batch of pairs has aged, so a session pays one
+/// cache rewrite per batch instead of one per turn.
+fn structural_trim_batch(retained_pairs: usize) -> usize {
+    (retained_pairs / 2).max(1)
+}
+
+/// The stale-pair trim, leaving history untouched until at least
+/// `retained_pairs + batch` stale pairs are eligible, then trims back down to
+/// exactly `retained_pairs`. A batch of one is the unbatched rule.
+fn trim_stale_tool_pairs_in_batches(
+    messages: &mut Vec<Message>,
+    protected_start: usize,
+    retained_pairs: usize,
+    batch: usize,
 ) -> StructuralTrimOutcome {
     let mut calls = HashMap::<&str, Vec<MessageBlockCoordinate>>::new();
     let mut results = HashMap::<&str, Vec<(MessageBlockCoordinate, bool)>>::new();
@@ -16696,7 +16752,11 @@ fn trim_stale_tool_pairs(
             !has_images && call.message < protected_start && result.message < protected_start
         })
         .count();
-    let remove_count = eligible_pairs.saturating_sub(retained_pairs);
+    let remove_count = if eligible_pairs >= retained_pairs.saturating_add(batch.max(1)) {
+        eligible_pairs.saturating_sub(retained_pairs)
+    } else {
+        0
+    };
     let mut remove = HashSet::<MessageBlockCoordinate>::new();
     let mut removed_pairs = 0_usize;
     let mut removed_tool_call_ids = Vec::new();

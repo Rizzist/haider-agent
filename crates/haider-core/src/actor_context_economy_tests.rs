@@ -2,7 +2,8 @@
 
 use super::{
     Block, ContextCompactionTier, HarnessConfig, ImageBlockRef, Message, context_accounting,
-    estimate_provider_request_input_tokens, trim_stale_tool_pairs,
+    estimate_provider_request_input_tokens, structural_trim_batch, trim_stale_tool_pairs,
+    trim_stale_tool_pairs_in_batches,
 };
 use haider_protocol::ids::{ArtifactRef, DeviceId, SessionId};
 
@@ -256,4 +257,52 @@ fn structural_benchmark_reports_cumulative_estimated_savings_per_million() {
         "context_economy_benchmark before_estimated_tokens={before} after_tier_one_estimated_tokens={after_tier_one} after_tier_two_estimated_tokens={after_tier_two} cumulative_estimated_tokens_saved={} estimated_tokens_saved_per_million={saved_per_million}",
         economy.cumulative_estimated_tokens_saved,
     );
+}
+
+/// Lane 973-anthropic-cache. MUTATION CHECK: trimming whenever any pair
+/// exceeds the retained count (batch one) makes the steady-state loop below
+/// rewrite the prefix on every new stale pair.
+#[test]
+fn structural_trim_rewrites_history_once_per_batch_not_once_per_turn() {
+    let batch = structural_trim_batch(24);
+    assert_eq!(batch, 12);
+    assert_eq!(structural_trim_batch(12), 6);
+    assert_eq!(structural_trim_batch(1), 1);
+    let mut messages = Vec::new();
+    let mut next = 0_usize;
+    let mut push_pair = |messages: &mut Vec<Message>| {
+        let call_id = format!("batch-call-{next:03}");
+        next += 1;
+        messages.push(tool_call(&call_id));
+        messages.push(tool_result(&call_id, Vec::new()));
+    };
+    for _ in 0..30 {
+        push_pair(&mut messages);
+    }
+    let protected = |messages: &Vec<Message>| messages.len();
+    let start = protected(&messages);
+    let untouched = trim_stale_tool_pairs_in_batches(&mut messages, start, 24, batch);
+    assert_eq!(
+        untouched.removed_pairs, 0,
+        "below a full batch nothing moves"
+    );
+    assert_eq!(messages.len(), 60);
+    let mut rewrites = Vec::new();
+    for turn in 0..30 {
+        push_pair(&mut messages);
+        let before = messages.clone();
+        let start = protected(&messages);
+        let outcome = trim_stale_tool_pairs_in_batches(&mut messages, start, 24, batch);
+        if outcome.removed_pairs > 0 {
+            assert_eq!(messages.len(), 48, "a batch trims back to exactly 24 pairs");
+            rewrites.push(turn);
+        } else {
+            assert_eq!(
+                messages, before,
+                "between batches the prefix is byte-stable"
+            );
+        }
+    }
+    // 30 + 6 = 36 eligible at turn 5, then every 12 aged pairs.
+    assert_eq!(rewrites, vec![5, 17, 29]);
 }

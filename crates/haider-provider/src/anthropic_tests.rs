@@ -467,6 +467,7 @@ fn cache_metadata(provider: &str, stable_history_end: usize) -> PromptCacheMetad
         },
         cache_epoch: "epoch-a".into(),
         request_view_epoch: None,
+        request_local_start: None,
         header_epoch: String::new(),
         compaction_epoch: "compaction-a".into(),
         provider: provider.into(),

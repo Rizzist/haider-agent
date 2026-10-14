@@ -1804,19 +1804,10 @@ fn apply_anthropic_cache_controls(
     let Some(metadata) = request.cache_metadata.as_ref() else {
         return false;
     };
-    let plan = crate::plan_inline_breakpoints(
-        &metadata.provider,
-        &request.model,
-        &request.messages,
-        metadata.cacheable_history_end(),
-        metadata.previous_stable_history_end,
-        metadata.latest_compaction_summary_end,
-        request
-            .system_prompt
-            .as_ref()
-            .is_some_and(|text| !text.is_empty()),
+    let plan = crate::cachemaxxing::plan_anthropic_request_breakpoints(
+        request,
+        metadata,
         has_tools || web_tools,
-        metadata.stable_prefix_tokens,
     );
     let Some(object) = payload.as_object_mut() else {
         return false;
@@ -1944,19 +1935,10 @@ impl AnthropicProvider {
         let mut full_payload =
             crate::AttachmentMovePayload::new(rendered_payload, attachment_moves);
         let metadata = request.cache_metadata.as_ref()?;
-        let plan = crate::plan_inline_breakpoints(
-            &metadata.provider,
-            &request.model,
-            &request.messages,
-            metadata.cacheable_history_end(),
-            metadata.previous_stable_history_end,
-            metadata.latest_compaction_summary_end,
-            request
-                .system_prompt
-                .as_ref()
-                .is_some_and(|text| !text.is_empty()),
+        let plan = crate::cachemaxxing::plan_anthropic_request_breakpoints(
+            request,
+            metadata,
             !tools.is_empty() || self.web_tools,
-            metadata.stable_prefix_tokens,
         );
         let cache_ttl = self.request_cache_ttl(request);
         let will_emit = cache_ttl.is_some()

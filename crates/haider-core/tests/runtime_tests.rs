@@ -2183,8 +2183,10 @@ async fn soft_threshold_preannounces_compacts_and_publishes_the_reset_before_pro
 
 #[tokio::test]
 async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_not() {
+    // Thirty-six stale pairs: tier one trims only once a full batch (12)
+    // has aged beyond the 24 retained pairs, then keeps exactly 24.
     let mut messages = Vec::new();
-    for ordinal in 0..30 {
+    for ordinal in 0..36 {
         let call_id = format!("structural-runtime-{ordinal:02}");
         messages.push(Message::assistant(vec![Block::ToolCall {
             call_id: call_id.clone(),
@@ -2193,7 +2195,7 @@ async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_
         }]));
         messages.push(Message::tool_result(
             &call_id,
-            format!("runtime-output-{ordinal:02}-{}", "r".repeat(8_192)),
+            format!("runtime-output-{ordinal:02}-{}", "r".repeat(6_800)),
             false,
         ));
     }
@@ -2259,7 +2261,7 @@ async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_
         .conversation()
         .expect("structural saving is conversation-level");
     assert_eq!(tier, ContextCompactionTier::StructuralTrim24);
-    assert_eq!(removed_tool_call_ids.len(), 6);
+    assert_eq!(removed_tool_call_ids.len(), 12);
     assert!(savings.estimated_tokens_saved > 0);
 
     let default_provider = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
@@ -2291,7 +2293,7 @@ async fn fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_
             .flat_map(|message| &message.blocks)
             .filter(|block| matches!(block, Block::ToolCall { .. }))
             .count(),
-        30
+        36
     );
 }
 

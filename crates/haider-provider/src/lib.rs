@@ -695,7 +695,7 @@ pub use cachemaxxing::{
     CacheEconomicSample, CacheMarkerMode, CachePlacementCapabilities, CacheScenario,
     CacheWritePrice, InlineBreakpointPlan, PreparedProviderView, ProviderViewContinuity,
     ProviderViewInvariantError, cache_placement_capabilities, economic_cache_hit_rate,
-    plan_inline_breakpoints, validate_provider_view_prefix,
+    plan_inline_breakpoints, reusable_previous_history_end, validate_provider_view_prefix,
 };
 pub use oauth_identity::{
     AnthropicOAuthIdentitySource, GrokOAuthIdentitySource, IdentityEndpoint, IdentityError,
@@ -2034,6 +2034,13 @@ pub struct PromptCacheMetadata {
     /// End of the latest active compaction-summary message, when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_compaction_summary_end: Option<usize>,
+    /// Index of the first request-local message spliced into this request
+    /// (the volatile context snapshot). Everything before it is durable
+    /// history that a later request reproduces byte-for-byte; everything from
+    /// it onward is reusable only while the same snapshot is resent. Absent
+    /// when nothing request-local precedes the cacheable boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_local_start: Option<usize>,
     /// CM1's non-secret provider-visible component digests, reused by CM2.
     pub prefix_digests: PrefixDigests,
     /// Stable until system/tools/reasoning/provider/account/compaction change.

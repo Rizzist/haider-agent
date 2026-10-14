@@ -186,19 +186,10 @@ fn request_json_inner(
     }
     let cache_plan = cache_ttl.and_then(|_| {
         request.cache_metadata.as_ref().map(|metadata| {
-            crate::plan_inline_breakpoints(
-                &metadata.provider,
-                &request.model,
-                &request.messages,
-                metadata.cacheable_history_end(),
-                metadata.previous_stable_history_end,
-                metadata.latest_compaction_summary_end,
-                request
-                    .system_prompt
-                    .as_ref()
-                    .is_some_and(|text| !text.is_empty()),
+            crate::cachemaxxing::plan_anthropic_request_breakpoints(
+                request,
+                metadata,
                 !tools.is_empty(),
-                metadata.stable_prefix_tokens,
             )
         })
     });
