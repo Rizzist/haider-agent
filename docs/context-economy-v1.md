@@ -147,7 +147,8 @@ failure, the name and primary panic location are identity. Other required repair
 lines (assertion messages, values, repeated panics, `Caused by:` chains) share a
 per-failure budget measured as escaped bytes, and the rest are counted in a
 `more repair lines for this failure` marker, so one failure cannot crowd out the
-identities after it.
+identities after it. The first indexed failure may shrink that context to the
+remaining budget, so a fitting identity is never lost to its own context.
 Failures belong to their test binary, including names repeated in other binaries.
 Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
 

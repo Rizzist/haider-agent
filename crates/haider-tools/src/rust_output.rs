@@ -952,6 +952,30 @@ fn omitted_repair_lines(count: usize) -> String {
     format!("[... {count} more repair lines for this failure; page with task_output ...]")
 }
 
+/// Identity lines plus the leading repair context that fits `cap`, with a
+/// counted marker for the rest. Costs add exactly: each piece's quotes pay
+/// for the escaped newline that joins it.
+fn failure_index(identity: &[String], context: &[String], cap: usize) -> String {
+    let mut lines = identity.to_vec();
+    let costs: Vec<_> = context.iter().map(|unit| joined_cost(unit)).collect();
+    if costs.iter().sum::<usize>() <= cap {
+        lines.extend(context.iter().cloned());
+        return lines.join("\n");
+    }
+    let mut available = cap.saturating_sub(joined_cost(&omitted_repair_lines(context.len())));
+    let mut omitted = 0;
+    for (unit, cost) in context.iter().zip(costs) {
+        if cost <= available {
+            available -= cost;
+            lines.push(unit.clone());
+        } else {
+            omitted += 1;
+        }
+    }
+    lines.push(omitted_repair_lines(omitted));
+    lines.join("\n")
+}
+
 /// One identity/location/value index per failure, without the three redundant
 /// copies of each name in libtest. Whole-line body selection never lets the
 /// generic cap cut a panic or assertion in half.
@@ -980,35 +1004,30 @@ fn compact_failures(
         .join("\n");
     let common = bound_view(common, (budget / 4).min(4096));
     let mut bodies = Vec::new();
-    let mut indexes = Vec::new();
+    let mut identities = Vec::new();
+    let mut contexts = Vec::new();
     for (n, failure) in parsed.failures.iter().enumerate() {
         let mut body = Vec::new();
         if let Some(binary) = parsed.failure_binaries.get(n).and_then(Option::as_ref) {
             body.push(binary.clone());
         }
         body.push(format!("test {} ... FAILED", failure.name));
-        let mut index = body.clone();
+        let mut identity = body.clone();
+        let mut context = Vec::new();
         let compiler_body = has_compiler_output(&failure.detail);
         let mut optional_available = FAILURE_BODY_BYTES;
         let mut required_available = FAILURE_BODY_BYTES;
-        let mut index_available = INDEX_CONTEXT_BYTES;
         let mut body_omitted = 0;
-        let mut index_omitted = 0;
         let mut located = false;
         for unit in failure_units(&failure.detail) {
             let cost = joined_cost(&unit.text);
             if unit.location && !located {
                 // The primary location is identity, outside the context caps.
                 located = true;
-                index.push(unit.text.clone());
+                identity.push(unit.text.clone());
                 body.push(unit.text);
             } else if unit.required {
-                if cost <= index_available {
-                    index_available -= cost;
-                    index.push(unit.text.clone());
-                } else {
-                    index_omitted += 1;
-                }
+                context.push(unit.text.clone());
                 if cost <= required_available {
                     required_available -= cost;
                     body.push(unit.text);
@@ -1023,11 +1042,9 @@ fn compact_failures(
         if body_omitted > 0 {
             body.push(omitted_repair_lines(body_omitted));
         }
-        if index_omitted > 0 {
-            index.push(omitted_repair_lines(index_omitted));
-        }
         bodies.push(body.join("\n"));
-        indexes.push(index.join("\n"));
+        identities.push(identity);
+        contexts.push(context);
     }
     let header = prior.first().map_or("cargo test:", String::as_str);
     let header = header.split(" — ").next().unwrap_or(header);
@@ -1057,20 +1074,36 @@ fn compact_failures(
             }
         }
     }
+    // Remaining failures keep a prefix of complete indexes (identity plus
+    // repair context up to its per-failure cap). The first index may shrink
+    // its context to the remaining budget, so a fitting identity is never
+    // crowded out by its own context; the rest are counted, never partially
+    // named.
     let mut omitted = 0;
     let mut index_full = false;
-    for (n, index) in indexes.into_iter().enumerate() {
-        if views[n].is_some() {
+    let mut first_index = true;
+    for (n, view) in views.iter_mut().enumerate() {
+        if view.is_some() {
             continue;
         }
-        let cost = joined_cost(&index);
-        if index_full || cost > available {
-            index_full = true;
-            omitted += 1;
-        } else {
-            available -= cost;
-            views[n] = Some(index);
+        let identity_cost = joined_cost(&identities[n].join("\n"));
+        if !index_full && identity_cost <= available {
+            let cap = if first_index {
+                INDEX_CONTEXT_BYTES.min(available - identity_cost)
+            } else {
+                INDEX_CONTEXT_BYTES
+            };
+            let index = failure_index(&identities[n], &contexts[n], cap);
+            let cost = joined_cost(&index);
+            if cost <= available {
+                available -= cost;
+                *view = Some(index);
+                first_index = false;
+                continue;
+            }
         }
+        index_full = true;
+        omitted += 1;
     }
     let indexed = views.iter().filter(|view| view.is_some()).count();
     let mut result = vec![format!(
