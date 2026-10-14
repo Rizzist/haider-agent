@@ -157,7 +157,9 @@ impl CuPresence {
     }
 
     /// Delays every Stop hook's turn cancellation (tests only).
-    #[cfg(all(test, not(feature = "android-standalone")))]
+    // Match the desktop dispatcher test module's target guard. Host tests
+    // still exercise it with android-standalone enabled; NDK tests do not.
+    #[cfg(all(test, not(target_os = "android")))]
     pub(crate) fn set_stop_cancel_delay(&self, delay: Duration) {
         *lock(&self.stop_cancel_delay) = delay;
     }
