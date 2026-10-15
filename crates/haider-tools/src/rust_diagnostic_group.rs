@@ -212,8 +212,11 @@ fn span_line(line: &str) -> bool {
     else {
         return false;
     };
-    let mut parts = location.trim().rsplitn(3, ':');
-    matches!((parts.next(), parts.next(), parts.next()), (Some(column), Some(row), Some(file)) if !file.trim().is_empty() && column.parse::<u64>().is_ok() && row.parse::<u64>().is_ok())
+    // rustc adds one separator space; any remaining whitespace belongs to
+    // the filename (including names made entirely of spaces).
+    let location = location.strip_prefix(' ').unwrap_or(location).trim_end();
+    let mut parts = location.rsplitn(3, ':');
+    matches!((parts.next(), parts.next(), parts.next()), (Some(column), Some(row), Some(file)) if !file.is_empty() && column.parse::<u64>().is_ok() && row.parse::<u64>().is_ok())
 }
 
 fn normalize_message(message: &mut Value) {
@@ -317,8 +320,9 @@ fn render_span(span: &Value, lines: &mut Vec<String>) {
         span.get("column_start").and_then(Value::as_u64),
     ) {
         // A legal POSIX filename can contain a newline or terminal control.
-        // Quote such paths so each complete location remains one span line.
-        let file = if file.chars().any(char::is_control) {
+        // Quote controls, empty names and edge whitespace so each complete
+        // location stays distinguishable from the span line's layout padding.
+        let file = if file.is_empty() || file.chars().any(char::is_control) || file.trim() != file {
             Cow::Owned(format!("{file:?}"))
         } else {
             Cow::Borrowed(file)

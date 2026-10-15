@@ -1214,3 +1214,132 @@ fn human_label_and_edit_separators_are_literal_content() {
     let shifted = edit("src/c.rs", "  a b", "  + +");
     assert!(grouped(&two_runs, &shifted));
 }
+
+#[test]
+fn human_whitespace_only_filenames_keep_grouping_and_every_location() {
+    let site = |file: &str, row: usize, prefix: &str, marker: &str| {
+        format!(
+            "error[E0308]: mismatched types\n  {prefix} {file}:{row}:1\n   |\n{row} | let thing: u64 = \"text\";\n   | {marker} expected `u64`, found `&str`\n\n"
+        )
+    };
+    let names = [" ", "  ", "\t", "\u{00a0}", "\u{3000}"];
+    for (prefix, marker) in [("-->", "^^^^"), (":::", "----")] {
+        let input = names
+            .iter()
+            .enumerate()
+            .map(|(n, file)| site(file, n + 1, prefix, marker))
+            .collect::<String>();
+        let output = reduce_tool_output("process_exec", &input, true).text;
+        assert!(
+            output.contains("same cause: 5 diagnostics"),
+            "prefix={prefix}: {output}"
+        );
+        for (n, file) in names.iter().enumerate() {
+            assert!(
+                output.contains(&format!("  {prefix} {file}:{}:1", n + 1)),
+                "{output}"
+            );
+        }
+        let invalid = format!(
+            "{}{}",
+            site("", 1, prefix, marker),
+            site("", 2, prefix, marker)
+        );
+        let output = reduce_tool_output("process_exec", &invalid, true).text;
+        assert!(
+            !output.contains("same cause:"),
+            "an absent filename must not become a source span: {output}"
+        );
+    }
+}
+
+#[test]
+fn json_whitespace_only_warning_filenames_keep_quoted_locations() {
+    let warning = |file: &str| {
+        let mut value = diagnostic(file, 1)["message"].clone();
+        value["$message_type"] = json!("diagnostic");
+        value["spans"][0]["column_start"] = json!(1);
+        value["level"] = json!("warning");
+        value["code"] = json!({"code":"unused_variables","explanation":null});
+        value["message"] = json!("unused variable: `thing`");
+        value["spans"][0]["label"] = json!("`thing` is unused");
+        value
+    };
+    // The accepted JSON schema permits an empty filename string; retain its
+    // coordinates explicitly. Ordinary and internal-space filenames are controls.
+    let names = [
+        ("", true),
+        (" ", true),
+        ("\t", true),
+        ("\n", true),
+        ("\u{00a0}", true),
+        ("\u{3000}", true),
+        (" leading.rs", true),
+        ("trailing.rs ", true),
+        ("middle space.rs", false),
+        ("src/plain.rs", false),
+    ];
+    let warnings = names
+        .iter()
+        .map(|(file, _)| format!("{}\n", warning(file)))
+        .collect::<String>();
+    let input = format!(
+        "error[E0433]: missing type\n  --> src/error.rs:1:1\n   |\n1  | let value: Missing;\n   | ^^^^^^^ missing type\n\n{warnings}"
+    );
+    let output = reduce_tool_output("process_exec", &input, true).text;
+    assert!(output.contains("same cause: 10 diagnostics"), "{output}");
+    assert!(
+        !output.contains("[no source span]"),
+        "an accepted filename string must retain its coordinates: {output}"
+    );
+    for (file, quoted) in names {
+        let name = if quoted {
+            format!("{file:?}")
+        } else {
+            file.to_owned()
+        };
+        assert!(
+            output.contains(&format!("  --> {name}:1:1")),
+            "filename={file:?} must remain distinguishable from layout padding: {output}"
+        );
+    }
+
+    let span = |file: &str, primary: bool| {
+        let mut span = diagnostic(file, 1)["message"]["spans"][0].clone();
+        span["column_start"] = json!(1);
+        span["is_primary"] = json!(primary);
+        span
+    };
+    let mut first = diagnostic("src/root.rs", 1)["message"].clone();
+    first["$message_type"] = json!("diagnostic");
+    first["spans"][0]["expansion"] = json!({
+        "macro_decl_name":"nested!",
+        "span":span(" leading.rs", true),
+        "def_site_span":span("", false),
+    });
+    first["spans"]
+        .as_array_mut()
+        .expect("fixture spans are an array")
+        .push(span("\u{3000}", false));
+    first["children"] = json!([{
+        "message":"required by this bound", "level":"note", "code":null,
+        "spans":[span("trailing.rs ", false)], "children":[], "rendered":null,
+    }]);
+    let mut second = first.clone();
+    second["spans"][0]["file_name"] = json!("src/other.rs");
+    let output = reduce_tool_output("process_exec", &format!("{first}\n{second}"), true).text;
+    assert!(output.contains("same cause: 2 diagnostics"), "{output}");
+    for (file, marker) in [
+        (" leading.rs", "-->"),
+        ("", ":::"),
+        ("\u{3000}", ":::"),
+        ("trailing.rs ", ":::"),
+    ] {
+        let location = format!("  {marker} {file:?}:1:1");
+        assert_eq!(
+            output.matches(&location).count(),
+            2,
+            "every child/secondary/macro span is retained per diagnostic: {output}"
+        );
+    }
+}
