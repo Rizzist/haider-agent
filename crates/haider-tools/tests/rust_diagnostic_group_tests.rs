@@ -1343,3 +1343,61 @@ fn json_whitespace_only_warning_filenames_keep_quoted_locations() {
         );
     }
 }
+
+#[test]
+fn json_quoted_filename_literals_never_alias_escaped_paths() {
+    for original in [
+        "",
+        " ",
+        "\t",
+        "\n",
+        "\u{a0}",
+        "\u{3000}",
+        " leading.rs",
+        "trailing.rs ",
+    ] {
+        let mut file = original.to_owned();
+        for depth in 0..3 {
+            let quoted_spelling = format!("{file:?}");
+            // Both diagnostics have the same coordinates. Only the actual
+            // filename differs, even when one name spells the other's display.
+            let first = diagnostic(&file, 7);
+            let second = diagnostic(&quoted_spelling, 7);
+            let output = reduce(&format!("{first}\n{second}"));
+            assert!(
+                output.contains("same cause: 2 diagnostics"),
+                "depth={depth}, file={file:?}: {output}"
+            );
+            assert!(
+                !output.contains("identical duplicate blocks removed"),
+                "distinct filenames are not duplicate sites: {output}"
+            );
+            for location in [
+                format!("  --> {quoted_spelling}:7:9"),
+                format!("  --> {quoted_spelling:?}:7:9"),
+            ] {
+                assert_eq!(
+                    output.matches(&location).count(),
+                    1,
+                    "depth={depth}, file={file:?}, location={location:?}: {output}"
+                );
+            }
+            assert_eq!(output.matches("  --> ").count(), 2, "{output}");
+            file = quoted_spelling;
+        }
+    }
+    // An internal quote or a Windows separator cannot be confused with a
+    // complete quoted filename. Preserve these ordinary raw location strings.
+    for file in [
+        r#"src/"literal".rs"#,
+        r"C:\source path\猫.rs",
+        "middle space.rs",
+        "src/plain.rs",
+    ] {
+        let first = diagnostic("src/root.rs", 7);
+        let second = diagnostic(file, 7);
+        let output = reduce(&format!("{first}\n{second}"));
+        assert!(output.contains("same cause: 2 diagnostics"), "{output}");
+        assert!(output.contains(&format!("  --> {file}:7:9")), "{output}");
+    }
+}

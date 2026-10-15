@@ -322,7 +322,13 @@ fn render_span(span: &Value, lines: &mut Vec<String>) {
         // A legal POSIX filename can contain a newline or terminal control.
         // Quote controls, empty names and edge whitespace so each complete
         // location stays distinguishable from the span line's layout padding.
-        let file = if file.is_empty() || file.chars().any(char::is_control) || file.trim() != file {
+        // A literal name beginning with a quote must also be escaped: otherwise
+        // `""` as a filename would alias the quoted rendering of an empty name.
+        let file = if file.is_empty()
+            || file.starts_with('"')
+            || file.chars().any(char::is_control)
+            || file.trim() != file
+        {
             Cow::Owned(format!("{file:?}"))
         } else {
             Cow::Borrowed(file)
