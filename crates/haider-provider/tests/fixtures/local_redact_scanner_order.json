@@ -1,0 +1,5838 @@
+[
+  {
+    "name": "sol18-alias-uri-secret-passwd",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied passwd: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-passwd",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied passwd: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-passwd",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied passwd: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-passphrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied passphrase: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-passphrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied passphrase: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-passphrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied passphrase: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-pass_phrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied pass_phrase: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-pass_phrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied pass_phrase: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-pass_phrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied pass_phrase: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-pass-phrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied pass-phrase: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-pass-phrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied pass-phrase: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-pass-phrase",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied pass-phrase: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-authToken",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied authToken: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-authToken",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied authToken: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-authToken",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied authToken: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-auth_token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied auth_token: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-auth_token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied auth_token: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-auth_token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied auth_token: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-auth-token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied auth-token: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-auth-token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied auth-token: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-auth-token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied auth-token: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-_auth",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied _auth: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-_auth",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied _auth: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-_auth",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied _auth: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-accessKey",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied accessKey: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-accessKey",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied accessKey: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-accessKey",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied accessKey: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-access_key",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied access_key: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-access_key",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied access_key: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-access_key",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied access_key: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-access-key",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied access-key: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-access-key",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied access-key: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-access-key",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied access-key: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-AWS_ACCESS_KEY",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied AWS_ACCESS_KEY: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-AWS_ACCESS_KEY",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied AWS_ACCESS_KEY: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-AWS_ACCESS_KEY",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied AWS_ACCESS_KEY: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-PASSWORD_RESET_TOKEN",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied PASSWORD_RESET_TOKEN: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-PASSWORD_RESET_TOKEN",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied PASSWORD_RESET_TOKEN: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-PASSWORD_RESET_TOKEN",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied PASSWORD_RESET_TOKEN: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-worker_auth_token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied worker_auth_token: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-worker_auth_token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied worker_auth_token: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-worker_auth_token",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied worker_auth_token: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-proxy_authorization",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied proxy_authorization: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-proxy_authorization",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied proxy_authorization: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-proxy_authorization",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied proxy_authorization: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-client_credentials",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied client_credentials: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-client_credentials",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied client_credentials: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-client_credentials",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied client_credentials: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-alias-uri-secret-client_password",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "parts",
+    "input": "Denied client_password: \"see http://localhost:11434/api/chat Qr6Alias9 for details\"; retry.",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "http://localhost:11434/api/chat",
+      "see ",
+      " for details",
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-alias-uri-prose-client_password",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied client_password: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-alias-prose-client_password",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied client_password: \"expired\"; retry."
+  },
+  {
+    "name": "sol18-nonlabel-auth_token_count",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied auth_token_count: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-nonlabel-password_policy",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied password_policy: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-nonlabel-key_limit",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied key_limit: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-nonlabel-token_value",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied token_value: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-nonlabel-authTokenExpiresAt",
+    "group": "SOL18_LABEL_ALIASES",
+    "expect": "keep",
+    "input": "Denied authTokenExpiresAt: \"see http://localhost:11434/api/chat for details\"; retry."
+  },
+  {
+    "name": "sol18-pem-label-private_key-=",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key=-----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-private_key-:",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key: -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-private_key-is",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key is -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-private-key-=",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied private-key=-----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-private-key-:",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied private-key: -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-private-key-is",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied private-key is -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-privateKey-=",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied privateKey=-----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-privateKey-:",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied privateKey: -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-privateKey-is",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied privateKey is -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-password-=",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied password=-----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-password-:",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied password: -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-password-is",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied password is -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-token-=",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied token=-----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-token-:",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied token: -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-token-is",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied token is -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-api_key-=",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied api_key=-----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-api_key-:",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied api_key: -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-label-api_key-is",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied api_key is -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-control-plain",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied -----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-control-quoted",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied password=\"-----BEGIN\u0020PRIVATE KEY-----\nQr6PemSyntheticData\n-----END PRIVATE KEY-----\"; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-pem-control-escaped",
+    "group": "SOL18_CREDENTIAL_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key=-----BEGIN\u0020PRIVATE KEY-----\\nQr6PemSyntheticData\\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "Qr6PemSyntheticData"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-api-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_sk-Qr6CtxNonceAAAAAAAAAAAAAAAA rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-api-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_sk-Qr6CtxNonceAAAAAAAAAAAAAAAA\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-aws-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_AKIAQR6CTXNONCE012AB rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "AKIAQR6CTXNONCE012AB"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-aws-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_AKIAQR6CTXNONCE012AB\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "AKIAQR6CTXNONCE012AB"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-github-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-github-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-slack-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_xoxb-Qr6CtxNonceAAAAAAAAAAAAAAAA rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "xoxb-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-slack-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_xoxb-Qr6CtxNonceAAAAAAAAAAAAAAAA\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "xoxb-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-gitlab-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_glpat-Qr6CtxNonceAAAAAAAAAAAAAAAA rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "glpat-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-gitlab-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_glpat-Qr6CtxNonceAAAAAAAAAAAAAAAA\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "glpat-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-npm-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_npm_Qr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAAA rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "npm_Qr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-npm-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_npm_Qr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAAA\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "npm_Qr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-stripe-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_pk_live_Qr6CtxNonceAAAAAAAAAAAAAAAA rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "pk_live_Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-stripe-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_pk_live_Qr6CtxNonceAAAAAAAAAAAAAAAA\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "pk_live_Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-google-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_AIzaQr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAA rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "AIzaQr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-google-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_AIzaQr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAA\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "AIzaQr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-jwt-plain",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_eyJhbGciOiJub25lIn0.eyJzdWIiOiJRcjZDb250ZXh0In0.Qr6DummySig rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.eyJzdWIiOiJRcjZDb250ZXh0In0.Qr6DummySig"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-jwt-quoted",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request \"req_eyJhbGciOiJub25lIn0.eyJzdWIiOiJRcjZDb250ZXh0In0.Qr6DummySig\" rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.eyJzdWIiOiJRcjZDb250ZXh0In0.Qr6DummySig"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-public-control-0",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_011CSHoEeqs5C35K2UUqR7Fy rejected; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "sol18-req-public-control-1",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_Qr6-pub_diag-7 rejected; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "sol18-req-public-control-2",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_Qr6DiagABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789X rejected; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "sol18-req-known-percent",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_%73%6B%2D%51%72%36%43%74%78%4E%6F%6E%63%65%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41 rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "%73%6B%2D%51%72%36%43%74%78%4E%6F%6E%63%65%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41",
+      "sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-double-percent",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_%2573%256B%252D%2551%2572%2536%2543%2574%2578%254E%256F%256E%2563%2565%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541 rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "%2573%256B%252D%2551%2572%2536%2543%2574%2578%254E%256F%256E%2563%2565%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541%2541",
+      "sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-unicode-escape",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_\\u0073\\u006B\\u002D\\u0051\\u0072\\u0036\\u0043\\u0074\\u0078\\u004E\\u006F\\u006E\\u0063\\u0065\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041 rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "\\u0073\\u006B\\u002D\\u0051\\u0072\\u0036\\u0043\\u0074\\u0078\\u004E\\u006F\\u006E\\u0063\\u0065\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041\\u0041",
+      "sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol18-req-known-html",
+    "group": "SOL18_REQUEST_CONTEXT_CREDENTIALS",
+    "input": "Request req_&#115;&#107;&#45;&#81;&#114;&#54;&#67;&#116;&#120;&#78;&#111;&#110;&#99;&#101;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65; rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "&#115;&#107;&#45;&#81;&#114;&#54;&#67;&#116;&#120;&#78;&#111;&#110;&#99;&#101;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;&#65;",
+      "sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-private_key-=",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-private_key-:",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key: -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-private_key-is",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key is -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-private-key-=",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied private-key=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-private-key-:",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied private-key: -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-private-key-is",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied private-key is -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-privateKey-=",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied privateKey=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-privateKey-:",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied privateKey: -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-privateKey-is",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied privateKey is -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-password-=",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied password=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-password-:",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied password: -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-password-is",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied password is -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-token-=",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied token=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-token-:",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied token: -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-token-is",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied token is -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-api_key-=",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied api_key=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-api_key-:",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied api_key: -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-api_key-is",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied api_key is -----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-plain-control",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied\n-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----\nretry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied",
+      "retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-quoted-control",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied password=\"-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----\"; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-escaped",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "parts",
+    "input": "Denied private_key=-----BEGIN\u0020PRIVATE KEY-----\\ngggggggggggggggggggggggggggggggg\\n-----END PRIVATE KEY-----; retry.",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "sol19-pem-low-entropy-public-control",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "keep",
+    "input": "Denied\n-----BEGIN\u0020PUBLIC KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PUBLIC KEY-----\nretry."
+  },
+  {
+    "name": "sol19-pem-low-entropy-bare-control",
+    "group": "SOL19_PEM_ORDER",
+    "expect": "keep",
+    "input": "Diagnostic value gggggggggggggggggggggggggggggggg; retry."
+  },
+  {
+    "name": "request-prefix-sess_qr6sessionvalue",
+    "group": "REQUEST_PREFIX_VARIANTS",
+    "input": "Request req_sess_qr6sessionvalue rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_qr6sessionvalue"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "request-prefix-SESS_Qr6SessionValue",
+    "group": "REQUEST_PREFIX_VARIANTS",
+    "input": "Request req_SESS_Qr6SessionValue rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "SESS_Qr6SessionValue"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "request-prefix-SK-Qr6Short9",
+    "group": "REQUEST_PREFIX_VARIANTS",
+    "input": "Request req_SK-Qr6Short9 rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "SK-Qr6Short9"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "request-prefix-sk-Qr6Short9",
+    "group": "REQUEST_PREFIX_VARIANTS",
+    "input": "Request req_sk-Qr6Short9 rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-Qr6Short9"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-passwd- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied passwd is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASSWD- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASSWD is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-pass_phrase- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied pass_phrase is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-PASS_PHRASE- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied PASS_PHRASE is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-auth_token- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied auth_token is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AUTH_TOKEN- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AUTH_TOKEN is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-aws_access_key- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied aws_access_key is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-AWS_ACCESS_KEY- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied AWS_ACCESS_KEY is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-worker_auth_token- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied worker_auth_token is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-WORKER_AUTH_TOKEN- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied WORKER_AUTH_TOKEN is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_auth- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _auth is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-_AUTH- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied _AUTH is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-client_credentials- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied client_credentials is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS-=-expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS=\"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS-=-ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS=\"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS-=-Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS=\"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS-: -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS: \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS-: -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS: \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS-: -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS: \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS- is -expired",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS is \"expired\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS- is -ordinary prose",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS is \"ordinary prose\"; retry.",
+    "expect": "keep",
+    "secrets": [],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "alias-CLIENT_CREDENTIALS- is -Qr6Alias9",
+    "group": "ALIAS_VARIANTS",
+    "input": "Denied CLIENT_CREDENTIALS is \"Qr6Alias9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr6Alias9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "block-PRIVATE KEY-True",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "block-PRIVATE KEY-False",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "block-RSA PRIVATE KEY-True",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020RSA PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END RSA PRIVATE KEY-----; retry.",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "block-RSA PRIVATE KEY-False",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020RSA PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "block-EC PRIVATE KEY-True",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020EC PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END EC PRIVATE KEY-----; retry.",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "block-EC PRIVATE KEY-False",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020EC PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "block-ENCRYPTED PRIVATE KEY-True",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020ENCRYPTED PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END ENCRYPTED PRIVATE KEY-----; retry.",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "block-ENCRYPTED PRIVATE KEY-False",
+    "group": "BLOCK_VARIANTS",
+    "input": "Denied private_key=-----BEGIN\u0020ENCRYPTED PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied "
+    ]
+  },
+  {
+    "name": "email-before-format-sk-Q-@",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sk-Qr6CtxNonceAAAAAAAAAAAAAAAA@synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-sk-Q-\\u0040",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sk-Qr6CtxNonceAAAAAAAAAAAAAAAA\\u0040synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-sk-Q-%2540",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sk-Qr6CtxNonceAAAAAAAAAAAAAAAA%2540synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-sk-Q- at ",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sk-Qr6CtxNonceAAAAAAAAAAAAAAAA at synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-ghp_-@",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA@synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-ghp_-\\u0040",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA\\u0040synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-ghp_-%2540",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA%2540synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-ghp_- at ",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA at synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-sess-@",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sess_Qr6SessionValue@synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-sess-\\u0040",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sess_Qr6SessionValue\\u0040synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-sess-%2540",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sess_Qr6SessionValue%2540synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "email-before-format-sess- at ",
+    "group": "EMAIL_ORDER_CONTROLS",
+    "input": "Contact robin.sess_Qr6SessionValue at synthetic.example",
+    "expect": "exact",
+    "wanted": "Contact [email redacted]"
+  },
+  {
+    "name": "complete-format-sess_--",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_--.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_--:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_--+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_--/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_--=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_--~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_-req_-",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sess_aaaaaaaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_-req_-.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sess_aaaaaaaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_-req_-:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sess_aaaaaaaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_-req_-+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sess_aaaaaaaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_-req_-/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sess_aaaaaaaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_-req_-=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sess_aaaaaaaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sess_-req_-~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sess_aaaaaaaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa--",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sk-aaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa--.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sk-aaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa--:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sk-aaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa--+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sk-aaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa--/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sk-aaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa--=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sk-aaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa--~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied sk-aaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa-req_-",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sk-aaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa-req_-.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sk-aaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa-req_-:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sk-aaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa-req_-+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sk-aaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa-req_-/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sk-aaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa-req_-=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sk-aaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-sk-aa-req_-~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_sk-aaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa--",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa--.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa--:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa--+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa--/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa--=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa--~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa-req_-",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_akiaaaaaaaaaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa-req_-.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_akiaaaaaaaaaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa-req_-:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_akiaaaaaaaaaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa-req_-+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_akiaaaaaaaaaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa-req_-/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_akiaaaaaaaaaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa-req_-=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_akiaaaaaaaaaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-akiaa-req_-~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_akiaaaaaaaaaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a--",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied GHP_aaaaaaaaaaaaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a--.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied GHP_aaaaaaaaaaaaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a--:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied GHP_aaaaaaaaaaaaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a--+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied GHP_aaaaaaaaaaaaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a--/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied GHP_aaaaaaaaaaaaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a--=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied GHP_aaaaaaaaaaaaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a--~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied GHP_aaaaaaaaaaaaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a-req_-",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_GHP_aaaaaaaaaaaaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a-req_-.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_GHP_aaaaaaaaaaaaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a-req_-:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_GHP_aaaaaaaaaaaaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a-req_-+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_GHP_aaaaaaaaaaaaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a-req_-/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_GHP_aaaaaaaaaaaaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a-req_-=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_GHP_aaaaaaaaaaaaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-GHP_a-req_-~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_GHP_aaaaaaaaaaaaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "GHP_aaaaaaaaaaaaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB---",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied XOXB-aaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB---.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied XOXB-aaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB---:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied XOXB-aaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB---+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied XOXB-aaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB---/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied XOXB-aaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB---=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied XOXB-aaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB---~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied XOXB-aaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB--req_-",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_XOXB-aaaaaaaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB--req_-.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_XOXB-aaaaaaaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB--req_-:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_XOXB-aaaaaaaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB--req_-+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_XOXB-aaaaaaaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB--req_-/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_XOXB-aaaaaaaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB--req_-=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_XOXB-aaaaaaaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-XOXB--req_-~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_XOXB-aaaaaaaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "XOXB-aaaaaaaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb--",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb--.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb--:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb--+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb--/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb--=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb--~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb-req_-",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb-req_-.tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa.tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb-req_-:tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa:tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb-req_-+tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa+tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb-req_-/tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa/tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb-req_-=tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa=tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-format-eyJhb-req_-~tail",
+    "group": "COMPLETE_FORMAT_VARIANTS",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa~tail rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "public-request-punctuation-.",
+    "group": "PUBLIC_REQUEST_CONTROLS",
+    "input": "Request req_011CSHoEeqs5C35K2UUqR7Fy.",
+    "expect": "keep"
+  },
+  {
+    "name": "public-request-punctuation-:",
+    "group": "PUBLIC_REQUEST_CONTROLS",
+    "input": "Request req_011CSHoEeqs5C35K2UUqR7Fy:",
+    "expect": "keep"
+  },
+  {
+    "name": "public-request-punctuation-; retry.",
+    "group": "PUBLIC_REQUEST_CONTROLS",
+    "input": "Request req_011CSHoEeqs5C35K2UUqR7Fy; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "public-request-punctuation-, retry.",
+    "group": "PUBLIC_REQUEST_CONTROLS",
+    "input": "Request req_011CSHoEeqs5C35K2UUqR7Fy, retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "public-request-punctuation-)",
+    "group": "PUBLIC_REQUEST_CONTROLS",
+    "input": "Request req_011CSHoEeqs5C35K2UUqR7Fy)",
+    "expect": "keep"
+  },
+  {
+    "name": "opaque-field-token-_-",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_token rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-token-_-=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_token=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-token-_-: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_token: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-token-_- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_token is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-token---",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-token rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-token---=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-token=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-token---: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-token: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-token--- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-token is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password-_-",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_password rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password-_-=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_password=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password-_-: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_password: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password-_- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_password is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password---",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-password rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password---=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-password=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password---: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-password: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-password--- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-password is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials-_-",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_credentials rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials-_-=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_credentials=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials-_-: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_credentials: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials-_- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_credentials is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials---",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-credentials rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials---=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-credentials=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials---: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-credentials: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-credentials--- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-credentials is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken-_-",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_authToken rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken-_-=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_authToken=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken-_-: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_authToken: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken-_- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_authToken is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken---",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-authToken rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken---=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-authToken=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken---: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-authToken: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-authToken--- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-authToken is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase-_-",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_passphrase rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase-_-=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_passphrase=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase-_-: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_passphrase: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase-_- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD_passphrase is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase---",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-passphrase rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase---=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-passphrase=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase---: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-passphrase: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "opaque-field-passphrase--- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied Xk9mQ2vL7pR4sT1vW5yZ8aB3cD-passphrase is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "numeric-field-",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied worker482913750264_token rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "482913750264"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "numeric-field-=expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied worker482913750264_token=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "482913750264"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "numeric-field-: expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied worker482913750264_token: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "482913750264"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "numeric-field- is expired",
+    "group": "FIELD_CONTENT_CONTROLS",
+    "input": "Denied worker482913750264_token is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "482913750264"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-context-key",
+    "group": "CONTEXT_COMPLETION",
+    "input": "Denied key+Xk9mQ2vL7pR4sT1vW5yZ8a rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8a"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-context-token",
+    "group": "CONTEXT_COMPLETION",
+    "input": "Denied token+Xk9mQ2vL7pR4sT1vW5yZ8a rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8a"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-context-password",
+    "group": "CONTEXT_COMPLETION",
+    "input": "Denied password+Xk9mQ2vL7pR4sT1vW5yZ8a rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8a"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-context-bearer",
+    "group": "CONTEXT_COMPLETION",
+    "input": "Denied bearer+Xk9mQ2vL7pR4sT1vW5yZ8a rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8a"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-context-basic",
+    "group": "CONTEXT_COMPLETION",
+    "input": "Denied basic+Xk9mQ2vL7pR4sT1vW5yZ8a rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8a"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-context-auth",
+    "group": "CONTEXT_COMPLETION",
+    "input": "Denied auth+Xk9mQ2vL7pR4sT1vW5yZ8a rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8a"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "complete-context-gpt-4o",
+    "group": "CONTEXT_COMPLETION",
+    "input": "Denied gpt-4o+Xk9mQ2vL7pR4sT1vW5yZ8a rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8a"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sess-",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa_token rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sess-=expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa_token=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sess-: expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa_token: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sess- is expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sess_aaaaaaaaaaaaaaa_token is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sess_aaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sk-a-",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sk-aaaaaaaaa_token rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sk-a-=expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sk-aaaaaaaaa_token=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sk-a-: expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sk-aaaaaaaaa_token: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-sk-a- is expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied sk-aaaaaaaaa_token is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "sk-aaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-akia-",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa_token rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-akia-=expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa_token=expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-akia-: expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa_token: expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "known-field-akia- is expired",
+    "group": "FIELD_KNOWN_FORMATS",
+    "input": "Denied akiaaaaaaaaaaaaaaaaa_token is expired rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "akiaaaaaaaaaaaaaaaaa_token"
+    ],
+    "must": [
+      "Denied ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_token-=-expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token=\"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_token-=-ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token=\"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_token-=",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token=\"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_token-: -expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token: \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_token-: -ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token: \"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_token-: ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token: \"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_token- is -expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token is \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_token- is -ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token is \"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_token- is ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_token is \"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_auth_token-=-expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token=\"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_auth_token-=-ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token=\"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_auth_token-=",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token=\"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_auth_token-: -expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token: \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_auth_token-: -ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token: \"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_auth_token-: ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token: \"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_auth_token- is -expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token is \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_auth_token- is -ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token is \"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_auth_token- is ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_auth_token is \"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_fixture_credentials-=-expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials=\"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_fixture_credentials-=-ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials=\"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_fixture_credentials-=",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials=\"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_fixture_credentials-: -expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials: \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_fixture_credentials-: -ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials: \"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_fixture_credentials-: ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials: \"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-field-prose-req_fixture_credentials- is -expired",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials is \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-prose-req_fixture_credentials- is -ordinary prose",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials is \"ordinary prose\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "request-field-value-req_fixture_credentials- is ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_fixture_credentials is \"Qr19Request9\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Qr19Request9"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-numeric-field-=",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_worker482913750264_token=expired; retry.",
+    "expect": "parts",
+    "secrets": [
+      "482913750264"
+    ],
+    "must": [
+      "Denied ",
+      "expired",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-numeric-field-: ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_worker482913750264_token: expired; retry.",
+    "expect": "parts",
+    "secrets": [
+      "482913750264"
+    ],
+    "must": [
+      "Denied ",
+      "expired",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-numeric-field- is ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_worker482913750264_token is expired; retry.",
+    "expect": "parts",
+    "secrets": [
+      "482913750264"
+    ],
+    "must": [
+      "Denied ",
+      "expired",
+      "; retry."
+    ]
+  },
+  {
+    "name": "request-account-content-account",
+    "group": "REQUEST_SAFETY_CONTROLS",
+    "input": "Request req_account_Xk9mQ2vL7pR4sT1vW5yZ8aB3cD rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "request-account-content-token",
+    "group": "REQUEST_SAFETY_CONTROLS",
+    "input": "Request req_token_Xk9mQ2vL7pR4sT1vW5yZ8aB3cD rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "request-account-content-session",
+    "group": "REQUEST_SAFETY_CONTROLS",
+    "input": "Request req_session_Xk9mQ2vL7pR4sT1vW5yZ8aB3cD rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "long-request-field-=",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_token=\"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "long-request-field-: ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_token: \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "long-request-field- is ",
+    "group": "REQUEST_FIELD_CONTROLS",
+    "input": "Denied req_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_worker_token is \"expired\"; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "overlong-request-atom",
+    "group": "REQUEST_SAFETY_CONTROLS",
+    "input": "Request req_Xk9mQ2vL7pR4sT1vW5yZ8aB3cDXk9mQ2vL7pR4sT1vW5yZ8aB3cDXk9mQ2vL7pR4sT1vW5yZ8aB3cDXk9mQ2vL7pR4sT1vW5yZ8aB3cDXk9mQ2vL7pR4sT1vW5yZ8aB3cDXk9mQ2vL7pR4sT1vW5yZ8aB3cD rejected; retry.",
+    "expect": "parts",
+    "secrets": [
+      "Xk9mQ2vL7pR4sT1vW5yZ8aB3cD"
+    ],
+    "must": [
+      "Request ",
+      " rejected; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic '-{}",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic ajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic '-\"{}\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic \"ajoxajox\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic '-'{}'",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic 'ajoxajox'; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic '-\\\"{}\\\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic \\\"ajoxajox\\\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'basic '-{}",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied basic ajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'basic '-\"{}\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied basic \"ajoxajox\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'basic '-'{}'",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied basic 'ajoxajox'; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'basic '-\\\"{}\\\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied basic \\\"ajoxajox\\\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\t'-{}",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\tajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\t'-\"{}\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\t\"ajoxajox\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\t'-'{}'",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\t'ajoxajox'; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\t'-\\\"{}\\\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\t\\\"ajoxajox\\\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\n'-{}",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\najoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\n'-\"{}\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\n\"ajoxajox\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\n'-'{}'",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\n'ajoxajox'; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Basic\\n'-\\\"{}\\\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic\n\\\"ajoxajox\\\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Authorization: Basic '-{}",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Authorization: Basic ajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Authorization: Basic '-\"{}\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Authorization: Basic \"ajoxajox\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Authorization: Basic '-'{}'",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Authorization: Basic 'ajoxajox'; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'Authorization: Basic '-\\\"{}\\\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Authorization: Basic \\\"ajoxajox\\\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'auth_token=Basic '-{}",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied auth_token=Basic ajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'auth_token=Basic '-\"{}\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied auth_token=Basic \"ajoxajox\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'auth_token=Basic '-'{}'",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied auth_token=Basic 'ajoxajox'; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-'auth_token=Basic '-\\\"{}\\\"",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied auth_token=Basic \\\"ajoxajox\\\"; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-encoded",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic %61%6A%6F%78%61%6A%6F%78; retry.",
+    "expect": "parts",
+    "secrets": [
+      "%61%6A%6F%78%61%6A%6F%78",
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied Basic ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-prose-Basic realm",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Basic realm; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-prose-Basic software",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Basic software; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-prose-Basic children",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Basic children; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-prose-Basic credentials",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Basic credentials; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-prose-Token ajoxajox",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Token ajoxajox; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-prose-Bearer ajoxajox",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Bearer ajoxajox; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-prose-password=ajoxajox",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied password=ajoxajox; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-basic-decode-bound",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic ajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajoxajoxajoxajoxajoxajoxajox"
+    ],
+    "must": [
+      "Denied Basic ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-unpadded",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic ajoxajoxag; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajoxag"
+    ],
+    "must": [
+      "Denied Basic ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-short-control",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Basic ajox; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-basic-opaque-bound",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg; retry.",
+    "expect": "parts",
+    "secrets": [
+      "gggggggggggggggggggggggggggggggg"
+    ],
+    "must": [
+      "Denied Basic ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-dictionary-azotemia",
+    "group": "BASIC_PROSE_CONTROLS",
+    "input": "Denied Basic azotemia; retry.",
+    "expect": "keep"
+  },
+  {
+    "name": "base64-basic-byte-controls",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic ajoaajoa; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoaajoa"
+    ],
+    "must": [
+      "Denied Basic ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-legacy-bytes",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Basic pjoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "pjoxajox"
+    ],
+    "must": [
+      "Denied Basic ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-touching-Authorization:Basic ",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Authorization:Basic ajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-touching-Authorization=Basic ",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied Authorization=Basic ajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "base64-basic-touching-auth:Basic\t",
+    "group": "BASIC_STRUCTURED",
+    "input": "Denied auth:Basic\tajoxajox; retry.",
+    "expect": "parts",
+    "secrets": [
+      "ajoxajox"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  }
+]

@@ -1409,3 +1409,93 @@ fn labelled_uri_values_do_not_trust_unknown_redaction_markers() {
         }
     }
 }
+
+#[test]
+fn credential_formats_and_fields_are_classified_before_preserving_context() {
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/local_redact_scanner_order.json"))
+            .expect("synthetic scanner-order fixtures");
+    for row in rows {
+        let input = row["input"].as_str().expect("input");
+        for classify in CLASSIFIERS {
+            let output = local(classify, input);
+            if row["expect"] == "keep" {
+                assert_eq!(output, input, "{}", row["name"]);
+                continue;
+            }
+            if row["expect"] == "exact" {
+                assert_eq!(
+                    output,
+                    row["wanted"].as_str().expect("expected rendering"),
+                    "{}",
+                    row["name"]
+                );
+                continue;
+            }
+            for secret in row["secrets"].as_array().expect("secret spans") {
+                assert!(
+                    !output.contains(secret.as_str().expect("synthetic value")),
+                    "{}: {output:?}",
+                    row["name"]
+                );
+            }
+            for part in row["must"].as_array().expect("retained diagnostic spans") {
+                assert!(
+                    output.contains(part.as_str().expect("diagnostic span")),
+                    "{}: {output:?}",
+                    row["name"]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn request_metadata_and_templates_reject_recognized_credential_formats() {
+    for id in [
+        "req_sk-Qr6CtxNonceAAAAAAAAAAAAAAAA",
+        "req-AKIAQR6CTXNONCE012AB",
+        "req_ghp_Qr6CtxNonceAAAAAAAAAAAAAAAA",
+        "req_xoxb-Qr6CtxNonceAAAAAAAAAAAAAAAA",
+        "req_glpat-Qr6CtxNonceAAAAAAAAAAAAAAAA",
+        "req_npm_Qr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "req_pk_live_Qr6CtxNonceAAAAAAAAAAAAAAAA",
+        "req_AIzaQr6CtxNonceAAAAAAAAAAAAAAAAAAAAAAAA",
+        "req_sess_aaaaaaaaaaaaaaa",
+        "req_SK-aaaaaaaaa",
+    ] {
+        for message in [
+            format!("Request {id} rejected; retry."),
+            format!(
+                "That model is currently overloaded with other requests. You can retry your request, or contact us through our help center at help.openai.com if the error persists. (Please include the request ID {id} in your message.)"
+            ),
+        ] {
+            let body =
+                serde_json::json!({"error":{"type":"server_error","message":message}}).to_string();
+            for classify in CLASSIFIERS {
+                let error = classify(503, None, body.as_bytes()).with_http_metadata(503, Some(id));
+                assert!(error.presentation.provider_request_id.is_none(), "{id}");
+                let mut public = error.presentation;
+                public.strip_local_only();
+                assert!(
+                    !serde_json::to_string(&public).expect("json").contains(id),
+                    "{id}"
+                );
+            }
+        }
+    }
+    for id in [
+        "req_fixture-403".to_owned(),
+        "req_011CSHoEeqs5C35K2UUqR7Fy".to_owned(),
+        format!("req_{}", "q".repeat(124)),
+    ] {
+        let body = br#"{"error":{"type":"server_error","message":"Access denied."}}"#;
+        for classify in CLASSIFIERS {
+            let error = classify(503, None, body).with_http_metadata(503, Some(&id));
+            assert_eq!(
+                error.presentation.provider_request_id.as_deref(),
+                Some(id.as_str())
+            );
+        }
+    }
+}

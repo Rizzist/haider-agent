@@ -967,3 +967,33 @@ fn empty_interior_lines_of_a_multiline_secret_are_not_visible() {
         assert_eq!(super::render_raw_redactions(&early, &spans.spans), rendered);
     }
 }
+
+#[test]
+fn known_format_pass_keeps_assignment_prose_and_generic_diagnostic_ids() {
+    for input in [
+        "password=expired",
+        "Bearer realm",
+        "Token expired. Please renew.",
+        "req_011CSHoEeqs5C35K2UUqR7Fy",
+        "Qr6DiagABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789X",
+        "-----BEGIN PUBLIC KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PUBLIC KEY-----",
+    ] {
+        assert_eq!(super::redact_known_credentials(input), input);
+    }
+    let input = "Denied private_key=-----BEGIN\x20PRIVATE KEY-----\ngggggggggggggggggggggggggggggggg\n-----END PRIVATE KEY-----; retry.";
+    let output = super::redact_known_credentials(input);
+    assert!(!output.contains("gggggggggggggggggggggggggggggggg"));
+    assert!(output.starts_with("Denied private_key="));
+    assert!(output.ends_with("; retry."));
+    for value in ["ajoxajox", "ajoxajoxag", "pjoxajox", "ajoaajoa"] {
+        assert!(super::has_basic_credential_shape(value));
+    }
+    for value in ["realm", "software", "ajox", "not a token"] {
+        assert!(!super::has_basic_credential_shape(value));
+    }
+    let input = "Request req_sk-Qr6CtxNonceAAAAAAAAAAAAAAAA rejected; retry.";
+    let output = super::redact_known_credentials(input);
+    assert!(!output.contains("sk-Qr6CtxNonceAAAAAAAAAAAAAAAA"));
+    assert!(output.starts_with("Request req_"));
+    assert!(output.ends_with(" rejected; retry."));
+}

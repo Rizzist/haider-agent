@@ -159,9 +159,14 @@ static URL_WORDS: LazyLock<HashSet<&'static str>> =
 
 const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 
+// Both local assignment recognition and scanner-context preservation use this
+// grammar. Include the shared scanner's field aliases and namespaces, with the
+// local policy's plurals and spaced forms; the value still needs secret shape.
+const CREDENTIAL_FIELD: &str = r"_?(?:[A-Za-z][A-Za-z0-9]*[_-])*(?:(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)|passwd|pass[ _-]?phrases?|auth[ _-]?tokens?)";
+
 #[allow(clippy::expect_used)]
 static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b((?:(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Token|Bearer|Basic)\s+)?|(?:Token|Bearer|Basic) ))"#)
+    Regex::new(&format!(r#"(?i)\b({CREDENTIAL_FIELD}\b(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Token|Bearer|Basic)\s+)?|(?:Token|Bearer) |Basic\s+)"#))
         .expect("explicitly labeled credential")
 });
 
@@ -252,10 +257,18 @@ pub(crate) fn redact_labeled_tokens(text: &str) -> String {
         output.push_str(&text[cursor..start]);
         let masked = if value.contains(['\u{e000}', '\u{e001}']) {
             mask_beside_protected_uris(value)
-        } else if secret_shaped(&credential_value(value)) {
-            Some(format!("{quote}{MASKED_URL_ATOM}{quote}"))
         } else {
-            None
+            let candidate = credential_value(value);
+            let introducer = prefix.as_str().trim_end().as_bytes();
+            let basic = introducer
+                .get(introducer.len().saturating_sub(b"Basic".len())..)
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"Basic"));
+            let basic_value = candidate.trim_end_matches(['.', ':', ';', ',']);
+            (secret_shaped(&candidate)
+                || basic
+                    && !dictionary_word(basic_value)
+                    && haider_tools::has_basic_credential_shape(basic_value))
+            .then(|| format!("{quote}{MASKED_URL_ATOM}{quote}"))
         };
         if let Some(masked) = masked {
             output.push_str(&masked);
@@ -465,8 +478,16 @@ static SCANNER_CONTEXT: LazyLock<Regex> = LazyLock::new(|| {
     // reference:
     // https://platform.claude.com/docs/en/api/errors
     // No sess_ or msg_ exemption: neither is a public request/trace ID there.
-    Regex::new(r"\breq_[A-Za-z0-9_-]{1,124}|(?i:\b(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?|basic)\b)")
-        .expect("public request IDs and credential labels")
+    Regex::new(&format!(
+        r"\breq_[A-Za-z0-9_-]+|(?i:\b(?:{CREDENTIAL_FIELD}|basic)\b)"
+    ))
+    .expect("public request IDs and credential labels")
+});
+
+#[allow(clippy::expect_used)]
+static SCANNER_FIELD_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"\A(?:{})", LABELED_TOKEN.as_str()))
+        .expect("declared credential-field prefix")
 });
 
 /// The local assignment policy above owns label evidence. Shield label words
@@ -480,8 +501,7 @@ pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
             let found = &caps[0];
             let end = caps.get(0).map_or(0, |found| found.end());
             if !crate::local_diagnostics::public_model(found)
-                || clean[end..]
-                    .starts_with(|ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-'))
+                || context_atom_continues(&clean[end..])
             {
                 return found.to_owned();
             }
@@ -493,12 +513,33 @@ pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
     let shielded = SCANNER_CONTEXT
         .replace_all(&clean, |caps: &regex::Captures<'_>| {
             let found = caps.get(0).map_or("", |found| found.as_str());
+            let start = caps.get(0).map_or(0, |found| found.start());
             let end = caps.get(0).map_or(0, |found| found.end());
-            if found.starts_with("req_")
-                && clean[end..]
-                    .starts_with(|ch: char| ch.is_alphanumeric() || ch == '_' || ch == '-')
-            {
+            let request_id =
+                found.starts_with("req_") && !SCANNER_FIELD_PREFIX.is_match(&clean[start..]);
+            let continues = if request_id {
+                request_id_continues(&clean[end..])
+            } else {
+                context_atom_continues(&clean[end..])
+            };
+            if continues {
                 return found.to_owned();
+            }
+            if request_id && crate::error_detail::safe_request_id(found).is_none() {
+                return found.to_owned();
+            }
+            if crate::error_detail::contains_credential_format(found) {
+                return "[REDACTED]".to_owned();
+            }
+            if !request_id {
+                // A namespace is arbitrary input. Preserving a declared field
+                // must not exempt its contents from the ordinary prose rules.
+                let atoms = redact_diagnostic_atoms(found);
+                let redacted = haider_tools::redact_output_text(&atoms);
+                let redacted = redact_prose_digits(&redacted);
+                if redacted != found {
+                    return redacted;
+                }
             }
             let marker = format!("\u{e002}{}\u{e003}", values.len());
             values.push(found.to_owned());
@@ -506,6 +547,26 @@ pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
         })
         .into_owned();
     (shielded, values)
+}
+
+// A request-ID exemption owns a complete atom, including at the length bound.
+// A dotted credential or another opaque continuation must remain visible to
+// the normal whole-word credential consumer. Sentence punctuation still ends
+// the public ID.
+fn request_id_continues(suffix: &str) -> bool {
+    context_atom_continues(suffix)
+        || suffix.starts_with('=')
+        || suffix
+            .strip_prefix(':')
+            .is_some_and(|tail| tail.starts_with(|ch: char| ch.is_alphanumeric() || ch == '_'))
+}
+
+fn context_atom_continues(suffix: &str) -> bool {
+    suffix.starts_with(|ch: char| {
+        ch.is_alphanumeric() || matches!(ch, '_' | '-' | '+' | '/' | '~' | '%')
+    }) || suffix
+        .strip_prefix('.')
+        .is_some_and(|tail| tail.starts_with(|ch: char| ch.is_alphanumeric() || ch == '_'))
 }
 
 pub(crate) fn restore_scanner_context(mut text: String, values: &[String]) -> String {

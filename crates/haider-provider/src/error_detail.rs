@@ -88,7 +88,8 @@ fn scan_local_detail(
 ) -> String {
     let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(neutral, Some(canonical));
     let mail = crate::local_redact::redact_email_addresses(&shielded);
-    let labeled_tokens = crate::local_redact::redact_labeled_tokens(&mail);
+    let credentials = haider_tools::redact_known_credentials(&mail);
+    let labeled_tokens = crate::local_redact::redact_labeled_tokens(&credentials);
     let (context, mut values) = crate::local_redact::shield_scanner_context(&labeled_tokens);
     // Detect complete known credentials before the shared scanner can replace
     // only a prefix and leave its now-unrecognizable suffix behind.
@@ -236,7 +237,8 @@ pub(crate) fn safe_error_type(value: &str) -> Option<&str> {
 }
 
 /// Publishes a provider request id only when it is a bounded `req_`/`req-`
-/// ASCII token (`[A-Za-z0-9_-]`) free of account markers.
+/// ASCII token (`[A-Za-z0-9_-]`) free of account markers and recognized
+/// credential formats.
 pub(crate) fn safe_request_id(value: &str) -> Option<&str> {
     (REQUEST_ID_BYTES.contains(&value.len())
         && REQUEST_ID_PREFIXES
@@ -245,8 +247,10 @@ pub(crate) fn safe_request_id(value: &str) -> Option<&str> {
         && !contains_marker(value, REQUEST_ID_ACCOUNT_MARKERS)
         && value
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
-    .then_some(value)
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        && !contains_credential_format(value)
+        && haider_tools::redact_known_credentials(value) == value)
+        .then_some(value)
 }
 
 fn contains_marker(value: &str, markers: &[&str]) -> bool {
@@ -411,6 +415,14 @@ fn credential_spans(detail: &str) -> Vec<std::ops::Range<usize>> {
         consumed_until = end;
     }
     spans
+}
+
+/// Apply the established prefix rules to one diagnostic atom before it can
+/// receive a public request-ID exemption.
+pub(crate) fn contains_credential_format(word: &str) -> bool {
+    consume_credential_value(word, CredentialCandidate::Word(0), None)
+        .0
+        .is_some()
 }
 
 // The only credential-value consumer. Discovery supplies raw input and candidate

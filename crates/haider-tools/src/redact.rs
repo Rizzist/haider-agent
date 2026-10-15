@@ -134,6 +134,7 @@ pub fn redact_lockdown_text(input: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RedactionPolicy {
     Standard,
+    KnownCredentials,
     ExplicitPath,
     Lockdown,
 }
@@ -162,6 +163,19 @@ impl<'a> ExplicitReadPaths<'a> {
 /// page and chunk boundaries must never split a secret before classification.
 pub fn redact_output_text(input: &str) -> String {
     redact_private_key_lines(input).text
+}
+
+/// Recognized credential formats, without assignment or entropy rules. Run this
+/// before preserving diagnostic context so that labels and public request IDs
+/// cannot hide a private-key block or a vendor credential from later scans.
+/// This is a preliminary pass; callers still need their normal output redactor.
+pub fn redact_known_credentials(input: &str) -> String {
+    redact_with_state(
+        input,
+        RedactionPolicy::KnownCredentials,
+        &mut QuotedValue::default(),
+    )
+    .text
 }
 
 /// A durable workspace receipt must not publish a raw path or a digest of a
@@ -632,6 +646,10 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
             });
         }
     }
+    if policy == RedactionPolicy::KnownCredentials {
+        spans.sort_by_key(|span| (span.start, span.end));
+        return spans;
+    }
     // Explicit secret context wins even if the value resembles a digest or
     // a path. Lockdown retains its historical classifier byte-for-byte.
     if policy != RedactionPolicy::Lockdown
@@ -912,6 +930,34 @@ fn extended_secret_regex() -> Option<&'static Regex> {
     REGEX.get_or_init(|| Regex::new(
         r"(?:AKIA|ASIA)[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{16,}|(?:ghp_|github_pat_)[A-Za-z0-9_]{20,}|xox[a-z]+-[A-Za-z0-9-]{10,}|(?:glpat|gloas|gldt|glrt|glrtr|glcbt|glptt|glft|glimt|glagent|glwt|glsoat|glffct)-[A-Za-z0-9_-]{16,}|npm_[A-Za-z0-9]{36}|(?:sk_live_|pk_live_|sk_test_|rk_live_)[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{35}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"
     ).ok()).as_ref()
+}
+
+/// Encoded Basic user/password shape. The caller applies its prose/word policy.
+/// Oversized opaque values in this auth-scheme position are masked without
+/// decoding, keeping work and allocations bounded.
+pub fn has_basic_credential_shape(value: &str) -> bool {
+    const DECODE_MAX_BYTES: usize = 16 * 1024;
+    if value.len() < 8
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+    {
+        return false;
+    }
+    if value.len() > DECODE_MAX_BYTES {
+        return true;
+    }
+    [
+        base64::engine::general_purpose::STANDARD,
+        base64::engine::general_purpose::STANDARD_NO_PAD,
+    ]
+    .iter()
+    .any(|engine| {
+        engine
+            .decode(value)
+            .ok()
+            .is_some_and(|decoded| decoded.contains(&b':'))
+    })
 }
 
 fn secret_assignment_regex() -> Option<&'static Regex> {
