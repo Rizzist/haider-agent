@@ -5580,7 +5580,7 @@ impl CredentialBroker {
         window: Option<String>,
         reset_unknown: bool,
         quota_account: Option<haider_core::UsageMeterAccount>,
-    ) -> Result<(), HaiderError> {
+    ) -> Result<Option<haider_protocol::credential::CredentialStatus>, HaiderError> {
         let (completed, result) = oneshot::channel();
         self.inner
             .status_commands

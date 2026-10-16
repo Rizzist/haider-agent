@@ -22,7 +22,7 @@ fn usage_limit_notice_fits_small_and_large_terminals_and_ticks() {
         assert!(notice.contains("anthropic/account-1 weekly_opus"));
         assert!(notice.contains("reset "));
         assert!(notice.contains(" est."));
-        assert!(notice.contains("credit /usage"));
+        assert!(!notice.contains("credit /usage"));
         assert!(notice.contains("Esc stop · /model /accounts"));
     }
     let wide = usage_limit_waiting_line(&reason, now_ms, 116);
@@ -86,7 +86,7 @@ fn long_window_and_provider_cannot_hide_the_account_alias() {
         assert!(notice.contains("vendor-"));
         assert!(notice.contains("/limited-"));
         assert!(notice.contains("other("));
-        assert!(notice.contains("credit /usage"));
+        assert!(!notice.contains("credit /usage"));
         assert!(notice.contains("Esc stop · /model /accounts"));
     }
 }

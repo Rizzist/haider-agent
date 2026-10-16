@@ -1494,7 +1494,7 @@ pub(crate) enum AccountCommand {
         until_ms: u64,
         window: Option<String>,
         reset_unknown: bool,
-        completed: tokio::sync::oneshot::Sender<Result<(), HaiderError>>,
+        completed: tokio::sync::oneshot::Sender<Result<Option<CredentialStatus>, HaiderError>>,
     },
     Shutdown,
 }
@@ -2641,6 +2641,41 @@ async fn run_account_actor(
                             current.as_ref(),
                         )
                     {
+                        // Repeated missing authority cannot authorize a health
+                        // write. It may still route to a healthy alternate,
+                        // without assigning this failure to the saved account.
+                        if quota_account.is_none()
+                            && current.is_none()
+                            && failure.as_ref().is_some_and(|(_, trigger)| {
+                                matches!(trigger, RotationTrigger::RateLimit { .. })
+                            })
+                        {
+                            let alternate = resolve_account_with_health(
+                                &store,
+                                &mut accounts,
+                                vault.as_ref(),
+                                &snapshot,
+                                management.as_ref(),
+                                &providers,
+                                &mut pending_catalog_discoveries,
+                                &provider,
+                                model.as_deref(),
+                                failure.clone(),
+                                false,
+                            )
+                            .await;
+                            match alternate {
+                                Ok(alternate) => {
+                                    let _ = completed.send(Ok(alternate));
+                                    continue;
+                                }
+                                Err(error) if error.code == ErrorCode::CredentialLimited => {}
+                                Err(error) => {
+                                    let _ = completed.send(Err(error));
+                                    continue;
+                                }
+                            }
+                        }
                         // The failure belongs to an earlier key/account. Resolve
                         // its successor without applying the old failure to it.
                         let _ = completed.send(Ok(ResolvedAccount {
@@ -2708,7 +2743,7 @@ async fn run_account_actor(
                         current.as_ref(),
                     )
                 {
-                    let _ = completed.send(Ok(()));
+                    let _ = completed.send(Ok(accounts.get(&alias).map(|row| row.status.clone())));
                     continue;
                 }
                 let status = merged_limited_status(
@@ -2718,7 +2753,7 @@ async fn run_account_actor(
                     reset_unknown,
                     unix_ms_after(Duration::ZERO),
                 );
-                let result = accounts.set_status(&alias, status);
+                let result = accounts.set_status(&alias, status.clone());
                 let result = match result {
                     Ok(()) => {
                         refresh_resolver_snapshot(&snapshot, &accounts);
@@ -2729,7 +2764,7 @@ async fn run_account_actor(
                             &accounts,
                         )
                         .await
-                        .map(|_| ())
+                        .map(|_| Some(status))
                     }
                     Err(error) => Err(error),
                 };
@@ -3928,6 +3963,28 @@ async fn resolved_quota_account(
     })
 }
 
+fn unconfirmed_alternate_resume() -> HaiderError {
+    HaiderError::new(
+        ErrorCode::CredentialLimited,
+        "No confirmed alternate is available for this usage wait",
+        true,
+    )
+}
+
+async fn confirmed_alternate_descriptors(
+    store: &SqliteStoreHandle,
+    descriptors: &[CredentialDescriptor],
+    provider: &str,
+) -> Vec<CredentialDescriptor> {
+    let mut confirmed = Vec::new();
+    for descriptor in descriptors.iter().filter(|row| row.provider == provider) {
+        if resolved_quota_account(store, descriptor).await.is_some() {
+            confirmed.push(descriptor.clone());
+        }
+    }
+    confirmed
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn resolve_account(
     store: &SqliteStoreHandle,
@@ -3940,6 +3997,36 @@ async fn resolve_account(
     provider: &str,
     model: Option<&str>,
     failure: Option<(CredentialAlias, RotationTrigger)>,
+) -> Result<ResolvedAccount, HaiderError> {
+    resolve_account_with_health(
+        store,
+        accounts,
+        vault,
+        snapshot,
+        management,
+        providers,
+        pending_catalog_discoveries,
+        provider,
+        model,
+        failure,
+        true,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_account_with_health(
+    store: &SqliteStoreHandle,
+    accounts: &mut AccountStore<Box<dyn StoreLike>>,
+    vault: &dyn Vault,
+    snapshot: &AccountsSnapshot,
+    management: Option<&ManagementSnapshot>,
+    providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
+    pending_catalog_discoveries: &mut AutomaticCatalogDiscoveryQueue,
+    provider: &str,
+    model: Option<&str>,
+    failure: Option<(CredentialAlias, RotationTrigger)>,
+    apply_failure: bool,
 ) -> Result<ResolvedAccount, HaiderError> {
     let (from, trigger, selected) = if let Some((from, trigger)) = failure {
         let current = accounts.get(&from).cloned().ok_or_else(|| {
@@ -3975,12 +4062,13 @@ async fn resolve_account(
                 CredentialStatus::Expired
             }
         };
-        let status_changed = current.status != status;
+        let status_changed = apply_failure && current.status != status;
         if status_changed {
             accounts.set_status(&from, status)?;
         }
+        let confirmed = confirmed_alternate_descriptors(store, accounts.list(), provider).await;
         let policy = AutomaticAlternate {
-            descriptors: accounts.list(),
+            descriptors: &confirmed,
             provider,
             model,
         };
@@ -4030,8 +4118,13 @@ async fn resolve_account(
             }
             CredentialStatus::Ok | CredentialStatus::Revoked => None,
         };
+        let confirmed = if active.status == CredentialStatus::Ok {
+            Vec::new()
+        } else {
+            confirmed_alternate_descriptors(store, accounts.list(), provider).await
+        };
         let policy = AutomaticAlternate {
-            descriptors: accounts.list(),
+            descriptors: &confirmed,
             provider,
             model,
         };
@@ -4053,9 +4146,30 @@ async fn resolve_account(
     refresh_resolver_snapshot(snapshot, accounts);
     let revision = store.advance_management_revision().await?;
     if let Some(management) = management {
+        let descriptors = if apply_failure {
+            accounts.list().to_vec()
+        } else {
+            // Selecting an alternate commits the selection, not the pending
+            // save of its predecessor. Keep that account's last committed
+            // management record (or its absence on first admission).
+            let mut committed = management
+                .read()
+                .map(|view| view.descriptors)
+                .unwrap_or_default();
+            committed.retain(|descriptor| descriptor.alias != selected.alias);
+            for descriptor in &mut committed {
+                if descriptor.provider == provider {
+                    descriptor.active = false;
+                }
+            }
+            let mut selected = selected.clone();
+            selected.active = true;
+            committed.push(selected);
+            committed
+        };
         management.publish(
             revision,
-            accounts.list().to_vec(),
+            descriptors,
             providers.summaries(&provider_credential_ready_for_summary(accounts)),
         );
     }
@@ -11313,7 +11427,7 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
             Err(error) => return Err(error),
         };
         if resolved.rotation.is_none()
-            && !haider_core::UsageMeterAccount::same_context(
+            && haider_core::UsageMeterAccount::context_changed(
                 quota_account.as_ref(),
                 resolved.quota_account.as_ref(),
             )
@@ -11607,7 +11721,7 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
         account: &str,
         limit: &haider_provider::UsageLimitInfo,
         quota_account: Option<&haider_core::UsageMeterAccount>,
-    ) -> Result<(), HaiderError> {
+    ) -> Result<Option<CredentialStatus>, HaiderError> {
         let stored = self
             .snapshot
             .lock()
@@ -11622,10 +11736,10 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
             .any(|descriptor| descriptor.alias.as_str() == account);
         if !stored {
             // A synthesized no-auth route has no account actor descriptor.
-            return Ok(());
+            return Ok(None);
         }
         if let Some(broker) = &self.broker {
-            broker
+            return broker
                 .mark_limited(
                     &CredentialAlias::new(account),
                     limit
@@ -11635,32 +11749,60 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
                     limit.resets_at_ms.is_none(),
                     quota_account.cloned(),
                 )
-                .await?;
+                .await;
         }
-        Ok(())
+        Ok(self.snapshot.lock().ok().and_then(|rows| {
+            rows.iter()
+                .find(|row| row.alias.as_str() == account)
+                .map(|row| row.status.clone())
+        }))
     }
 
-    fn parked_account_resume_cause(
+    async fn parked_account_resume_cause(
         &self,
         metadata: &haider_protocol::session::SessionMetadataV1,
         current_account: &str,
         parked_limit: Option<&haider_provider::UsageLimitInfo>,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
+        health_at_park: Option<&CredentialStatus>,
     ) -> Option<haider_protocol::state::RunResumeCauseV1> {
-        let Ok(descriptors) = self.snapshot.lock() else {
+        let descriptors = self.snapshot.lock().ok()?.clone();
+        // An unstored execution route has no saved account to repair or
+        // rotate. Explicit route selection is observed separately.
+        if current_account == metadata.provider
+            && !descriptors.iter().any(|row| {
+                row.provider == metadata.provider && row.alias.as_str() == current_account
+            })
+        {
             return None;
-        };
+        }
+        let selected = metadata.account_alias.as_deref().or_else(|| {
+            descriptors
+                .iter()
+                .find(|row| row.provider == metadata.provider && row.active)
+                .map(|row| row.alias.as_str())
+        });
+        if selected.is_some_and(|selected| selected != current_account) {
+            return Some(haider_protocol::state::RunResumeCauseV1::Switch);
+        }
         // A local re-authentication/status repair may clear the parked
         // account without changing its alias. Unknown-reset cooldown expiry
         // still belongs to the existing Reprobe timer, not this status path.
         if descriptors.iter().any(|descriptor| {
-            descriptor.provider == metadata.provider
+            quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
+                && health_at_park.is_none_or(|previous| previous != &descriptor.status)
+                && descriptor.provider == metadata.provider
                 && descriptor.alias.as_str() == current_account
                 && descriptor.status == CredentialStatus::Ok
         }) {
             return Some(haider_protocol::state::RunResumeCauseV1::Reset);
         }
         if descriptors.iter().any(|descriptor| {
-            descriptor.provider == metadata.provider
+            quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
+                && health_at_park.is_none_or(|previous| previous != &descriptor.status)
+                && health_at_park
+                    .is_none_or(|previous| matches!(previous, CredentialStatus::Limited { .. }))
+                && descriptor.provider == metadata.provider
                 && descriptor.alias.as_str() == current_account
                 && Self::current_quota_became_usable(
                     &descriptor.status,
@@ -11674,8 +11816,26 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
         if metadata.account_alias.is_some() || metadata.provider_base_url.is_some() {
             return None;
         }
+        if !descriptors
+            .iter()
+            .any(|row| row.provider == metadata.provider && row.alias.as_str() == current_account)
+        {
+            return None;
+        }
+        let mut confirmed = Vec::new();
+        for descriptor in descriptors.iter().filter(|row| {
+            row.provider == metadata.provider && row.alias.as_str() != current_account
+        }) {
+            if let Ok(resolved) = self
+                .resolve_selected_account(&metadata.provider, descriptor.alias.as_str())
+                .await
+                && resolved.quota_account.is_some()
+            {
+                confirmed.push(resolved.descriptor);
+            }
+        }
         let policy = AutomaticAlternate {
-            descriptors: &descriptors,
+            descriptors: &confirmed,
             provider: &metadata.provider,
             model: Some(&metadata.model),
         };
@@ -11717,6 +11877,61 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
                     credit_offer: false,
                 })
             })
+    }
+
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        degrade: crate::worker::WebCapabilityDegrade,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
+        let quota = self.quota_account(metadata).await?;
+        let same_selection = self.snapshot.lock().ok().is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row.provider == metadata.provider && row.active && row.alias.as_str() == account
+            })
+        });
+        if !same_selection
+            || quota.is_some()
+            || self
+                .parked_account_resume_cause(metadata, account, Some(limit), None, None)
+                .await
+                != Some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+        {
+            return Err(unconfirmed_alternate_resume());
+        }
+        let Some(rotation) = self
+            .resolve_account_for_attempt(
+                &metadata.provider,
+                Some(&metadata.model),
+                (
+                    CredentialAlias::new(account),
+                    RotationTrigger::RateLimit {
+                        until_ms: limit
+                            .resets_at_ms
+                            .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60))),
+                        window: Some(limit.window.clone()),
+                        reset_unknown: limit.resets_at_ms.is_none(),
+                    },
+                ),
+                None,
+            )
+            .await?
+            .rotation
+        else {
+            return Err(unconfirmed_alternate_resume());
+        };
+        let mut resolved = self
+            .resolve_turn_tuned(
+                metadata,
+                provider_tuning_with_web_degrade(metadata, degrade),
+                degrade,
+            )
+            .await?;
+        resolved.initial_rotation = Some(rotation);
+        resolved.rotation_budget_consumed = true;
+        Ok(resolved)
     }
 
     async fn resolve_for_turn(

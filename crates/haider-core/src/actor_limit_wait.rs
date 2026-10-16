@@ -83,11 +83,11 @@ impl HarnessActor {
     pub(super) async fn close_usage_interrupted_server_calls(
         &mut self,
         run_id: &RunId,
-        calls: &mut HashMap<String, (String, serde_json::Value)>,
+        calls: &mut HashMap<String, ServerCall>,
     ) -> Result<(), DriveError> {
         let mut pending = calls.drain().collect::<Vec<_>>();
         pending.sort_by(|left, right| left.0.cmp(&right.0));
-        for (call_id, (name, args)) in pending {
+        for (call_id, call) in pending {
             let message = "The usage window interrupted the provider-hosted tool before a result was received.";
             let result = BoundedResult {
                 preview: message.to_owned(),
@@ -107,7 +107,7 @@ impl HarnessActor {
                 )),
                 orchestration: None,
             };
-            self.commit_server_tool_row(run_id, &call_id, name, args, ToolStatus::Failed, &result)
+            self.commit_server_tool_row(run_id, &call_id, call, ToolStatus::Failed, &result)
                 .await?;
         }
         Ok(())
@@ -449,77 +449,96 @@ impl HarnessActor {
                 }
             },
         );
-        let mut resume_cause = if effective_limit.resets_at_ms.is_some() {
-            RunResumeCauseV1::Reset
-        } else {
-            RunResumeCauseV1::Reprobe
-        };
-        loop {
-            let current_model = self.config.model.clone();
-            if let Some(resolver) = self.config.provider_rebind_resolver.clone()
-                && self
-                    .await_parked_resolution(
-                        cancel,
-                        resolver.parked_selection_changed(
-                            &current_model,
-                            account,
-                            &effective_limit.window,
-                        ),
-                    )
-                    .await?
-            {
-                resume_cause = RunResumeCauseV1::Switch;
-                break;
-            }
-            if self.parked_overage_funded(cancel, account).await? {
-                resume_cause = RunResumeCauseV1::Reset;
-                break;
-            }
-            let quota_account = self.config.quota_account.clone();
-            if let Some(resolver) = self.config.provider_rebind_resolver.clone()
-                && let Some(cause) = self
-                    .await_parked_resolution(
-                        cancel,
-                        resolver.parked_account_resume_cause(account, quota_account.as_ref()),
-                    )
-                    .await?
-            {
-                resume_cause = cause;
-                break;
-            }
-            let now_ms = unix_time_ms();
-            if wake_after_ms <= now_ms {
-                break;
-            }
-            let remaining_ms = wake_after_ms.saturating_sub(now_ms).min(1_000);
-            let sleep = tokio::time::sleep(std::time::Duration::from_millis(remaining_ms));
-            tokio::pin!(sleep);
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => return Err(DriveError::Cancelled),
-                command = self.commands.recv() => {
-                    match command {
-                        None => return Err(DriveError::Cancelled),
-                        Some(ActorCommand::Stop { completed }) => {
-                            self.stop_parked_actor(cancel, completed);
-                            return Err(DriveError::Cancelled);
-                        }
-                        Some(other) => self.service_command_without_menu(other),
-                    }
+        let resume_cause = loop {
+            let mut resume_cause = if effective_limit.resets_at_ms.is_some() {
+                RunResumeCauseV1::Reset
+            } else {
+                RunResumeCauseV1::Reprobe
+            };
+            loop {
+                let current_model = self.config.model.clone();
+                if let Some(resolver) = self.config.provider_rebind_resolver.clone()
+                    && self
+                        .await_parked_resolution(
+                            cancel,
+                            resolver.parked_selection_changed(
+                                &current_model,
+                                account,
+                                &effective_limit.window,
+                            ),
+                        )
+                        .await?
+                {
+                    resume_cause = RunResumeCauseV1::Switch;
+                    break;
                 }
-                () = &mut sleep => {}
+                if self.parked_overage_funded(cancel, account).await? {
+                    resume_cause = RunResumeCauseV1::Reset;
+                    break;
+                }
+                let quota_account = self.config.quota_account.clone();
+                if let Some(resolver) = self.config.provider_rebind_resolver.clone()
+                    && let Some(cause) = self
+                        .await_parked_resolution(
+                            cancel,
+                            resolver.parked_account_resume_cause(account, quota_account.as_ref()),
+                        )
+                        .await?
+                {
+                    resume_cause = cause;
+                    break;
+                }
+                let now_ms = unix_time_ms();
+                if wake_after_ms <= now_ms {
+                    break;
+                }
+                let remaining_ms = wake_after_ms.saturating_sub(now_ms).min(1_000);
+                let sleep = tokio::time::sleep(std::time::Duration::from_millis(remaining_ms));
+                tokio::pin!(sleep);
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Err(DriveError::Cancelled),
+                    command = self.commands.recv() => {
+                        match command {
+                            None => return Err(DriveError::Cancelled),
+                            Some(ActorCommand::Stop { completed }) => {
+                                self.stop_parked_actor(cancel, completed);
+                                return Err(DriveError::Cancelled);
+                            }
+                            Some(other) => self.service_command_without_menu(other),
+                        }
+                    }
+                    () = &mut sleep => {}
+                }
             }
-        }
-        if cancel.is_cancelled() {
-            return Err(DriveError::Cancelled);
-        }
-        if let Some(resolver) = self.config.provider_rebind_resolver.clone() {
-            self.await_parked_resolution(cancel, resolver.revalidate_resume())
-                .await?;
-        }
-        if cancel.is_cancelled() {
-            return Err(DriveError::Cancelled);
-        }
+            if cancel.is_cancelled() {
+                return Err(DriveError::Cancelled);
+            }
+            if let Some(resolver) = self.config.provider_rebind_resolver.clone() {
+                match self
+                    .await_parked_resolution(cancel, resolver.revalidate_resume())
+                    .await
+                {
+                    Err(DriveError::Store(error))
+                        if resume_cause == RunResumeCauseV1::AccountRotated
+                            && error.retryable
+                            && error.code == ErrorCode::CredentialLimited =>
+                    {
+                        self.await_parked_resolution(cancel, async {
+                            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                            Ok(())
+                        })
+                        .await?;
+                        continue;
+                    }
+                    result => result?,
+                }
+            }
+            if cancel.is_cancelled() {
+                return Err(DriveError::Cancelled);
+            }
+            break resume_cause;
+        };
         if stale_typed_reset || effective_limit.resets_at_ms.is_none() {
             self.usage_limit_reprobe_attempt = self.usage_limit_reprobe_attempt.saturating_add(1);
         } else {

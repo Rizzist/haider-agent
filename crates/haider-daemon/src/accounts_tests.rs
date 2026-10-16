@@ -432,6 +432,15 @@ async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add:
                 fail_receipt,
                 "failed intake has no usable quota identity; successful control remains metered"
             );
+            check_saved_account_wait_decisions(
+                store.clone(),
+                accounts,
+                vault,
+                snapshot,
+                &alias,
+                resolved.quota_account,
+            )
+            .await;
             store.close().await.expect("close");
         }
     }
@@ -17014,8 +17023,8 @@ async fn keyless_typed_usage_limit_and_transient_429_do_not_require_a_stored_cre
     }
 }
 
-#[test]
-fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
+#[tokio::test]
+async fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
     let (resolver, current) = fallback_chain_resolver_fixture();
     let factory = resolver.factory;
     let mut metadata = resolver.metadata;
@@ -17033,6 +17042,12 @@ fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
         label: None,
         account_identity: None,
         created_at_ms: None,
+    };
+    let mut current_descriptor = descriptor.clone();
+    current_descriptor.alias = current.clone();
+    let legacy_context = haider_core::UsageMeterAccount {
+        descriptor: current_descriptor,
+        revision: None,
     };
     for (status, model, expected) in [
         (CredentialStatus::Ok, "claude-sonnet-4", true),
@@ -17091,9 +17106,15 @@ fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
         *factory.snapshot.lock().expect("snapshot") = vec![alternate];
         metadata.model = model.into();
         assert_eq!(
-            factory
-                .parked_account_resume_cause(&metadata, current.as_str(), None)
-                .is_some(),
+            matches!(
+                AutomaticAlternate {
+                    descriptors: &factory.snapshot.lock().expect("snapshot"),
+                    provider: &metadata.provider,
+                    model: Some(&metadata.model),
+                }
+                .on_limited(&current, u64::MAX),
+                RotationDecision::RotateTo(_)
+            ),
             expected,
             "model={model}"
         );
@@ -17113,9 +17134,15 @@ fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
         };
         *factory.snapshot.lock().expect("snapshot") = vec![alternate];
         assert_eq!(
-            factory
-                .parked_account_resume_cause(&metadata, current.as_str(), None)
-                .is_some(),
+            matches!(
+                AutomaticAlternate {
+                    descriptors: &factory.snapshot.lock().expect("snapshot"),
+                    provider: &metadata.provider,
+                    model: Some(&metadata.model),
+                }
+                .on_limited(&current, u64::MAX),
+                RotationDecision::RotateTo(_)
+            ),
             expected,
             "all simultaneous windows that cover the requested model must free"
         );
@@ -17124,7 +17151,14 @@ fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
     metadata.account_alias = Some(current.as_str().into());
     assert!(
         factory
-            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
             .is_none(),
         "pinned alias stays pinned"
     );
@@ -17132,7 +17166,14 @@ fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
     metadata.provider_base_url = Some("http://127.0.0.1:9".into());
     assert!(
         factory
-            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
             .is_none(),
         "pinned origin stays pinned"
     );
@@ -17141,7 +17182,15 @@ fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
     repaired.alias = current.clone();
     *factory.snapshot.lock().expect("snapshot") = vec![repaired];
     assert_eq!(
-        factory.parked_account_resume_cause(&metadata, current.as_str(), None),
+        factory
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await,
         Some(haider_protocol::state::RunResumeCauseV1::Reset),
         "same alias re-authentication clears the wait"
     );
@@ -17151,13 +17200,20 @@ fn parked_alternate_eligibility_covers_reset_reauth_new_and_model_windows() {
     *factory.snapshot.lock().expect("snapshot") = vec![other];
     assert!(
         factory
-            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
             .is_none()
     );
 }
 
-#[test]
-fn parked_current_quota_refresh_preserves_timer_and_unknown_cadence() {
+#[tokio::test]
+async fn parked_current_quota_refresh_preserves_timer_and_unknown_cadence() {
     let (resolver, current) = fallback_chain_resolver_fixture();
     let factory = resolver.factory;
     let mut metadata = resolver.metadata;
@@ -17275,15 +17331,38 @@ fn parked_current_quota_refresh_preserves_timer_and_unknown_cadence() {
             source: haider_provider::UsageLimitSource::Unknown,
             credit_offer: false,
         };
+        let legacy_context = haider_core::UsageMeterAccount {
+            descriptor: factory.snapshot.lock().expect("snapshot")[0].clone(),
+            revision: None,
+        };
         assert_eq!(
-            factory.parked_account_resume_cause(&metadata, current.as_str(), Some(&parked_limit)),
+            factory
+                .parked_account_resume_cause(
+                    &metadata,
+                    current.as_str(),
+                    Some(&parked_limit),
+                    Some(&legacy_context),
+                    None
+                )
+                .await,
             expected.then_some(haider_protocol::state::RunResumeCauseV1::Reset),
             "window={parked_window}, original={parked_until:?}"
         );
     }
+    let legacy_context = haider_core::UsageMeterAccount {
+        descriptor: factory.snapshot.lock().expect("snapshot")[0].clone(),
+        revision: None,
+    };
     assert!(
         factory
-            .parked_account_resume_cause(&metadata, current.as_str(), None)
+            .parked_account_resume_cause(
+                &metadata,
+                current.as_str(),
+                None,
+                Some(&legacy_context),
+                None
+            )
+            .await
             .is_none(),
         "a quota refresh needs the original park context"
     );
@@ -17709,4 +17788,78 @@ async fn production_api_intake_meter_receipt_boundary(with_receipt: bool) {
         inherited.is_empty(),
         "replacement credential inherited original account's held plan: {inherited:?}"
     );
+}
+
+#[path = "account_wait_consistency_tests.rs"]
+mod account_wait_consistency_tests;
+
+async fn check_saved_account_wait_decisions(
+    store: SqliteStoreHandle,
+    accounts: AccountStore<Box<dyn StoreLike>>,
+    vault: Arc<dyn Vault>,
+    snapshot: AccountsSnapshot,
+    alias: &CredentialAlias,
+    quota: Option<haider_core::UsageMeterAccount>,
+) {
+    let provider = snapshot.lock().expect("snapshot")[0].provider.clone();
+    let mut actor = start_account_actor(AccountActorConfig {
+        store,
+        accounts,
+        vault: vault.clone(),
+        validator: Arc::new(ProviderCredentialValidator),
+        snapshot: snapshot.clone(),
+        management: None,
+        device_discovery: DeviceDiscoverySnapshot::new(false),
+        profile_id: "saved-account-wait".into(),
+        default_model: "fake-model".into(),
+        providers: test_provider_registry(),
+        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+        reserved_aliases: HashSet::new(),
+        refresh_fences: RefreshFenceRegistry::default(),
+        source_registry: empty_source_registry(),
+        source_snapshot: empty_source_snapshot(),
+    });
+    let broker = CredentialBroker::new(
+        vault.clone(),
+        OAuthProviderCatalog::default(),
+        snapshot.clone(),
+        actor.commands(),
+    )
+    .expect("broker");
+    let factory = AccountsProviderFactory::with_broker(
+        snapshot,
+        VaultProvision::Available(vault),
+        TuningRecordingBuilder::new(),
+        broker,
+    );
+    let mut metadata = enterprise_metadata(&provider, "fake-model");
+    for known in [false, true] {
+        let limit = haider_provider::UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: known.then(|| unix_ms_after(Duration::from_secs(300))),
+            source: haider_provider::UsageLimitSource::BodyTyped,
+            credit_offer: false,
+        };
+        let health_at_park = factory
+            .record_usage_park(alias.as_str(), &limit, quota.as_ref())
+            .await
+            .expect("record usage wait");
+        for pinned in [false, true] {
+            metadata.account_alias = pinned.then(|| alias.as_str().to_owned());
+            assert_eq!(
+                factory
+                    .parked_account_resume_cause(
+                        &metadata,
+                        alias.as_str(),
+                        Some(&limit),
+                        quota.as_ref(),
+                        health_at_park.as_ref()
+                    )
+                    .await,
+                None,
+                "saved account must retain its provider wait: provider={provider}, known={known}, pinned={pinned}"
+            );
+        }
+    }
+    actor.shutdown().await;
 }

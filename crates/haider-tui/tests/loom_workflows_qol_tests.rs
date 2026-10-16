@@ -1419,6 +1419,8 @@ fn fleet_node(task: &str) -> FleetNodeWire {
         state: FleetAgentStateWire::Live,
         limit_wait: None,
         metrics: None,
+        activity: None,
+        activities: Vec::new(),
         folded_children: 0,
         children: Vec::new(),
     }

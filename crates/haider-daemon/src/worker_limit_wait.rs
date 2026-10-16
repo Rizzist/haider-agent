@@ -114,97 +114,132 @@ pub(super) async fn wait_for_recovered_limit_reset(
         source: haider_provider::UsageLimitSource::Unknown,
         credit_offer: false,
     };
-    let mut resume_cause = if until_ms.is_some() {
-        haider_protocol::state::RunResumeCauseV1::Reset
-    } else {
-        haider_protocol::state::RunResumeCauseV1::Reprobe
-    };
-    loop {
-        if let Some((expected_provider, expected_account, expected_model, _window, _)) =
-            parked_selection
-        {
-            let fresh = fresh_turn_metadata(store).await?;
-            let selected_account = if let Some(alias) = fresh.account_alias.as_deref() {
-                Some(alias.to_owned())
-            } else {
-                store
-                    .hub()
-                    .accounts()
-                    .map_err(hub_error)?
-                    .and_then(|facade| facade.management.read())
-                    .and_then(|view| {
-                        view.descriptors.into_iter().find(|descriptor| {
-                            descriptor.provider == fresh.provider && descriptor.active
+    let (resume_cause, resolved) = loop {
+        let mut resume_cause = if until_ms.is_some() {
+            haider_protocol::state::RunResumeCauseV1::Reset
+        } else {
+            haider_protocol::state::RunResumeCauseV1::Reprobe
+        };
+        loop {
+            if let Some((expected_provider, expected_account, expected_model, _window, _)) =
+                parked_selection
+            {
+                let fresh = fresh_turn_metadata(store).await?;
+                let selected_account = if let Some(alias) = fresh.account_alias.as_deref() {
+                    Some(alias.to_owned())
+                } else {
+                    store
+                        .hub()
+                        .accounts()
+                        .map_err(hub_error)?
+                        .and_then(|facade| facade.management.read())
+                        .and_then(|view| {
+                            view.descriptors.into_iter().find(|descriptor| {
+                                descriptor.provider == fresh.provider && descriptor.active
+                            })
                         })
-                    })
-                    .map(|descriptor| descriptor.alias.as_str().to_owned())
-            };
-            let account_changed = selected_account
-                .as_deref()
-                .is_some_and(|selected| selected != expected_account.as_str());
-            let provider_changed = fresh.provider.as_str() != expected_provider.as_str();
-            let model_changed = expected_model
-                .as_ref()
-                .is_some_and(|model| fresh.model.as_str() != model.as_str());
-            let outside_window =
-                !haider_accounts::limited_window_covers_model(Some(&window), Some(&fresh.model));
-            if account_changed || provider_changed || (model_changed && outside_window) {
-                resume_cause = haider_protocol::state::RunResumeCauseV1::Switch;
+                        .map(|descriptor| descriptor.alias.as_str().to_owned())
+                };
+                let account_changed = selected_account
+                    .as_deref()
+                    .is_some_and(|selected| selected != expected_account.as_str());
+                let provider_changed = fresh.provider.as_str() != expected_provider.as_str();
+                let model_changed = expected_model
+                    .as_ref()
+                    .is_some_and(|model| fresh.model.as_str() != model.as_str());
+                let outside_window = !haider_accounts::limited_window_covers_model(
+                    Some(&window),
+                    Some(&fresh.model),
+                );
+                if account_changed || provider_changed || (model_changed && outside_window) {
+                    resume_cause = haider_protocol::state::RunResumeCauseV1::Switch;
+                    break;
+                }
+            }
+            let fresh = fresh_turn_metadata(store).await?;
+            let quota_account = factory.quota_account(&fresh).await?;
+            if let Some(meter) = store.hub().usage_report_service().map_err(hub_error)?
+                && haider_core::UsageLimitMeter::overage_funded_for_request(
+                    meter.as_ref(),
+                    &provider,
+                    &haider_protocol::ids::CredentialAlias::new(&account),
+                    quota_account.as_ref(),
+                )
+                .await
+            {
+                resume_cause = haider_protocol::state::RunResumeCauseV1::Reset;
                 break;
             }
-        }
-        let fresh = fresh_turn_metadata(store).await?;
-        let quota_account = factory.quota_account(&fresh).await?;
-        if let Some(meter) = store.hub().usage_report_service().map_err(hub_error)?
-            && haider_core::UsageLimitMeter::overage_funded_for_request(
-                meter.as_ref(),
-                &provider,
-                &haider_protocol::ids::CredentialAlias::new(&account),
-                quota_account.as_ref(),
-            )
-            .await
-        {
-            resume_cause = haider_protocol::state::RunResumeCauseV1::Reset;
-            break;
-        }
-        let fresh = fresh_turn_metadata(store).await?;
-        if let Some(cause) =
-            factory.parked_account_resume_cause(&fresh, &account, Some(&parked_limit))
-        {
-            resume_cause = cause;
-            break;
-        }
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()
-            .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
-            .unwrap_or(0);
-        if wake_after_ms.is_some_and(|until_ms| now_ms >= until_ms)
-            || (until_ms.is_none() && now_ms >= reprobe_at_ms)
-        {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        match durable_run_state(store, run_id).await {
-            Some(RunState::Cancelling) => {
-                let mut payloads =
-                    cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
-                payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
-                append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
-                append_session_idle(store, device_id, event_ids, true).await?;
-                return Ok(false);
+            let fresh = fresh_turn_metadata(store).await?;
+            if let Some(cause) = factory
+                .parked_account_resume_cause(
+                    &fresh,
+                    &account,
+                    Some(&parked_limit),
+                    quota_account.as_ref(),
+                    None,
+                )
+                .await
+            {
+                resume_cause = cause;
+                break;
             }
-            Some(RunState::Waiting {
-                reason: haider_protocol::state::WaitReason::UsageLimit { .. },
-            }) => {}
-            _ => return Ok(false),
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+                .unwrap_or(0);
+            if wake_after_ms.is_some_and(|until_ms| now_ms >= until_ms)
+                || (until_ms.is_none() && now_ms >= reprobe_at_ms)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            match durable_run_state(store, run_id).await {
+                Some(RunState::Cancelling) => {
+                    let mut payloads =
+                        cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
+                    payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+                    append_payloads(store, device_id, run_id, branch_id, event_ids, payloads)
+                        .await?;
+                    append_session_idle(store, device_id, event_ids, true).await?;
+                    return Ok(false);
+                }
+                Some(RunState::Waiting {
+                    reason: haider_protocol::state::WaitReason::UsageLimit { .. },
+                }) => {}
+                _ => return Ok(false),
+            }
         }
-    }
-    // Recovery must perform the same frozen-trust check as a live parked
-    // actor before publishing RunResumed. Otherwise a daemon restart could
-    // announce a resume on a provider that became disallowed while down.
-    let fresh = fresh_turn_metadata(store).await?;
-    let resolved = factory.resolve_for_turn(&fresh).await?;
+        // Recovery must perform the same frozen-trust check as a live parked
+        // actor before publishing RunResumed. Otherwise a daemon restart could
+        // announce a resume on a provider that became disallowed while down.
+        let fresh = fresh_turn_metadata(store).await?;
+        let resolved = if resume_cause == haider_protocol::state::RunResumeCauseV1::AccountRotated {
+            factory
+                .resolve_for_usage_resume(
+                    &fresh,
+                    WebCapabilityDegrade::default(),
+                    &account,
+                    &parked_limit,
+                )
+                .await
+        } else {
+            factory.resolve_for_turn(&fresh).await
+        };
+        let resolved = match resolved {
+            Err(error)
+                if resume_cause == haider_protocol::state::RunResumeCauseV1::AccountRotated
+                    && error.retryable
+                    && error.code == ErrorCode::CredentialLimited =>
+            {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            }
+            result => result?,
+        };
+        break (resume_cause, resolved);
+    };
     let policy = store
         .hub()
         .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)

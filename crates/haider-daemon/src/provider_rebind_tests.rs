@@ -59,10 +59,34 @@ struct RecordingRebindFactory {
     calls: std::sync::Mutex<Vec<SessionMetadataV1>>,
     active_no_auth: std::sync::atomic::AtomicBool,
     provider: Option<Arc<haider_provider::FakeProvider>>,
+    parked_cause: std::sync::Mutex<Option<haider_protocol::state::RunResumeCauseV1>>,
+    usage_resume_calls: std::sync::atomic::AtomicUsize,
 }
 
 #[async_trait]
 impl ProviderFactory for RecordingRebindFactory {
+    async fn parked_account_resume_cause(
+        &self,
+        _: &SessionMetadataV1,
+        _: &str,
+        _: Option<&haider_provider::UsageLimitInfo>,
+        _: Option<&haider_core::UsageMeterAccount>,
+        _: Option<&haider_protocol::credential::CredentialStatus>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        *self.parked_cause.lock().expect("parked cause")
+    }
+
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        _: WebCapabilityDegrade,
+        _: &str,
+        _: &haider_provider::UsageLimitInfo,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        self.usage_resume_calls.fetch_add(1, Ordering::SeqCst);
+        self.resolve_for_turn(metadata).await
+    }
+
     async fn resolve_for_turn(
         &self,
         metadata: &SessionMetadataV1,
@@ -777,6 +801,81 @@ async fn parked_model_selection_inside_same_window_waits_but_outside_window_resu
                 .expect("observe selection"),
             can_resume
         );
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn account_change_does_not_rotate_the_saved_account_using_an_older_request_limit() {
+    use haider_protocol::state::RunResumeCauseV1;
+    for older_request in [false, true] {
+        let root = tempfile::tempdir().expect("store root");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session = SessionId::new("saved-account-resume-choice");
+        create_rebind_test_session(&hub, &session).await;
+        let lease = hub.acquire_worker_lease(session).await.expect("lease");
+        let metadata = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed metadata");
+        let factory = Arc::new(RecordingRebindFactory::default());
+        *factory.parked_cause.lock().expect("cause") = Some(RunResumeCauseV1::AccountRotated);
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            factory.clone(),
+            metadata,
+            WebCapabilityDegrade::default(),
+        );
+        let account = haider_protocol::ids::CredentialAlias::new("saved-account");
+        let old = older_request.then(|| haider_core::UsageMeterAccount {
+            descriptor: haider_protocol::credential::CredentialDescriptor {
+                alias: account.clone(),
+                provider: "fake".into(),
+                base_url: None,
+                auth_method: haider_protocol::credential::AuthMethod::ApiKey,
+                identity: "older account A".into(),
+                status: haider_protocol::credential::CredentialStatus::Ok,
+                active: true,
+                label: None,
+                account_identity: None,
+                created_at_ms: Some(1),
+            },
+            revision: Some(1),
+        });
+        let limit = haider_provider::UsageLimitInfo {
+            window: "weekly".into(),
+            resets_at_ms: Some(u64::MAX),
+            source: haider_provider::UsageLimitSource::BodyTyped,
+            credit_offer: false,
+        };
+        resolver
+            .record_usage_park(&account, &limit, old.as_ref())
+            .await
+            .expect("record wait");
+        assert_eq!(
+            resolver
+                .parked_account_resume_cause(Some(&account), old.as_ref())
+                .await
+                .expect("wake decision"),
+            Some(if older_request {
+                RunResumeCauseV1::Switch
+            } else {
+                RunResumeCauseV1::AccountRotated
+            })
+        );
+        resolver.revalidate_resume().await.expect("resolve resume");
+        assert_eq!(
+            factory.usage_resume_calls.load(Ordering::SeqCst),
+            usize::from(!older_request),
+            "only an alternate-account wake may use the saved account's rejected window"
+        );
+        assert_eq!(factory.calls.lock().expect("normal resolutions").len(), 1);
         drop(resolver);
         drop(lease);
         hub.shutdown().await.expect("shutdown");

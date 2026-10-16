@@ -14,7 +14,7 @@ fn limit_wait_bound_accepts_weekly_durations_without_a_default_cap() {
 
 #[test]
 #[allow(clippy::expect_used)]
-fn print_usage_notices_show_reset_truth_credit_and_resume_without_polluting_machine_output() {
+fn print_usage_notices_show_reset_and_resume_without_unavailable_credit_actions() {
     for (source, until_ms, estimated) in [
         ("body_typed", Some(1_700_000_300_000_u64), false),
         ("header", Some(1_700_000_300_000), false),
@@ -59,8 +59,8 @@ fn print_usage_notices_show_reset_truth_credit_and_resume_without_polluting_mach
                     assert!(stderr.contains("Ctrl-C cancels"));
                     assert!(stderr.contains("usage wait ended (Reset); resuming"));
                     assert_eq!(stderr.contains("(estimated)"), estimated);
-                    assert_eq!(stderr.contains("credit available in /usage"), credit_offer);
-                    assert_eq!(stderr.contains("approval is required"), credit_offer);
+                    assert!(!stderr.contains("/usage"));
+                    assert!(!stderr.contains("approval"));
                     if until_ms.is_some() {
                         assert!(
                             stderr.contains("reset at ")

@@ -419,7 +419,6 @@ fn same_meter_incarnation(
 ) -> bool {
     match (left, right) {
         (Some(left), Some(right)) => left.matches(right),
-        (None, None) => true,
         _ => false,
     }
 }
@@ -499,7 +498,10 @@ pub(crate) async fn run_plan_poller(
             continue;
         };
 
-        let meter_identity = interest_source.meter_identity(&account.descriptor).await;
+        let meter_identity = interest_source
+            .meter_identity(&account.descriptor)
+            .await
+            .filter(|identity| identity.matches_descriptor(&account.descriptor));
         // Active selection can change while the incarnation read awaits.
         // Fence cached publication too, before using the captured selection.
         if account_source
@@ -507,6 +509,28 @@ pub(crate) async fn run_plan_poller(
             .as_ref()
             .is_none_or(|active| !same_account(&account, active))
         {
+            continue;
+        }
+        if meter_identity.is_none() {
+            // A saved account may be executable before its final receipt is
+            // committed. Neither a response nor a cached plan has publication
+            // authority during that interval. Wait for change or a bounded
+            // retry, including when an authority read failed transiently.
+            interest_source.clear(&account.descriptor.alias).await;
+            observed_account = Some(account.descriptor.clone());
+            observed_identity = None;
+            cached_publication = None;
+            deadline = Some(Instant::now() + PLAN_REFRESH_FALLBACK);
+            if !wait_until_due_or_changed(
+                deadline,
+                &mut stop,
+                &mut account_changes,
+                &mut interest_changes,
+            )
+            .await
+            {
+                break;
+            }
             continue;
         }
         let same_incarnation = same_meter_incarnation(&observed_identity, &meter_identity);
@@ -573,14 +597,36 @@ pub(crate) async fn run_plan_poller(
             deadline = None;
             continue;
         };
-        let current_identity = interest_source.meter_identity(&current.descriptor).await;
+        let current_identity = interest_source
+            .meter_identity(&current.descriptor)
+            .await
+            .filter(|identity| identity.matches_descriptor(&current.descriptor));
         let same_incarnation = same_meter_incarnation(&meter_identity, &current_identity);
         if !same_account(&account, &current) || !same_incarnation {
+            let unconfirmed = current_identity.is_none();
             interest_source.clear(&account.descriptor.alias).await;
             observed_account = Some(current.descriptor);
             observed_identity = current_identity;
             cached_publication = None;
-            deadline = Some(Instant::now());
+            deadline = Some(
+                Instant::now()
+                    + if unconfirmed {
+                        PLAN_REFRESH_FALLBACK
+                    } else {
+                        Duration::ZERO
+                    },
+            );
+            if unconfirmed
+                && !wait_until_due_or_changed(
+                    deadline,
+                    &mut stop,
+                    &mut account_changes,
+                    &mut interest_changes,
+                )
+                .await
+            {
+                break;
+            }
             continue;
         }
         interest_changes.borrow_and_update();
@@ -612,7 +658,10 @@ pub(crate) async fn run_plan_poller(
             deadline = None;
             continue;
         };
-        let latest_identity = interest_source.meter_identity(&latest.descriptor).await;
+        let latest_identity = interest_source
+            .meter_identity(&latest.descriptor)
+            .await
+            .filter(|identity| identity.matches_descriptor(&latest.descriptor));
         if !same_account(&account, &latest)
             || !same_meter_incarnation(&meter_identity, &latest_identity)
             || account_source
@@ -620,11 +669,30 @@ pub(crate) async fn run_plan_poller(
                 .as_ref()
                 .is_none_or(|active| !same_account(&account, active))
         {
+            let unconfirmed = latest_identity.is_none();
             interest_source.clear(&account.descriptor.alias).await;
             observed_account = Some(latest.descriptor);
             observed_identity = latest_identity;
             cached_publication = None;
-            deadline = Some(Instant::now());
+            deadline = Some(
+                Instant::now()
+                    + if unconfirmed {
+                        PLAN_REFRESH_FALLBACK
+                    } else {
+                        Duration::ZERO
+                    },
+            );
+            if unconfirmed
+                && !wait_until_due_or_changed(
+                    deadline,
+                    &mut stop,
+                    &mut account_changes,
+                    &mut interest_changes,
+                )
+                .await
+            {
+                break;
+            }
             continue;
         }
         match fetched {

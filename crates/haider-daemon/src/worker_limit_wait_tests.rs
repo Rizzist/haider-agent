@@ -930,16 +930,19 @@ struct AlternateLimitFactory {
     provider: Arc<FakeProvider>,
     usable: std::sync::atomic::AtomicBool,
     rotation_reported: std::sync::atomic::AtomicBool,
+    decline_next: std::sync::atomic::AtomicBool,
     observed_limits: std::sync::Mutex<Vec<Option<haider_provider::UsageLimitInfo>>>,
 }
 
 #[async_trait]
 impl ProviderFactory for AlternateLimitFactory {
-    fn parked_account_resume_cause(
+    async fn parked_account_resume_cause(
         &self,
         metadata: &SessionMetadataV1,
         account: &str,
         parked_limit: Option<&haider_provider::UsageLimitInfo>,
+        _quota_account: Option<&haider_core::UsageMeterAccount>,
+        _health_at_park: Option<&haider_protocol::credential::CredentialStatus>,
     ) -> Option<haider_protocol::state::RunResumeCauseV1> {
         self.observed_limits
             .lock()
@@ -949,6 +952,24 @@ impl ProviderFactory for AlternateLimitFactory {
             && account == "blocked-account"
             && self.usable.load(Ordering::Acquire))
         .then_some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+    }
+
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        _: WebCapabilityDegrade,
+        _: &str,
+        _: &haider_provider::UsageLimitInfo,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        if self.decline_next.swap(false, Ordering::AcqRel) {
+            self.usable.store(false, Ordering::Release);
+            return Err(HaiderError::new(
+                ErrorCode::CredentialLimited,
+                "alternate account changed",
+                true,
+            ));
+        }
+        self.resolve_for_turn(metadata).await
     }
 
     async fn resolve_for_turn(
@@ -991,6 +1012,7 @@ async fn alternate_availability_wakes_live_and_recovered_parks_and_journals_rota
             provider: provider.clone(),
             usable: std::sync::atomic::AtomicBool::new(false),
             rotation_reported: std::sync::atomic::AtomicBool::new(false),
+            decline_next: std::sync::atomic::AtomicBool::new(false),
             observed_limits: std::sync::Mutex::new(Vec::new()),
         });
         let mut manager = manager_with_factory(&hub, factory.clone());
@@ -1310,4 +1332,223 @@ async fn headless_time_budget_completes_while_prepark_meter_cache_is_held() {
     manager.shutdown().await.expect("manager shutdown");
     hub.shutdown().await.expect("hub shutdown");
     store.close().await.expect("close");
+}
+
+struct SavedAccountWaitBuilder(Arc<FakeProvider>);
+impl crate::accounts::AccountProviderBuilder for SavedAccountWaitBuilder {
+    fn providers(&self) -> std::collections::BTreeSet<String> {
+        ["openai".to_owned(), "haider-code".to_owned()].into()
+    }
+    fn build(
+        &self,
+        _: &str,
+        _: haider_accounts::SecretHandle,
+        _: &str,
+        _: &CredentialAlias,
+    ) -> Result<Arc<dyn haider_provider::Provider>, HaiderError> {
+        Ok(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn unconfirmed_saved_account_wait_keeps_one_request_until_stop() {
+    use haider_accounts::Vault as _;
+    for provider_name in ["openai", "haider-code"] {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let provider = provider(300);
+        let alias = CredentialAlias::new("saved-account");
+        let vault = Arc::new(haider_accounts::MemoryVault::new());
+        vault
+            .put(&alias, b"synthetic-key")
+            .expect("fixture credential");
+        let descriptor = haider_protocol::credential::CredentialDescriptor {
+            alias,
+            provider: provider_name.into(),
+            base_url: None,
+            auth_method: haider_protocol::credential::AuthMethod::ApiKey,
+            identity: "synthetic saved account".into(),
+            status: haider_protocol::credential::CredentialStatus::Ok,
+            active: true,
+            label: None,
+            account_identity: None,
+            created_at_ms: None,
+        };
+        let factory = Arc::new(crate::accounts::AccountsProviderFactory::new(
+            Arc::new(std::sync::Mutex::new(vec![descriptor])),
+            crate::accounts::VaultProvision::Available(vault),
+            Arc::new(SavedAccountWaitBuilder(provider.clone())),
+        ));
+        let manager = manager_with_factory(&hub, factory);
+        let (session, run) = start_with_provider(&hub, &manager, root.path(), provider_name).await;
+        state(&store, &session, is_parked).await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert_eq!(
+            provider.requests().len(),
+            1,
+            "missing account authority cannot open another request before reset"
+        );
+        assert!(
+            !payloads(&store, &session)
+                .await
+                .iter()
+                .any(|p| matches!(p, EventPayload::RunResumed(_)))
+        );
+        hub.cancel_internal_turn(haider_core::TurnCancelCommand {
+            command_id: "cancel-unconfirmed".into(),
+            request_digest: "cancel-unconfirmed".into(),
+            request_json: "{}".into(),
+            session_id: session.clone(),
+            run_id: run,
+            worker_generation: store.worker_generation(),
+            cancelling_event_id: EventId::new("cancel-unconfirmed"),
+            device_id: DeviceId::new("limit-device"),
+        })
+        .await
+        .expect("stop");
+        state(&store, &session, |s| *s == RunState::Cancelled).await;
+        manager.shutdown().await.expect("shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+pub(crate) async fn exercise_saved_account_wait(
+    factory: Arc<dyn ProviderFactory>,
+    provider: Arc<FakeProvider>,
+    provider_name: &str,
+    repair: Option<(
+        SqliteStoreHandle,
+        String,
+        haider_protocol::credential::CredentialDescriptor,
+    )>,
+) {
+    let root = tempfile::tempdir().expect("session profile");
+    let store = SqliteStoreHandle::open(root.path())
+        .await
+        .expect("session store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let manager = manager_with_factory(&hub, factory);
+    let (session, run) = start_with_provider(&hub, &manager, root.path(), provider_name).await;
+    state(&store, &session, is_parked).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "failed account-save receipt cannot open a second request before its usage deadline"
+    );
+    assert!(
+        !payloads(&store, &session)
+            .await
+            .iter()
+            .any(|p| matches!(p, EventPayload::RunResumed(_)))
+    );
+    if let Some((accounts_store, command, descriptor)) = repair {
+        accounts_store
+            .finalize_login_receipt(command, haider_store::LoginReceiptResponse { descriptor })
+            .await
+            .expect("later committed account repair");
+        state(&store, &session, |s| *s == RunState::Done).await;
+        assert_eq!(
+            provider.requests().len(),
+            2,
+            "committed repair resumes exactly once"
+        );
+        assert_eq!(
+            payloads(&store, &session)
+                .await
+                .iter()
+                .filter(|p| matches!(p, EventPayload::RunResumed(_)))
+                .count(),
+            1
+        );
+    } else {
+        hub.cancel_internal_turn(haider_core::TurnCancelCommand {
+            command_id: "stop-saved-account-wait".into(),
+            request_digest: "stop-saved-account-wait".into(),
+            request_json: "{}".into(),
+            session_id: session.clone(),
+            run_id: run,
+            worker_generation: store.worker_generation(),
+            cancelling_event_id: EventId::new("stop-saved-account-wait"),
+            device_id: DeviceId::new("limit-device"),
+        })
+        .await
+        .expect("explicit Stop");
+        state(&store, &session, |s| *s == RunState::Cancelled).await;
+        assert_eq!(provider.requests().len(), 1);
+    }
+    manager.shutdown().await.expect("shutdown");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn alternate_account_change_keeps_live_and_recovered_usage_waits() {
+    for restart in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let mut store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let mut hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let provider = provider(300);
+        let factory = Arc::new(AlternateLimitFactory {
+            provider: provider.clone(),
+            usable: std::sync::atomic::AtomicBool::new(false),
+            rotation_reported: std::sync::atomic::AtomicBool::new(false),
+            decline_next: std::sync::atomic::AtomicBool::new(true),
+            observed_limits: std::sync::Mutex::new(Vec::new()),
+        });
+        let mut manager = manager_with_factory(&hub, factory.clone());
+        let (session, run) = start(&hub, &manager, root.path()).await;
+        state(&store, &session, is_parked).await;
+        if restart {
+            manager.shutdown().await.expect("shutdown");
+            hub.shutdown().await.expect("hub shutdown");
+            store.close().await.expect("close");
+            store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+            hub =
+                SessionHub::new(store.clone(), SessionHubConfig::default()).expect("reopened hub");
+            manager = manager_with_factory(&hub, factory.clone());
+            factory.usable.store(true, Ordering::Release);
+            recover(&store, &manager).await;
+        } else {
+            factory.usable.store(true, Ordering::Release);
+        }
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while factory.decline_next.load(Ordering::Acquire) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("alternate decision revalidated");
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        state(&store, &session, is_parked).await;
+        assert_eq!(
+            provider.requests().len(),
+            1,
+            "a changed alternate cannot reopen the unconfirmed account before reset"
+        );
+        assert!(
+            !payloads(&store, &session)
+                .await
+                .iter()
+                .any(|p| matches!(p, EventPayload::RunResumed(_)))
+        );
+        hub.cancel_internal_turn(haider_core::TurnCancelCommand {
+            command_id: "cancel-changed-alternate".into(),
+            request_digest: "cancel-changed-alternate".into(),
+            request_json: "{}".into(),
+            session_id: session.clone(),
+            run_id: run,
+            worker_generation: store.worker_generation(),
+            cancelling_event_id: EventId::new("cancel-changed-alternate"),
+            device_id: DeviceId::new("limit-device"),
+        })
+        .await
+        .expect("stop");
+        state(&store, &session, |s| *s == RunState::Cancelled).await;
+        manager.shutdown().await.expect("shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+    }
 }

@@ -2308,6 +2308,7 @@ impl SessionProjection {
                         name: (*name).to_owned(),
                         args: serde_json::json!({ "desc": desc, "meta": meta }),
                         status: haider_protocol::item::ToolStatus::Completed,
+                        activity: None,
                     },
                 }));
             }
@@ -3102,7 +3103,7 @@ fn wait_reason_label(reason: &WaitReason) -> String {
         WaitReason::UsageLimit {
             until_ms,
             source,
-            credit_offer,
+            credit_offer: _,
             ..
         } => {
             let reset = until_ms.map_or_else(
@@ -3128,8 +3129,7 @@ fn wait_reason_label(reason: &WaitReason) -> String {
             } else {
                 ""
             };
-            let credit = if *credit_offer { " · /usage" } else { "" };
-            format!("usage limit · {reset}{estimate}{credit} · Esc stop")
+            format!("usage limit · {reset}{estimate} · Esc stop")
         }
         WaitReason::RemoteChild => "unsupported remote wait — local-only".to_owned(),
         WaitReason::LocalChild => "subagent".to_owned(),
@@ -3183,5 +3183,29 @@ fn graph_block_reason(reason: haider_protocol::graph::GraphBlockReason) -> &'sta
         GraphBlockReason::RoundsExhausted => "attempts exhausted",
         GraphBlockReason::NoProgress => "no progress (repeated failure)",
         GraphBlockReason::HumanHold => "held for review",
+    }
+}
+
+#[cfg(test)]
+mod usage_wait_hint_tests {
+    #[test]
+    fn usage_wait_badge_preserves_stop_without_advertising_credit_approval() {
+        for credit_offer in [false, true] {
+            for until_ms in [None, Some(u64::MAX)] {
+                let label =
+                    super::wait_reason_label(&haider_protocol::state::WaitReason::UsageLimit {
+                        until_ms,
+                        window: "weekly".into(),
+                        provider: "synthetic".into(),
+                        account: "saved-account".into(),
+                        source: haider_protocol::state::LimitResetSource::Unknown,
+                        credit_offer,
+                    });
+                assert!(label.contains("usage limit"));
+                assert!(label.contains("Esc stop"));
+                assert!(!label.contains("/usage"));
+                assert!(!label.contains("credit"));
+            }
+        }
     }
 }

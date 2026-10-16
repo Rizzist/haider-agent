@@ -157,6 +157,13 @@ pub(super) fn rebound_active_turn_lockdown_snapshot(
     active_lockdown_turn_snapshot(hub, session_id, run_id, provider, policy)
 }
 
+#[derive(Clone)]
+struct ParkedUsageAccount {
+    account: haider_protocol::ids::CredentialAlias,
+    limit: haider_provider::UsageLimitInfo,
+    health_at_park: Option<haider_protocol::credential::CredentialStatus>,
+}
+
 pub(super) struct DaemonProviderRebindResolver {
     store: HubStoreHandle,
     factory: Arc<dyn ProviderFactory>,
@@ -165,7 +172,8 @@ pub(super) struct DaemonProviderRebindResolver {
     seen_revision: AtomicU64,
     active_no_auth: AtomicBool,
     parked_selection_pending: AtomicBool,
-    parked_limit: std::sync::Mutex<Option<haider_provider::UsageLimitInfo>>,
+    parked_alternate_pending: AtomicBool,
+    parked_limit: std::sync::Mutex<Option<ParkedUsageAccount>>,
     parked_resolution: tokio::sync::Mutex<Option<(SessionMetadataV1, ResolvedTurnProvider)>>,
 }
 
@@ -193,6 +201,7 @@ impl DaemonProviderRebindResolver {
             seen_revision: AtomicU64::new(0),
             active_no_auth: AtomicBool::new(false),
             parked_selection_pending: AtomicBool::new(false),
+            parked_alternate_pending: AtomicBool::new(false),
             parked_limit: std::sync::Mutex::new(None),
             parked_resolution: tokio::sync::Mutex::new(None),
         }
@@ -251,6 +260,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             return Ok(false);
         }
         self.parked_selection_pending.store(true, Ordering::Release);
+        self.parked_alternate_pending
+            .store(false, Ordering::Release);
         // A selection inside the exhausted window takes effect at reset;
         // it cannot bypass the account's durable quota restriction.
         Ok(account_changed
@@ -268,7 +279,10 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         limit: &haider_provider::UsageLimitInfo,
         quota_account: Option<&haider_core::UsageMeterAccount>,
     ) -> Result<(), HaiderError> {
-        self.factory
+        self.parked_alternate_pending
+            .store(false, Ordering::Release);
+        let health_at_park = self
+            .factory
             .record_usage_park(account.as_str(), limit, quota_account)
             .await?;
         *self.parked_limit.lock().map_err(|_| {
@@ -277,7 +291,11 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 "parked usage window is unavailable",
                 false,
             )
-        })? = Some(limit.clone());
+        })? = Some(ParkedUsageAccount {
+            account: account.clone(),
+            limit: limit.clone(),
+            health_at_park,
+        });
         Ok(())
     }
 
@@ -286,11 +304,16 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         current_account: Option<&haider_protocol::ids::CredentialAlias>,
         quota_account: Option<&haider_core::UsageMeterAccount>,
     ) -> Result<Option<haider_protocol::state::RunResumeCauseV1>, HaiderError> {
+        if self.active_no_auth.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         let fresh = fresh_turn_metadata(&self.store).await?;
         // Same-alias replacement and receipt reconciliation are route changes
         // even when the session's selection revision is unchanged.
         let current_quota = self.factory.quota_account(&fresh).await?;
-        if !haider_core::UsageMeterAccount::same_context(quota_account, current_quota.as_ref()) {
+        if haider_core::UsageMeterAccount::context_changed(quota_account, current_quota.as_ref()) {
+            self.parked_alternate_pending
+                .store(false, Ordering::Release);
             self.parked_selection_pending.store(true, Ordering::Release);
             return Ok(Some(haider_protocol::state::RunResumeCauseV1::Switch));
         }
@@ -305,13 +328,26 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 )
             })?
             .clone();
-        let cause = current_account.and_then(|account| {
-            self.factory.parked_account_resume_cause(
-                &fresh,
-                account.as_str(),
-                parked_limit.as_ref(),
-            )
-        });
+        let cause = match current_account {
+            Some(account) => {
+                self.factory
+                    .parked_account_resume_cause(
+                        &fresh,
+                        account.as_str(),
+                        parked_limit.as_ref().map(|parked| &parked.limit),
+                        current_quota.as_ref(),
+                        parked_limit
+                            .as_ref()
+                            .and_then(|parked| parked.health_at_park.as_ref()),
+                    )
+                    .await
+            }
+            None => None,
+        };
+        self.parked_alternate_pending.store(
+            cause == Some(haider_protocol::state::RunResumeCauseV1::AccountRotated),
+            Ordering::Release,
+        );
         if cause.is_some() {
             self.parked_selection_pending.store(true, Ordering::Release);
         }
@@ -321,10 +357,45 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
     async fn revalidate_resume(&self) -> Result<(), HaiderError> {
         if self.parked_selection_pending.load(Ordering::Acquire) {
             let fresh = fresh_turn_metadata(&self.store).await?;
-            let resolved = self
-                .factory
-                .resolve_for_turn_with_web(&fresh, self.web_degrade)
-                .await?;
+            let parked = self
+                .parked_limit
+                .lock()
+                .map_err(|_| {
+                    HaiderError::new(
+                        ErrorCode::Internal,
+                        "parked usage window is unavailable",
+                        false,
+                    )
+                })?
+                .clone();
+            let resolved = if self.parked_alternate_pending.load(Ordering::Acquire)
+                && let Some(parked) = parked
+            {
+                match self
+                    .factory
+                    .resolve_for_usage_resume(
+                        &fresh,
+                        self.web_degrade,
+                        parked.account.as_str(),
+                        &parked.limit,
+                    )
+                    .await
+                {
+                    Err(error) if error.retryable && error.code == ErrorCode::CredentialLimited => {
+                        self.parked_selection_pending
+                            .store(false, Ordering::Release);
+                        self.parked_alternate_pending
+                            .store(false, Ordering::Release);
+                        *self.parked_resolution.lock().await = None;
+                        return Err(error);
+                    }
+                    result => result?,
+                }
+            } else {
+                self.factory
+                    .resolve_for_turn_with_web(&fresh, self.web_degrade)
+                    .await?
+            };
             let policy = self
                 .store
                 .hub()
