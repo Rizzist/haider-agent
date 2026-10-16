@@ -22,7 +22,8 @@ fn headline(line: &str, source_location_next: bool) -> Option<Level> {
     .any(|prefix| line.starts_with(*prefix))
         || cargo_targets_failed(line);
     let cargo_warning = line == "warning: build failed, waiting for other jobs to finish..."
-        || cargo_warning_summary(line);
+        || cargo_warning_summary(line)
+        || rustc_warning_summary(line);
     if line.starts_with("error[")
         || (line.starts_with("error:") && (source_location_next || !cargo_error))
     {
@@ -223,6 +224,12 @@ fn cargo_warning_summary(line: &str) -> bool {
     line.starts_with("warning: `")
         && line.contains(" generated ")
         && reported_count(line, "warnings").is_some()
+}
+
+fn rustc_warning_summary(line: &str) -> bool {
+    line.trim()
+        .strip_prefix("warning: ")
+        .is_some_and(rust_diagnostic_group::warning_total)
 }
 
 pub(crate) fn progress(line: &str) -> bool {
@@ -429,6 +436,17 @@ fn reduce_compiler_with_budget(
             }
             continue;
         }
+        if rustc_warning_summary(cargo_summary) {
+            finish_block(&mut block, &mut blocks, level);
+            level = None;
+            summaries.push(cargo_summary.to_owned());
+            if let Some(count) = reported_count(cargo_summary, "warnings") {
+                add_count(&mut reported_warnings, &mut warnings_overflow, count);
+            } else {
+                warnings_overflow = true;
+            }
+            continue;
+        }
         if cargo_warning_summary(trimmed) {
             finish_block(&mut block, &mut blocks, level);
             level = None;
@@ -489,7 +507,12 @@ fn reduce_compiler_with_budget(
     // A capture can end with cargo's own total after the diagnostics were
     // truncated upstream. Keep that reported count instead of silently
     // degrading to a generic tail or claiming that zero errors occurred.
-    if blocks.is_empty() && !cargo_failed && generated_warnings == 0 {
+    if blocks.is_empty()
+        && !cargo_failed
+        && generated_warnings == 0
+        && reported_warnings == 0
+        && !warnings_overflow
+    {
         return None;
     }
     let parsed_errors = blocks.iter().filter(|b| b.level == Level::Error).count();

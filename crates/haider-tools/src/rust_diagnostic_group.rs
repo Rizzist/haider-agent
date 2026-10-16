@@ -163,8 +163,7 @@ fn valid_span(span: &Value) -> bool {
 }
 
 fn is_total(message: &Value) -> bool {
-    message.get("level").and_then(Value::as_str) == Some("error")
-        && message.get("code").is_some_and(Value::is_null)
+    message.get("code").is_some_and(Value::is_null)
         && message
             .get("children")
             .and_then(Value::as_array)
@@ -176,9 +175,22 @@ fn is_total(message: &Value) -> bool {
         && message
             .get("message")
             .and_then(Value::as_str)
-            .is_some_and(|text| {
-                text.starts_with("aborting due to ") || text.starts_with("could not compile ")
+            .is_some_and(|text| match message.get("level").and_then(Value::as_str) {
+                Some("error") => {
+                    text.starts_with("aborting due to ") || text.starts_with("could not compile ")
+                }
+                Some("warning") => warning_total(text),
+                _ => false,
             })
+}
+
+pub(crate) fn warning_total(text: &str) -> bool {
+    let Some((count, rest)) = text.split_once(' ') else {
+        return false;
+    };
+    !count.is_empty()
+        && count.bytes().all(|byte| byte.is_ascii_digit())
+        && matches!(rest, "warning emitted" | "warnings emitted")
 }
 
 pub(crate) fn cargo_summary(line: &str) -> Option<String> {
@@ -187,7 +199,13 @@ pub(crate) fn cargo_summary(line: &str) -> Option<String> {
     }
     let event: Value = serde_json::from_str(line).ok()?;
     let message = compiler_message(&event)?;
-    is_total(message).then(|| format!("error: {}", message["message"].as_str().unwrap_or_default()))
+    is_total(message).then(|| {
+        format!(
+            "{}: {}",
+            message["level"].as_str().unwrap_or_default(),
+            message["message"].as_str().unwrap_or_default()
+        )
+    })
 }
 
 pub(crate) fn cargo_progress(line: &str) -> bool {

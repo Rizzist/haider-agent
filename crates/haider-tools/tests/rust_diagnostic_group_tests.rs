@@ -1530,3 +1530,155 @@ fn human_coded_warning_groups_ignore_filename_extension() {
         }
     }
 }
+
+#[test]
+fn rustc_warning_totals_are_controls_without_hiding_spanned_messages() {
+    let warnings = (1..=3)
+        .map(|row| lint_site("warning", "", "src/lint.rs", row, "-->", ""))
+        .collect::<String>();
+    for footer in [
+        "warning: 3 warnings emitted\n".to_owned(),
+        "warning: 3 warnings emitted\nwarning: `demo` (bin \"demo\") generated 3 warnings\n"
+            .to_owned(),
+    ] {
+        let input = warnings.clone() + &footer;
+        let output = reduce_tool_output("process_exec", &input, false).text;
+        assert!(
+            output.starts_with("rust: 0 errors, 3 warnings;"),
+            "{output}"
+        );
+        assert!(output.contains("same cause: 3 diagnostics"), "{output}");
+        for row in 1..=3 {
+            assert!(
+                output.contains(&format!("--> src/lint.rs:{row}:5")),
+                "{output}"
+            );
+        }
+        assert!(output.contains(footer.trim_end()), "{output}");
+    }
+    let single =
+        lint_site("warning", "", "src/lint.rs", 1, "-->", "") + "warning: 1 warning emitted\n";
+    let output = reduce_tool_output("process_exec", &single, false).text;
+    assert!(output.starts_with("rust: 0 errors, 1 warning"), "{output}");
+    assert!(output.contains("--> src/lint.rs:1:5"), "{output}");
+
+    for footer in [
+        format!(
+            "warning: {} warnings emitted\nwarning: 2 warnings emitted\n",
+            usize::MAX
+        ),
+        format!("warning: {}0 warnings emitted\n", usize::MAX),
+    ] {
+        let output = reduce_tool_output("process_exec", &(warnings.clone() + &footer), false).text;
+        assert!(
+            output.contains("parsed 3 warnings; rustc total unknown (count overflow)"),
+            "{output}"
+        );
+        assert!(output.contains(footer.trim_end()), "{output}");
+    }
+    // A real source span makes these literal diagnostic messages, including
+    // totals with a Unicode digit or a suffix that is not part of rustc's footer.
+    for message in [
+        "3 warnings emitted",
+        "1 warning emitted",
+        "３ warnings emitted",
+        "3 warnings emitted by macro",
+    ] {
+        let input = (1..=2)
+            .map(|row| {
+                lint_site("warning", "", "src/macro.rs", row, "-->", "")
+                    .replace("unused variable: `thing`", message)
+            })
+            .collect::<String>();
+        let output = reduce_tool_output("process_exec", &input, false).text;
+        assert!(
+            output.starts_with("rust: 0 errors, 2 warnings"),
+            "{output}"
+        );
+        assert!(output.contains("same cause: 2 diagnostics"), "{output}");
+        assert!(output.contains(&format!("warning: {message}")), "{output}");
+        for row in 1..=2 {
+            assert!(
+                output.contains(&format!("--> src/macro.rs:{row}:5")),
+                "{output}"
+            );
+        }
+    }
+}
+
+#[test]
+fn json_warning_totals_keep_their_level_and_spanned_literal_diagnostics() {
+    let warnings = (1..=3)
+        .map(|row| {
+            let mut event = diagnostic("src/lint.rs", row);
+            event["message"]["level"] = json!("warning");
+            event
+        })
+        .collect::<Vec<_>>();
+    let mut total = warnings[0].clone();
+    total["message"]["code"] = Value::Null;
+    total["message"]["spans"] = json!([]);
+    total["message"]["children"] = json!([]);
+    total["message"]["rendered"] = Value::Null;
+    for (message, expected_count) in [
+        ("3 warnings emitted".to_owned(), "3 warnings;"),
+        (
+            "1 warning emitted".to_owned(),
+            "parsed 3 warnings; rustc reported 1 warning",
+        ),
+        (
+            format!("{}0 warnings emitted", usize::MAX),
+            "parsed 3 warnings; rustc total unknown (count overflow)",
+        ),
+    ] {
+        total["message"]["message"] = json!(message);
+        let mut direct = total["message"].clone();
+        direct["$message_type"] = json!("diagnostic");
+        for footer in [total.clone(), direct] {
+            let input = warnings
+                .iter()
+                .map(|event| format!("{event}\n"))
+                .collect::<String>()
+                + &format!("{footer}\n");
+            let output = reduce_tool_output("process_exec", &input, false).text;
+            assert!(output.starts_with("rust: 0 errors, "), "{output}");
+            assert!(output.contains(expected_count), "{output}");
+            assert!(output.contains("same cause: 3 diagnostics"), "{output}");
+            assert!(output.contains(&format!("warning: {message}")), "{output}");
+            for row in 1..=3 {
+                assert!(
+                    output.contains(&format!("--> src/lint.rs:{row}:9")),
+                    "{output}"
+                );
+            }
+        }
+    }
+    for message in [
+        " 3 warnings emitted",
+        "3 warnings emitted ",
+        "3\twarnings emitted",
+        "3 warnings emitted\n",
+        "３ warnings emitted",
+        "3 warnings emitted by macro",
+    ] {
+        total["message"]["message"] = json!(message);
+        let input = format!("{total}\n");
+        assert_eq!(
+            reduce_tool_output("process_exec", &input, false).text,
+            input
+        );
+    }
+    total["message"]["message"] = json!("3 warnings emitted");
+    total["message"]["spans"] = warnings[0]["message"]["spans"].clone();
+    let mut second = total.clone();
+    second["message"]["spans"][0]["file_name"] = json!("src/other.rs");
+    let output = reduce_tool_output("process_exec", &format!("{total}\n{second}"), false).text;
+    assert!(
+        output.starts_with("rust: 0 errors, 2 warnings"),
+        "{output}"
+    );
+    assert!(output.contains("same cause: 2 diagnostics"), "{output}");
+    assert!(output.contains("warning: 3 warnings emitted"), "{output}");
+    assert!(output.contains("--> src/lint.rs:1:9"), "{output}");
+    assert!(output.contains("--> src/other.rs:1:9"), "{output}");
+}
