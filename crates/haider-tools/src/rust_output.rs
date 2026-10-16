@@ -342,15 +342,41 @@ fn human_groups_with_rust_cues(input: &str) -> bool {
             || line
                 .strip_prefix("= note:")
                 .or_else(|| line.strip_prefix("note:"))
-                .is_some_and(|note| {
-                    ["#[warn(", "#[deny(", "#[forbid(", "#[expect("]
-                        .iter()
-                        .any(|attribute| note.contains(*attribute))
-                })
+                .is_some_and(rust_lint_note)
     });
     // Parsing uses the same signatures as the selected view. A zero budget
     // avoids keeping a second presentation while checking for a real group.
     rust_cue && reduce_compiler_view(input, 0).is_some_and(|view| view.compact)
+}
+
+fn rust_lint_note(note: &str) -> bool {
+    if ["#[warn(", "#[deny(", "#[forbid(", "#[expect("]
+        .iter()
+        .any(|attribute| note.contains(*attribute))
+    {
+        return true;
+    }
+    let note = note.trim();
+    let flag = note
+        .strip_prefix("requested on the command line with `")
+        .and_then(|rest| rest.split_once('`').map(|(flag, _)| flag))
+        .or_else(|| {
+            note.strip_prefix('`')
+                .and_then(|rest| rest.split_once("` implied by `").map(|(flag, _)| flag))
+        });
+    flag.is_some_and(|flag| {
+        ["--warn", "--deny", "--forbid", "--force-warn"]
+            .iter()
+            .any(|prefix| {
+                flag.strip_prefix(*prefix)
+                    .and_then(|rest| rest.strip_prefix(' ').or_else(|| rest.strip_prefix('=')))
+                    .is_some_and(|lint| !lint.trim().is_empty())
+            })
+            || ["-W", "-D", "-F"].iter().any(|prefix| {
+                flag.strip_prefix(*prefix)
+                    .is_some_and(|lint| !lint.trim().is_empty())
+            })
+    })
 }
 
 /// Returns `None` when no Rust diagnostic was parsed, so content detection can

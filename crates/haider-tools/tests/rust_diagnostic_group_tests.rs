@@ -1402,12 +1402,16 @@ fn json_quoted_filename_literals_never_alias_escaped_paths() {
     }
 }
 
-fn lint_site(level: &str, code: &str, file: &str, row: usize, prefix: &str, attr: &str) -> String {
+fn lint_site(level: &str, code: &str, file: &str, row: usize, prefix: &str, cue: &str) -> String {
     let marker = if prefix == "-->" { "^^^^^" } else { "-----" };
-    let note = if attr.is_empty() {
+    let note = if cue.is_empty() {
         String::new()
+    } else if let Some(flag) = cue.strip_prefix("cli:") {
+        format!("   = note: requested on the command line with `{flag}`\n")
+    } else if let Some(flag) = cue.strip_prefix("implied:") {
+        format!("   = note: `{flag}` implied by `-D warnings`\n")
     } else {
-        format!("   = note: `#[{attr}(unused_variables)]` on by default\n")
+        format!("   = note: `#[{cue}(unused_variables)]` on by default\n")
     };
     format!(
         "{level}{code}: unused variable: `thing`\n  {prefix} {file}:{row}:5\n   |\n{row} | let thing = 42;\n   |     {marker} unused variable\n{note}\n"
@@ -1427,11 +1431,26 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
         r"C:\source path\unit",
     ] {
         for prefix in ["-->", ":::"] {
-            for (level, attr) in [
+            for (level, cue) in [
                 ("warning", "warn"),
                 ("error", "deny"),
                 ("error", "forbid"),
                 ("warning", "expect"),
+                ("warning", "cli:-W unused_variables"),
+                ("warning", "cli:-Wunused_variables"),
+                ("warning", "cli:--warn unused_variables"),
+                ("warning", "cli:--warn=unused_variables"),
+                ("warning", "cli:--force-warn unused_variables"),
+                ("warning", "cli:--force-warn=unused_variables"),
+                ("error", "cli:-D unused_variables"),
+                ("error", "cli:-Dunused_variables"),
+                ("error", "cli:--deny unused_variables"),
+                ("error", "cli:--deny=unused_variables"),
+                ("error", "cli:-F unused_variables"),
+                ("error", "cli:-Funused_variables"),
+                ("error", "cli:--forbid unused_variables"),
+                ("error", "cli:--forbid=unused_variables"),
+                ("error", "implied:-D unused_variables"),
             ] {
                 for first_note_only in [true, false] {
                     let input = (1..=3)
@@ -1443,7 +1462,7 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
                                 row,
                                 prefix,
                                 if !first_note_only || row == 1 {
-                                    attr
+                                    cue
                                 } else {
                                     ""
                                 },
@@ -1469,7 +1488,7 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
                     }
                 }
                 if level == "warning" {
-                    let singleton = lint_site(level, "", file, 1, prefix, attr);
+                    let singleton = lint_site(level, "", file, 1, prefix, cue);
                     let distinct = singleton.clone() + &lint_site(level, "", file, 2, prefix, "");
                     // A lint note is cause metadata. Without a repeated cause,
                     // retain the old generic rendering, including singletons.
@@ -1486,6 +1505,19 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
             let output = reduce_tool_output("process_exec", &ambiguous, false);
             assert_eq!(output.adapter, OutputAdapter::Generic);
             assert_eq!(output.text, ambiguous);
+            for cue in [
+                "cli:-X unused_variables",
+                "cli:--warnish unused_variables",
+                "cli:--force-warnish unused_variables",
+                "cli:-W",
+                "cli:--warn=",
+            ] {
+                let input = lint_site("warning", "", file, 1, prefix, cue)
+                    + &lint_site("warning", "", file, 2, prefix, cue);
+                let output = reduce_tool_output("process_exec", &input, false);
+                assert_eq!(output.adapter, OutputAdapter::Generic, "{input}");
+                assert_eq!(output.text, input);
+            }
         }
     }
 }
@@ -1591,10 +1623,7 @@ fn rustc_warning_totals_are_controls_without_hiding_spanned_messages() {
             })
             .collect::<String>();
         let output = reduce_tool_output("process_exec", &input, false).text;
-        assert!(
-            output.starts_with("rust: 0 errors, 2 warnings"),
-            "{output}"
-        );
+        assert!(output.starts_with("rust: 0 errors, 2 warnings"), "{output}");
         assert!(output.contains("same cause: 2 diagnostics"), "{output}");
         assert!(output.contains(&format!("warning: {message}")), "{output}");
         for row in 1..=2 {
@@ -1673,10 +1702,7 @@ fn json_warning_totals_keep_their_level_and_spanned_literal_diagnostics() {
     let mut second = total.clone();
     second["message"]["spans"][0]["file_name"] = json!("src/other.rs");
     let output = reduce_tool_output("process_exec", &format!("{total}\n{second}"), false).text;
-    assert!(
-        output.starts_with("rust: 0 errors, 2 warnings"),
-        "{output}"
-    );
+    assert!(output.starts_with("rust: 0 errors, 2 warnings"), "{output}");
     assert!(output.contains("same cause: 2 diagnostics"), "{output}");
     assert!(output.contains("warning: 3 warnings emitted"), "{output}");
     assert!(output.contains("--> src/lint.rs:1:9"), "{output}");
