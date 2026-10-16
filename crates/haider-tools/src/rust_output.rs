@@ -322,6 +322,28 @@ pub(crate) fn has_compiler_output(input: &str) -> bool {
             rust_diagnostic_group::cargo_diagnostic(line).is_some()
                 || rust_diagnostic_group::cargo_summary(line).is_some()
         })
+        || human_groups_with_rust_cues(input)
+}
+
+// Rust sources can have extensionless or whitespace-only filenames. Extend
+// content routing when Rust-style headers or lint notes form a cause group;
+// singletons and ambiguous output keep their previous presentation.
+fn human_groups_with_rust_cues(input: &str) -> bool {
+    let rust_cue = input.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with("warning[")
+            || line
+                .strip_prefix("= note:")
+                .or_else(|| line.strip_prefix("note:"))
+                .is_some_and(|note| {
+                    ["#[warn(", "#[deny(", "#[forbid(", "#[expect("]
+                        .iter()
+                        .any(|attribute| note.contains(*attribute))
+                })
+    });
+    // Parsing uses the same signatures as the selected view. A zero budget
+    // avoids keeping a second presentation while checking for a real group.
+    rust_cue && reduce_compiler_view(input, 0).is_some_and(|view| view.compact)
 }
 
 /// Returns `None` when no Rust diagnostic was parsed, so content detection can

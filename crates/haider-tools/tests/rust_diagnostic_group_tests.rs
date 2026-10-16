@@ -1401,3 +1401,132 @@ fn json_quoted_filename_literals_never_alias_escaped_paths() {
         assert!(output.contains(&format!("  --> {file}:7:9")), "{output}");
     }
 }
+
+fn lint_site(level: &str, code: &str, file: &str, row: usize, prefix: &str, attr: &str) -> String {
+    let marker = if prefix == "-->" { "^^^^^" } else { "-----" };
+    let note = if attr.is_empty() {
+        String::new()
+    } else {
+        format!("   = note: `#[{attr}(unused_variables)]` on by default\n")
+    };
+    format!(
+        "{level}{code}: unused variable: `thing`\n  {prefix} {file}:{row}:5\n   |\n{row} | let thing = 42;\n   |     {marker} unused variable\n{note}\n"
+    )
+}
+
+#[test]
+fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
+    for file in [
+        " ",
+        "  ",
+        "\t",
+        "\u{a0}",
+        "\u{3000}",
+        "extensionless",
+        "src/data.txt",
+        r"C:\source path\unit",
+    ] {
+        for prefix in ["-->", ":::"] {
+            for (level, attr) in [
+                ("warning", "warn"),
+                ("error", "deny"),
+                ("error", "forbid"),
+                ("warning", "expect"),
+            ] {
+                for first_note_only in [true, false] {
+                    let input = (1..=3)
+                        .map(|row| {
+                            lint_site(
+                                level,
+                                "",
+                                file,
+                                row,
+                                prefix,
+                                if !first_note_only || row == 1 {
+                                    attr
+                                } else {
+                                    ""
+                                },
+                            )
+                        })
+                        .collect::<String>();
+                    let output = reduce_tool_output("process_exec", &input, level == "error");
+                    let count = if first_note_only { 2 } else { 3 };
+                    assert_eq!(output.adapter, OutputAdapter::RustCompiler, "{input}");
+                    assert!(
+                        output
+                            .text
+                            .contains(&format!("same cause: {count} diagnostics")),
+                        "{}",
+                        output.text
+                    );
+                    for row in 1..=3 {
+                        assert!(
+                            output.text.contains(&format!("  {prefix} {file}:{row}:5")),
+                            "{}",
+                            output.text
+                        );
+                    }
+                }
+                if level == "warning" {
+                    let singleton = lint_site(level, "", file, 1, prefix, attr);
+                    let distinct = singleton.clone() + &lint_site(level, "", file, 2, prefix, "");
+                    // A lint note is cause metadata. Without a repeated cause,
+                    // retain the old generic rendering, including singletons.
+                    for input in [singleton, distinct] {
+                        let output = reduce_tool_output("process_exec", &input, false);
+                        assert_eq!(output.adapter, OutputAdapter::Generic);
+                        assert_eq!(output.text, input);
+                    }
+                }
+            }
+            // A Rust-like layout alone does not identify its language.
+            let ambiguous = lint_site("warning", "", file, 1, prefix, "")
+                + &lint_site("warning", "", file, 2, prefix, "");
+            let output = reduce_tool_output("process_exec", &ambiguous, false);
+            assert_eq!(output.adapter, OutputAdapter::Generic);
+            assert_eq!(output.text, ambiguous);
+        }
+    }
+}
+
+#[test]
+fn human_coded_warning_groups_ignore_filename_extension() {
+    for file in [
+        " ",
+        "\t",
+        "\u{3000}",
+        "extensionless",
+        "src/data.txt",
+        r"C:\source path\unit",
+    ] {
+        for prefix in ["-->", ":::"] {
+            for code in ["[unused_variables]", "[clippy::unused_async]", "[E0308]"] {
+                let first = lint_site("warning", code, file, 1, prefix, "");
+                let second = lint_site("warning", code, file, 2, prefix, "");
+                let output = reduce_tool_output("process_exec", &(first.clone() + &second), false);
+                assert_eq!(output.adapter, OutputAdapter::RustCompiler);
+                assert!(
+                    output.text.contains("same cause: 2 diagnostics"),
+                    "{}",
+                    output.text
+                );
+                for row in 1..=2 {
+                    assert!(
+                        output.text.contains(&format!("  {prefix} {file}:{row}:5")),
+                        "{}",
+                        output.text
+                    );
+                }
+                for input in [
+                    first.clone(),
+                    first + &second.replace("unused variable: `thing`", "different warning"),
+                ] {
+                    let output = reduce_tool_output("process_exec", &input, false);
+                    assert_eq!(output.adapter, OutputAdapter::Generic);
+                    assert_eq!(output.text, input);
+                }
+            }
+        }
+    }
+}
