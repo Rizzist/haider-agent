@@ -18,7 +18,7 @@
 //! | `{duration}`   | provider retry delay such as `2s`, `39.844676573s`, `6m0s` (<= 9 fractional digits) | verbatim |
 //! | `{quota_lines}`| 1–8 Gemini `* Quota exceeded for metric: …` lines: closed-list metric, integer limit, corroborated model | verbatim |
 //! | `{rate_unit}`  | closed set of OpenAI rate-limit units                     | verbatim             |
-//! | `{request_id}` | equals the captured request-id header; else `safe_request_id`, <= 64 B | verbatim |
+//! | `{request_id}` | `safe_request_id`; equals the captured header when present, else <= 64 B | verbatim |
 //! | `{api_version}`| `v1`, `v1beta`, `v1alpha`, `v1beta1`                      | verbatim             |
 //! | `{method}`     | closed set of Gemini RPC method names                     | verbatim             |
 //! | `{tool_call_id}` | a tool-call id present in this request                 | verbatim             |
