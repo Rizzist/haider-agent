@@ -463,7 +463,10 @@ fn human_signature(text: &str) -> Option<String> {
             if !body.starts_with(char::is_whitespace) {
                 suggestion = body.starts_with("help:") || body.starts_with("suggestion:");
             }
-            signature.push(line.to_owned());
+            // Literal diagnostic lines must not impersonate the normalized
+            // span, label, source-line or edit records above. Debug quoting
+            // also keeps literal escape spellings distinct from each other.
+            signature.push(format!("<literal>{line:?}"));
         }
     }
     if let Some((code, cr)) = patched {

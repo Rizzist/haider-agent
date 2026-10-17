@@ -1708,3 +1708,57 @@ fn json_warning_totals_keep_their_level_and_spanned_literal_diagnostics() {
     assert!(output.contains("--> src/lint.rs:1:9"), "{output}");
     assert!(output.contains("--> src/other.rs:1:9"), "{output}");
 }
+
+#[test]
+fn human_signature_control_tokens_are_literal_diagnostic_content() {
+    let site = |file: &str, body: &str| {
+        format!("error[E0308]: mismatched types\n  --> {file}:1:1\n{body}\n")
+    };
+    let pairs = [
+        (
+            "span",
+            "error[E0308]: mismatched types\n--><span>\n  --> src/a.rs:1:1\n".to_owned(),
+            site("src/b.rs", "  --> src/extra.rs:2:1"),
+        ),
+        (
+            "labels",
+            site("src/a.rs", r#"<labels>L(Some('^'), true, "expected"),R^"#),
+            site("src/b.rs", "   |\n1 | x\n   | ^ expected"),
+        ),
+        (
+            "source line",
+            site("src/a.rs", "help: choose a value\n<line>| x"),
+            site("src/b.rs", "help: choose a value\n1 | x"),
+        ),
+        (
+            "edit",
+            site("src/a.rs", "help: clone value\n<edit>[('+', \".clone()\")]"),
+            site(
+                "src/b.rs",
+                "help: clone value\n1 | x.clone()\n  |  ++++++++",
+            ),
+        ),
+        (
+            "literal escape",
+            site("src/a.rs", "<literal>\"--><span>\""),
+            site("src/b.rs", "--><span>"),
+        ),
+    ];
+    for (kind, first, different) in pairs {
+        for ending in ["\n", "\r\n"] {
+            let first = first.replace('\n', ending);
+            let different = different.replace('\n', ending);
+            let output = reduce(&(first.clone() + &different));
+            assert!(
+                !output.contains("same cause:"),
+                "literal {kind} token must not impersonate a signature record: {output}"
+            );
+            let same = first.replace("src/a.rs", "src/same.rs");
+            let output = reduce(&(first + &same));
+            assert!(
+                output.contains("same cause: 2 diagnostics"),
+                "identical literal {kind} tokens must still group across locations: {output}"
+            );
+        }
+    }
+}

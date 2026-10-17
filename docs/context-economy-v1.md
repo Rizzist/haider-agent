@@ -165,7 +165,10 @@ primary/secondary role when drawn below connectors, and each marker run's
 role and the literal spelling of every drawing-only token count as cause. Label text after the one
 space that follows its marker is literal, including leading drawing
 characters and whitespace; each key part is quoted, so no separator inside
-a label or an inline edit can make different causes collide. Suggestion gutters below a
+a label or an inline edit can make different causes collide.
+Literal diagnostic lines are quoted in their own key records, so text that spells an
+internal span, label, source-line or edit token cannot impersonate that record.
+Suggestion gutters below a
 `help:` stay literal, so repair text is never assumed to be location-derived;
 the one exception is rustc's inline `+`/`~` edit on ASCII, tab-free lines,
 which is keyed on the inserted text like JSON `suggested_replacement`. The
