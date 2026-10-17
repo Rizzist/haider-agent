@@ -1,5 +1,10 @@
 #![allow(clippy::expect_used)]
+use super::accounts_tests::{
+    TuningRecordingBuilder, channel_sink, empty_source_registry, empty_source_snapshot,
+    enterprise_metadata, expect_error, open_store, test_provider_registry, test_store_dir,
+};
 use super::*;
+use crate::worker::ProviderFactory as _;
 
 // Saved account record consistency checks adapted from the review diagnostic. Synthetic accounts only.
 struct SavedAccountPlanObserver {

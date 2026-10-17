@@ -16,3 +16,5 @@ Round-seven account wait/publication fixes and credit-hint corrections are docum
 Compiler-discovered semantic follow-up: `actor_limit_wait.rs` now drains upstream `ServerCall` records and passes each complete record to `commit_server_tool_row`. This preserves typed activity provenance while the failed completion status prevents an interrupted call from being counted as successful activity. The initial compile error and repaired check remain in the round-seven gate ledger.
 
 The native server-tool wait fixture also supplies `activity: None`, matching the upstream additive provider event shape without inventing activity for the interrupted test call.
+
+Verification follow-up: declare `account_wait_consistency_tests` directly from `accounts.rs` under `cfg(test)` and share its account test helpers with `pub(super)`. This preserves the test bodies and ledger count while satisfying the existing reachability check; the check itself is unchanged.

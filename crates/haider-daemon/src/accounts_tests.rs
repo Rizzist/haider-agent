@@ -523,7 +523,7 @@ pub(super) fn test_store_dir() -> tempfile::TempDir {
     }
 }
 
-fn empty_source_registry() -> Arc<StdMutex<CredentialSourceRegistry>> {
+pub(super) fn empty_source_registry() -> Arc<StdMutex<CredentialSourceRegistry>> {
     let dir = test_store_dir();
     Arc::new(StdMutex::new(
         CredentialSourceRegistry::load(dir.path())
@@ -531,7 +531,7 @@ fn empty_source_registry() -> Arc<StdMutex<CredentialSourceRegistry>> {
     ))
 }
 
-fn empty_source_snapshot() -> AccountSourcesSnapshot {
+pub(super) fn empty_source_snapshot() -> AccountSourcesSnapshot {
     Arc::new(StdMutex::new(Vec::new()))
 }
 
@@ -4274,7 +4274,7 @@ impl FrameSink for ChannelSink {
     }
 }
 
-fn channel_sink() -> (Arc<dyn FrameSink>, mpsc::UnboundedReceiver<WireFrame>) {
+pub(super) fn channel_sink() -> (Arc<dyn FrameSink>, mpsc::UnboundedReceiver<WireFrame>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     (Arc::new(ChannelSink(sender)), receiver)
 }
@@ -5133,7 +5133,7 @@ fn login_job(
     }
 }
 
-fn expect_error(frame: WireFrame) -> (String, bool) {
+pub(super) fn expect_error(frame: WireFrame) -> (String, bool) {
     match frame {
         WireFrame::Response {
             body: ResponseBody::Error {
@@ -13583,7 +13583,10 @@ fn enterprise_summary(provider: &str, endpoint: Option<&str>) -> ProviderSummary
     }
 }
 
-fn enterprise_metadata(provider: &str, model: &str) -> haider_protocol::session::SessionMetadataV1 {
+pub(super) fn enterprise_metadata(
+    provider: &str,
+    model: &str,
+) -> haider_protocol::session::SessionMetadataV1 {
     haider_protocol::session::SessionMetadataV1 {
         selection_epoch: None,
         route_reset_epoch: None,
@@ -14305,12 +14308,12 @@ async fn lv2_gcloud_device_import_vaults_the_token_and_lights_vertex() {
 /// Records the [`ProviderTuning`] each construction was given, so the W-B
 /// web-capability degrade is an OBSERVED build input rather than an
 /// inference about a downstream request body.
-struct TuningRecordingBuilder {
+pub(super) struct TuningRecordingBuilder {
     tunings: StdMutex<Vec<(String, ProviderTuning)>>,
 }
 
 impl TuningRecordingBuilder {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             tunings: StdMutex::new(Vec::new()),
         })
@@ -17789,9 +17792,6 @@ async fn production_api_intake_meter_receipt_boundary(with_receipt: bool) {
         "replacement credential inherited original account's held plan: {inherited:?}"
     );
 }
-
-#[path = "account_wait_consistency_tests.rs"]
-mod account_wait_consistency_tests;
 
 async fn check_saved_account_wait_decisions(
     store: SqliteStoreHandle,

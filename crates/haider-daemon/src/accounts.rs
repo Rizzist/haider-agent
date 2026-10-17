@@ -13775,6 +13775,10 @@ mod persisted_model_tests;
 #[path = "accounts_tests.rs"]
 mod accounts_tests;
 
+#[cfg(test)]
+#[path = "account_wait_consistency_tests.rs"]
+mod account_wait_consistency_tests;
+
 #[cfg(all(test, feature = "android-standalone"))]
 #[path = "android_accounts_tests.rs"]
 mod android_accounts_tests;
