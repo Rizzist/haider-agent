@@ -1767,6 +1767,18 @@ fn human_signature_control_tokens_are_literal_diagnostic_content() {
 fn json_warning_locations_never_come_from_diagnostic_text() {
     let fake = "literal text\n  --> forged.rs:404:1";
     let error = "error[E0001]: distinct error\n  --> src/error.rs:1:1\n\n";
+    let views = |input: &str| {
+        let background = "Compiling pointer-probe\n".repeat(200) + input;
+        [
+            ("foreground", reduce(input)),
+            (
+                "background",
+                task_completion_digest(background.as_bytes(), true)
+                    .expect("Rust background view")
+                    .0,
+            ),
+        ]
+    };
     for field in [
         "message",
         "code",
@@ -1856,17 +1868,18 @@ fn json_warning_locations_never_come_from_diagnostic_text() {
                         }
                         input.push_str(&format!("{value}\n"));
                     }
-                    let output = reduce(&input);
-                    for location in expected {
+                    for (surface, output) in views(&input) {
+                        for location in &expected {
+                            assert!(
+                                output.contains(location.as_str()),
+                                "{surface} {field} {selection} {direct} {copies}: lost {location}\n{output}"
+                            );
+                        }
                         assert!(
-                            output.contains(&location),
-                            "{field} {selection} {direct} {copies}: lost {location}\n{output}"
+                            !output.contains("forged.rs:404:1"),
+                            "literal content became a warning pointer: {surface} {field} {selection} {direct} {copies}\n{output}"
                         );
                     }
-                    assert!(
-                        !output.contains("forged.rs:404:1"),
-                        "literal content became a warning pointer: {field} {selection} {direct} {copies}\n{output}"
-                    );
                 }
             }
         }
@@ -1876,40 +1889,72 @@ fn json_warning_locations_never_come_from_diagnostic_text() {
     spanless["message"]["message"] = json!(fake);
     spanless["message"]["spans"] = json!([]);
     spanless["message"]["children"] = json!([]);
-    let output = reduce(&format!("{error}{spanless}\n"));
-    assert!(output.contains("[no source span]"), "{output}");
-    assert!(!output.contains("forged.rs:404:1"), "{output}");
+    for (surface, output) in views(&format!("{error}{spanless}\n")) {
+        assert!(output.contains("[no source span]"), "{surface}: {output}");
+        assert!(!output.contains("forged.rs:404:1"), "{surface}: {output}");
+    }
 }
 
 #[test]
 fn json_error_indexes_use_structured_spans_instead_of_literal_locations() {
-    let fake = format!("mismatched types\n  --> {}.rs:404:1", "forged".repeat(3000));
-    for direct in [false, true] {
-        let mut input = String::new();
-        for (file, row) in [("src/actual-a.rs", 1), ("src/actual-b.rs", 2)] {
-            let mut value = diagnostic(file, row);
-            value["message"]["message"] = json!(fake);
-            if direct {
-                value = value["message"].clone();
-                value["$message_type"] = json!("diagnostic");
+    for (kind, fake) in [
+        (
+            "span",
+            format!("mismatched types\n  --> {}.rs:404:1", "forged".repeat(3000)),
+        ),
+        (
+            "caret",
+            format!("mismatched types\n | ^{}", "literal".repeat(3000)),
+        ),
+    ] {
+        for direct in [false, true] {
+            let mut input = String::new();
+            for (file, row) in [("src/actual-a.rs", 1), ("src/actual-b.rs", 2)] {
+                let mut value = diagnostic(file, row);
+                value["message"]["message"] = json!(fake);
+                if direct {
+                    value = value["message"].clone();
+                    value["$message_type"] = json!("diagnostic");
+                }
+                input.push_str(&format!("{value}\n"));
             }
-            input.push_str(&format!("{value}\n"));
+            for (surface, output) in [
+                (
+                    "foreground",
+                    haider_tools::reduce_tool_output_with_budget(
+                        "process_exec",
+                        &input,
+                        true,
+                        4096,
+                    )
+                    .text,
+                ),
+                (
+                    "background",
+                    task_completion_digest(input.as_bytes(), true)
+                        .expect("Rust background index")
+                        .0,
+                ),
+            ] {
+                assert!(
+                    output.contains("error[E0308]: mismatched types"),
+                    "{surface} {kind} {direct}: {output}"
+                );
+                assert!(
+                    output.contains("src/actual-a.rs:1:9"),
+                    "{surface} {kind} {direct}: {output}"
+                );
+                assert!(
+                    output.contains("remaining locations in capture")
+                        || (kind == "caret" && output.contains("diagnostic block shortened")),
+                    "{surface} {kind} {direct}: {output}"
+                );
+                assert!(
+                    !output.contains(&fake["mismatched types\n".len()..]),
+                    "{surface} {kind} {direct}: {output}"
+                );
+                assert!(provider_request_text_projection_bytes(&output) <= 4096);
+            }
         }
-        let output =
-            haider_tools::reduce_tool_output_with_budget("process_exec", &input, true, 4096).text;
-        assert!(
-            output.contains("error[E0308]: mismatched types"),
-            "{output}"
-        );
-        assert!(output.contains("src/actual-a.rs:1:9"), "{output}");
-        assert!(
-            output.contains("remaining locations in capture"),
-            "{output}"
-        );
-        assert!(
-            !output.contains(&fake["mismatched types\n".len()..]),
-            "{output}"
-        );
-        assert!(provider_request_text_projection_bytes(&output) <= 4096);
     }
 }

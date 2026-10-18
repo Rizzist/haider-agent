@@ -61,9 +61,12 @@ fn diagnostic_index(block: &str, occurrences: usize, primary_location: Option<&s
     }) {
         index.push(location);
     }
-    if let Some(label) = block
-        .lines()
-        .find(|line| line.contains('|') && line.contains('^'))
+    // JSON rendering has no caret annotation rows. Pipes and carets in its
+    // message or source text are literal data, not mandatory identity text.
+    if primary_location.is_none()
+        && let Some(label) = block
+            .lines()
+            .find(|line| line.contains('|') && line.contains('^'))
     {
         index.push(label);
     }
@@ -96,7 +99,7 @@ fn shortened_diagnostic(
             || ["-->", ":::"]
                 .iter()
                 .any(|prefix| line.trim_start().starts_with(*prefix))
-            || (line.contains('|') && line.contains('^'));
+            || (primary_location.is_none() && line.contains('|') && line.contains('^'));
         let cost = provider_request_text_projection_bytes(line) + 2;
         if required || cost <= remaining {
             lines.push(line.to_owned());
