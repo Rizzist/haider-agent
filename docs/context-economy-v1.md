@@ -168,9 +168,14 @@ characters and whitespace; each key part is quoted, so no separator inside
 a label or an inline edit can make different causes collide.
 Literal diagnostic lines are quoted in their own key records, so text that spells an
 internal span, label, source-line or edit token cannot impersonate that record.
+Gutter-shaped multiline message text before the first source span stays literal,
+including numbers, marker widths, connectors and indentation. Compact human error
+identities select caret labels only from the chosen span's annotation rows.
 Compact JSON warning views and error indexes take their source pointers from
 structured spans, so location-like message, help or replacement text cannot
 substitute for a real primary, child or macro span.
+Pipes and carets inside JSON messages or source excerpts stay optional body text
+when a block must be shortened.
 Suggestion gutters below a
 `help:` stay literal, so repair text is never assumed to be location-derived;
 the one exception is rustc's inline `+`/`~` edit on ASCII, tab-free lines,

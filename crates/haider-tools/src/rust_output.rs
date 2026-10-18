@@ -54,19 +54,25 @@ fn cargo_targets_failed(line: &str) -> bool {
 fn diagnostic_index(block: &str, occurrences: usize, primary_location: Option<&str>) -> String {
     let mut lines = block.lines();
     let mut index = vec![lines.next().unwrap_or_default()];
-    if let Some(location) = primary_location.or_else(|| {
-        block
-            .lines()
-            .find(|line| line.trim_start().starts_with("-->"))
-    }) {
+    let location = primary_location.or_else(|| rust_diagnostic_group::primary_location_line(block));
+    if let Some(location) = location {
         index.push(location);
     }
     // JSON rendering has no caret annotation rows. Pipes and carets in its
     // message or source text are literal data, not mandatory identity text.
     if primary_location.is_none()
+        && let Some(location) = location
         && let Some(label) = block
             .lines()
-            .find(|line| line.contains('|') && line.contains('^'))
+            .skip_while(|line| *line != location)
+            .skip(1)
+            .take_while(|line| {
+                let line = line.trim_start();
+                !["-->", ":::", "help:", "note:", "= "]
+                    .iter()
+                    .any(|prefix| line.starts_with(prefix))
+            })
+            .find(|line| rust_diagnostic_group::primary_caret_row(line))
     {
         index.push(label);
     }
@@ -94,12 +100,17 @@ fn shortened_diagnostic(
         )) + 100,
     );
     let mut lines = Vec::new();
+    let mut source_seen = false;
     for (number, line) in block.lines().enumerate() {
+        let span = ["-->", ":::"]
+            .iter()
+            .any(|prefix| line.trim_start().starts_with(*prefix));
+        source_seen |= span;
         let required = number == 0
-            || ["-->", ":::"]
-                .iter()
-                .any(|prefix| line.trim_start().starts_with(*prefix))
-            || (primary_location.is_none() && line.contains('|') && line.contains('^'));
+            || span
+            || (primary_location.is_none()
+                && source_seen
+                && rust_diagnostic_group::primary_caret_row(line));
         let cost = provider_request_text_projection_bytes(line) + 2;
         if required || cost <= remaining {
             lines.push(line.to_owned());
@@ -330,11 +341,7 @@ fn warning_location(block: &str, primary_location: Option<&str>) -> String {
         .next()
         .unwrap_or("warning: unknown")
         .trim_start();
-    let location = primary_location.or_else(|| {
-        block
-            .lines()
-            .find(|line| line.trim_start().starts_with("-->"))
-    });
+    let location = primary_location.or_else(|| rust_diagnostic_group::primary_location_line(block));
     location.map_or_else(
         || headline.to_owned(),
         |line| format!("{headline} {}", line.trim_start()),

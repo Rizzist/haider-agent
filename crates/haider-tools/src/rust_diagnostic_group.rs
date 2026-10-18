@@ -406,6 +406,10 @@ fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLo
     }
 }
 
+fn human_literal(line: &str) -> String {
+    format!("<literal>{line:?}")
+}
+
 /// Human cause signature. Span lines, gutter numbers, source excerpts and
 /// caret padding/width describe a location, so they are removed outside
 /// suggestions; span roles and label text stay. Below a column-0 `help:` or
@@ -448,11 +452,27 @@ fn human_signature(text: &str) -> Option<String> {
             })
             .map(|(_, rest)| rest.trim_start());
         let gutter = numbered.is_some() || trimmed.starts_with('|') || trimmed == "...";
+        let is_span = span_line(body);
+        if !has_span && !is_span {
+            // Before a source span, gutter-shaped rows belong to the literal
+            // multiline message. Preserve them while carrying help/edit state
+            // forward to any later, genuine suggestion span.
+            if numbered.is_some() || trimmed.starts_with('|') {
+                in_gutter = true;
+            } else if !gutter {
+                in_gutter = false;
+                if !trimmed.starts_with("= ") && !body.starts_with(char::is_whitespace) {
+                    suggestion = body.starts_with("help:") || body.starts_with("suggestion:");
+                }
+            }
+            signature.push(human_literal(line));
+            continue;
+        }
         if !gutter || suggestion {
             flush_labels(&mut labels, &mut signature);
             annotation_roles.clear();
         }
-        if span_line(body) {
+        if is_span {
             in_gutter = false;
             has_span = true;
             signature.push(format!("{}<span>{cr}", &trimmed[..3]));
@@ -486,7 +506,7 @@ fn human_signature(text: &str) -> Option<String> {
             // Literal diagnostic lines must not impersonate the normalized
             // span, label, source-line or edit records above. Debug quoting
             // also keeps literal escape spellings distinct from each other.
-            signature.push(format!("<literal>{line:?}"));
+            signature.push(human_literal(line));
         }
     }
     if let Some((code, cr)) = patched {
@@ -542,6 +562,46 @@ fn flush_labels(labels: &mut Vec<String>, signature: &mut Vec<String>) {
     }
 }
 
+fn drawing_character(c: char) -> bool {
+    matches!(c, ' ' | '|' | '_' | '^' | '-' | '/' | '\\')
+}
+
+struct AnnotationPrefix {
+    last_marker: Option<usize>,
+    label_start: usize,
+}
+
+fn annotation_prefix(drawing: &str) -> AnnotationPrefix {
+    let run = &drawing[..drawing.len() - drawing.trim_start_matches(drawing_character).len()];
+    // A marker attached to a word is literal label text, not part of the
+    // preceding span's drawing. Find the start of that token before looking
+    // for the last span marker (e.g. `^^^^ ^^expected` keeps `^^expected`).
+    let drawing_end = if run.len() == drawing.len() {
+        run.len()
+    } else {
+        run.rfind(' ').map_or(0, |space| space + 1)
+    };
+    let last_marker = run[..drawing_end].rfind(['^', '-']);
+    let label_start = if run.len() == drawing.len() {
+        drawing.len()
+    } else if let Some(marker) = last_marker {
+        marker + 1
+    } else {
+        run.rfind(' ').map_or(0, |space| space + 1)
+    };
+    AnnotationPrefix {
+        last_marker,
+        label_start,
+    }
+}
+
+pub(crate) fn primary_caret_row(line: &str) -> bool {
+    let Some(drawing) = line.trim_start().strip_prefix('|') else {
+        return false;
+    };
+    drawing[..annotation_prefix(drawing).label_start].contains('^')
+}
+
 // One annotation row below a source line (`drawing` follows the gutter `|`).
 // The drawing is the leading run of ASCII spaces, markers (`^` primary, `-`
 // secondary) and connectors (`|`, `_`, `/`, `\\`); caret widths, columns and
@@ -561,24 +621,10 @@ fn annotation_entries(
     roles: &mut Vec<(Range<usize>, char)>,
     entries: &mut Vec<String>,
 ) {
-    let drawn = |c: char| matches!(c, ' ' | '|' | '_' | '^' | '-' | '/' | '\\');
-    let run = &drawing[..drawing.len() - drawing.trim_start_matches(drawn).len()];
-    // A marker attached to a word is literal label text, not part of the
-    // preceding span's drawing. Find the start of that token before looking
-    // for the last span marker (e.g. `^^^^ ^^expected` keeps `^^expected`).
-    let drawing_end = if run.len() == drawing.len() {
-        run.len()
-    } else {
-        run.rfind(' ').map_or(0, |space| space + 1)
-    };
-    let last_marker = run[..drawing_end].rfind(['^', '-']);
-    let label_start = if run.len() == drawing.len() {
-        drawing.len()
-    } else if let Some(marker) = last_marker {
-        marker + 1
-    } else {
-        run.rfind(' ').map_or(0, |space| space + 1)
-    };
+    let AnnotationPrefix {
+        last_marker,
+        label_start,
+    } = annotation_prefix(drawing);
     let prefix = &drawing[..label_start];
     let mut previous = None;
     for (column, marker) in prefix.char_indices() {
@@ -711,10 +757,14 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
     result
 }
 
-fn primary_location(text: &str) -> String {
+pub(crate) fn primary_location_line(text: &str) -> Option<&str> {
     text.lines()
         .find(|line| line.trim_start().starts_with("-->") && span_line(line))
         .or_else(|| text.lines().find(|line| span_line(line)))
+}
+
+fn primary_location(text: &str) -> String {
+    primary_location_line(text)
         .unwrap_or("[no source span]")
         .to_owned()
 }
