@@ -2020,28 +2020,39 @@ fn human_message_gutters_before_the_first_span_stay_literal() {
     }
     let preamble = format!(" | ^^^ {}", "literal".repeat(3000));
     let input = site("src/a.rs", 1, &preamble) + &site("src/b.rs", 2, &preamble);
-    for (surface, output) in [
-        (
-            "foreground",
-            haider_tools::reduce_tool_output_with_budget("process_exec", &input, true, 4096).text,
-        ),
-        (
-            "background",
-            task_completion_digest(input.as_bytes(), true)
-                .expect("Rust background preamble index")
-                .0,
-        ),
-    ] {
-        assert!(
-            output.contains("src/a.rs:1:1") && output.contains("^^^ actual label"),
-            "{surface} pre-span index: {output}"
-        );
-        assert!(
-            output.contains("remaining locations in capture")
-                || output.contains("diagnostic block shortened"),
-            "{surface} pre-span disclosure: {output}"
-        );
-        assert!(!output.contains(&preamble));
-        assert!(provider_request_text_projection_bytes(&output) <= 4096);
+    for role in ["primary", "secondary"] {
+        let input = if role == "secondary" {
+            input
+                .replace("  -->", "  :::")
+                .replace("^^^ actual label", "--- actual label")
+        } else {
+            input.clone()
+        };
+        for (surface, output) in [
+            (
+                "foreground",
+                haider_tools::reduce_tool_output_with_budget("process_exec", &input, true, 4096)
+                    .text,
+            ),
+            (
+                "background",
+                task_completion_digest(input.as_bytes(), true)
+                    .expect("Rust background preamble index")
+                    .0,
+            ),
+        ] {
+            assert!(
+                output.contains("src/a.rs:1:1")
+                    && (role == "secondary" || output.contains("^^^ actual label")),
+                "{surface} pre-span index: {role}: {output}"
+            );
+            assert!(
+                output.contains("remaining locations in capture")
+                    || output.contains("diagnostic block shortened"),
+                "{surface} pre-span disclosure: {output}"
+            );
+            assert!(!output.contains(&preamble));
+            assert!(provider_request_text_projection_bytes(&output) <= 4096);
+        }
     }
 }
