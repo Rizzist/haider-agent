@@ -16,6 +16,9 @@ pub(crate) struct Diagnostic {
     pub level: Level,
     pub text: String,
     pub signature: Option<String>,
+    // Structured diagnostics carry an authoritative span pointer, including
+    // an explicit no-span marker. Only human output falls back to text scans.
+    pub primary_location: Option<String>,
     pub occurrences: usize,
     pub warning_locations: Vec<WarningLocation>,
 }
@@ -52,7 +55,16 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
     // Render from the structured fields even when rustc supplies `rendered`:
     // it can omit expansion/child spans, and must not become the cause key.
     let mut text = Vec::new();
-    render_message(message, &mut text);
+    let mut locations = Vec::new();
+    render_message(message, &mut text, &mut locations);
+    let primary_location = locations
+        .iter()
+        .find(|location| location.is_primary)
+        .or_else(|| locations.first())
+        .map_or_else(
+            || "[no source span]".to_owned(),
+            |location| location.text.clone(),
+        );
     if let Some(package) = event.get("package_id").and_then(Value::as_str) {
         text.push(format!("   = crate: {package}"));
     }
@@ -67,6 +79,7 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
         level,
         text: text.join("\n"),
         signature: Some(signature),
+        primary_location: Some(primary_location),
         occurrences: 1,
         warning_locations: Vec::new(),
     })
@@ -304,7 +317,12 @@ pub(crate) fn source_has_metadata(source: &Value) -> bool {
     })
 }
 
-fn render_message(message: &Value, lines: &mut Vec<String>) {
+struct SpanLocation {
+    is_primary: bool,
+    text: String,
+}
+
+fn render_message(message: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLocation>) {
     let level = message
         .get("level")
         .and_then(Value::as_str)
@@ -321,17 +339,17 @@ fn render_message(message: &Value, lines: &mut Vec<String>) {
     lines.push(format!("{level}{code}: {text}"));
     if let Some(spans) = message.get("spans").and_then(Value::as_array) {
         for span in spans {
-            render_span(span, lines);
+            render_span(span, lines, locations);
         }
     }
     if let Some(children) = message.get("children").and_then(Value::as_array) {
         for child in children {
-            render_message(child, lines);
+            render_message(child, lines, locations);
         }
     }
 }
 
-fn render_span(span: &Value, lines: &mut Vec<String>) {
+fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLocation>) {
     if let (Some(file), Some(line), Some(column)) = (
         span.get("file_name").and_then(Value::as_str),
         span.get("line_start").and_then(Value::as_u64),
@@ -351,12 +369,14 @@ fn render_span(span: &Value, lines: &mut Vec<String>) {
         } else {
             Cow::Borrowed(file)
         };
-        let marker = if span.get("is_primary").and_then(Value::as_bool) == Some(true) {
-            "-->"
-        } else {
-            ":::"
-        };
-        lines.push(format!("  {marker} {file}:{line}:{column}"));
+        let is_primary = span.get("is_primary").and_then(Value::as_bool) == Some(true);
+        let marker = if is_primary { "-->" } else { ":::" };
+        let text = format!("  {marker} {file}:{line}:{column}");
+        locations.push(SpanLocation {
+            is_primary,
+            text: text.clone(),
+        });
+        lines.push(text);
     }
     if let Some(source) = span.get("text").and_then(Value::as_array) {
         for line in source {
@@ -380,7 +400,7 @@ fn render_span(span: &Value, lines: &mut Vec<String>) {
         }
         for field in ["span", "def_site_span"] {
             if let Some(span) = expansion.get(field).filter(|v| !v.is_null()) {
-                render_span(span, lines);
+                render_span(span, lines, locations);
             }
         }
     }
@@ -650,14 +670,20 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
             let mut sites = Vec::new();
             if first.level == Level::Warning {
                 first.warning_locations.push(WarningLocation {
-                    text: primary_location(&first.text),
+                    text: first
+                        .primary_location
+                        .clone()
+                        .unwrap_or_else(|| primary_location(&first.text)),
                     occurrences: first.occurrences,
                 });
             }
             for (site, member) in members.enumerate() {
                 if first.level == Level::Warning {
                     first.warning_locations.push(WarningLocation {
-                        text: primary_location(&member.text),
+                        text: member
+                            .primary_location
+                            .clone()
+                            .unwrap_or_else(|| primary_location(&member.text)),
                         occurrences: member.occurrences,
                     });
                 }

@@ -1762,3 +1762,135 @@ fn human_signature_control_tokens_are_literal_diagnostic_content() {
         }
     }
 }
+
+#[test]
+fn json_warning_locations_never_come_from_diagnostic_text() {
+    let fake = "literal text\n  --> forged.rs:404:1";
+    let error = "error[E0001]: distinct error\n  --> src/error.rs:1:1\n\n";
+    for field in [
+        "message",
+        "label",
+        "replacement",
+        "excerpt",
+        "help",
+        "note",
+        "crate",
+        "target",
+        "rendered",
+    ] {
+        for selection in ["parent", "secondary", "child", "invocation", "definition"] {
+            for direct in [false, true] {
+                for copies in [1, 2] {
+                    let mut input = error.to_owned();
+                    let mut expected = Vec::new();
+                    for row in 1..=copies {
+                        let root = format!("src/root-{row}.rs");
+                        let child = format!("src/child-{row}.rs");
+                        let invocation = format!("src/invocation-{row}.rs");
+                        let definition = format!("src/definition-{row}.rs");
+                        let mut value = diagnostic(&root, row);
+                        value["message"]["level"] = json!("warning");
+                        value["message"]["spans"][0]["is_primary"] = json!(selection == "parent");
+                        let mut child_span = span(&child, row, "child label");
+                        child_span["is_primary"] = json!(selection == "child");
+                        value["message"]["children"][0]["spans"] = json!([child_span]);
+                        let mut invocation_span = span(&invocation, row, "invocation label");
+                        invocation_span["is_primary"] = json!(selection == "invocation");
+                        let mut definition_span = span(&definition, row, "definition label");
+                        definition_span["is_primary"] = json!(selection == "definition");
+                        value["message"]["spans"][0]["expansion"] = json!({
+                            "macro_decl_name":"probe!", "span":invocation_span,
+                            "def_site_span":definition_span,
+                        });
+                        match field {
+                            "message" => value["message"]["message"] = json!(fake),
+                            "label" => value["message"]["spans"][0]["label"] = json!(fake),
+                            "replacement" => {
+                                value["message"]["spans"][0]["suggested_replacement"] = json!(fake)
+                            }
+                            "excerpt" => {
+                                value["message"]["spans"][0]["text"][0]["text"] = json!(fake)
+                            }
+                            "help" => value["message"]["children"][0]["message"] = json!(fake),
+                            "note" => value["message"]["children"]
+                                .as_array_mut()
+                                .expect("children")
+                                .push(json!({
+                                    "level":"note", "code":null, "message":fake,
+                                    "spans":[], "children":[], "rendered":null,
+                                })),
+                            "crate" => value["package_id"] = json!(fake),
+                            "target" => value["target"]["name"] = json!(fake),
+                            "rendered" => value["message"]["rendered"] = json!(fake),
+                            _ => unreachable!(),
+                        }
+                        let selected = match selection {
+                            "child" => child,
+                            "invocation" => invocation,
+                            "definition" => definition,
+                            _ => root,
+                        };
+                        expected.push(format!("{selected}:{row}:9"));
+                        if direct {
+                            value = value["message"].clone();
+                            value["$message_type"] = json!("diagnostic");
+                        }
+                        input.push_str(&format!("{value}\n"));
+                    }
+                    let output = reduce(&input);
+                    for location in expected {
+                        assert!(
+                            output.contains(&location),
+                            "{field} {selection} {direct} {copies}: lost {location}\n{output}"
+                        );
+                    }
+                    assert!(
+                        !output.contains("forged.rs:404:1"),
+                        "literal content became a warning pointer: {field} {selection} {direct} {copies}\n{output}"
+                    );
+                }
+            }
+        }
+    }
+    let mut spanless = diagnostic("src/unused.rs", 1);
+    spanless["message"]["level"] = json!("warning");
+    spanless["message"]["message"] = json!(fake);
+    spanless["message"]["spans"] = json!([]);
+    spanless["message"]["children"] = json!([]);
+    let output = reduce(&format!("{error}{spanless}\n"));
+    assert!(output.contains("[no source span]"), "{output}");
+    assert!(!output.contains("forged.rs:404:1"), "{output}");
+}
+
+#[test]
+fn json_error_indexes_use_structured_spans_instead_of_literal_locations() {
+    let fake = format!("mismatched types\n  --> {}.rs:404:1", "forged".repeat(3000));
+    for direct in [false, true] {
+        let mut input = String::new();
+        for (file, row) in [("src/actual-a.rs", 1), ("src/actual-b.rs", 2)] {
+            let mut value = diagnostic(file, row);
+            value["message"]["message"] = json!(fake);
+            if direct {
+                value = value["message"].clone();
+                value["$message_type"] = json!("diagnostic");
+            }
+            input.push_str(&format!("{value}\n"));
+        }
+        let output =
+            haider_tools::reduce_tool_output_with_budget("process_exec", &input, true, 4096).text;
+        assert!(
+            output.contains("error[E0308]: mismatched types"),
+            "{output}"
+        );
+        assert!(output.contains("src/actual-a.rs:1:9"), "{output}");
+        assert!(
+            output.contains("remaining locations in capture"),
+            "{output}"
+        );
+        assert!(
+            !output.contains(&fake["mismatched types\n".len()..]),
+            "{output}"
+        );
+        assert!(provider_request_text_projection_bytes(&output) <= 4096);
+    }
+}

@@ -168,6 +168,9 @@ characters and whitespace; each key part is quoted, so no separator inside
 a label or an inline edit can make different causes collide.
 Literal diagnostic lines are quoted in their own key records, so text that spells an
 internal span, label, source-line or edit token cannot impersonate that record.
+Compact JSON warning views and error indexes take their source pointers from
+structured spans, so location-like message, help or replacement text cannot
+substitute for a real primary, child or macro span.
 Suggestion gutters below a
 `help:` stay literal, so repair text is never assumed to be location-derived;
 the one exception is rustc's inline `+`/`~` edit on ASCII, tab-free lines,

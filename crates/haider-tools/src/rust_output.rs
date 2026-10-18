@@ -51,13 +51,14 @@ fn cargo_targets_failed(line: &str) -> bool {
 
 /// Even when a body cannot fit, retain the repair identity that the old
 /// reducer exposed: headline, primary span and primary caret label.
-fn diagnostic_index(block: &str, occurrences: usize) -> String {
+fn diagnostic_index(block: &str, occurrences: usize, primary_location: Option<&str>) -> String {
     let mut lines = block.lines();
     let mut index = vec![lines.next().unwrap_or_default()];
-    if let Some(location) = block
-        .lines()
-        .find(|line| line.trim_start().starts_with("-->"))
-    {
+    if let Some(location) = primary_location.or_else(|| {
+        block
+            .lines()
+            .find(|line| line.trim_start().starts_with("-->"))
+    }) {
         index.push(location);
     }
     if let Some(label) = block
@@ -76,9 +77,18 @@ fn diagnostic_index(block: &str, occurrences: usize) -> String {
     index
 }
 
-fn shortened_diagnostic(block: &str, budget: usize, occurrences: usize) -> String {
+fn shortened_diagnostic(
+    block: &str,
+    budget: usize,
+    occurrences: usize,
+    primary_location: Option<&str>,
+) -> String {
     let mut remaining = budget.saturating_sub(
-        provider_request_text_projection_bytes(&diagnostic_index(block, occurrences)) + 100,
+        provider_request_text_projection_bytes(&diagnostic_index(
+            block,
+            occurrences,
+            primary_location,
+        )) + 100,
     );
     let mut lines = Vec::new();
     for (number, line) in block.lines().enumerate() {
@@ -150,6 +160,7 @@ struct BlockSelection {
 fn select_blocks(
     bodies: &[String],
     occurrences: &[usize],
+    primary_locations: &[Option<String>],
     budget: usize,
     shorten_giant: bool,
 ) -> BlockSelection {
@@ -180,7 +191,8 @@ fn select_blocks(
             selection.omitted += 1;
             continue;
         }
-        let index = diagnostic_index(body, occurrences[n]);
+        let location = primary_locations[n].as_deref();
+        let index = diagnostic_index(body, occurrences[n], location);
         let cost = joined_cost(&index);
         if cost > selection.remaining {
             index_full = true;
@@ -188,7 +200,12 @@ fn select_blocks(
             continue;
         }
         let shortened = if shorten_giant && costs[n] > budget {
-            shortened_diagnostic(body, selection.remaining.min(8192), occurrences[n])
+            shortened_diagnostic(
+                body,
+                selection.remaining.min(8192),
+                occurrences[n],
+                location,
+            )
         } else {
             index.clone()
         };
@@ -276,6 +293,7 @@ fn finish_block(block: &mut Vec<&str>, blocks: &mut Vec<Diagnostic>, level: Opti
             level,
             text: block.join("\n"),
             signature: None,
+            primary_location: None,
             occurrences: 1,
             warning_locations: Vec::new(),
         });
@@ -303,15 +321,17 @@ fn add_count(total: &mut usize, overflow: &mut bool, count: usize) {
     }
 }
 
-fn warning_location(block: &str) -> String {
+fn warning_location(block: &str, primary_location: Option<&str>) -> String {
     let headline = block
         .lines()
         .next()
         .unwrap_or("warning: unknown")
         .trim_start();
-    let location = block
-        .lines()
-        .find(|line| line.trim_start().starts_with("-->"));
+    let location = primary_location.or_else(|| {
+        block
+            .lines()
+            .find(|line| line.trim_start().starts_with("-->"))
+    });
     location.map_or_else(
         || headline.to_owned(),
         |line| format!("{headline} {}", line.trim_start()),
@@ -575,6 +595,8 @@ fn reduce_compiler_with_budget(
     };
     let mut error_counts = Vec::new();
     let mut warning_counts = Vec::new();
+    let mut error_locations = Vec::new();
+    let mut warning_locations = Vec::new();
     let mut grouped_warning_locations = Vec::new();
     let mut seen_boilerplate: HashMap<String, HashSet<String>> = HashMap::new();
     for block in grouped.blocks {
@@ -604,9 +626,11 @@ fn reduce_compiler_with_budget(
         };
         if block.level == Level::Error {
             error_counts.push(block.occurrences);
+            error_locations.push(block.primary_location);
             errors.push(text);
         } else {
             warning_counts.push(block.occurrences);
+            warning_locations.push(block.primary_location);
             grouped_warning_locations.push(block.warning_locations);
             warnings.push(text);
         }
@@ -659,10 +683,11 @@ fn reduce_compiler_with_budget(
     let warning_views = if parsed_errors > 0 {
         let mut remaining = WARNING_LOCATION_CAP;
         let mut views = Vec::new();
-        for ((text, count), locations) in warnings
+        for (((text, count), locations), primary_location) in warnings
             .iter()
             .zip(&mut warning_counts)
             .zip(&grouped_warning_locations)
+            .zip(&warning_locations)
         {
             if remaining == 0 {
                 break;
@@ -679,7 +704,7 @@ fn reduce_compiler_with_budget(
                     .sum()
             };
             let view = if locations.is_empty() {
-                warning_location(text)
+                warning_location(text, primary_location.as_deref())
             } else {
                 let header = text.lines().next().unwrap_or_default();
                 let remainder = if location_count < locations.len() {
@@ -743,13 +768,14 @@ fn reduce_compiler_with_budget(
     header.push_str(" — all errors shown; warning locations shown");
     let mut available =
         budget.saturating_sub(joined_cost(&header) + joined_cost(&controls) + joined_cost(&suffix));
-    let selected_errors = select_blocks(&errors, &error_counts, available, true);
+    let selected_errors = select_blocks(&errors, &error_counts, &error_locations, available, true);
     available = selected_errors.remaining;
     // Warnings follow errors. With errors present, retain at most ten warning
     // locations and count every other parsed warning in the header.
     let selected_warnings = select_blocks(
         &warning_views,
         &warning_occurrences,
+        &warning_locations,
         available,
         parsed_errors == 0,
     );
