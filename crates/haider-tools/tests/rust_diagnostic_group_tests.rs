@@ -1769,8 +1769,12 @@ fn json_warning_locations_never_come_from_diagnostic_text() {
     let error = "error[E0001]: distinct error\n  --> src/error.rs:1:1\n\n";
     for field in [
         "message",
+        "code",
+        "explanation",
         "label",
         "replacement",
+        "applicability",
+        "macro",
         "excerpt",
         "help",
         "note",
@@ -1804,9 +1808,24 @@ fn json_warning_locations_never_come_from_diagnostic_text() {
                         });
                         match field {
                             "message" => value["message"]["message"] = json!(fake),
+                            "code" => {
+                                value["message"]["code"]["code"] =
+                                    json!(format!("lint\n{fake}\nend"))
+                            }
+                            "explanation" => value["message"]["code"]["explanation"] = json!(fake),
                             "label" => value["message"]["spans"][0]["label"] = json!(fake),
                             "replacement" => {
                                 value["message"]["spans"][0]["suggested_replacement"] = json!(fake)
+                            }
+                            "applicability" => {
+                                value["message"]["spans"][0]["suggested_replacement"] =
+                                    json!("literal replacement");
+                                value["message"]["spans"][0]["suggestion_applicability"] =
+                                    json!(fake);
+                            }
+                            "macro" => {
+                                value["message"]["spans"][0]["expansion"]["macro_decl_name"] =
+                                    json!(fake)
                             }
                             "excerpt" => {
                                 value["message"]["spans"][0]["text"][0]["text"] = json!(fake)
