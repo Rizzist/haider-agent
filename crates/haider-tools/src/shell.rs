@@ -481,9 +481,10 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
     // A partial libtest capture can contain compiler records before its final
     // verdict. A running banner alone remains ambiguous non-Rust output.
     let partial_compiler_test = !complete_test
-        && output
-            .lines()
-            .any(|line| crate::test_summary::cargo_suite_start(line.trim_start()))
+        && output.lines().any(|line| {
+            crate::test_summary::cargo_suite_start(line.trim_start())
+                || crate::test_summary::cargo_suite_launch(line.trim_start())
+        })
         && output.lines().any(|line| {
             crate::rust_diagnostic_group::cargo_diagnostic(line).is_some()
                 || crate::rust_diagnostic_group::cargo_summary(line).is_some()

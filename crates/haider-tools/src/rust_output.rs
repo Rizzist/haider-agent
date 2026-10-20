@@ -1250,6 +1250,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
     if !input.lines().any(|line| {
         line.starts_with("test ")
             || crate::test_summary::cargo_suite_start(line.trim_start())
+            || crate::test_summary::cargo_suite_launch(line.trim_start())
             || line.trim_start().starts_with("Doc-tests ")
             || line.trim_start().starts_with("test result: ")
     }) {

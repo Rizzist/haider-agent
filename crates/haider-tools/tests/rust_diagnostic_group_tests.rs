@@ -2085,6 +2085,12 @@ fn partial_libtest_json_records_keep_test_ownership_without_final_counts() {
                 "running 0 tests",
                 "running 42 tests",
                 "  running 1 test",
+                "Running unittests src/lib.rs (target/debug/deps/partial)",
+                "  Running tests/partial.rs (target/debug/deps/partial)",
+                "Running integration/custom (target/debug/deps/partial)",
+                "Running tests\\partial.rs (target\\debug\\deps\\partial.exe)",
+                "Doc-tests partial",
+                "  Doc-tests partial",
             ] {
                 for ending in ["\n", "\r\n"] {
                     let output = reduce_tool_output(
@@ -2121,6 +2127,10 @@ fn partial_libtest_banner_controls_do_not_reclassify_other_output() {
         "running １ test",
         "running 18446744073709551616 tests",
         "Running 1 test",
+        "Running `target/debug/command`",
+        "Running source ()",
+        "Running source (binary",
+        "Doc-tests ",
     ] {
         let output = reduce_tool_output("process_exec", &format!("{banner}\n{event}\n"), true);
         assert_eq!(output.adapter, OutputAdapter::RustCompiler, "{banner}");
@@ -2145,4 +2155,11 @@ fn partial_libtest_banner_controls_do_not_reclassify_other_output() {
         reduce_tool_output("process_exec", &literal.to_string(), true).adapter,
         OutputAdapter::RustCompiler
     );
+    for launch in ["running 1 test", "Doc-tests partial"] {
+        assert_eq!(
+            reduce_tool_output("process_exec", &format!("{event}\n{launch}\n"), true).adapter,
+            OutputAdapter::RustCompiler,
+            "a compiler record before the suite opens is not a partial test verdict"
+        );
+    }
 }

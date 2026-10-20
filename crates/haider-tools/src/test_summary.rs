@@ -210,6 +210,16 @@ pub(crate) fn cargo_suite_start(line: &str) -> bool {
         })
 }
 
+pub(crate) fn cargo_suite_launch(line: &str) -> bool {
+    line.strip_prefix("Running ")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|rest| rest.rsplit_once(" ("))
+        .is_some_and(|(source, binary)| !source.trim().is_empty() && !binary.trim().is_empty())
+        || line
+            .strip_prefix("Doc-tests ")
+            .is_some_and(|name| !name.trim().is_empty())
+}
+
 pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut counts = TestCounts::default();
     let mut any_summary = false;
