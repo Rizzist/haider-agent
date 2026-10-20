@@ -2163,3 +2163,78 @@ fn partial_libtest_banner_controls_do_not_reclassify_other_output() {
         );
     }
 }
+
+#[test]
+fn human_drawing_only_label_width_and_whitespace_are_literal() {
+    let site = |level: &str, file: &str, marker: &str, label: &str| {
+        format!(
+            "{level}[E0308]: mismatched types\n  --> {file}:1:1\n   |\n1  | call(x)\n   | {marker} {label}\nhelp: choose a string type\n"
+        )
+    };
+    let padding = "    Checking drawing-probe v0.1.0\n".repeat(180);
+    let views = |input: &str| {
+        [
+            (
+                "foreground",
+                haider_tools::reduce_tool_output_with_budget("process_exec", input, true, 4096)
+                    .text,
+            ),
+            (
+                "background",
+                haider_tools::task_completion_digest(input.as_bytes(), true)
+                    .expect("Rust drawing-label digest")
+                    .0,
+            ),
+        ]
+    };
+    for (left, right) in [
+        ("^", "^^"),
+        ("-", "--"),
+        ("^ -", "^^ -"),
+        ("- ^", "-- ^"),
+        ("^ ", "^"),
+        ("- ", "-"),
+        ("", " "),
+        (" ", "  "),
+        ("_^", "__^"),
+        ("/^", "//^"),
+        ("\\-", "\\\\-"),
+        ("|^", "||^"),
+        ("^|", "^^|"),
+        ("-\\", "--\\"),
+        ("_ /", "/ _"),
+        ("_ /", "_  /"),
+        ("| _", "_ |"),
+        ("^ -", "- ^"),
+    ] {
+        for level in ["error", "warning"] {
+            for (marker, wider) in [("^^^^", "^^^^^^^^"), ("----", "--------")] {
+                for ending in ["\n", "\r\n"] {
+                    let first = site(level, "src/a.rs", marker, left).replace('\n', ending);
+                    let different = site(level, "src/b.rs", wider, right).replace('\n', ending);
+                    for (surface, output) in views(&format!("{padding}{first}{different}")) {
+                        assert!(
+                            !output.contains("same cause:"),
+                            "{surface} {level} {marker} label {left:?} vs {right:?}: {output}"
+                        );
+                        assert!(
+                            output.contains("src/a.rs:1:1") && output.contains("src/b.rs:1:1"),
+                            "{surface}: {output}"
+                        );
+                    }
+                    let same = site(level, "src/c.rs", wider, left).replace('\n', ending);
+                    for (surface, output) in views(&format!("{padding}{first}{same}")) {
+                        assert!(
+                            output.contains("same cause: 2 diagnostics"),
+                            "{surface} identical {level} {marker} label {left:?}: {output}"
+                        );
+                        assert!(
+                            output.contains("src/a.rs:1:1") && output.contains("src/c.rs:1:1"),
+                            "{surface}: {output}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

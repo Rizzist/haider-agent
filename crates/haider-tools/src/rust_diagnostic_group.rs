@@ -626,6 +626,21 @@ fn annotation_entries(
         label_start,
     } = annotation_prefix(drawing);
     let prefix = &drawing[..label_start];
+    // Without a word to anchor the label, a suffix made entirely of drawing
+    // characters can be either more spans or literal label text. Retain it
+    // conservatively: its widths, order and whitespace must not erase a
+    // different label. Only the first marker's width and one separator space
+    // are unambiguously layout.
+    if drawing.chars().all(drawing_character)
+        && let Some(start) = drawing.find(['^', '-'])
+    {
+        let marker = char::from(drawing.as_bytes()[start]);
+        let suffix = drawing[start..].trim_start_matches(marker);
+        let suffix = suffix.strip_prefix(' ').unwrap_or(suffix);
+        if !suffix.is_empty() {
+            entries.push(format!("T{:?}", (suffix, cr)));
+        }
+    }
     let mut previous = None;
     for (column, marker) in prefix.char_indices() {
         if matches!(marker, '^' | '-') {
