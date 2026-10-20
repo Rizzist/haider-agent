@@ -393,9 +393,9 @@
     "name": "uri-class/5/0",
     "group": "URI_CONTEXT_CREDENTIALS",
     "expect": "parts",
-    "input": "Denied npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "input": "Denied npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
     "secrets": [
-      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     ],
     "must": [
       "Denied ",
@@ -406,9 +406,9 @@
     "name": "uri-class/5/1",
     "group": "URI_CONTEXT_CREDENTIALS",
     "expect": "parts",
-    "input": "Denied https://npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "input": "Denied https://npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
     "secrets": [
-      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     ],
     "must": [
       "Denied ",
@@ -419,9 +419,9 @@
     "name": "uri-class/5/2",
     "group": "URI_CONTEXT_CREDENTIALS",
     "expect": "parts",
-    "input": "Denied req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "input": "Denied req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
     "secrets": [
-      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     ],
     "must": [
       "Denied ",
@@ -432,9 +432,9 @@
     "name": "uri-class/5/3",
     "group": "URI_CONTEXT_CREDENTIALS",
     "expect": "parts",
-    "input": "Denied https://req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "input": "Denied https://req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
     "secrets": [
-      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     ],
     "must": [
       "Denied ",
@@ -445,9 +445,9 @@
     "name": "uri-class/5/4",
     "group": "URI_CONTEXT_CREDENTIALS",
     "expect": "parts",
-    "input": "Denied robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "input": "Denied robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
     "secrets": [
-      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     ],
     "must": [
       "Denied ",
@@ -458,9 +458,9 @@
     "name": "uri-class/5/5",
     "group": "URI_CONTEXT_CREDENTIALS",
     "expect": "parts",
-    "input": "Denied Contact robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "input": "Denied Contact robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
     "secrets": [
-      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     ],
     "must": [
       "Denied ",
@@ -833,5 +833,479 @@
       "Denied ",
       "; retry."
     ]
+  },
+  {
+    "name": "uri-npm-underlength/0/0",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-npm-underlength/0/1",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-npm-underlength/1/0",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-npm-underlength/1/1",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-mail-spelling/0/0",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/1",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA(at)synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/2",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA[at]synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/3",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA at synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/4",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA-at-synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/5",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA%2540synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/6",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA\\x40synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/7",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA\\u0040synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/8",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA&#64;synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/0/9",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA‍@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/0",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/1",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa(at)synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/2",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa[at]synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/3",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa at synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/4",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa-at-synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/5",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa%2540synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/6",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa\\x40synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/7",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa\\u0040synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/8",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa&#64;synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/1/9",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.eyJhbGciOiJub25lIn0.e30.aaaaa‍@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/0",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/1",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA(at)synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/2",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA[at]synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/3",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA at synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/4",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-at-synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/5",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%2540synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/6",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\x40synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/7",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\u0040synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/8",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&#64;synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-spelling/2/9",
+    "group": "URI_MAILBOX_BOUNDARY",
+    "expect": "parts",
+    "input": "Contact email: robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA‍@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "robin."
+    ],
+    "must": [
+      "Contact email: ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-mail-locator-control/0",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "git@gitlab.com/v1/messages"
+  },
+  {
+    "name": "uri-mail-locator-control/1",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "ssh git@gitlab.com/v1/messages"
+  },
+  {
+    "name": "uri-mail-locator-control/2",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "DeepSeek Reasoner at api.deepseek.com/v1/messages"
+  },
+  {
+    "name": "uri-mail-locator-control/3",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Contact MyApp.InvalidOperationException at api.example.com/v1/messages"
+  },
+  {
+    "name": "uri-mail-locator-control/4",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Request Too Large at api.example.com/v1/messages"
   }
 ]

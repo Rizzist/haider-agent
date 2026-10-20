@@ -1238,10 +1238,26 @@ pub(crate) fn shield_benign_uris(
     // refers to this spelling. Remove untrusted sentinel copies only while
     // constructing the output and each sanitized URL value.
     let mut spans = Vec::new();
-    for found in NETWORK_URL
+    // Keep complete mailbox spans visible to the first personal-data pass.
+    // Otherwise a protected domain can hide an address from that pass while
+    // a credential-shaped local part consumes adjacent diagnostic punctuation.
+    let mailboxes: Vec<_> = EMAIL
+        .captures_iter(text)
+        .filter_map(|caps| literal_mailbox_span(text, &caps))
+        .chain(
+            SPOKEN_EMAIL
+                .captures_iter(text)
+                .filter_map(|caps| Some(spoken_mailbox_start(text, &caps)?..caps.get(0)?.end())),
+        )
+        .collect();
+    for (found, schemeless) in NETWORK_URL
         .find_iter(text)
-        .chain(SCHEMELESS_URL.find_iter(text))
+        .map(|found| (found, false))
+        .chain(SCHEMELESS_URL.find_iter(text).map(|found| (found, true)))
     {
+        if schemeless && mailboxes.iter().any(|span| span.contains(&found.start())) {
+            continue;
+        }
         if crate::local_diagnostics::jdk_frame(text, found.start()) {
             continue;
         }
@@ -1489,20 +1505,26 @@ fn mailbox_value_start(text: &str, local: regex::Match<'_>) -> usize {
     start
 }
 
+fn literal_mailbox_span(text: &str, caps: &regex::Captures<'_>) -> Option<std::ops::Range<usize>> {
+    let found = caps.get(0)?;
+    let local = caps.name("local")?;
+    let start = mailbox_value_start(text, local);
+    if !explicit_mailbox_field(&text[..start]) && remote_target(text, start, found.end()) {
+        return None;
+    }
+    Some(start..found.end())
+}
+
 fn replace_matches(text: &str, regex: &Regex) -> String {
     let mut output = String::with_capacity(text.len());
     let mut last = 0;
     for caps in regex.captures_iter(text) {
-        let (Some(found), Some(local)) = (caps.get(0), caps.name("local")) else {
+        let Some(span) = literal_mailbox_span(text, &caps) else {
             continue;
         };
-        let start = mailbox_value_start(text, local);
-        if !explicit_mailbox_field(&text[..start]) && remote_target(text, start, found.end()) {
-            continue;
-        }
-        output.push_str(&text[last..start]);
+        output.push_str(&text[last..span.start]);
         output.push_str(EMAIL_REDACTED);
-        last = found.end();
+        last = span.end;
     }
     output.push_str(&text[last..]);
     output
