@@ -20,6 +20,7 @@
 //!   Provider error envelopes retain diagnostic `message`, `description` and
 //!   `reason` values, with secret spans masked; request keys still take precedence over that exception.
 
+use base64::Engine as _;
 use regex::Regex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -144,7 +145,7 @@ static NETWORK_URL: LazyLock<Regex> = LazyLock::new(|| {
 
 #[allow(clippy::expect_used)]
 static SCHEMELESS_URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?::[0-9]+)?/[^\s<>"']+"#)
+    Regex::new(r#"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.[A-Za-z]{2,}(?::[0-9]+)?/[^\s<>"']+"#)
         .expect("schemeless host/path URL")
 });
 
@@ -1021,6 +1022,31 @@ fn known_api_version_index(path: &str) -> Option<usize> {
     .then_some(index)
 }
 
+/// DNS labels may contain a conventional credential, while a JWT spans labels.
+/// A parsed JWT header distinguishes that form from ordinary dotted hosts.
+fn credential_hostname(host: &str) -> bool {
+    if host.split('.').any(|label| {
+        crate::error_detail::contains_credential_format(label)
+            || haider_tools::redact_known_credentials(label) != label
+    }) {
+        return true;
+    }
+    host.match_indices("eyJ").any(|(start, _)| {
+        let value = &host[start..];
+        let Some((header, _)) = value.split_once('.') else {
+            return false;
+        };
+        if header.len() > 16 * 1024 || !crate::error_detail::contains_credential_format(value) {
+            return false;
+        }
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(header)
+            .ok()
+            .and_then(|decoded| serde_json::from_slice::<serde_json::Value>(&decoded).ok())
+            .is_some_and(|header| header.get("alg").is_some_and(serde_json::Value::is_string))
+    })
+}
+
 fn sanitize_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return sanitize_url(&format!("https://{url}"))
@@ -1054,9 +1080,12 @@ fn sanitize_url(url: &str) -> String {
         result.push_str(MASKED_URL_ATOM);
         result.push('@');
     }
-    // Hosts (including unknown labels, IPs and localhost) are diagnostic
-    // routing information. Only userinfo in the authority is a credential.
-    result.push_str(name);
+    // Preserve routing information only after checking its complete labels.
+    result.push_str(if credential_hostname(name) {
+        MASKED_URL_ATOM
+    } else {
+        name
+    });
     if let Some(port) = port {
         result.push(':');
         result.push_str(
@@ -1209,10 +1238,16 @@ pub(crate) fn shield_benign_uris(
     // refers to this spelling. Remove untrusted sentinel copies only while
     // constructing the output and each sanitized URL value.
     let mut spans = Vec::new();
-    for found in NETWORK_URL
+    for (found, schemeless) in NETWORK_URL
         .find_iter(text)
-        .chain(SCHEMELESS_URL.find_iter(text))
+        .map(|found| (found, false))
+        .chain(SCHEMELESS_URL.find_iter(text).map(|found| (found, true)))
     {
+        // A mailbox domain belongs to the address, including a trailing path.
+        // Leave it visible to the whole-address pass before preserving a URI.
+        if schemeless && text[..found.start()].ends_with('@') {
+            continue;
+        }
         if crate::local_diagnostics::jdk_frame(text, found.start()) {
             continue;
         }

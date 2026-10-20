@@ -1,0 +1,837 @@
+[
+  {
+    "name": "uri-class/0/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied sk-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sk-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/0/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://sk-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sk-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/0/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_sk-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sk-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/0/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_sk-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sk-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/0/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.sk-Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sk-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/0/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.sk-Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "sk-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/1/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied AKIAQR19URI0123456789.example/v1/messages; retry.",
+    "secrets": [
+      "AKIAQR19URI0123456789"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/1/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://AKIAQR19URI0123456789.example/v1/messages; retry.",
+    "secrets": [
+      "AKIAQR19URI0123456789"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/1/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_AKIAQR19URI0123456789.example/v1/messages; retry.",
+    "secrets": [
+      "AKIAQR19URI0123456789"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/1/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_AKIAQR19URI0123456789.example/v1/messages; retry.",
+    "secrets": [
+      "AKIAQR19URI0123456789"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/1/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.AKIAQR19URI0123456789@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "AKIAQR19URI0123456789"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/1/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.AKIAQR19URI0123456789@synthetic.example/path; retry.",
+    "secrets": [
+      "AKIAQR19URI0123456789"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/2/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/2/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/2/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/2/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/2/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/2/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "ghp_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/3/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/3/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/3/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/3/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/3/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/3/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "xoxb-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/4/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/4/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/4/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/4/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/4/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/4/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "glpat-Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/5/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/5/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/5/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/5/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/5/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/5/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "npm_Qr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/6/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/6/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/6/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/6/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/6/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/6/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "pk_live_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/7/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/7/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/7/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/7/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/7/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/7/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "AIzaQr19UriAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/8/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied sess_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/8/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://sess_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/8/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_sess_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/8/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_sess_Qr19UriAAAAAAAAAAAAAAAAAAAA.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/8/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/8/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.sess_Qr19UriAAAAAAAAAAAAAAAAAAAA@synthetic.example/path; retry.",
+    "secrets": [
+      "sess_Qr19UriAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/9/0",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.aaaaa.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/9/1",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30.aaaaa.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/9/2",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.aaaaa.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/9/3",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0.e30.aaaaa.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/9/4",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied robin.eyJhbGciOiJub25lIn0.e30.aaaaa@synthetic.example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-class/9/5",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied Contact robin.eyJhbGciOiJub25lIn0.e30.aaaaa@synthetic.example/path; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0.e30.aaaaa"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-host-control/0",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://eyJordinary.service.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-host-control/1",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied eyJordinary.service.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-host-control/2",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-host-control/3",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://AKIA-short.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-host-control/4",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://ghp_docs.example/v1/messages; retry."
+  },
+  {
+    "name": "uri-host-control/5",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://api.example.com/v1/messages; retry."
+  },
+  {
+    "name": "uri-host-control/6",
+    "group": "URI_HOST_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://[::1]:11434/api/chat; retry."
+  },
+  {
+    "name": "uri-mailbox-path",
+    "group": "URI_CONTEXT_CREDENTIALS",
+    "expect": "parts",
+    "input": "Denied support@example.com/v1/messages; retry.",
+    "secrets": [
+      "support@example.com"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  }
+]

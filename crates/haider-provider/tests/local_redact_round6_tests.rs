@@ -1412,9 +1412,15 @@ fn labelled_uri_values_do_not_trust_unknown_redaction_markers() {
 
 #[test]
 fn credential_formats_and_fields_are_classified_before_preserving_context() {
-    let rows: Vec<serde_json::Value> =
+    let mut rows: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("fixtures/local_redact_scanner_order.json"))
             .expect("synthetic scanner-order fixtures");
+    rows.extend(
+        serde_json::from_str::<Vec<serde_json::Value>>(include_str!(
+            "fixtures/local_redact_uri_hosts.json"
+        ))
+        .expect("synthetic URI host fixtures"),
+    );
     for row in rows {
         let input = row["input"].as_str().expect("input");
         for classify in CLASSIFIERS {
