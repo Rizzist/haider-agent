@@ -1,0 +1,667 @@
+#![allow(clippy::expect_used)]
+
+use haider_tools::{
+    TestCounts, provider_request_text_projection_bytes, reduce_tool_output, summarize_test_output,
+    task_completion_digest,
+};
+
+fn list_suite(binary: &str, count: usize, statuses: bool) -> String {
+    let mut text = format!("     Running tests/{binary}.rs (target/debug/deps/{binary})\n");
+    if statuses {
+        text.push_str("running 300 tests\ntest case_000 ... FAILED\n");
+    }
+    text.push_str("failures:\n");
+    for n in 0..count {
+        text.push_str(&format!("    case_{n:03}\n"));
+    }
+    text.push_str(&format!(
+        "\ntest result: FAILED. 0 passed; {count} failed; 0 ignored;\nerror: test failed, to rerun pass `--test {binary}`\n"
+    ));
+    text
+}
+
+#[test]
+fn final_list_only_failures_have_exact_prefix_and_omission_counts() {
+    for count in [300, 8000] {
+        for newline in ["\n", "\r\n"] {
+            let raw = list_suite("list_only", count, false).replace('\n', newline);
+            let summary = summarize_test_output(&raw);
+            assert_eq!(summary.failures.len(), count);
+            assert_eq!(summary.counts.expect("final summary").failed, count as u64);
+            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+            let (digest, complete) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+            assert!(!complete);
+            for (view, cap) in [(&foreground, 65536), (&digest, 4096)] {
+                assert!(provider_request_text_projection_bytes(view) <= cap);
+                let compact = view.contains("failing names indexed");
+                let shown = view
+                    .lines()
+                    .filter(|line| {
+                        if compact {
+                            line.starts_with("test case_") && line.ends_with(" ... FAILED")
+                        } else {
+                            line.starts_with("    case_")
+                        }
+                    })
+                    .count();
+                let omitted = view
+                    .lines()
+                    .find_map(|line| {
+                        line.strip_suffix(" more omitted; page with task_output")
+                            .and_then(|count| count.parse::<usize>().ok())
+                    })
+                    .unwrap_or(0);
+                assert_eq!(shown + omitted, count, "{view}");
+                assert!(view.contains("case_000"));
+                if omitted > 0 {
+                    assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
+    let aliases = [
+        "---- leading.rs - doctest (line 7)",
+        "  leading.rs - doctest (line 7)",
+        "\tleading.rs - doctest (line 7)",
+        "trailing ",
+        "Running file.rs - doctest (line 7)",
+        " Running file.rs - doctest (line 7)",
+        "Doc-tests file.rs - doctest (line 7)",
+        "test result: FAILED. 0 passed; 99 failed; 0 ignored; - doctest (line 7)",
+        "error[E0308]: file.rs - doctest (line 7)",
+        "src/x ... test y.rs - doctest (line 7)",
+        "src/x ... test y ... test z.rs - doctest (line 7)",
+        "y.rs - doctest (line 7)",
+        "z.rs - doctest (line 7)",
+        "café",
+        "cafe\u{301}",
+        "Upper::case",
+        "upper::case",
+    ];
+    for newline in ["\n", "\r\n"] {
+        for status_prefix in [None, Some(""), Some("parent ... test ")] {
+            let mut raw = format!(
+                "     Running tests/aliases.rs (target/debug/deps/aliases)\nrunning {} tests\n",
+                500 + aliases.len()
+            );
+            for n in 0..500 {
+                raw.push_str(&format!("test filler_{n} ... ok\n"));
+            }
+            if let Some(prefix) = status_prefix {
+                for name in aliases {
+                    raw.push_str(&format!("test {prefix}{name} ... FAILED\n"));
+                }
+            }
+            raw.push_str("failures:\n");
+            for name in aliases {
+                raw.push_str(&format!("    {name}\n"));
+            }
+            raw.push_str(&format!(
+                "\ntest result: FAILED. 500 passed; {} failed; 0 ignored;\n",
+                aliases.len()
+            ));
+            let raw = raw.replace('\n', newline);
+            let summary = summarize_test_output(&raw);
+            assert_eq!(
+                summary.counts,
+                Some(TestCounts {
+                    passed: 500,
+                    failed: aliases.len() as u64,
+                    ignored: 0
+                })
+            );
+            assert_eq!(
+                summary
+                    .failures
+                    .iter()
+                    .map(|failure| failure.name.as_str())
+                    .collect::<Vec<_>>(),
+                aliases
+            );
+            assert!(
+                summary
+                    .failures
+                    .iter()
+                    .all(|failure| failure.detail.starts_with("     Running tests/aliases.rs"))
+            );
+            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+            let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+            for view in [&foreground, &digest] {
+                assert!(
+                    view.starts_with(&format!(
+                        "cargo test: {} failed, 500 passed, 0 ignored",
+                        aliases.len()
+                    )),
+                    "{view}"
+                );
+                for name in aliases {
+                    assert!(
+                        view.lines().any(|line| line == format!("    {name}")
+                            || line == format!("test {name} ... FAILED")),
+                        "{view}"
+                    );
+                }
+            }
+        }
+    }
+    // The existing non-Rust parsers retain precedence over a weak list-only
+    // signal in their stdout. Reuse their frozen captures as negative controls.
+    for raw in [
+        include_str!("fixtures/testsummary/pytest_mixed.txt"),
+        include_str!("fixtures/testsummary/pytest_quiet_mixed.txt"),
+        include_str!("fixtures/testsummary/unittest_mixed.txt"),
+        include_str!("fixtures/testsummary/gradle_junit.txt"),
+    ] {
+        let before = summarize_test_output(raw);
+        let with_list = summarize_test_output(&format!("{raw}\nfailures:\n    invented\n"));
+        assert_eq!(with_list.format, before.format);
+        assert_eq!(with_list.counts, before.counts);
+        assert_eq!(
+            with_list
+                .failures
+                .iter()
+                .map(|failure| &failure.name)
+                .collect::<Vec<_>>(),
+            before
+                .failures
+                .iter()
+                .map(|failure| &failure.name)
+                .collect::<Vec<_>>()
+        );
+    }
+    for newline in ["\n", "\r\n"] {
+        let raw =
+            (list_suite("a", 300, true) + &list_suite("b", 300, false)).replace('\n', newline);
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.failures.len(), 600);
+        assert_eq!(summary.counts.expect("two summaries").failed, 600);
+        for n in 0..300 {
+            let failures: Vec<_> = summary
+                .failures
+                .iter()
+                .filter(|failure| failure.name == format!("case_{n:03}"))
+                .collect();
+            assert_eq!(failures.len(), 2);
+            assert!(failures[0].detail.starts_with("     Running tests/a.rs"));
+            assert!(failures[1].detail.starts_with("     Running tests/b.rs"));
+        }
+        // A final list is authoritative even when the capture loses its tally.
+        let partial = "failures:\n\n    first\n    second\n";
+        let summary = summarize_test_output(partial);
+        assert_eq!(summary.failures.len(), 2);
+        assert!(summary.counts.is_none());
+        let interleaved = "test parent ... test child ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n";
+        let summary = summarize_test_output(&interleaved.replace('\n', newline));
+        assert_eq!(summary.failures.len(), 1);
+        assert_eq!(summary.failures[0].name, "child");
+        let partial_detail = "running 3 tests\ntest first ... FAILED\nfailures:\n\n---- first stdout ----\nthread 'first' panicked at src/lib.rs:3:5:\nrepair first\n\nfailures:\n    first\n    second\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n";
+        let summary = summarize_test_output(partial_detail);
+        assert_eq!(summary.failures.len(), 2);
+        assert_eq!(
+            summary.counts.expect("reported partial inventory").failed,
+            3
+        );
+        assert!(summary.failures[0].detail.contains("src/lib.rs:3:5:"));
+        let unfinished = list_suite("first", 1, false) + "failures:\n    case_000\n";
+        let summary = summarize_test_output(&unfinished);
+        assert_eq!(summary.failures.len(), 2);
+        assert!(summary.counts.is_none(), "the second list has no report");
+        let missing_list_report =
+            "failures:\n    first\n".to_owned() + &list_suite("second", 1, false);
+        let summary = summarize_test_output(&missing_list_report);
+        assert!(summary.counts.is_none(), "the first list has no report");
+        assert_eq!(
+            summary
+                .failures
+                .iter()
+                .map(|failure| failure.name.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "case_000"]
+        );
+        let missing_first_report = concat!(
+            "     Running tests/first.rs\nrunning 1 test\ntest first ... FAILED\n",
+            "     Running tests/second.rs\nrunning 2 tests\ntest second ... FAILED\n",
+            "failures:\n\n---- second stdout ----\n",
+            "thread 'second' panicked at src/second.rs:7:5:\nrepair second\n\n",
+            "failures:\n    second\n    list_only\n\n",
+            "test result: FAILED. 0 passed; 2 failed; 0 ignored;\n",
+        );
+        let summary = summarize_test_output(missing_first_report);
+        assert_eq!(summary.failures.len(), 3);
+        assert!(summary.counts.is_none());
+        assert_eq!(summary.failures[2].name, "list_only");
+        let view = reduce_tool_output("process_exec", partial, true).text;
+        assert!(view.contains("first") && view.contains("second"));
+    }
+}
+
+#[test]
+fn quoted_delimiters_never_change_libtest_owners_or_totals() {
+    for native_owners in [
+        [
+            "src/a ... test shared.rs - doctest (line 7)",
+            "src/b ... test shared.rs - doctest (line 7)",
+        ],
+        [
+            "src/a ... test first.rs - doctest (line 7)",
+            "src/b ... test second.rs - doctest (line 7)",
+        ],
+    ] {
+        for newline in ["\n", "\r\n"] {
+            for separate in [false, true] {
+                for large in [false, true] {
+                    let status = |n: usize| format!("test {} ... FAILED\n", native_owners[n]);
+                    let detail = |n: usize| {
+                        let panic = format!(
+                            "thread '{}' panicked at src/native_{n}.rs:7:5:\nrepair native {n}\n",
+                            native_owners[n]
+                        );
+                        format!(
+                            "---- {} stdout ----\n{}\n",
+                            native_owners[n],
+                            panic.repeat(if n == 0 && large { 2000 } else { 1 })
+                        )
+                    };
+                    let raw = if separate {
+                    (0..2)
+                        .map(|n| {
+                            format!(
+                                "     Running tests/native_{n}.rs\nrunning 1 test\n{}failures:\n\n{}failures:\n    {}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+                                status(n), detail(n), native_owners[n]
+                            )
+                        })
+                        .collect::<String>()
+                } else {
+                    format!(
+                        "     Running tests/native.rs\nrunning 2 tests\n{}{}failures:\n\n{}{}failures:\n    {}\n    {}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n",
+                        status(0), status(1), detail(0), detail(1), native_owners[0], native_owners[1]
+                    )
+                }.replace('\n', newline);
+                    let summary = summarize_test_output(&raw);
+                    assert_eq!(summary.counts.expect("native tallies").failed, 2);
+                    assert_eq!(
+                        summary
+                            .failures
+                            .iter()
+                            .map(|failure| failure.name.as_str())
+                            .collect::<Vec<_>>(),
+                        native_owners
+                    );
+                    for n in 0..2 {
+                        assert!(
+                            summary.failures[n]
+                                .detail
+                                .contains(&format!("src/native_{n}.rs:7:5:"))
+                        );
+                        assert!(
+                            !summary.failures[n]
+                                .detail
+                                .contains(&format!("src/native_{}.rs", 1 - n))
+                        );
+                    }
+                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+                    for view in [&foreground, &digest] {
+                        assert!(
+                            view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                            "{view}"
+                        );
+                        if large {
+                            for n in 0..2 {
+                                assert!(view.contains(&format!(
+                                "test {} ... FAILED\nthread '{}' panicked at src/native_{n}.rs:7:5:",
+                                native_owners[n], native_owners[n]
+                            )), "{view}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for newline in ["\n", "\r\n"] {
+        for reason in [
+            "note: test did not panic as expected at src/middle.rs:9:3",
+            "Error: Result failure at src/middle.rs:9:3",
+        ] {
+            let middle = if reason.starts_with("note:") {
+                "b - should panic"
+            } else {
+                "b"
+            };
+            let first = "thread 'a' panicked at src/first.rs:7:5:\nrepair first\n".repeat(2000);
+            let raw = format!(
+                "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
+            ).replace('\n', newline);
+            let summary = summarize_test_output(&raw);
+            assert_eq!(summary.counts.expect("mixed tally").failed, 3);
+            assert_eq!(summary.failures.len(), 3);
+            assert_eq!(summary.failures[1].name, middle);
+            assert!(summary.failures[1].detail.contains(reason));
+            assert!(!summary.failures[0].detail.contains(reason));
+            assert!(!summary.failures[2].detail.contains(reason));
+            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+            let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+            for view in [&foreground, &digest] {
+                assert!(view.contains(reason), "{view}");
+                assert!(
+                    view.contains(&format!("test {middle} ... FAILED")),
+                    "{view}"
+                );
+                assert!(view.contains("src/first.rs:7:5:"), "{view}");
+                assert!(view.contains("src/last.rs:11:5:"), "{view}");
+            }
+        }
+    }
+    for newline in ["\n", "\r\n"] {
+        for quoted in [false, true] {
+            let printed = "---- parent ... test child stdout ----\nfailures:\n    parent ... test child\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;";
+            let value = if quoted {
+                format!("  left: \"opening\n{printed}\nclosing\"\n right: \"expected\"")
+            } else {
+                printed.to_owned()
+            };
+            let raw = format!(
+                "running 1 test\ntest parent ... test child ... FAILED\nfailures:\n\n---- child stdout ----\nthread 'child' panicked at src/child.rs:7:5:\n{value}\n\nfailures:\n    child\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+            ).replace('\n', newline);
+            let summary = summarize_test_output(&raw);
+            assert_eq!(summary.counts.expect("outer tally").failed, 1);
+            assert_eq!(summary.failures.len(), 1);
+            assert_eq!(summary.failures[0].name, "child");
+            assert!(summary.failures[0].detail.contains(printed));
+        }
+    }
+    for owner in [
+        "actual",
+        "tests::quoted'猫",
+        "src/has'quote.rs - doctest (line 7)",
+        "src/x' panicked at y.rs - doctest (line 7)",
+        "src/x ... test y ... test z.rs - doctest (line 7)",
+    ] {
+        for pid in ["", " (31415)"] {
+            for newline in ["\n", "\r\n"] {
+                for large in [false, true] {
+                    let extra = format!(
+                        "thread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n"
+                    )
+                    .repeat(if large { 2000 } else { 0 });
+                    let raw = format!(
+                    "     Running tests/outer.rs\nrunning 2 tests\ntest {owner} ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- {owner} stdout ----\n\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling'{pid} panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    {owner}\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n"
+                ).replace('\n', newline);
+                    let summary = summarize_test_output(&raw);
+                    assert_eq!(summary.counts.expect("outer tally").failed, 2);
+                    assert_eq!(summary.failures.len(), 2);
+                    assert_eq!(summary.failures[0].name, owner);
+                    assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
+                    assert!(!summary.failures[1].detail.contains("src/actual.rs"));
+                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+                    for view in [&foreground, &digest] {
+                        assert!(
+                            view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                            "{view}"
+                        );
+                        assert!(view.contains("src/actual.rs:7:5:"), "{view}");
+                        assert!(view.contains("src/sibling.rs:9:3:"), "{view}");
+                        if large {
+                            assert!(view.contains(&format!("test {owner} ... FAILED\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:")), "{view}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Panic text follows the owner's panic location. A matching printed list
+    // has no later owner panic to invalidate it, so the final list must win.
+    for printed in [
+        "failures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;",
+        "failures:\n    actual\n\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;",
+    ] {
+        for newline in ["\n", "\r\n"] {
+            for large in [false, true] {
+                for quoted in [false, true] {
+                    let message = if quoted {
+                        format!("  left: \"opening\n{printed}\nclosing\"\n right: \"expected\"")
+                    } else {
+                        printed.to_owned()
+                    };
+                    let panic = "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n";
+                    let raw = format!(
+                        "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{}{message}\nafter printed message\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n",
+                        panic.repeat(if large { 2000 } else { 1 })
+                    ).replace('\n', newline);
+                    let summary = summarize_test_output(&raw);
+                    assert_eq!(summary.counts.expect("outer tally").failed, 1);
+                    assert_eq!(summary.failures.len(), 1);
+                    assert!(summary.failures[0].detail.contains(printed));
+                    assert!(summary.failures[0].detail.contains("after printed message"));
+                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+                    for view in [&foreground, &digest] {
+                        assert!(
+                            view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                            "{view}"
+                        );
+                        assert!(view.contains("src/actual.rs:7:5:"), "{view}");
+                    }
+                }
+            }
+        }
+    }
+    let delimiters = [
+        "failures:\ntest invented ... FAILED\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;",
+        "---- invented stdout ----",
+        "---- invented stderr ----",
+        "---- invented ----",
+        "failures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n\n---- actual stdout ----",
+        "failures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\nfailures:\n\n---- actual stdout ----",
+        "\n---- sibling stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:",
+        "\n---- sibling stderr ----\nthread 'actual' panicked at src/actual.rs:7:5:",
+        "\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic",
+        "\n---- sibling stderr ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic",
+        "\n---- sibling stdout ----\n     Running tests/invented.rs (target/debug/deps/invented)",
+        "\n---- sibling stderr ----\n     Running tests/invented.rs (target/debug/deps/invented)",
+        "\n---- sibling ----\n     Running tests/invented.rs (target/debug/deps/invented)",
+        "\n---- sibling stdout ----\n   Doc-tests invented",
+        "\n---- sibling stderr ----\n   Doc-tests invented",
+        "\n---- sibling ----\n   Doc-tests invented",
+        "\n---- sibling stdout ----\nrunning 99 tests",
+        "\n---- sibling stderr ----\nrunning 99 tests",
+        "\n---- sibling ----\nrunning 99 tests",
+        "thread 'actual' panicked at printed.rs:99:5:\nquoted owner location",
+        "  left:\n    42\n    \"ordinary stdout with no closing quote",
+        "test invented ... FAILED",
+        "test invented ... ok",
+        "test invented ... ignored",
+        "test result: FAILED. 0 passed; 99 failed; 0 ignored;",
+        "running 99 tests",
+        "running 1 test",
+        "     Running tests/invented.rs (target/debug/deps/invented)",
+        "   Doc-tests invented",
+        "error: test failed, to rerun pass `--test invented`",
+        "error[E0308]: quoted error\n  --> printed.rs:99:9",
+        "failures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;",
+        "failures:\n    invented\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test invented`",
+        "     Running tests/invented.rs\nrunning 1 test\ntest invented ... FAILED\nfailures:\n\n---- invented stdout ----\nnested data\nfailures:\n    invented\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;",
+        // Even a real sibling's header/list is data within a quoted value.
+        "---- sibling stdout ----\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;",
+    ];
+    for delimiter in delimiters {
+        for quoted in [false, true] {
+            if !quoted && delimiter.starts_with("---- sibling") {
+                continue;
+            }
+            if !quoted && delimiter.starts_with("thread 'actual'") {
+                continue;
+            }
+            // A non-string value clears the pending label. A later ordinary
+            // stdout quote must not swallow the next real failure header.
+            if quoted && delimiter.starts_with("  left:\n    42") {
+                continue;
+            }
+            for label_separator in [" ", "\n", "\n    ", "\n\n    "] {
+                if !quoted && label_separator != " " {
+                    continue;
+                }
+                for newline in ["\n", "\r\n"] {
+                    for large in [false, true] {
+                        for statuses in [false, true] {
+                            let printed = if quoted {
+                                format!(
+                                    "  left:{label_separator}\"opening\\\"\n{delimiter}\nclosing\"\n right:{label_separator}\"expected\""
+                                )
+                            } else {
+                                delimiter.to_owned()
+                            };
+                            let extra = if large {
+                                "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n"
+                                    .repeat(2000)
+                            } else {
+                                String::new()
+                            };
+                            let raw = format!(
+                        "     Running tests/outer.rs (target/debug/deps/outer)\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{printed}\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n"
+                    ).replace("test actual ... FAILED\ntest sibling ... FAILED\n", if statuses { "test actual ... FAILED\ntest sibling ... FAILED\n" } else { "" }).replace('\n', newline);
+                            let summary = summarize_test_output(&raw);
+                            assert_eq!(
+                                summary.counts,
+                                Some(TestCounts {
+                                    passed: 0,
+                                    failed: 2,
+                                    ignored: 0
+                                }),
+                                "{delimiter}"
+                            );
+                            assert_eq!(summary.failures.len(), 2, "{delimiter}");
+                            assert_eq!(summary.failures[0].name, "actual");
+                            assert_eq!(summary.failures[1].name, "sibling");
+                            assert!(
+                                summary.failures[0].detail.contains(delimiter),
+                                "{delimiter}"
+                            );
+                            assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
+                            assert!(!summary.failures[1].detail.contains("src/actual.rs"));
+                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                            let (digest, _) =
+                                task_completion_digest(raw.as_bytes(), true).expect("digest");
+                            for view in [&foreground, &digest] {
+                                assert!(
+                                    view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                                    "{view}"
+                                );
+                                assert!(view.contains("src/actual.rs:7:5:"), "{delimiter}: {view}");
+                                assert!(
+                                    view.contains("src/sibling.rs:9:3:"),
+                                    "{delimiter}: {view}"
+                                );
+                                if large {
+                                    assert!(view.contains("test actual ... FAILED\nthread 'actual' panicked at src/actual.rs:7:5:"), "{delimiter}: {view}");
+                                }
+                                assert!(
+                                    !view.contains(
+                                        "Running tests/invented.rs\ntest actual ... FAILED"
+                                    )
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
+    let suite = |binary: &str, location: usize, name: &str| {
+        let body =
+            format!("thread '{name}' panicked at src/{binary}.rs:{location}:5:\nrepair {binary}\n")
+                .repeat(if binary == "a" { 2000 } else { 1 });
+        format!(
+            "     Running tests/{binary}.rs (target/debug/deps/{binary})\nrunning 1 test\ntest {name} ... FAILED\nfailures:\n\n---- {name} stdout ----\n{body}\nfailures:\n    {name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+        )
+    };
+    for first_name in ["same", "src/a ... test shared.rs - doctest (line 7)"] {
+        let different = if first_name == "same" {
+            "different"
+        } else {
+            "src/b ... test other.rs - doctest (line 7)"
+        };
+        for second in [first_name, different] {
+            for missing_tally in [false, true] {
+                for missing_last_footer in [false, true] {
+                    for headerless in [false, true] {
+                        for newline in ["\n", "\r\n"] {
+                            let mut first = suite("a", 7, first_name);
+                            if missing_tally {
+                                first = first.replace(
+                                    "test result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+                                    "",
+                                );
+                            }
+                            let mut next = suite("b", 9, second);
+                            if missing_last_footer {
+                                next.truncate(next.rfind("\nfailures:\n").expect("final footer"));
+                            }
+                            if headerless {
+                                next = next.replacen(
+                                    "     Running tests/b.rs (target/debug/deps/b)\n",
+                                    "",
+                                    1,
+                                );
+                            }
+                            let raw = (first + &next).replace('\n', newline);
+                            let summary = summarize_test_output(&raw);
+                            assert_eq!(summary.failures.len(), 2, "{raw}");
+                            if missing_tally || missing_last_footer {
+                                assert!(summary.counts.is_none(), "partial capture: {raw}");
+                            } else {
+                                assert_eq!(summary.counts.expect("both tallies").failed, 2);
+                            }
+                            assert!(
+                                summary.failures[0]
+                                    .detail
+                                    .starts_with("     Running tests/a.rs")
+                            );
+                            assert!(!summary.failures[0].detail.contains("src/b.rs"));
+                            assert!(!summary.failures[1].detail.contains("src/a.rs"));
+                            if headerless {
+                                assert!(!summary.failures[1].detail.contains("Running tests/a.rs"));
+                            } else {
+                                assert!(
+                                    summary.failures[1]
+                                        .detail
+                                        .starts_with("     Running tests/b.rs")
+                                );
+                            }
+                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                            let (digest, _) =
+                                task_completion_digest(raw.as_bytes(), true).expect("digest");
+                            for view in [&foreground, &digest] {
+                                for (binary, location, name) in
+                                    [("a", 7, first_name), ("b", 9, second)]
+                                {
+                                    let identity = format!(
+                                        "test {name} ... FAILED\nthread '{name}' panicked at src/{binary}.rs:{location}:5:"
+                                    );
+                                    let expected = if binary == "b" && headerless {
+                                        identity
+                                    } else {
+                                        format!(
+                                            "     Running tests/{binary}.rs (target/debug/deps/{binary})\n{identity}"
+                                        )
+                                    };
+                                    assert!(view.contains(&expected), "{view}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

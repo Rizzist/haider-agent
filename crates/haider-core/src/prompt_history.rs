@@ -5011,6 +5011,45 @@ fn scoped(
 /// mid-turn injection and the next-turn prompt notice must never diverge.
 pub fn task_event_notice(event: &TaskEventPayload) -> String {
     let text = task_event_notice_text(event);
+    if let TaskEventPayload::TaskCompleted(completed) = event
+        && completed.artifact.is_some()
+        && !completed.full_output_unavailable
+    {
+        let output_incomplete = completed.output_digest.as_ref().map_or_else(
+            || completed.truncated || completed.output_bytes > completed.tail.len() as u64,
+            |digest| !completed.output_digest_complete || digest.len() > TASK_TAIL_BYTES,
+        );
+        if output_incomplete || text.len() > TASK_TAIL_BYTES {
+            let captured = if completed.truncated {
+                u64::try_from(TASK_OUTPUT_RETAIN_BYTES).unwrap_or(u64::MAX)
+            } else {
+                completed.output_bytes
+            };
+            let paging = format!(
+                "\n{}",
+                haider_tools::task_paging_hint(
+                    completed.task.as_str(),
+                    captured,
+                    completed.output_bytes.saturating_sub(captured),
+                )
+            );
+            // Reserve the complete pointer before clipping metadata or output.
+            // A formerly complete fact can earn paging at either clamp.
+            let budget = TASK_TAIL_BYTES.saturating_sub(paging.len());
+            let mut notice =
+                haider_tools::elide_text_head_tail(&text, budget, "background_task_notice")
+                    .map_or(text, |elided| elided.text);
+            notice.push_str(&paging);
+            // Journaled task IDs are bounded. Retain the hard ceiling even
+            // for an oversized legacy ID whose pointer alone cannot fit.
+            return haider_tools::elide_text_head_tail(
+                &notice,
+                TASK_TAIL_BYTES,
+                "background_task_notice",
+            )
+            .map_or(notice, |elided| elided.text);
+        }
+    }
     haider_tools::elide_text_head_tail(&text, TASK_TAIL_BYTES, "background_task_notice")
         .map_or(text, |elided| elided.text)
 }
@@ -5054,29 +5093,8 @@ fn task_event_notice_text(event: &TaskEventPayload) -> String {
                 } else {
                     format!("\noutput digest:\n{digest}")
                 };
-                // The paging pointer is earned only by an incomplete display
-                // with durable backing (row-63 policy). The retained byte
-                // count is exact: a truncated capture filled the retention
-                // cap; an untruncated one retained every output byte.
-                let paging = if completed.output_digest_complete || completed.artifact.is_none() {
-                    String::new()
-                } else {
-                    let captured = if completed.truncated {
-                        u64::try_from(TASK_OUTPUT_RETAIN_BYTES).unwrap_or(u64::MAX)
-                    } else {
-                        completed.output_bytes
-                    };
-                    format!(
-                        "\n{}",
-                        haider_tools::task_paging_hint(
-                            completed.task.as_str(),
-                            captured,
-                            completed.output_bytes.saturating_sub(captured),
-                        )
-                    )
-                };
                 return format!(
-                    "[background task finished] {} ({}) {} after {}s — {} output bytes{}{}{}",
+                    "[background task finished] {} ({}) {} after {}s — {} output bytes{}{}",
                     completed.name,
                     completed.task,
                     disposition,
@@ -5084,7 +5102,6 @@ fn task_event_notice_text(event: &TaskEventPayload) -> String {
                     completed.output_bytes,
                     availability,
                     digest_section,
-                    paging,
                 );
             }
             let availability = if completed.full_output_unavailable {

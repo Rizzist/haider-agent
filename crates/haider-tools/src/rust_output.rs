@@ -3,7 +3,9 @@
 
 use crate::provider_request_text_projection_bytes;
 use crate::rust_diagnostic_group::{self, Diagnostic, Level};
-use crate::test_summary::parse_cargo;
+use crate::test_summary::{
+    CargoValueQuoteState, cargo_panic_matches, cargo_value_quote_state, parse_cargo,
+};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
@@ -1017,9 +1019,10 @@ struct FailureUnit {
     required: bool,
     important: bool,
     location: bool,
+    owner_location: bool,
 }
 
-fn failure_units(detail: &str) -> Vec<FailureUnit> {
+fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
     fn push_value(value: &mut Vec<&str>, units: &mut Vec<FailureUnit>) {
         if !value.is_empty() {
             units.push(FailureUnit {
@@ -1027,6 +1030,7 @@ fn failure_units(detail: &str) -> Vec<FailureUnit> {
                 required: true,
                 important: true,
                 location: false,
+                owner_location: false,
             });
             value.clear();
         }
@@ -1035,14 +1039,22 @@ fn failure_units(detail: &str) -> Vec<FailureUnit> {
     let mut value = Vec::new();
     let mut in_cause = false;
     let mut in_panic_message = false;
+    let mut quoted_value = CargoValueQuoteState::default();
     for line in detail.lines().filter(|line| !line.trim().is_empty()) {
         let trimmed = line.trim_start();
         let starts_value = trimmed.starts_with("left:") || trimmed.starts_with("right:");
         in_cause = trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
         let panic_message = in_panic_message;
         in_panic_message = line.contains("panicked at ");
-        if starts_value || (!value.is_empty() && line.starts_with(char::is_whitespace)) {
-            if starts_value {
+        let was_quoted = quoted_value.quoted;
+        cargo_value_quote_state(line, &mut quoted_value);
+        let opens_quote = !was_quoted && quoted_value.quoted;
+        if was_quoted
+            || opens_quote
+            || starts_value
+            || (!value.is_empty() && line.starts_with(char::is_whitespace))
+        {
+            if starts_value && !was_quoted {
                 push_value(&mut value, &mut units);
             }
             value.push(line);
@@ -1062,6 +1074,7 @@ fn failure_units(detail: &str) -> Vec<FailureUnit> {
             required,
             important: important_test_line(line),
             location,
+            owner_location: cargo_panic_matches(line, owner),
         });
     }
     push_value(&mut value, &mut units);
@@ -1082,7 +1095,14 @@ fn failure_index(identity: &[String], context: &[String], cap: usize) -> String 
         lines.extend(context.iter().cloned());
         return lines.join("\n");
     }
-    let mut available = cap.saturating_sub(joined_cost(&omitted_repair_lines(context.len())));
+    // The identity has already earned its space. If disclosure cannot fit
+    // in the context allowance, the compact view's shared paging hint covers
+    // it; never charge the marker to the identity's reserved bytes.
+    let marker_cost = joined_cost(&omitted_repair_lines(context.len()));
+    if marker_cost > cap {
+        return lines.join("\n");
+    }
+    let mut available = cap - marker_cost;
     let mut omitted = 0;
     for (unit, cost) in context.iter().zip(costs) {
         if cost <= available {
@@ -1138,15 +1158,23 @@ fn compact_failures(
         let mut optional_available = FAILURE_BODY_BYTES;
         let mut required_available = FAILURE_BODY_BYTES;
         let mut body_omitted = 0;
-        let mut located = false;
-        for unit in failure_units(&failure.detail) {
+        let units = failure_units(&failure.detail, &failure.name);
+        let primary = units
+            .iter()
+            .position(|unit| unit.owner_location)
+            .or_else(|| units.iter().position(|unit| unit.location));
+        if let Some(primary) = primary {
+            // A printed sibling panic stays context. The owning test's named
+            // panic earns the primary location when the capture contains it.
+            identity.push(units[primary].text.clone());
+            body.push(units[primary].text.clone());
+        }
+        for (n, unit) in units.into_iter().enumerate() {
+            if Some(n) == primary {
+                continue;
+            }
             let cost = joined_cost(&unit.text);
-            if unit.location && !located {
-                // The primary location is identity, outside the context caps.
-                located = true;
-                identity.push(unit.text.clone());
-                body.push(unit.text);
-            } else if unit.required {
+            if unit.required {
                 context.push(unit.text.clone());
                 if cost <= required_available {
                     required_available -= cost;
@@ -1236,6 +1264,8 @@ fn compact_failures(
     }
     if omitted > 0 {
         result.push(omitted_line(omitted));
+    }
+    if omitted > 0 || complete < indexed {
         result.push(PAGE_HINT.to_owned());
     }
     bound_view(result.join("\n"), budget)
@@ -1249,6 +1279,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
 pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView> {
     if !input.lines().any(|line| {
         line.starts_with("test ")
+            || line == "failures:"
             || crate::test_summary::cargo_suite_start(line.trim_start())
             || crate::test_summary::cargo_suite_launch(line.trim_start())
             || line.trim_start().starts_with("Doc-tests ")
@@ -1267,22 +1298,22 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
     let mut running = Vec::new();
     let mut current_binary = None;
     let mut binary_failed = false;
-    let mut in_failure_names = false;
-    let mut pending_failure_names = false;
     let mut failure_names = Vec::new();
     let mut in_panic_message = false;
     let mut cause_lines = Vec::new();
     let mut in_cause = false;
-    let mut in_detail = false;
-    for line in input.lines() {
-        if line.starts_with("---- ") && line.ends_with(" ----") {
-            in_detail = true;
-        } else if line == "failures:" {
-            in_detail = false;
-        }
+    for ((line, in_detail), in_failure_name) in input
+        .lines()
+        .zip(&parsed.detail_lines)
+        .zip(&parsed.failure_name_lines)
+    {
         // Failure stdout is data, even when it quotes Cargo control lines.
         // Its owned detail is rendered below with its actual suite context.
-        if in_detail {
+        if *in_detail {
+            continue;
+        }
+        if *in_failure_name {
+            failure_names.push(line.to_owned());
             continue;
         }
         let trimmed = line.trim_start();
@@ -1331,20 +1362,6 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         {
             important.push(line.to_owned());
         }
-        if line == "failures:" {
-            pending_failure_names = true;
-            in_failure_names = false;
-        } else if pending_failure_names && !line.trim().is_empty() {
-            in_failure_names = line.starts_with("    ") && !line.trim_start().starts_with("---- ");
-            pending_failure_names = false;
-        }
-        if in_failure_names {
-            if line.starts_with("    ") && !line.trim().is_empty() {
-                failure_names.push(line.to_owned());
-            } else if !line.trim().is_empty() {
-                in_failure_names = false;
-            }
-        }
     }
     if binary_failed && let Some(header) = current_binary {
         running.push(header);
@@ -1373,14 +1390,13 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
     // Cargo is building another target. Failure stdout remains libtest-owned.
     let mut in_tests = false;
     let mut compiler_lines = Vec::new();
-    let mut in_failure_detail = false;
-    let mut source_lines = input.lines().peekable();
-    while let Some(line) = source_lines.next() {
-        if line.starts_with("---- ") && line.ends_with(" ----") {
-            in_failure_detail = true;
-        } else if line == "failures:" {
-            in_failure_detail = false;
-        }
+    let mut source_lines = input
+        .lines()
+        .zip(&parsed.detail_lines)
+        .zip(&parsed.failure_name_lines)
+        .map(|((line, detail), name)| (line, *detail || *name))
+        .peekable();
+    while let Some((line, in_failure_detail)) = source_lines.next() {
         if !in_failure_detail
             && (line.trim_start().starts_with("Running ")
                 || line.trim_start().starts_with("Doc-tests ")
@@ -1388,7 +1404,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         {
             in_tests = true;
         }
-        let span_next = source_lines.peek().is_some_and(|next| {
+        let span_next = source_lines.peek().is_some_and(|(next, _)| {
             next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
         });
         let diagnostic = !in_failure_detail
@@ -1570,5 +1586,68 @@ fn combine_test_compiler(test: String, compiler: Option<&str>) -> String {
         format!("{header}\n{compiler}")
     } else {
         format!("{header}\n{compiler}\n{rest}")
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn context_marker_never_uses_the_fitting_identity_budget() {
+        for name in ["actual", "quoted\\\"猫"] {
+            for newline in ["\n", "\r\n"] {
+                let raw = format!(
+                    "running 1 test\ntest {name} ... FAILED\nfailures:\n\n---- {name} stdout ----\n{}\nfailures:\n    {name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+                    "thread 'actual' panicked at src/lib.rs:7:5:\nrepair actual\n".repeat(2000)
+                ).replace('\n', newline);
+                let parsed = parse_cargo(&raw).expect("failure");
+                let header = "cargo test: 1 failed, 0 passed, 0 ignored";
+                let prior = vec![header.to_owned()];
+                let max_header = format!(
+                    "{header} — 1 failing names indexed; bodies shown for 1 of 1 (other bodies indexed or omitted; long assertion values excerpted)"
+                );
+                let reserve = joined_cost(&max_header)
+                    + joined_cost("")
+                    + joined_cost(&omitted_line(1))
+                    + joined_cost(PAGE_HINT);
+                let identity =
+                    format!("test {name} ... FAILED\nthread 'actual' panicked at src/lib.rs:7:5:");
+                let marker_cost = joined_cost(&omitted_repair_lines(3999));
+                for slack in 0..=marker_cost {
+                    let budget = reserve + joined_cost(&identity) + slack;
+                    let view = compact_failures(&parsed, &prior, 1, budget);
+                    assert!(view.contains(&identity), "slack={slack}: {view}");
+                    assert!(view.contains("1 failing names indexed"));
+                    assert!(view.contains(PAGE_HINT));
+                    assert!(joined_cost(&view) <= budget);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn failure_index_context_caps_and_omission_counts_are_exact() {
+        let identity = vec!["test actual ... FAILED".to_owned()];
+        let context = vec!["repair context".to_owned(); 100];
+        let identity_cost = joined_cost(&identity.join("\n"));
+        for cap in 0..=2048 {
+            let view = failure_index(&identity, &context, cap);
+            assert!(
+                joined_cost(&view) <= identity_cost + cap,
+                "cap={cap}: {view}"
+            );
+            assert!(view.starts_with(&identity[0]));
+            if let Some(omitted) = view.lines().find_map(|line| {
+                line.strip_prefix("[... ")?
+                    .split_once(" more repair lines")?
+                    .0
+                    .parse::<usize>()
+                    .ok()
+            }) {
+                assert_eq!(omitted + view.matches("repair context").count(), 100);
+            }
+        }
     }
 }
