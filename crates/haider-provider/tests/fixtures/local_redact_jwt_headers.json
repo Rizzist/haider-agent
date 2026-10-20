@@ -2436,5 +2436,149 @@
     "expect": "exact",
     "input": "Denied req_eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4R0NNIn0.d3JhcHBlZC1rZXk.bm9uY2UtYnl0ZXM.aaaa.bbbb rejected; retry.",
     "wanted": "Denied [REDACTED] rejected; retry."
+  },
+  {
+    "name": "header/empty-host-tuple/compact//.example",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30..example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/compact//",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/compact/req_/.example",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30..example/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/compact/req_/",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/space//.example",
+    "expect": "parts",
+    "input": "Denied IHsiYWxnIjoibm9uZSJ9.e30..example/v1/messages; retry.",
+    "secrets": [
+      "IHsiYWxnIjoibm9uZSJ9"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/space//",
+    "expect": "parts",
+    "input": "Denied IHsiYWxnIjoibm9uZSJ9.e30./v1/messages; retry.",
+    "secrets": [
+      "IHsiYWxnIjoibm9uZSJ9"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/space/req_/.example",
+    "expect": "parts",
+    "input": "Denied req_IHsiYWxnIjoibm9uZSJ9.e30..example/v1/messages; retry.",
+    "secrets": [
+      "IHsiYWxnIjoibm9uZSJ9"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/space/req_/",
+    "expect": "parts",
+    "input": "Denied req_IHsiYWxnIjoibm9uZSJ9.e30./v1/messages; retry.",
+    "secrets": [
+      "IHsiYWxnIjoibm9uZSJ9"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/pretty//.example",
+    "expect": "parts",
+    "input": "Denied ewogImFsZyI6Im5vbmUiCn0.e30..example/v1/messages; retry.",
+    "secrets": [
+      "ewogImFsZyI6Im5vbmUiCn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/pretty//",
+    "expect": "parts",
+    "input": "Denied ewogImFsZyI6Im5vbmUiCn0.e30./v1/messages; retry.",
+    "secrets": [
+      "ewogImFsZyI6Im5vbmUiCn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/pretty/req_/.example",
+    "expect": "parts",
+    "input": "Denied req_ewogImFsZyI6Im5vbmUiCn0.e30..example/v1/messages; retry.",
+    "secrets": [
+      "ewogImFsZyI6Im5vbmUiCn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
+  },
+  {
+    "name": "header/empty-host-tuple/pretty/req_/",
+    "expect": "parts",
+    "input": "Denied req_ewogImFsZyI6Im5vbmUiCn0.e30./v1/messages; retry.",
+    "secrets": [
+      "ewogImFsZyI6Im5vbmUiCn0"
+    ],
+    "must": [
+      "Denied ",
+      "/v1/messages; retry."
+    ]
   }
 ]

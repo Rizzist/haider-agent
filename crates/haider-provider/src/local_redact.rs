@@ -149,11 +149,9 @@ static SCHEMELESS_URL: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 #[allow(clippy::expect_used)]
-static PADDED_CREDENTIAL_URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"[A-Za-z0-9_-]+={0,2}(?:\.[A-Za-z0-9_-]*={0,2})*\.[A-Za-z]{2,}(?::[0-9]+)?/[^\s<>"']+"#,
-    )
-    .expect("padded credential host/path")
+static ENCODED_CREDENTIAL_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"[A-Za-z0-9_-]+={0,2}(?:\.[A-Za-z0-9_-]*={0,2}){2,}(?::[0-9]+)?/[^\s<>"']+"#)
+        .expect("encoded credential host/path")
 });
 
 #[allow(clippy::expect_used)]
@@ -1247,12 +1245,12 @@ pub(crate) fn shield_benign_uris(
     for (found, schemeless) in NETWORK_URL
         .find_iter(text)
         .map(|found| (found, false))
-        .chain(PADDED_CREDENTIAL_URL.find_iter(text).filter_map(|found| {
+        .chain(ENCODED_CREDENTIAL_URL.find_iter(text).filter_map(|found| {
             let authority = found.as_str().split('/').next()?;
             let host = authority.split(':').next()?;
-            // Padding is accepted only for a recognized credential host;
-            // ordinary assignments keep the original URL matching policy.
-            (host.contains('=') && credential_hostname(host)).then_some((found, true))
+            // Empty or padded tuple components need not look like DNS labels.
+            // Broaden URI matching only when the shared consumer recognizes it.
+            crate::error_detail::contains_jwt_credential(host).then_some((found, true))
         }))
         .chain(SCHEMELESS_URL.find_iter(text).map(|found| (found, true)))
     {
