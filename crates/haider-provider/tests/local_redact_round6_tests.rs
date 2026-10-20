@@ -1421,6 +1421,12 @@ fn credential_formats_and_fields_are_classified_before_preserving_context() {
         ))
         .expect("synthetic URI host fixtures"),
     );
+    rows.extend(
+        serde_json::from_str::<Vec<serde_json::Value>>(include_str!(
+            "fixtures/local_redact_jwt_headers.json"
+        ))
+        .expect("synthetic JSON header fixtures"),
+    );
     for row in rows {
         let input = row["input"].as_str().expect("input");
         for classify in CLASSIFIERS {

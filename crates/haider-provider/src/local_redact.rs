@@ -20,7 +20,6 @@
 //!   Provider error envelopes retain diagnostic `message`, `description` and
 //!   `reason` values, with secret spans masked; request keys still take precedence over that exception.
 
-use base64::Engine as _;
 use regex::Regex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -147,6 +146,14 @@ static NETWORK_URL: LazyLock<Regex> = LazyLock::new(|| {
 static SCHEMELESS_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.[A-Za-z]{2,}(?::[0-9]+)?/[^\s<>"']+"#)
         .expect("schemeless host/path URL")
+});
+
+#[allow(clippy::expect_used)]
+static PADDED_CREDENTIAL_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"[A-Za-z0-9_-]+={0,2}(?:\.[A-Za-z0-9_-]*={0,2})*\.[A-Za-z]{2,}(?::[0-9]+)?/[^\s<>"']+"#,
+    )
+    .expect("padded credential host/path")
 });
 
 #[allow(clippy::expect_used)]
@@ -1031,20 +1038,7 @@ fn credential_hostname(host: &str) -> bool {
     }) {
         return true;
     }
-    host.match_indices("eyJ").any(|(start, _)| {
-        let value = &host[start..];
-        let Some((header, _)) = value.split_once('.') else {
-            return false;
-        };
-        if header.len() > 16 * 1024 || !crate::error_detail::contains_credential_format(value) {
-            return false;
-        }
-        base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .decode(header)
-            .ok()
-            .and_then(|decoded| serde_json::from_slice::<serde_json::Value>(&decoded).ok())
-            .is_some_and(|header| header.get("alg").is_some_and(serde_json::Value::is_string))
-    })
+    crate::error_detail::contains_jwt_credential(host)
 }
 
 fn sanitize_url(url: &str) -> String {
@@ -1253,6 +1247,13 @@ pub(crate) fn shield_benign_uris(
     for (found, schemeless) in NETWORK_URL
         .find_iter(text)
         .map(|found| (found, false))
+        .chain(PADDED_CREDENTIAL_URL.find_iter(text).filter_map(|found| {
+            let authority = found.as_str().split('/').next()?;
+            let host = authority.split(':').next()?;
+            // Padding is accepted only for a recognized credential host;
+            // ordinary assignments keep the original URL matching policy.
+            (host.contains('=') && credential_hostname(host)).then_some((found, true))
+        }))
         .chain(SCHEMELESS_URL.find_iter(text).map(|found| (found, true)))
     {
         if schemeless && mailboxes.iter().any(|span| span.contains(&found.start())) {
