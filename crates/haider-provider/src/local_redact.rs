@@ -1238,16 +1238,10 @@ pub(crate) fn shield_benign_uris(
     // refers to this spelling. Remove untrusted sentinel copies only while
     // constructing the output and each sanitized URL value.
     let mut spans = Vec::new();
-    for (found, schemeless) in NETWORK_URL
+    for found in NETWORK_URL
         .find_iter(text)
-        .map(|found| (found, false))
-        .chain(SCHEMELESS_URL.find_iter(text).map(|found| (found, true)))
+        .chain(SCHEMELESS_URL.find_iter(text))
     {
-        // A mailbox domain belongs to the address, including a trailing path.
-        // Leave it visible to the whole-address pass before preserving a URI.
-        if schemeless && text[..found.start()].ends_with('@') {
-            continue;
-        }
         if crate::local_diagnostics::jdk_frame(text, found.start()) {
             continue;
         }
