@@ -197,8 +197,12 @@ again for legacy facts. If the remaining identity index
 cannot fit, it keeps the first N remaining identities and an exact
 `K more omitted; page with task_output` line. The capture remains pageable;
 hints instruct the agent to discover `task_output` with `list_tools` first.
-Ungrouped human Rust captures stay verbatim when their provider projection fits
-the cap and reduction plus paging/accounting overhead would grow the view.
+Medium human error captures keep the existing verbatim fallback when their
+provider projection fits the cap and reduction plus paging/accounting overhead
+would grow the view. Small cause groups, grouped warning locations and exact
+duplicate accounting above the inline retention window keep their compact views.
+Partial libtest captures with structured compiler records retain test ownership
+and leave unfinished test totals unknown.
 Generic and unrecognized adapters keep their
 existing adapter rules.
 When an oversized generic or legacy view needs a final head/tail cap, the

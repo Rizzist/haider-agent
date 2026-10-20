@@ -690,6 +690,19 @@ fn reduce_compiler_with_budget(
         format!("{parsed_warnings} {warning_noun}")
     };
     let warning_occurrences = warning_counts.clone();
+    // Small cause groups must bypass verbatim retention, and grouped warnings
+    // need their location accounting. Medium human error groups still pay the
+    // existing savings floor, so grouping cannot hide repair text merely to
+    // offset presentation overhead. Exact duplicates above the retention
+    // window must disclose their count even without a second distinct site.
+    let compact = structured_json
+        || (duplicates > 0 && input.len() > crate::shell::PROCESS_INLINE_RETENTION_BYTES)
+        || (grouped.merged > 0
+            && (budget == 0
+                || input.len() <= crate::shell::PROCESS_INLINE_RETENTION_BYTES
+                || grouped_warning_locations
+                    .iter()
+                    .any(|sites| !sites.is_empty())));
     let warning_views = if parsed_errors > 0 {
         let mut remaining = WARNING_LOCATION_CAP;
         let mut views = Vec::new();
@@ -866,7 +879,7 @@ fn reduce_compiler_with_budget(
     }
     Some(RustView {
         text: bound_view(lines.join("\n"), budget),
-        compact: structured_json || grouped.merged > 0,
+        compact,
     })
 }
 
@@ -1236,7 +1249,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
 pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView> {
     if !input.lines().any(|line| {
         line.starts_with("test ")
-            || line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"))
+            || crate::test_summary::cargo_suite_start(line.trim_start())
             || line.trim_start().starts_with("Doc-tests ")
             || line.trim_start().starts_with("test result: ")
     }) {

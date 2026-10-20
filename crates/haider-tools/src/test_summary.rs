@@ -197,6 +197,19 @@ fn detect_cargo(output: &str) -> bool {
     })
 }
 
+pub(crate) fn cargo_suite_start(line: &str) -> bool {
+    line.strip_prefix("running ")
+        .and_then(|rest| {
+            rest.strip_suffix(" tests")
+                .or_else(|| rest.strip_suffix(" test"))
+        })
+        .is_some_and(|count| {
+            !count.is_empty()
+                && count.bytes().all(|byte| byte.is_ascii_digit())
+                && count.parse::<u64>().is_ok()
+        })
+}
+
 pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut counts = TestCounts::default();
     let mut any_summary = false;
@@ -205,6 +218,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut suite_open = false;
     let mut suite_started = false;
     let mut missing_summary = false;
+    let mut structured_compiler_in_suite = false;
     for line in output.lines() {
         // A failure's stdout can quote another Cargo summary. It is data,
         // not the outer suite's count; the final failure list closes details.
@@ -221,14 +235,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             missing_summary |= suite_open;
             suite_open = true;
             suite_started = false;
-        } else if trimmed
-            .strip_prefix("running ")
-            .and_then(|rest| {
-                rest.strip_suffix(" tests")
-                    .or_else(|| rest.strip_suffix(" test"))
-            })
-            .is_some_and(|count| count.parse::<u64>().is_ok())
-        {
+        } else if cargo_suite_start(trimmed) {
             missing_summary |= suite_open && suite_started;
             suite_open = true;
             suite_started = true;
@@ -240,6 +247,9 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             suite_open = true;
             suite_started = true;
         }
+        structured_compiler_in_suite |= suite_open
+            && (crate::rust_diagnostic_group::cargo_diagnostic(line).is_some()
+                || crate::rust_diagnostic_group::cargo_summary(line).is_some());
         let Some(rest) = trimmed.strip_prefix("test result: ") else {
             continue;
         };
@@ -318,14 +328,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             suite_depth = 0;
         }
         if current.is_none() {
-            if line
-                .strip_prefix("running ")
-                .and_then(|rest| {
-                    rest.strip_suffix(" tests")
-                        .or_else(|| rest.strip_suffix(" test"))
-                })
-                .is_some_and(|count| count.parse::<u64>().is_ok())
-            {
+            if cargo_suite_start(line) {
                 suite_depth = suite_depth.saturating_add(1);
             } else if line.starts_with("test result: ") {
                 // A child libtest completion leaves its parent binary open.
@@ -418,7 +421,9 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         || output
             .lines()
             .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
-        || (suite_open && output.lines().any(|line| line.trim_start() == "Caused by:")))
+        || (suite_open
+            && (structured_compiler_in_suite
+                || output.lines().any(|line| line.trim_start() == "Caused by:"))))
     {
         return None;
     }

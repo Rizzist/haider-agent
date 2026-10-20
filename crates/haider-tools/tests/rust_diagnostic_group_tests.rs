@@ -2056,3 +2056,93 @@ fn human_message_gutters_before_the_first_span_stay_literal() {
         }
     }
 }
+
+#[test]
+fn partial_libtest_json_records_keep_test_ownership_without_final_counts() {
+    let spanned = diagnostic("src/partial.rs", 7);
+    let mut error_total = spanned.clone();
+    error_total["message"] = json!({"level":"error","code":null,
+        "message":"aborting due to 99 previous errors", "spans":[],"children":[],"rendered":null});
+    let mut warning_total = error_total.clone();
+    warning_total["message"]["level"] = json!("warning");
+    warning_total["message"]["message"] = json!("3 warnings emitted");
+    for (event, expected) in [
+        (spanned, "src/partial.rs:7:9"),
+        (error_total, "parsed 0 errors; rustc reported 99 errors"),
+        (
+            warning_total,
+            "parsed 0 warnings; rustc reported 3 warnings",
+        ),
+    ] {
+        for direct in [false, true] {
+            let mut event = event.clone();
+            if direct {
+                event = event["message"].clone();
+                event["$message_type"] = json!("diagnostic");
+            }
+            for banner in [
+                "running 1 test",
+                "running 0 tests",
+                "running 42 tests",
+                "  running 1 test",
+            ] {
+                for ending in ["\n", "\r\n"] {
+                    let output = reduce_tool_output(
+                        "process_exec",
+                        &format!("{banner}{ending}{event}{ending}"),
+                        true,
+                    );
+                    assert_eq!(
+                        output.adapter,
+                        OutputAdapter::Test,
+                        "{banner} {direct}: {output:?}"
+                    );
+                    assert!(
+                        output.text.contains(
+                            "parsed 0 failing names; failed, passed and ignored totals unknown"
+                        ),
+                        "{}",
+                        output.text
+                    );
+                    assert!(output.text.contains(expected), "{}", output.text);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn partial_libtest_banner_controls_do_not_reclassify_other_output() {
+    let event = diagnostic("src/ordinary.rs", 1);
+    for banner in [
+        "running tests",
+        "running +1 test",
+        "running 1  test",
+        "running １ test",
+        "running 18446744073709551616 tests",
+        "Running 1 test",
+    ] {
+        let output = reduce_tool_output("process_exec", &format!("{banner}\n{event}\n"), true);
+        assert_eq!(output.adapter, OutputAdapter::RustCompiler, "{banner}");
+    }
+    for input in [
+        "running 3 tests\n",
+        "running 1 test\n{\"$message_type\":\"diagnostic\"}\n",
+    ] {
+        let output = reduce_tool_output("process_exec", input, false);
+        assert_eq!(output.adapter, OutputAdapter::Generic);
+        assert_eq!(output.text, input);
+    }
+    let input = human("error", "src/message.rs", 1, "choose a string type")
+        .replace("mismatched types", "mismatched types\nrunning 1 test");
+    assert_eq!(
+        reduce_tool_output("process_exec", &input, true).adapter,
+        OutputAdapter::RustCompiler
+    );
+    let mut literal = event.clone();
+    literal["message"]["message"] = json!("running 1 test");
+    assert_eq!(
+        reduce_tool_output("process_exec", &literal.to_string(), true).adapter,
+        OutputAdapter::RustCompiler
+    );
+}
