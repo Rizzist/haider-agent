@@ -126,6 +126,10 @@ pub(super) fn run() {
             }),
             "the real Conceal command handler must hide and verify every panel",
         );
+        assert!(
+            matches!(panels_absent(&numbers), Ok(true)),
+            "the real Conceal command handler must hide and verify every panel before Ack",
+        );
         wait_until_off_screen(&numbers);
     }
     overlay.pointer.orderOut(None);
