@@ -169,6 +169,9 @@ a label or an inline edit can make different causes collide.
 When an annotation contains only drawing characters, its suffix after the first
 marker stays literal, including marker widths, token order and spaces. This
 conservatively keeps ambiguous unlabelled spans separate when their layout differs.
+Later drawing-only rows stay literal from the known span column, including terminal
+labels below connectors. A single continuation pipe before another gutter row
+remains layout.
 Literal diagnostic lines are quoted in their own key records, so text that spells an
 internal span, label, source-line or edit token cannot impersonate that record.
 Gutter-shaped multiline message text before the first source span stays literal,

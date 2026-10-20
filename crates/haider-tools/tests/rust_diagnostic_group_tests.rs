@@ -2166,9 +2166,17 @@ fn partial_libtest_banner_controls_do_not_reclassify_other_output() {
 
 #[test]
 fn human_drawing_only_label_width_and_whitespace_are_literal() {
-    let site = |level: &str, file: &str, marker: &str, label: &str| {
+    let site = |level: &str, file: &str, marker: &str, label: &str, style: &str| {
+        let annotation = match style {
+            "inline" => format!("   | {marker} {label}\n"),
+            "next row" => format!("   | {marker}\n   | {label}\n"),
+            "connector" => format!("   | {marker}\n   | |\n   | {label}\n"),
+            "outdented" => format!("   |       {marker}\n   |       |\n   | {label}\n"),
+            _ => unreachable!(),
+        };
+        let column = if style == "outdented" { 7 } else { 1 };
         format!(
-            "{level}[E0308]: mismatched types\n  --> {file}:1:1\n   |\n1  | call(x)\n   | {marker} {label}\nhelp: choose a string type\n"
+            "{level}[E0308]: mismatched types\n  --> {file}:1:{column}\n   |\n1  | call(value, extra_value)\n{annotation}help: choose a string type\n"
         )
     };
     let padding = "    Checking drawing-probe v0.1.0\n".repeat(180);
@@ -2206,32 +2214,42 @@ fn human_drawing_only_label_width_and_whitespace_are_literal() {
         ("_ /", "_  /"),
         ("| _", "_ |"),
         ("^ -", "- ^"),
+        ("_\n   | /", "/\n   | _"),
+        ("^ \n   | -", "- \n   | ^"),
     ] {
         for level in ["error", "warning"] {
             for (marker, wider) in [("^^^^", "^^^^^^^^"), ("----", "--------")] {
-                for ending in ["\n", "\r\n"] {
-                    let first = site(level, "src/a.rs", marker, left).replace('\n', ending);
-                    let different = site(level, "src/b.rs", wider, right).replace('\n', ending);
-                    for (surface, output) in views(&format!("{padding}{first}{different}")) {
-                        assert!(
-                            !output.contains("same cause:"),
-                            "{surface} {level} {marker} label {left:?} vs {right:?}: {output}"
-                        );
-                        assert!(
-                            output.contains("src/a.rs:1:1") && output.contains("src/b.rs:1:1"),
-                            "{surface}: {output}"
-                        );
-                    }
-                    let same = site(level, "src/c.rs", wider, left).replace('\n', ending);
-                    for (surface, output) in views(&format!("{padding}{first}{same}")) {
-                        assert!(
-                            output.contains("same cause: 2 diagnostics"),
-                            "{surface} identical {level} {marker} label {left:?}: {output}"
-                        );
-                        assert!(
-                            output.contains("src/a.rs:1:1") && output.contains("src/c.rs:1:1"),
-                            "{surface}: {output}"
-                        );
+                for style in ["inline", "next row", "connector", "outdented"] {
+                    let column = if style == "outdented" { 7 } else { 1 };
+                    for ending in ["\n", "\r\n"] {
+                        let first =
+                            site(level, "src/a.rs", marker, left, style).replace('\n', ending);
+                        let different =
+                            site(level, "src/b.rs", wider, right, style).replace('\n', ending);
+                        for (surface, output) in views(&format!("{padding}{first}{different}")) {
+                            assert!(
+                                !output.contains("same cause:"),
+                                "{surface} {level} {marker} {style} label {left:?} vs {right:?}: {output}"
+                            );
+                            assert!(
+                                output.contains(&format!("src/a.rs:1:{column}"))
+                                    && output.contains(&format!("src/b.rs:1:{column}")),
+                                "{surface}: {output}"
+                            );
+                        }
+                        let same =
+                            site(level, "src/c.rs", wider, left, style).replace('\n', ending);
+                        for (surface, output) in views(&format!("{padding}{first}{same}")) {
+                            assert!(
+                                output.contains("same cause: 2 diagnostics"),
+                                "{surface} identical {level} {marker} {style} label {left:?}: {output}"
+                            );
+                            assert!(
+                                output.contains(&format!("src/a.rs:1:{column}"))
+                                    && output.contains(&format!("src/c.rs:1:{column}")),
+                                "{surface}: {output}"
+                            );
+                        }
                     }
                 }
             }

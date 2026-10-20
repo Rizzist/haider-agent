@@ -423,10 +423,12 @@ fn human_signature(text: &str) -> Option<String> {
     let mut signature = Vec::new();
     let mut labels = Vec::new();
     let mut annotation_roles = Vec::new();
+    let mut annotation_row = 0;
     let mut in_gutter = false;
     let mut suggestion = false;
     let mut patched: Option<(&str, &str)> = None;
-    for line in text.split('\n') {
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
         let (body, cr) = match line.strip_suffix('\r') {
             Some(body) => (body, "\r"),
             None => (line, ""),
@@ -471,6 +473,7 @@ fn human_signature(text: &str) -> Option<String> {
         if !gutter || suggestion {
             flush_labels(&mut labels, &mut signature);
             annotation_roles.clear();
+            annotation_row = 0;
         }
         if is_span {
             in_gutter = false;
@@ -479,6 +482,7 @@ fn human_signature(text: &str) -> Option<String> {
         } else if let Some(rest) = numbered {
             in_gutter = true;
             annotation_roles.clear();
+            annotation_row = 0;
             if suggestion && rest.starts_with('|') {
                 patched = Some((rest, cr));
             } else if suggestion {
@@ -489,7 +493,18 @@ fn human_signature(text: &str) -> Option<String> {
             if suggestion {
                 signature.push(format!("{trimmed}{cr}"));
             } else {
-                annotation_entries(drawing, cr, &mut annotation_roles, &mut labels);
+                let continues = lines
+                    .peek()
+                    .is_some_and(|next| next.trim_start().starts_with('|'));
+                annotation_entries(
+                    drawing,
+                    cr,
+                    annotation_row,
+                    continues,
+                    &mut annotation_roles,
+                    &mut labels,
+                );
+                annotation_row += 1;
             }
         } else if trimmed == "..." {
             if suggestion {
@@ -618,6 +633,8 @@ pub(crate) fn primary_caret_row(line: &str) -> bool {
 fn annotation_entries(
     drawing: &str,
     cr: &str,
+    row: usize,
+    continues: bool,
     roles: &mut Vec<(Range<usize>, char)>,
     entries: &mut Vec<String>,
 ) {
@@ -630,15 +647,35 @@ fn annotation_entries(
     // characters can be either more spans or literal label text. Retain it
     // conservatively: its widths, order and whitespace must not erase a
     // different label. Only the first marker's width and one separator space
-    // are unambiguously layout.
-    if drawing.chars().all(drawing_character)
-        && let Some(start) = drawing.find(['^', '-'])
-    {
-        let marker = char::from(drawing.as_bytes()[start]);
-        let suffix = drawing[start..].trim_start_matches(marker);
-        let suffix = suffix.strip_prefix(' ').unwrap_or(suffix);
+    // are unambiguously layout. Later rows start at the known span column;
+    // their first marker may itself be a literal label. A single pipe before
+    // another gutter row remains the renderer's continuation connector.
+    if drawing.chars().all(drawing_character) {
+        let suffix = if !roles.is_empty() {
+            if continues && drawing.trim() == "|" {
+                ""
+            } else {
+                let column = roles
+                    .iter()
+                    .map(|(columns, _)| columns.start)
+                    .min()
+                    .unwrap_or(0);
+                let start = match drawing.find(|c: char| c != ' ') {
+                    Some(content) => column.min(content),
+                    None if drawing.len() < column => 0,
+                    None => column,
+                };
+                drawing.get(start..).unwrap_or_default()
+            }
+        } else if let Some(start) = drawing.find(['^', '-']) {
+            let marker = char::from(drawing.as_bytes()[start]);
+            let suffix = drawing[start..].trim_start_matches(marker);
+            suffix.strip_prefix(' ').unwrap_or(suffix)
+        } else {
+            drawing
+        };
         if !suffix.is_empty() {
-            entries.push(format!("T{:?}", (suffix, cr)));
+            entries.push(format!("T{:?}", (row, suffix, cr)));
         }
     }
     let mut previous = None;
