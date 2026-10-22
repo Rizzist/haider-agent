@@ -5505,6 +5505,39 @@ impl CredentialBroker {
             .await
     }
 
+    pub(crate) async fn resolve_usage_alternate(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<crate::accounts::ResolvedAccount, HaiderError> {
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::ResolveUsageAlternate {
+                provider: metadata.provider.clone(),
+                model: metadata.model.clone(),
+                account: CredentialAlias::new(account),
+                limit: limit.clone(),
+                completed,
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "account resolver service is unavailable",
+                    true,
+                )
+            })?;
+        result.await.map_err(|_| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "account resolver service dropped its response",
+                true,
+            )
+        })?
+    }
+
     async fn resolve_account_with_quota(
         &self,
         provider: &str,

@@ -6033,16 +6033,25 @@ async fn run_supervisor(
                     }
                 }
                 changed = cancellation_wakes.changed() => {
-                    if changed.is_ok()
-                        && reconcile_durable_cancellations(
+                    if changed.is_ok() {
+                        // Drop only the ended run's recovery future. Its
+                        // account lookup may remain pending indefinitely;
+                        // another queued run's cancellation must not free it.
+                        if let Some(wait) = &recovered_limit_wait
+                            && durable_run_state(&lease, &wait.pending.accepted.run_id).await
+                                .is_some_and(|state| state == RunState::Cancelling || state.is_terminal())
+                        {
+                            recovered_limit_wait = None;
+                        }
+                        if reconcile_durable_cancellations(
                             &mut queue,
                             &lease,
                             &device_id,
                             &event_ids,
                             None,
-                        ).await
-                    {
-                        signal_queued_budget_change(&mut queue_epoch, &queue_changed);
+                        ).await {
+                            signal_queued_budget_change(&mut queue_epoch, &queue_changed);
+                        }
                     }
                 }
             }

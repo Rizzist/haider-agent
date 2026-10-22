@@ -121,6 +121,14 @@ pub(super) async fn wait_for_recovered_limit_reset(
             haider_protocol::state::RunResumeCauseV1::Reprobe
         };
         loop {
+            // Every retry returns through these checks, including a refused
+            // alternate resolution. Account lookups must not postpone the
+            // provider's deadline or a durable end of the task.
+            if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id)
+                .await?
+            {
+                return Ok(false);
+            }
             if let Some((expected_provider, expected_account, expected_model, _window, _)) =
                 parked_selection
             {
@@ -156,6 +164,12 @@ pub(super) async fn wait_for_recovered_limit_reset(
                     break;
                 }
             }
+            let now_ms = unix_time_ms();
+            if wake_after_ms.is_some_and(|until_ms| now_ms >= until_ms)
+                || (until_ms.is_none() && now_ms >= reprobe_at_ms)
+            {
+                break;
+            }
             let fresh = fresh_turn_metadata(store).await?;
             let quota_account = factory.quota_account(&fresh).await?;
             if let Some(meter) = store.hub().usage_report_service().map_err(hub_error)?
@@ -184,32 +198,7 @@ pub(super) async fn wait_for_recovered_limit_reset(
                 resume_cause = cause;
                 break;
             }
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()
-                .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
-                .unwrap_or(0);
-            if wake_after_ms.is_some_and(|until_ms| now_ms >= until_ms)
-                || (until_ms.is_none() && now_ms >= reprobe_at_ms)
-            {
-                break;
-            }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            match durable_run_state(store, run_id).await {
-                Some(RunState::Cancelling) => {
-                    let mut payloads =
-                        cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
-                    payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
-                    append_payloads(store, device_id, run_id, branch_id, event_ids, payloads)
-                        .await?;
-                    append_session_idle(store, device_id, event_ids, true).await?;
-                    return Ok(false);
-                }
-                Some(RunState::Waiting {
-                    reason: haider_protocol::state::WaitReason::UsageLimit { .. },
-                }) => {}
-                _ => return Ok(false),
-            }
         }
         // Recovery must perform the same frozen-trust check as a live parked
         // actor before publishing RunResumed. Otherwise a daemon restart could
@@ -266,19 +255,8 @@ pub(super) async fn wait_for_recovered_limit_reset(
     }
     // Provider/policy resolution above can await while a cancellation commits.
     // The reset deadline must not win over that durable cancellation.
-    match durable_run_state(store, run_id).await {
-        Some(RunState::Waiting {
-            reason: haider_protocol::state::WaitReason::UsageLimit { .. },
-        }) => {}
-        Some(RunState::Cancelling) => {
-            let mut payloads =
-                cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
-            payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
-            append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
-            append_session_idle(store, device_id, event_ids, true).await?;
-            return Ok(false);
-        }
-        _ => return Ok(false),
+    if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id).await? {
+        return Ok(false);
     }
     let mut payloads = Vec::new();
     if let Some(rotation) = resolved.initial_rotation {
@@ -297,4 +275,27 @@ pub(super) async fn wait_for_recovered_limit_reset(
     ]);
     append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
     Ok(true)
+}
+
+async fn recovered_limit_wait_is_active(
+    store: &HubStoreHandle,
+    device_id: &DeviceId,
+    event_ids: &EventIdGenerator,
+    run_id: &RunId,
+    branch_id: Option<&BranchId>,
+) -> Result<bool, HaiderError> {
+    match durable_run_state(store, run_id).await {
+        Some(RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::UsageLimit { .. },
+        }) => Ok(true),
+        Some(RunState::Cancelling) => {
+            let mut payloads =
+                cancelled_resumption_payloads(store, store.session_id(), run_id).await?;
+            payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
+            append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
+            append_session_idle(store, device_id, event_ids, true).await?;
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
 }

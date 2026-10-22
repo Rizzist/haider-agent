@@ -285,6 +285,17 @@ async fn start_with_headless(
     provider_name: &str,
     headless: Option<HeadlessRunSpecV1>,
 ) -> (SessionId, RunId) {
+    start_with_model(hub, manager, cwd, provider_name, headless, "fake-model").await
+}
+
+async fn start_with_model(
+    hub: &SessionHub,
+    manager: &WorkerManager,
+    cwd: &std::path::Path,
+    provider_name: &str,
+    headless: Option<HeadlessRunSpecV1>,
+    model: &str,
+) -> (SessionId, RunId) {
     let cwd = std::fs::canonicalize(cwd).expect("canonical workspace");
     let session = SessionId::new("limit-recovery-live");
     let run = RunId::new("limit-recovery-live-run");
@@ -295,7 +306,7 @@ async fn start_with_headless(
         session_id: session.clone(),
         cwd: cwd.to_string_lossy().into_owned(),
         provider: provider_name.into(),
-        model: "fake-model".into(),
+        model: model.into(),
         max_tokens: headless
             .as_ref()
             .map_or(4096, |spec| spec.max_output_tokens),
@@ -1551,4 +1562,423 @@ async fn alternate_account_change_keeps_live_and_recovered_usage_waits() {
         hub.shutdown().await.expect("hub shutdown");
         store.close().await.expect("close");
     }
+}
+
+/// Hold a single recovery boundary while allowing subsequent turns to resolve.
+struct HeldRecoveryFactory {
+    provider: Arc<FakeProvider>,
+    alternate: bool,
+    hold: std::sync::atomic::AtomicBool,
+    entered: tokio::sync::Notify,
+    dropped: std::sync::atomic::AtomicBool,
+}
+
+struct RecoveryLookup<'a>(&'a std::sync::atomic::AtomicBool);
+impl Drop for RecoveryLookup<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+impl HeldRecoveryFactory {
+    async fn hold_once(&self) {
+        if self.hold.swap(false, Ordering::AcqRel) {
+            let _lookup = RecoveryLookup(&self.dropped);
+            self.entered.notify_one();
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+#[async_trait]
+impl ProviderFactory for HeldRecoveryFactory {
+    async fn quota_account(
+        &self,
+        _: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        if !self.alternate {
+            self.hold_once().await;
+        }
+        Ok(None)
+    }
+
+    async fn parked_account_resume_cause(
+        &self,
+        _: &SessionMetadataV1,
+        _: &str,
+        _: Option<&haider_provider::UsageLimitInfo>,
+        _: Option<&haider_core::UsageMeterAccount>,
+        _: Option<&haider_protocol::credential::CredentialStatus>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        self.alternate
+            .then_some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+    }
+
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        _: WebCapabilityDegrade,
+        _: &str,
+        _: &haider_provider::UsageLimitInfo,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        self.hold_once().await;
+        self.resolve_for_turn(metadata).await
+    }
+
+    async fn resolve_for_turn(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        LimitFactory(self.provider.clone(), false)
+            .resolve_for_turn(metadata)
+            .await
+    }
+}
+
+async fn accept_follow_up(
+    hub: &SessionHub,
+    manager: &WorkerManager,
+    session: &SessionId,
+    name: &str,
+) -> RunId {
+    let run = RunId::new(name);
+    let accepted = hub
+        .accept_internal_turn(haider_core::TurnAcceptCommand {
+            command_id: format!("accept-{name}"),
+            request_digest: format!("digest-{name}"),
+            request_json: "{}".into(),
+            session_id: session.clone(),
+            worker_generation: hub.worker_generation(),
+            run_id: run.clone(),
+            agent_id: None,
+            branch_id: None,
+            text: format!("new distinct task {name}"),
+            attachments: Vec::new(),
+            mode: DeliveryMode::Steer,
+            queued_event_id: EventId::new(format!("queued-{name}")),
+            user_event_id: EventId::new(format!("user-{name}")),
+            active_event_id: EventId::new(format!("active-{name}")),
+            device_id: DeviceId::new("limit-device"),
+        })
+        .await
+        .expect("accept distinct turn");
+    manager
+        .handle()
+        .submit(accepted)
+        .await
+        .expect("submit distinct turn");
+    run
+}
+
+async fn end_wait_test_run(hub: &SessionHub, session: &SessionId, run: RunId) {
+    let request = serde_json::json!({"session_id":session,"run_id":run,"worker_generation":hub.worker_generation()}).to_string();
+    hub.cancel_internal_turn(haider_core::TurnCancelCommand {
+        command_id: format!("end-{run}"),
+        request_digest: blake3::hash(request.as_bytes()).to_hex().to_string(),
+        request_json: request,
+        session_id: session.clone(),
+        run_id: run.clone(),
+        worker_generation: hub.worker_generation(),
+        cancelling_event_id: EventId::new(format!("ending-{run}")),
+        device_id: DeviceId::new("limit-device"),
+    })
+    .await
+    .expect("end run");
+}
+
+#[tokio::test]
+async fn ended_recovery_releases_queue_with_lookup_still_pending() {
+    for alternate in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let provider = provider(120);
+        let first = manager(&hub, &provider);
+        let (session, run) = start(&hub, &first, root.path()).await;
+        state(&store, &session, is_parked).await;
+        first.shutdown().await.expect("shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("new hub");
+        let gate = Arc::new(HeldRecoveryFactory {
+            provider: provider.clone(),
+            alternate,
+            hold: std::sync::atomic::AtomicBool::new(true),
+            entered: tokio::sync::Notify::new(),
+            dropped: std::sync::atomic::AtomicBool::new(false),
+        });
+        let second = manager_with_factory(&hub, gate.clone());
+        recover(&store, &second).await;
+        tokio::time::timeout(Duration::from_secs(3), gate.entered.notified())
+            .await
+            .expect("held lookup entered");
+        let other = accept_follow_up(&hub, &second, &session, "unrelated-queued-run").await;
+        end_wait_test_run(&hub, &session, other).await;
+        state(&store, &session, |state| *state == RunState::Cancelled).await;
+        assert!(
+            !gate.dropped.load(Ordering::Acquire),
+            "ending a different run retains recovered wait"
+        );
+        assert_eq!(provider.requests().len(), 1);
+        end_wait_test_run(&hub, &session, run).await;
+        // The lookup is never released. Ending this run must drop its future
+        // and let a distinct accepted task use the session immediately.
+        accept_follow_up(&hub, &second, &session, "after-ended-recovery").await;
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            state(&store, &session, |state| *state == RunState::Done),
+        )
+        .await
+        .expect("new task starts while old lookup remains pending");
+        assert!(gate.dropped.load(Ordering::Acquire));
+        assert_eq!(provider.requests().len(), 2);
+        assert!(
+            !payloads(&store, &session)
+                .await
+                .iter()
+                .any(|event| matches!(event, EventPayload::RunResumed(_)))
+        );
+        second.shutdown().await.expect("shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+struct RefusedAlternateFactory {
+    provider: Arc<FakeProvider>,
+    refused: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl ProviderFactory for RefusedAlternateFactory {
+    async fn parked_account_resume_cause(
+        &self,
+        _: &SessionMetadataV1,
+        _: &str,
+        _: Option<&haider_provider::UsageLimitInfo>,
+        _: Option<&haider_core::UsageMeterAccount>,
+        _: Option<&haider_protocol::credential::CredentialStatus>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        Some(haider_protocol::state::RunResumeCauseV1::AccountRotated)
+    }
+    async fn resolve_for_usage_resume(
+        &self,
+        _: &SessionMetadataV1,
+        _: WebCapabilityDegrade,
+        _: &str,
+        _: &haider_provider::UsageLimitInfo,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        self.refused.notify_one();
+        Err(HaiderError::new(
+            ErrorCode::CredentialLimited,
+            "alternate account changed",
+            true,
+        ))
+    }
+    async fn resolve_for_turn(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        LimitFactory(self.provider.clone(), false)
+            .resolve_for_turn(metadata)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn recovered_alternate_retries_observe_deadline_and_task_ending() {
+    for end_task in [false, true] {
+        for known_reset in [false, true] {
+            if !end_task && !known_reset {
+                continue;
+            }
+            let root = tempfile::tempdir().expect("profile");
+            let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+            let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+            let provider = provider(120);
+            let first = manager(&hub, &provider);
+            let (session, run) = start(&hub, &first, root.path()).await;
+            state(&store, &session, is_parked).await;
+            first.shutdown().await.expect("shutdown");
+            hub.shutdown().await.expect("hub shutdown");
+            store.close().await.expect("close");
+            let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+            let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("new hub");
+            let lease = hub
+                .acquire_worker_lease(session.clone())
+                .await
+                .expect("lease");
+            let factory = RefusedAlternateFactory {
+                provider,
+                refused: tokio::sync::Notify::new(),
+            };
+            let until_ms =
+                known_reset.then(|| unix_time_ms() + if end_task { 120_000 } else { 300 });
+            let device = DeviceId::new("retry-check");
+            let event_ids = EventIdGenerator::new("retry-check");
+            let wait = wait_for_recovered_limit_reset(
+                RecoveredLimitWaitContext {
+                    store: &lease,
+                    factory: &factory,
+                    device_id: &device,
+                    event_ids: &event_ids,
+                    run_id: &run,
+                    branch_id: None,
+                },
+                until_ms,
+                None,
+            );
+            tokio::pin!(wait);
+            tokio::select! {
+                result = &mut wait => panic!("wait ended before first refusal: {result:?}"),
+                () = factory.refused.notified() => {},
+            }
+            if end_task {
+                end_wait_test_run(&hub, &session, run.clone()).await;
+            }
+            let resumed = tokio::time::timeout(Duration::from_secs(4), &mut wait)
+                .await
+                .expect("retry reaches durable state/deadline")
+                .expect("settles");
+            assert_eq!(resumed, !end_task);
+            let resumes = payloads(&store, &session)
+                .await
+                .into_iter()
+                .filter(|event| matches!(event, EventPayload::RunResumed(_)))
+                .collect::<Vec<_>>();
+            assert_eq!(resumes.len(), usize::from(!end_task));
+            if !end_task {
+                assert!(
+                    matches!(&resumes[0], EventPayload::RunResumed(value) if value.cause == haider_protocol::state::RunResumeCauseV1::Reset)
+                );
+            }
+            hub.shutdown().await.expect("hub shutdown");
+            store.close().await.expect("close");
+        }
+    }
+}
+
+/// Run the production account factory through durable preflight recovery. The
+/// alternate's final save occurs after the waiting task has been recovered.
+pub(crate) async fn exercise_confirmed_account_alternate(
+    factory: Arc<dyn ProviderFactory>,
+    provider: Arc<FakeProvider>,
+    provider_name: &str,
+    accounts_store: SqliteStoreHandle,
+    alternate: haider_protocol::credential::CredentialDescriptor,
+    known_reset: bool,
+) {
+    let root = tempfile::tempdir().expect("session profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let first = manager_with_factory(&hub, factory.clone());
+    let model = if provider_name == haider_provider::OPENAI_OAUTH_PROVIDER_NAME {
+        "gpt-5.6-sol"
+    } else {
+        "fake-model"
+    };
+    let (session, _) =
+        start_with_model(&hub, &first, root.path(), provider_name, None, model).await;
+    state(&store, &session, is_parked).await;
+    assert!(
+        provider.requests().is_empty(),
+        "preflight wait avoids transport"
+    );
+    let parked = payloads(&store, &session)
+        .await
+        .into_iter()
+        .find_map(|p| match p {
+            EventPayload::RunParked(p) => Some(p),
+            _ => None,
+        })
+        .expect("preflight park");
+    assert_eq!(parked.until_ms.is_some(), known_reset);
+    first.shutdown().await.expect("shutdown");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("recovered hub");
+    let second = manager_with_factory(&hub, factory);
+    recover(&store, &second).await;
+    accounts_store
+        .finalize_account_add_receipt(
+            "save-C".into(),
+            haider_store::AccountAddReceiptResponse {
+                descriptor: alternate.clone(),
+            },
+        )
+        .await
+        .expect("confirmed alternate repair");
+    tokio::time::timeout(
+        Duration::from_secs(4),
+        state(&store, &session, |s| *s == RunState::Done),
+    )
+    .await
+    .expect("confirmed alternate resumes recovered wait");
+    let events = payloads(&store, &session).await;
+    assert_eq!(
+        events
+            .iter()
+            .filter(|p| matches!(p, EventPayload::RunResumed(_)))
+            .count(),
+        1
+    );
+    assert!(events.iter().any(|p| matches!(p, EventPayload::RunResumed(p) if p.cause == haider_protocol::state::RunResumeCauseV1::AccountRotated)));
+    assert!(
+        events
+            .iter()
+            .any(|p| matches!(p, EventPayload::Rotation(p) if p.to == alternate.alias))
+    );
+    assert_eq!(provider.requests().len(), 1);
+    second.shutdown().await.expect("shutdown");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn recovered_explicit_provider_selection_keeps_priority_at_the_reset_deadline() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let provider = provider(120);
+    let first = manager(&hub, &provider);
+    let (session, run) = start(&hub, &first, root.path()).await;
+    state(&store, &session, is_parked).await;
+    first.shutdown().await.expect("shutdown");
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let lease = hub
+        .acquire_worker_lease(session.clone())
+        .await
+        .expect("lease");
+    let selection = (
+        "previous-provider".into(),
+        "previous-account".into(),
+        None,
+        "weekly".into(),
+        false,
+    );
+    assert!(
+        wait_for_recovered_limit_reset(
+            RecoveredLimitWaitContext {
+                store: &lease,
+                factory: &LimitFactory(provider, false),
+                device_id: &DeviceId::new("selected-provider"),
+                event_ids: &EventIdGenerator::new("selected-provider"),
+                run_id: &run,
+                branch_id: None,
+            },
+            Some(0),
+            Some(&selection)
+        )
+        .await
+        .expect("resume selected provider")
+    );
+    assert!(payloads(&store, &session).await.iter().any(|event| matches!(event,
+        EventPayload::RunResumed(value) if value.cause == haider_protocol::state::RunResumeCauseV1::Switch)));
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
 }

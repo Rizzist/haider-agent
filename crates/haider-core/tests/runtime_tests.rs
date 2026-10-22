@@ -5340,144 +5340,152 @@ async fn coincident_same_account_parks_resume_without_waking_another_account() {
 
 #[tokio::test]
 async fn explicit_model_switch_wakes_parked_run_before_old_reset() {
-    let mut model_limit = typed_usage_limit(limit_reset_ms(60_000));
-    model_limit
-        .usage_limit
-        .as_mut()
-        .expect("typed limit")
-        .window = "weekly_opus".into();
-    let primary = Arc::new(ScriptedUsageLimitProvider {
-        errors: Mutex::new(VecDeque::from([model_limit])),
-        success: FakeProvider::new(vec![]),
-        requests: AtomicUsize::new(0),
-    });
-    let switched = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
-        reason: FinishReason::EndTurn,
-    }]));
-    let mut cfg = config();
-    cfg.usage_account = Some(CredentialAlias::new("same-account"));
-    cfg.provider_rebind_resolver = Some(Arc::new(ParkSwitchResolver {
-        selection_stays_in_window: false,
-        pending: AtomicBool::new(true),
-        selected: AtomicBool::new(false),
-        target: Mutex::new(Some(ProviderRebindTarget {
-            preflight_usage_limit: None,
-            provider: switched.clone(),
-            provider_name: "fake".into(),
-            model: Some("claude-sonnet-4".into()),
-            max_tokens: Some(1234),
-            account: Some(CredentialAlias::new("same-account")),
-            account_incarnation: None,
-            quota_account: None,
-            context_window: None,
-            cached_input_is_subset: false,
-            provider_request_state: Default::default(),
-            auth_scope: "api_key".into(),
-            attempt_resolver: None,
-            route_epoch: "explicit-parked-model-switch".into(),
-            initial_rotation: None,
-            rotation_budget_consumed: false,
-        })),
-    }));
-    let store = Arc::new(MemoryStore::new());
-    let handle = HarnessActor::spawn(cfg, primary.clone(), store.clone());
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        handle
-            .submit_turn(SubmitTurn::new("switch while parked"))
-            .await
-            .expect("accepted")
-            .wait(),
-    )
-    .await
-    .expect("switch should not wait for old reset")
-    .expect("outcome");
-    assert_eq!(outcome.state, RunState::Done);
-    assert_eq!(primary.requests.load(Ordering::SeqCst), 1);
-    assert_eq!(switched.requests().len(), 1);
-    assert_eq!(switched.requests()[0].model, "claude-sonnet-4");
-    assert_eq!(switched.requests()[0].max_tokens, 1234);
-    assert!(
-        store
-            .events(&SessionId::new(SESSION))
-            .await
-            .iter()
-            .any(|event| matches!(
-                typed(event),
-                EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
-                    cause: haider_protocol::state::RunResumeCauseV1::Switch,
-                    ..
-                })
-            ))
-    );
-}
-
-#[tokio::test]
-async fn explicit_account_switch_wakes_parked_run_before_old_reset() {
-    let primary = Arc::new(ScriptedUsageLimitProvider {
-        errors: Mutex::new(VecDeque::from([typed_usage_limit(limit_reset_ms(60_000))])),
-        success: FakeProvider::new(vec![]),
-        requests: AtomicUsize::new(0),
-    });
-    let switched = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
-        reason: FinishReason::EndTurn,
-    }]));
-    let mut cfg = config();
-    cfg.usage_account = Some(CredentialAlias::new("limited-account"));
-    cfg.provider_rebind_resolver = Some(Arc::new(ParkSwitchResolver {
-        selection_stays_in_window: false,
-        pending: AtomicBool::new(true),
-        selected: AtomicBool::new(false),
-        target: Mutex::new(Some(ProviderRebindTarget {
-            preflight_usage_limit: None,
-            provider: switched.clone(),
-            provider_name: "fake".into(),
-            model: None,
-            max_tokens: None,
-            account: Some(CredentialAlias::new("available-account")),
-            account_incarnation: None,
-            quota_account: None,
-            context_window: None,
-            cached_input_is_subset: false,
-            provider_request_state: Default::default(),
-            auth_scope: "api_key".into(),
-            attempt_resolver: None,
-            route_epoch: "explicit-parked-account-switch".into(),
-            initial_rotation: None,
-            rotation_budget_consumed: false,
-        })),
-    }));
-    let store = Arc::new(MemoryStore::new());
-    let handle = HarnessActor::spawn(cfg, primary.clone(), store.clone());
-    let outcome = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        handle
-            .submit_turn(SubmitTurn::new("switch account while parked"))
-            .await
-            .expect("accepted")
-            .wait(),
-    )
-    .await
-    .expect("switch should not wait for old reset")
-    .expect("outcome");
-    assert_eq!(outcome.state, RunState::Done);
-    assert_eq!(primary.requests.load(Ordering::SeqCst), 1);
-    assert_eq!(switched.requests().len(), 1);
-    assert!(
-        store
-            .events(&SessionId::new(SESSION))
-            .await
-            .iter()
-            .any(|event| {
-                matches!(
+    for reset_after_ms in [0, 60_000] {
+        let mut model_limit = typed_usage_limit(limit_reset_ms(reset_after_ms));
+        model_limit
+            .usage_limit
+            .as_mut()
+            .expect("typed limit")
+            .window = "weekly_opus".into();
+        let primary = Arc::new(ScriptedUsageLimitProvider {
+            errors: Mutex::new(VecDeque::from([model_limit])),
+            success: FakeProvider::new(vec![]),
+            requests: AtomicUsize::new(0),
+        });
+        let switched = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        }]));
+        let mut cfg = config();
+        cfg.usage_account = Some(CredentialAlias::new("same-account"));
+        cfg.provider_rebind_resolver = Some(Arc::new(ParkSwitchResolver {
+            selection_stays_in_window: false,
+            pending: AtomicBool::new(true),
+            selected: AtomicBool::new(false),
+            target: Mutex::new(Some(ProviderRebindTarget {
+                preflight_usage_limit: None,
+                provider: switched.clone(),
+                provider_name: "fake".into(),
+                model: Some("claude-sonnet-4".into()),
+                max_tokens: Some(1234),
+                account: Some(CredentialAlias::new("same-account")),
+                account_incarnation: None,
+                quota_account: None,
+                context_window: None,
+                cached_input_is_subset: false,
+                provider_request_state: Default::default(),
+                auth_scope: "api_key".into(),
+                attempt_resolver: None,
+                route_epoch: "explicit-parked-model-switch".into(),
+                initial_rotation: None,
+                rotation_budget_consumed: false,
+            })),
+        }));
+        let store = Arc::new(MemoryStore::new());
+        let handle = HarnessActor::spawn(cfg, primary.clone(), store.clone());
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            handle
+                .submit_turn(SubmitTurn::new("switch while parked"))
+                .await
+                .expect("accepted")
+                .wait(),
+        )
+        .await
+        .expect("switch should not wait for old reset")
+        .expect("outcome");
+        assert_eq!(outcome.state, RunState::Done);
+        assert_eq!(primary.requests.load(Ordering::SeqCst), 1);
+        assert_eq!(switched.requests().len(), 1);
+        assert_eq!(switched.requests()[0].model, "claude-sonnet-4");
+        assert_eq!(switched.requests()[0].max_tokens, 1234);
+        assert!(
+            store
+                .events(&SessionId::new(SESSION))
+                .await
+                .iter()
+                .any(|event| matches!(
                     typed(event),
                     EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
                         cause: haider_protocol::state::RunResumeCauseV1::Switch,
                         ..
                     })
-                )
-            })
-    );
+                ))
+        );
+        handle.stop().await.expect("stop");
+    }
+}
+
+#[tokio::test]
+async fn explicit_account_switch_wakes_parked_run_before_old_reset() {
+    for reset_after_ms in [0, 60_000] {
+        let primary = Arc::new(ScriptedUsageLimitProvider {
+            errors: Mutex::new(VecDeque::from([typed_usage_limit(limit_reset_ms(
+                reset_after_ms,
+            ))])),
+            success: FakeProvider::new(vec![]),
+            requests: AtomicUsize::new(0),
+        });
+        let switched = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        }]));
+        let mut cfg = config();
+        cfg.usage_account = Some(CredentialAlias::new("limited-account"));
+        cfg.provider_rebind_resolver = Some(Arc::new(ParkSwitchResolver {
+            selection_stays_in_window: false,
+            pending: AtomicBool::new(true),
+            selected: AtomicBool::new(false),
+            target: Mutex::new(Some(ProviderRebindTarget {
+                preflight_usage_limit: None,
+                provider: switched.clone(),
+                provider_name: "fake".into(),
+                model: None,
+                max_tokens: None,
+                account: Some(CredentialAlias::new("available-account")),
+                account_incarnation: None,
+                quota_account: None,
+                context_window: None,
+                cached_input_is_subset: false,
+                provider_request_state: Default::default(),
+                auth_scope: "api_key".into(),
+                attempt_resolver: None,
+                route_epoch: "explicit-parked-account-switch".into(),
+                initial_rotation: None,
+                rotation_budget_consumed: false,
+            })),
+        }));
+        let store = Arc::new(MemoryStore::new());
+        let handle = HarnessActor::spawn(cfg, primary.clone(), store.clone());
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            handle
+                .submit_turn(SubmitTurn::new("switch account while parked"))
+                .await
+                .expect("accepted")
+                .wait(),
+        )
+        .await
+        .expect("switch should not wait for old reset")
+        .expect("outcome");
+        assert_eq!(outcome.state, RunState::Done);
+        assert_eq!(primary.requests.load(Ordering::SeqCst), 1);
+        assert_eq!(switched.requests().len(), 1);
+        assert!(
+            store
+                .events(&SessionId::new(SESSION))
+                .await
+                .iter()
+                .any(|event| {
+                    matches!(
+                        typed(event),
+                        EventPayload::RunResumed(haider_protocol::state::RunResumedV1 {
+                            cause: haider_protocol::state::RunResumeCauseV1::Switch,
+                            ..
+                        })
+                    )
+                })
+        );
+        handle.stop().await.expect("stop");
+    }
 }
 
 async fn assert_selected_limit_reparks(
@@ -11457,4 +11465,111 @@ async fn orphan_server_result_has_no_web_activity() {
         tracker.observe(&typed(envelope), envelope.committed_at_ms);
     }
     assert!(tracker.used().is_empty());
+}
+
+#[derive(Debug)]
+struct RefusedUsageAlternateResolver {
+    alternate_pending: AtomicBool,
+    refused: Notify,
+}
+
+#[async_trait]
+impl ProviderRebindResolver for RefusedUsageAlternateResolver {
+    async fn refresh(&self, _: &str, _: &str) -> Result<Option<ProviderRebindTarget>, HaiderError> {
+        Ok(None)
+    }
+
+    async fn parked_account_resume_cause(
+        &self,
+        _: Option<&CredentialAlias>,
+        _: Option<&haider_core::UsageMeterAccount>,
+    ) -> Result<Option<haider_protocol::state::RunResumeCauseV1>, HaiderError> {
+        self.alternate_pending.store(true, Ordering::Release);
+        Ok(Some(
+            haider_protocol::state::RunResumeCauseV1::AccountRotated,
+        ))
+    }
+
+    async fn revalidate_resume(&self) -> Result<(), HaiderError> {
+        if self.alternate_pending.swap(false, Ordering::AcqRel) {
+            self.refused.notify_one();
+            Err(HaiderError::new(
+                ErrorCode::CredentialLimited,
+                "alternate account changed",
+                true,
+            ))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[tokio::test]
+async fn live_usage_alternate_retries_observe_deadline_and_task_ending() {
+    for end_task in [false, true] {
+        let mut error = typed_usage_limit(limit_reset_ms(1500));
+        if end_task {
+            error.usage_limit.as_mut().expect("limit").resets_at_ms = None;
+        }
+        let provider = Arc::new(ScriptedUsageLimitProvider {
+            errors: Mutex::new(VecDeque::from([error])),
+            success: FakeProvider::new(vec![FakeStep::Finish {
+                reason: FinishReason::EndTurn,
+            }]),
+            requests: AtomicUsize::new(0),
+        });
+        let resolver = Arc::new(RefusedUsageAlternateResolver {
+            alternate_pending: AtomicBool::new(false),
+            refused: Notify::new(),
+        });
+        let mut cfg = config();
+        cfg.limit_wait_enabled = true;
+        cfg.usage_account = Some(CredentialAlias::new("waiting-account"));
+        cfg.provider_rebind_resolver = Some(resolver.clone());
+        let store = Arc::new(MemoryStore::new());
+        let handle = HarnessActor::spawn(cfg, provider.clone(), store.clone());
+        let turn = handle
+            .submit_turn(SubmitTurn::new("retry alternate confirmation"))
+            .await
+            .expect("accepted");
+        timeout(Duration::from_secs(5), resolver.refused.notified())
+            .await
+            .expect("first alternate refusal");
+        if end_task {
+            turn.cancel();
+        }
+        let result = timeout(Duration::from_secs(5), turn.wait())
+            .await
+            .expect("retry respects deadline and ending")
+            .expect("outcome");
+        assert_eq!(
+            result.state,
+            if end_task {
+                RunState::Cancelled
+            } else {
+                RunState::Done
+            }
+        );
+        assert_eq!(
+            provider.requests.load(Ordering::SeqCst),
+            if end_task { 1 } else { 2 }
+        );
+        let resumes = store
+            .events(&SessionId::new(SESSION))
+            .await
+            .into_iter()
+            .filter_map(|event| match typed(&event) {
+                EventPayload::RunResumed(value) => Some(value),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(resumes.len(), usize::from(!end_task));
+        if !end_task {
+            assert_eq!(
+                resumes[0].cause,
+                haider_protocol::state::RunResumeCauseV1::Reset
+            );
+        }
+        handle.stop().await.expect("stop");
+    }
 }

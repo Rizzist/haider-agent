@@ -456,6 +456,9 @@ impl HarnessActor {
                 RunResumeCauseV1::Reprobe
             };
             loop {
+                if cancel.is_cancelled() {
+                    return Err(DriveError::Cancelled);
+                }
                 let current_model = self.config.model.clone();
                 if let Some(resolver) = self.config.provider_rebind_resolver.clone()
                     && self
@@ -470,6 +473,10 @@ impl HarnessActor {
                         .await?
                 {
                     resume_cause = RunResumeCauseV1::Switch;
+                    break;
+                }
+                let now_ms = unix_time_ms();
+                if wake_after_ms <= now_ms {
                     break;
                 }
                 if self.parked_overage_funded(cancel, account).await? {
@@ -488,11 +495,7 @@ impl HarnessActor {
                     resume_cause = cause;
                     break;
                 }
-                let now_ms = unix_time_ms();
-                if wake_after_ms <= now_ms {
-                    break;
-                }
-                let remaining_ms = wake_after_ms.saturating_sub(now_ms).min(1_000);
+                let remaining_ms = wake_after_ms.saturating_sub(unix_time_ms()).min(1_000);
                 let sleep = tokio::time::sleep(std::time::Duration::from_millis(remaining_ms));
                 tokio::pin!(sleep);
                 tokio::select! {

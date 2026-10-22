@@ -1488,6 +1488,13 @@ pub(crate) enum AccountCommand {
         alias: CredentialAlias,
         completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
     },
+    ResolveUsageAlternate {
+        provider: String,
+        model: String,
+        account: CredentialAlias,
+        limit: haider_provider::UsageLimitInfo,
+        completed: tokio::sync::oneshot::Sender<Result<ResolvedAccount, HaiderError>>,
+    },
     MarkLimited {
         alias: CredentialAlias,
         quota_account: Option<haider_core::UsageMeterAccount>,
@@ -2612,6 +2619,49 @@ async fn run_account_actor(
                     &force_stop,
                 )
                 .await;
+                let _ = completed.send(result);
+            }
+            AccountCommand::ResolveUsageAlternate {
+                provider,
+                model,
+                account,
+                limit,
+                completed,
+            } => {
+                let result = if accounts
+                    .active_for_provider(&provider)
+                    .is_some_and(|active| active.alias == account)
+                {
+                    // The original request already recorded its health at
+                    // park time. Select a confirmed alternate atomically with
+                    // the current selection check, without replaying that
+                    // request's limit against a later saved account context.
+                    resolve_account_with_health(
+                        &store,
+                        &mut accounts,
+                        vault.as_ref(),
+                        &snapshot,
+                        management.as_ref(),
+                        &providers,
+                        &mut pending_catalog_discoveries,
+                        &provider,
+                        Some(&model),
+                        Some((
+                            account,
+                            RotationTrigger::RateLimit {
+                                until_ms: limit
+                                    .resets_at_ms
+                                    .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60))),
+                                window: Some(limit.window),
+                                reset_unknown: limit.resets_at_ms.is_none(),
+                            },
+                        )),
+                        false,
+                    )
+                    .await
+                } else {
+                    Err(unconfirmed_alternate_resume())
+                };
                 let _ = completed.send(result);
             }
             AccountCommand::ResolveCredential {
@@ -11886,14 +11936,12 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
         account: &str,
         limit: &haider_provider::UsageLimitInfo,
     ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
-        let quota = self.quota_account(metadata).await?;
         let same_selection = self.snapshot.lock().ok().is_some_and(|rows| {
             rows.iter().any(|row| {
                 row.provider == metadata.provider && row.active && row.alias.as_str() == account
             })
         });
         if !same_selection
-            || quota.is_some()
             || self
                 .parked_account_resume_cause(metadata, account, Some(limit), None, None)
                 .await
@@ -11901,22 +11949,13 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
         {
             return Err(unconfirmed_alternate_resume());
         }
-        let Some(rotation) = self
-            .resolve_account_for_attempt(
-                &metadata.provider,
-                Some(&metadata.model),
-                (
-                    CredentialAlias::new(account),
-                    RotationTrigger::RateLimit {
-                        until_ms: limit
-                            .resets_at_ms
-                            .unwrap_or_else(|| unix_ms_after(Duration::from_secs(60))),
-                        window: Some(limit.window.clone()),
-                        reset_unknown: limit.resets_at_ms.is_none(),
-                    },
-                ),
-                None,
-            )
+        // Confirmation belongs to the alternate, regardless of whether the
+        // waiting account has a committed, legacy or pending quota context.
+        let Some(broker) = &self.broker else {
+            return Err(unconfirmed_alternate_resume());
+        };
+        let Some(rotation) = broker
+            .resolve_usage_alternate(metadata, account, limit)
             .await?
             .rotation
         else {
