@@ -18,3 +18,5 @@ Compiler-discovered semantic follow-up: `actor_limit_wait.rs` now drains upstrea
 The native server-tool wait fixture also supplies `activity: None`, matching the upstream additive provider event shape without inventing activity for the interrupted test call.
 
 Verification follow-up: declare `account_wait_consistency_tests` directly from `accounts.rs` under `cfg(test)` and share its account test helpers with `pub(super)`. This preserves the test bodies and ledger count while satisfying the existing reachability check; the check itself is unchanged.
+
+Round-eight integration: repair parent `8d3548847ad31562e3f9eb38c425206ba58033c2` and fresh `origin/wave-973` `56e4a29a3bfa58f422f705302b28b0a15648531b`. The only conflicting file was `test-baseline.txt`; the merged source contains 6843 static test markers under xtask's existing counting rule. The final exact-candidate xtask test-count gate confirms this count. All other files merged automatically; usage recovery, account confirmation and upstream intent are retained. No persisted format is changed.

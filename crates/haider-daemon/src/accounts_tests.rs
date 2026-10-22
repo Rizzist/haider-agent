@@ -1157,7 +1157,7 @@ async fn account_switch_a_b_a_never_projects_the_previous_accounts_catalog() {
         )
         .await;
         assert!(matches!(
-            tokio::time::timeout(Duration::from_secs(2), frames.recv())
+            tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
                 .await
                 .expect("set-active deadline"),
             Some(WireFrame::Response {
@@ -3096,7 +3096,7 @@ async fn reserved_alias_fences_login_and_oauth_add_until_remove_finalizes() {
         })))
         .await
         .expect("send login");
-    let frame = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("login response deadline")
         .expect("login response");
@@ -3138,7 +3138,7 @@ async fn reserved_alias_fences_login_and_oauth_add_until_remove_finalizes() {
         })))
         .await
         .expect("send oauth add");
-    let frame = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("oauth response deadline")
         .expect("oauth response");
@@ -5222,7 +5222,7 @@ async fn login_publishes_only_after_receipt_and_revision_commit() {
     entered.notified().await;
     store.clone().close().await.expect("close receipt store");
     release.notify_one();
-    let frame = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("response deadline")
         .expect("response");
@@ -5952,7 +5952,7 @@ async fn oauth_account_add_never_exposes_initial_token_before_vault_persistence(
         })))
         .await
         .expect("actor command");
-    tokio::time::timeout(Duration::from_secs(1), async {
+    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
         while !vault.entered.load(Ordering::SeqCst) {
             tokio::task::yield_now().await;
         }
@@ -5971,7 +5971,7 @@ async fn oauth_account_add_never_exposes_initial_token_before_vault_persistence(
         *release.lock().expect("release") = true;
         wake.notify_all();
     }
-    let frame = tokio::time::timeout(Duration::from_secs(1), frames.recv())
+    let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("account response")
         .expect("account frame");
@@ -6075,7 +6075,7 @@ async fn oauth_account_add_actor_crash_after_vault_put_reconciles_production_rec
         })))
         .await
         .expect("actor command");
-    tokio::time::timeout(Duration::from_secs(1), async {
+    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
         while !vault.persisted.load(Ordering::SeqCst) {
             tokio::task::yield_now().await;
         }
@@ -6095,7 +6095,7 @@ async fn oauth_account_add_actor_crash_after_vault_put_reconciles_production_rec
         wake.notify_all();
     }
     let alias = CredentialAlias::new("work-oauth");
-    tokio::time::timeout(Duration::from_secs(1), async {
+    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
         while vault.resolve(&alias).is_err() {
             tokio::task::yield_now().await;
         }
@@ -6970,7 +6970,7 @@ async fn durable_remove_fences_late_refresh_across_same_alias_readd() {
         })))
         .await
         .expect("send set-active");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("set-active deadline")
         .expect("set-active response")
@@ -7003,7 +7003,7 @@ async fn durable_remove_fences_late_refresh_across_same_alias_readd() {
         })))
         .await
         .expect("send remove");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("remove deadline")
         .expect("remove response")
@@ -7056,7 +7056,7 @@ async fn durable_remove_fences_late_refresh_across_same_alias_readd() {
         .await
         .expect("send re-add");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("re-add deadline")
             .expect("re-add response"),
@@ -7122,7 +7122,7 @@ async fn durable_remove_fences_late_refresh_across_same_alias_readd() {
         })))
         .await
         .expect("send set-active replay");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("replay deadline")
         .expect("replay response")
@@ -7214,7 +7214,7 @@ async fn omitted_api_alias_is_stable_command_derived_and_secret_free() {
         })))
         .await
         .expect("send login");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("login deadline")
         .expect("login response")
@@ -7260,7 +7260,7 @@ async fn omitted_api_alias_is_stable_command_derived_and_secret_free() {
         .await
         .expect("send replay");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("replay deadline")
             .expect("replay response"),
@@ -7372,7 +7372,7 @@ async fn api_login_rekeys_an_existing_alias_in_place() {
         .expect("send API re-key");
 
     let (code, retryable) = expect_error(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("first API re-key deadline")
             .expect("first API re-key response"),
@@ -7397,7 +7397,7 @@ async fn api_login_rekeys_an_existing_alias_in_place() {
         .await
         .expect("retry API re-key without another stage");
 
-    let descriptor = match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    let descriptor = match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("API re-key deadline")
         .expect("API re-key response")
@@ -7521,7 +7521,7 @@ async fn provider_mutations_replay_before_validation_and_publish_one_snapshot() 
         ))
         .await
         .expect("send configure");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("configure deadline")
         .expect("configure response")
@@ -7564,7 +7564,7 @@ async fn provider_mutations_replay_before_validation_and_publish_one_snapshot() 
         .await
         .expect("send default");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("default deadline")
             .expect("default response"),
@@ -7596,7 +7596,7 @@ async fn provider_mutations_replay_before_validation_and_publish_one_snapshot() 
         .await
         .expect("send model update");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("model update deadline")
             .expect("model update response"),
@@ -7616,7 +7616,7 @@ async fn provider_mutations_replay_before_validation_and_publish_one_snapshot() 
         ))
         .await
         .expect("send committed replay");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("replay deadline")
         .expect("replay response")
@@ -7640,7 +7640,7 @@ async fn provider_mutations_replay_before_validation_and_publish_one_snapshot() 
         ))
         .await
         .expect("send stale mutation");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("stale deadline")
         .expect("stale response")
@@ -7693,7 +7693,7 @@ async fn provider_mutations_replay_before_validation_and_publish_one_snapshot() 
         .await
         .expect("send removed-model selection");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("removed-model deadline")
             .expect("removed-model response"),
@@ -7773,7 +7773,7 @@ async fn provider_trust_toggle_is_receipted_persisted_and_journaled_raw() {
         .await
         .expect("send trust toggle");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("trust response deadline")
             .expect("trust response"),
@@ -8021,7 +8021,7 @@ async fn custom_provider_origin_repoint_updates_stored_origin_and_revision() {
         .await
         .expect("send origin repoint");
 
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("repoint deadline")
         .expect("repoint response")
@@ -8115,7 +8115,7 @@ async fn stale_expected_revision_refuses_origin_only_repoint() {
         .await
         .expect("send current repoint");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("current repoint deadline")
             .expect("current repoint response"),
@@ -8136,7 +8136,7 @@ async fn stale_expected_revision_refuses_origin_only_repoint() {
         ))
         .await
         .expect("send stale repoint");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("stale repoint deadline")
         .expect("stale repoint response")
@@ -8224,7 +8224,7 @@ async fn custom_provider_origin_repoint_rejects_invalid_origin() {
         .await
         .expect("send invalid repoint");
 
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("invalid repoint deadline")
         .expect("invalid repoint response")
@@ -8255,7 +8255,7 @@ async fn custom_provider_origin_repoint_rejects_invalid_origin() {
         ))
         .await
         .expect("send duplicate repoint");
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("duplicate repoint deadline")
         .expect("duplicate repoint response")
@@ -8326,7 +8326,7 @@ async fn custom_provider_origin_repoint_same_origin_is_revision_noop() {
         .await
         .expect("send same-origin repoint");
 
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("same-origin deadline")
         .expect("same-origin response")
@@ -8369,7 +8369,7 @@ async fn custom_provider_origin_repoint_same_origin_is_revision_noop() {
         .await
         .expect("send later provider mutation");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("later mutation deadline")
             .expect("later mutation response"),
@@ -8393,7 +8393,7 @@ async fn custom_provider_origin_repoint_same_origin_is_revision_noop() {
         .await
         .expect("replay same-origin repoint");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("same-origin replay deadline")
             .expect("same-origin replay response"),
@@ -8460,7 +8460,7 @@ async fn custom_provider_origin_create_semantics_remain_unchanged() {
         .await
         .expect("send provider create");
 
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("create deadline")
         .expect("create response")
@@ -9061,9 +9061,12 @@ async fn wh3_deepseek_catalog_source_populates_models_and_flips_available() {
                 .await
         })
     };
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("mock DeepSeek GET started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("mock DeepSeek GET started");
     discoverer.release.notify_one();
     let discovered = discovery
         .await
@@ -9252,7 +9255,7 @@ async fn login_gemini_catalog_fixture(actor: &AccountActorHandle, suffix: &str) 
         .await
         .expect("Gemini login handoff");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("Gemini login response deadline")
             .expect("Gemini login response"),
@@ -9271,9 +9274,12 @@ async fn login_gemini_catalog_fixture(actor: &AccountActorHandle, suffix: &str) 
 async fn automatic_catalog_flight_coalesces_foreground_and_honors_discovery_disabled() {
     let (_dir, store, mut actor, broker, discoverer) = start_gemini_catalog_test_actor(false).await;
     login_gemini_catalog_fixture(&actor, "coalesce").await;
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("automatic catalog flight started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("automatic catalog flight started");
 
     let (sink, mut frames) = channel_sink();
     actor
@@ -9295,7 +9301,7 @@ async fn automatic_catalog_flight_coalesces_foreground_and_honors_discovery_disa
     );
     discoverer.release.notify_one();
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("coalesced refresh deadline")
             .expect("coalesced refresh response"),
@@ -9331,12 +9337,15 @@ async fn automatic_catalog_flight_coalesces_foreground_and_honors_discovery_disa
         })
         .await
         .expect("explicit refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("explicit catalog flight remains available");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("explicit catalog flight remains available");
     discoverer.release.notify_one();
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("explicit refresh deadline")
             .expect("explicit refresh response"),
@@ -9610,11 +9619,14 @@ async fn custom_provider_refresh_uses_stored_origin_and_publishes_discovered_slu
         })
         .await
         .expect("key refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("key discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("key discovery started");
     discoverer.release.notify_one();
-    let key_frame = tokio::time::timeout(Duration::from_secs(2), key_frames.recv())
+    let key_frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, key_frames.recv())
         .await
         .expect("key refresh deadline")
         .expect("key refresh response");
@@ -9638,14 +9650,18 @@ async fn custom_provider_refresh_uses_stored_origin_and_publishes_discovered_slu
         })
         .await
         .expect("Gemini refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("Gemini discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("Gemini discovery started");
     discoverer.release.notify_one();
-    let gemini_frame = tokio::time::timeout(Duration::from_secs(2), gemini_frames.recv())
-        .await
-        .expect("Gemini refresh deadline")
-        .expect("Gemini refresh response");
+    let gemini_frame =
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, gemini_frames.recv())
+            .await
+            .expect("Gemini refresh deadline")
+            .expect("Gemini refresh response");
     match gemini_frame {
         WireFrame::Response {
             body: ResponseBody::ProviderModelsRefresh { provider, .. },
@@ -9669,11 +9685,14 @@ async fn custom_provider_refresh_uses_stored_origin_and_publishes_discovered_slu
         })
         .await
         .expect("no-auth refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("no-auth discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("no-auth discovery started");
     discoverer.release.notify_one();
-    let none_frame = tokio::time::timeout(Duration::from_secs(2), none_frames.recv())
+    let none_frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, none_frames.recv())
         .await
         .expect("no-auth refresh deadline")
         .expect("no-auth refresh response");
@@ -9883,9 +9902,12 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         })
         .await
         .expect("refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("discovery started");
 
     let (completed, resolved) = tokio::sync::oneshot::channel();
     actor
@@ -9900,7 +9922,7 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         })
         .await
         .expect("resolver handoff");
-    let resolved = tokio::time::timeout(Duration::from_secs(1), resolved)
+    let resolved = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, resolved)
         .await
         .expect("actor remained responsive")
         .expect("resolver response")
@@ -9908,7 +9930,7 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
     assert_eq!(resolved.descriptor.alias, alias);
 
     discoverer.release.notify_one();
-    let frame = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("refresh response deadline")
         .expect("refresh response");
@@ -9972,14 +9994,20 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         })
         .await
         .expect("conditional refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("conditional discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("conditional discovery started");
     discoverer.release.notify_one();
-    let frame = tokio::time::timeout(Duration::from_secs(2), not_modified_frames.recv())
-        .await
-        .expect("not-modified response deadline")
-        .expect("not-modified response");
+    let frame = tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        not_modified_frames.recv(),
+    )
+    .await
+    .expect("not-modified response deadline")
+    .expect("not-modified response");
     assert!(matches!(
         frame,
         WireFrame::Response {
@@ -10030,14 +10058,20 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         })
         .await
         .expect("unavailable refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("unavailable discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("unavailable discovery started");
     discoverer.release.notify_one();
-    let frame = tokio::time::timeout(Duration::from_secs(2), unavailable_frames.recv())
-        .await
-        .expect("unavailable response deadline")
-        .expect("unavailable response");
+    let frame = tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        unavailable_frames.recv(),
+    )
+    .await
+    .expect("unavailable response deadline")
+    .expect("unavailable response");
     match frame {
         WireFrame::Response {
             body:
@@ -10088,12 +10122,15 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         })
         .await
         .expect("panic refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("panic discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("panic discovery started");
     discoverer.release.notify_one();
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), panic_frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, panic_frames.recv())
             .await
             .expect("panic response deadline")
             .expect("panic response"),
@@ -10121,12 +10158,15 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         })
         .await
         .expect("post-panic refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("post-panic discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("post-panic discovery started");
     discoverer.release.notify_one();
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), recovered_frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, recovered_frames.recv())
             .await
             .expect("post-panic response deadline")
             .expect("post-panic response"),
@@ -10148,9 +10188,12 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
         })
         .await
         .expect("draining refresh handoff");
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("draining discovery started");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("draining discovery started");
     let mut shutdown = tokio::spawn(async move {
         actor.shutdown().await;
         actor
@@ -10163,7 +10206,7 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
     );
     discoverer.release.notify_one();
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), draining_frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, draining_frames.recv())
             .await
             .expect("draining response deadline")
             .expect("draining response"),
@@ -10172,7 +10215,7 @@ async fn provider_model_refresh_does_not_block_actor_and_publishes_cache_provena
             ..
         }
     ));
-    let _actor = tokio::time::timeout(Duration::from_secs(2), shutdown)
+    let _actor = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, shutdown)
         .await
         .expect("graceful actor shutdown deadline")
         .expect("graceful actor shutdown");
@@ -10231,7 +10274,7 @@ async fn send_oauth_import(
 async fn import_codex_for_heal(actor: &AccountActorHandle) -> CredentialDescriptor {
     let (sink, mut frames) = channel_sink();
     send_oauth_import(&actor.commands(), sink, "import-codex-before-heal", "codex").await;
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("initial Codex import deadline")
         .expect("initial Codex import response")
@@ -10253,7 +10296,7 @@ async fn import_claude_for_heal(actor: &AccountActorHandle) -> CredentialDescrip
         "claude-code",
     )
     .await;
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("initial Claude import deadline")
         .expect("initial Claude import response")
@@ -10275,7 +10318,7 @@ async fn claude_subscription_import_is_policy_blocked(actor: &AccountActorHandle
         "claude-code",
     )
     .await;
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("Claude policy response deadline")
         .expect("Claude policy response")
@@ -10643,7 +10686,7 @@ async fn locked_store_waits_for_cached_expiry_then_significant_refresh_self_heal
         .await
         .expect("explicit discovery refresh");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("refresh deadline")
             .expect("refresh response"),
@@ -10743,7 +10786,7 @@ async fn success_after_denied_discovery_still_requires_explicit_import() {
         .await
         .expect("explicit discovery refresh");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("refresh deadline")
             .expect("refresh response"),
@@ -11515,7 +11558,7 @@ async fn codex_import_commits_refreshable_bundle_and_secret_free_receipt() {
     );
     let (sink, mut frames) = channel_sink();
     send_oauth_import(&actor.commands(), sink, "import-codex-1", "codex").await;
-    let frame = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("Codex import response deadline")
         .expect("Codex import response");
@@ -11641,7 +11684,7 @@ async fn claude_code_import_honors_expiry_and_anthropic_registration() {
     );
     let (sink, mut frames) = channel_sink();
     send_oauth_import(&actor.commands(), sink, "import-claude-1", "claude-code").await;
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("Claude import response deadline")
         .expect("Claude import response")
@@ -11705,7 +11748,7 @@ async fn claude_code_import_without_inference_scope_is_refused() {
     );
     let (sink, mut frames) = channel_sink();
     send_oauth_import(&actor.commands(), sink, "import-claude-9", "claude-code").await;
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("refusal deadline")
         .expect("refusal response")
@@ -11761,31 +11804,33 @@ async fn malformed_and_missing_imports_name_paths_and_commit_nothing() {
         "codex",
     )
     .await;
-    let malformed_message = match tokio::time::timeout(Duration::from_secs(2), frames.recv())
-        .await
-        .expect("malformed response deadline")
-        .expect("malformed response")
-    {
-        WireFrame::Response {
-            body: ResponseBody::Error { message, .. },
-            ..
-        } => message,
-        other => panic!("malformed import unexpectedly succeeded: {other:?}"),
-    };
+    let malformed_message =
+        match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
+            .await
+            .expect("malformed response deadline")
+            .expect("malformed response")
+        {
+            WireFrame::Response {
+                body: ResponseBody::Error { message, .. },
+                ..
+            } => message,
+            other => panic!("malformed import unexpectedly succeeded: {other:?}"),
+        };
     assert!(malformed_message.contains(&malformed_path.display().to_string()));
 
     send_oauth_import(&actor.commands(), sink, "import-missing", "claude-code").await;
-    let missing_message = match tokio::time::timeout(Duration::from_secs(2), frames.recv())
-        .await
-        .expect("missing response deadline")
-        .expect("missing response")
-    {
-        WireFrame::Response {
-            body: ResponseBody::Error { message, .. },
-            ..
-        } => message,
-        other => panic!("missing import unexpectedly succeeded: {other:?}"),
-    };
+    let missing_message =
+        match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
+            .await
+            .expect("missing response deadline")
+            .expect("missing response")
+        {
+            WireFrame::Response {
+                body: ResponseBody::Error { message, .. },
+                ..
+            } => message,
+            other => panic!("missing import unexpectedly succeeded: {other:?}"),
+        };
     assert_eq!(
         missing_message,
         "Claude Code subscription credentials remain owned by the official client"
@@ -11844,7 +11889,7 @@ async fn oauth_import_obeys_the_reserved_alias_fence() {
     );
     let (sink, mut frames) = channel_sink();
     send_oauth_import(&actor.commands(), sink, "import-reserved", "codex").await;
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("reserved response deadline")
         .expect("reserved response")
@@ -11897,7 +11942,7 @@ async fn reimport_replaces_bundle_fences_refresh_and_preserves_other_active_acco
     let (sink, mut frames) = channel_sink();
     send_oauth_import(&commands, Arc::clone(&sink), "import-codex-first", "codex").await;
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("first import deadline")
             .expect("first import response"),
@@ -11929,7 +11974,7 @@ async fn reimport_replaces_bundle_fences_refresh_and_preserves_other_active_acco
         .await
         .expect("add manual OAuth account");
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("manual add deadline")
             .expect("manual add response"),
@@ -11949,39 +11994,41 @@ async fn reimport_replaces_bundle_fences_refresh_and_preserves_other_active_acco
         })))
         .await
         .expect("activate manual OAuth");
-    let active_revision = match tokio::time::timeout(Duration::from_secs(2), frames.recv())
-        .await
-        .expect("set active deadline")
-        .expect("set active response")
-    {
-        WireFrame::Response {
-            body: ResponseBody::AccountSetActive { revision, .. },
-            ..
-        } => revision,
-        other => panic!("unexpected set-active response: {other:?}"),
-    };
+    let active_revision =
+        match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
+            .await
+            .expect("set active deadline")
+            .expect("set active response")
+        {
+            WireFrame::Response {
+                body: ResponseBody::AccountSetActive { revision, .. },
+                ..
+            } => revision,
+            other => panic!("unexpected set-active response: {other:?}"),
+        };
     assert!(active_revision >= 3);
 
     std::fs::write(&source_path, CODEX_IMPORT_FIXTURE_2).expect("write Codex fixture 2");
     send_oauth_import(&commands, Arc::clone(&sink), "import-codex-second", "codex").await;
-    let imported_descriptor = match tokio::time::timeout(Duration::from_secs(2), frames.recv())
-        .await
-        .expect("second import deadline")
-        .expect("second import response")
-    {
-        WireFrame::Response {
-            body:
-                ResponseBody::AccountOAuthImport {
-                    descriptor,
-                    revision,
-                },
-            ..
-        } => {
-            assert!(revision > active_revision);
-            descriptor
-        }
-        other => panic!("unexpected second import response: {other:?}"),
-    };
+    let imported_descriptor =
+        match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
+            .await
+            .expect("second import deadline")
+            .expect("second import response")
+        {
+            WireFrame::Response {
+                body:
+                    ResponseBody::AccountOAuthImport {
+                        descriptor,
+                        revision,
+                    },
+                ..
+            } => {
+                assert!(revision > active_revision);
+                descriptor
+            }
+            other => panic!("unexpected second import response: {other:?}"),
+        };
     assert_eq!(
         imported_descriptor.alias.as_str(),
         OPENAI_OAUTH_PROVIDER_NAME
@@ -12089,7 +12136,7 @@ async fn reimport_over_a_retired_secret_restores_the_account() {
     // First import: descriptor + vault secret committed.
     send_oauth_import(&commands, Arc::clone(&sink), "import-pre-upgrade", "codex").await;
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("first import deadline")
             .expect("first import response"),
@@ -12110,7 +12157,7 @@ async fn reimport_over_a_retired_secret_restores_the_account() {
 
     // Re-import must RESTORE, not error.
     send_oauth_import(&commands, Arc::clone(&sink), "import-post-upgrade", "codex").await;
-    match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("re-import deadline")
         .expect("re-import response")
@@ -12947,7 +12994,7 @@ async fn explicit_discovery_detects_codex_but_never_auto_imports() {
             })
             .await
             .expect("refresh cadence command");
-        let frame = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("refresh response deadline")
             .expect("refresh response");
@@ -13009,7 +13056,7 @@ async fn expect_import_device_error(
     frames: &mut mpsc::UnboundedReceiver<WireFrame>,
     expected_message: &str,
 ) {
-    let frame = tokio::time::timeout(Duration::from_secs(2), frames.recv())
+    let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
         .expect("device import error deadline")
         .expect("device import error response");
@@ -13094,21 +13141,22 @@ async fn import_device_is_receipted_and_lands_a_working_account() {
         &codex_candidate,
     )
     .await;
-    let codex_descriptor = match tokio::time::timeout(Duration::from_secs(2), frames.recv())
-        .await
-        .expect("Codex device import deadline")
-        .expect("Codex device import response")
-    {
-        WireFrame::Response {
-            body:
-                ResponseBody::AccountImportDevice {
-                    descriptor,
-                    revision: 1,
-                },
-            ..
-        } => descriptor,
-        other => panic!("unexpected Codex device import response: {other:?}"),
-    };
+    let codex_descriptor =
+        match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
+            .await
+            .expect("Codex device import deadline")
+            .expect("Codex device import response")
+        {
+            WireFrame::Response {
+                body:
+                    ResponseBody::AccountImportDevice {
+                        descriptor,
+                        revision: 1,
+                    },
+                ..
+            } => descriptor,
+            other => panic!("unexpected Codex device import response: {other:?}"),
+        };
     assert_eq!(codex_descriptor.alias.as_str(), OPENAI_OAUTH_PROVIDER_NAME);
     assert_eq!(codex_descriptor.provider, OPENAI_OAUTH_PROVIDER_NAME);
     assert_eq!(codex_descriptor.identity, "fake-account-1 · Codex");
@@ -13134,7 +13182,7 @@ async fn import_device_is_receipted_and_lands_a_working_account() {
     )
     .await;
     let (kimi_descriptor, kimi_revision) =
-        match tokio::time::timeout(Duration::from_secs(2), frames.recv())
+        match tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
             .await
             .expect("Kimi device import deadline")
             .expect("Kimi device import response")
@@ -14932,14 +14980,17 @@ async fn credential_source_watcher_observes_atomic_origin_rotation() {
         .expect("enroll source");
     let registry = Arc::new(StdMutex::new(registry));
     let (changed_tx, mut changed_rx) = watch::channel(0_u64);
-    let _watcher = CredentialSourceWatcher::new(&registry, changed_tx);
-
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut watcher = CredentialSourceWatcher::new(&registry, changed_tx);
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        watcher.wait_for_initial_scan(),
+    )
+    .await
+    .expect("watcher captures initial source fingerprint");
 
     write_linked_codex_source(&root, "acct-watch", "rotated@example.test");
-    // 3s = twelve 250ms watcher cadences; this is a test-only scheduling
-    // allowance, not a product timeout.
-    tokio::time::timeout(Duration::from_secs(3), changed_rx.changed())
+    // Await the recorded source change independently of watcher scheduling.
+    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, changed_rx.changed())
         .await
         .expect("watch deadline")
         .expect("watch signal");
@@ -15424,17 +15475,21 @@ async fn credential_source_watcher_follows_a_kimi_endpoint_slot() {
     );
     let registry = Arc::new(StdMutex::new(registry));
     let (changed_tx, mut changed_rx) = watch::channel(0_u64);
-    let _watcher = CredentialSourceWatcher::new(&registry, changed_tx);
-
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut watcher = CredentialSourceWatcher::new(&registry, changed_tx);
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        watcher.wait_for_initial_scan(),
+    )
+    .await
+    .expect("watcher captures initial source fingerprint");
 
     write_linked_kimi_source(
         &root,
         "kimi-access-rotated",
         "kimi-code-env-0123456789abcdef.json",
     );
-    // 3s = twelve 250ms watcher cadences; a test-only scheduling allowance.
-    tokio::time::timeout(Duration::from_secs(3), changed_rx.changed())
+    // Await the recorded source change independently of watcher scheduling.
+    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, changed_rx.changed())
         .await
         .expect("watch deadline")
         .expect("watch signal");
@@ -16839,11 +16894,14 @@ async fn public_catalog_refresh_bypasses_credentials_and_keeps_provider_failures
         }),
     )
     .await;
-    tokio::time::timeout(Duration::from_secs(2), discoverer.started.notified())
-        .await
-        .expect("public discovery started without broker");
+    tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        discoverer.started.notified(),
+    )
+    .await
+    .expect("public discovery started without broker");
     discoverer.release.notify_one();
-    let completion = tokio::time::timeout(Duration::from_secs(2), received.recv())
+    let completion = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, received.recv())
         .await
         .expect("completion deadline")
         .expect("completion");
