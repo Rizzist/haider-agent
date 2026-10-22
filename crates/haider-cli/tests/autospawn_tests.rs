@@ -80,7 +80,7 @@ fn usage_park_outlives_launcher_linger_and_retires_only_after_reset_completion()
         .env("HAIDER_RUN_DAEMON_IDLE_TTL_MS", "250")
         .spawn()
         .expect("quota launcher");
-    let (observed, stdout_reader) = observe_active_run(&mut launcher);
+    let observed = observe_active_run(&mut launcher);
     let daemon_pid = guard.pid().expect("owned quota daemon");
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -93,7 +93,6 @@ fn usage_park_outlives_launcher_linger_and_retires_only_after_reset_completion()
     }
     launcher.kill().expect("kill only owned launcher");
     let output = wait_for_output(launcher, "quota launcher exit");
-    stdout_reader.join().expect("quota stdout reader");
     assert!(!output.status.success());
     std::thread::sleep(Duration::from_millis(600));
     assert!(
