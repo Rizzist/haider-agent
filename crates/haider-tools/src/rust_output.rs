@@ -56,18 +56,20 @@ fn cargo_targets_failed(line: &str) -> bool {
 fn diagnostic_index(block: &str, occurrences: usize, primary_location: Option<&str>) -> String {
     let mut lines = block.lines();
     let mut index = vec![lines.next().unwrap_or_default()];
-    let location = primary_location.or_else(|| rust_diagnostic_group::primary_location_line(block));
+    let human_row = match primary_location {
+        Some(_) => None,
+        None => rust_diagnostic_group::primary_location_row(block),
+    };
+    let location = primary_location.or_else(|| human_row.and_then(|row| block.lines().nth(row)));
     if let Some(location) = location {
         index.push(location);
     }
     // JSON rendering has no caret annotation rows. Pipes and carets in its
     // message or source text are literal data, not mandatory identity text.
-    if primary_location.is_none()
-        && let Some(location) = location
+    if let Some(row) = human_row
         && let Some(label) = block
             .lines()
-            .skip_while(|line| *line != location)
-            .skip(1)
+            .skip(row + 1)
             .take_while(|line| {
                 let line = line.trim_start();
                 !["-->", ":::", "help:", "note:", "= "]
@@ -103,10 +105,19 @@ fn shortened_diagnostic(
     );
     let mut lines = Vec::new();
     let mut source_seen = false;
-    for (number, line) in block.lines().enumerate() {
-        let span = ["-->", ":::"]
-            .iter()
-            .any(|prefix| line.trim_start().starts_with(*prefix));
+    let rows: Vec<_> = block.lines().collect();
+    // Structured renderings own their pointer rows. Human pointer-shaped
+    // message text is ordinary body text, not a mandatory location.
+    let message_pointers = if primary_location.is_some() {
+        vec![false; rows.len()]
+    } else {
+        rust_diagnostic_group::human_message_pointer_rows(&rows)
+    };
+    for (number, (line, message_pointer)) in rows.into_iter().zip(message_pointers).enumerate() {
+        let span = !message_pointer
+            && ["-->", ":::"]
+                .iter()
+                .any(|prefix| line.trim_start().starts_with(*prefix));
         source_seen |= span;
         let required = number == 0
             || span

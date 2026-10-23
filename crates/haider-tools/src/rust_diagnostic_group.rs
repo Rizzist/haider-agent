@@ -250,6 +250,91 @@ fn span_line(line: &str) -> bool {
     matches!((parts.next(), parts.next(), parts.next()), (Some(column), Some(row), Some(file)) if !file.is_empty() && column.parse::<u64>().is_ok() && row.parse::<u64>().is_ok())
 }
 
+/// Human rendering only: which pointer-shaped rows of `lines` are text inside
+/// a multiline message (`compile_error!`, `#[deprecated(note)]`, diagnostic
+/// attribute notes) rather than source pointers. Two independent rustc layout
+/// facts identify message text:
+/// - rustc indents every continuation row of a message to the column where
+///   the message began (`error: `, `note: `, `  = note: `). A source pointer
+///   is indented only by the line-number gutter, so it ends the message;
+/// - rustc writes one `-->` per annotated diagnostic or child, as its first
+///   file; other files follow as `:::`. So in a run of adjacent pointer-shaped
+///   rows, every row before the run's last `-->` row is message text.
+///
+/// A row followed by an aligned gutter (`|` one column right of the arrow) or
+/// an aligned `:::` row is a source pointer even when a wide gutter (files of
+/// 100,000+ lines) indents it to the message column. A real primary may also
+/// stand alone (source unavailable) or precede a `:::` row. JSON renderings
+/// carry structured pointers and must not use this.
+pub(crate) fn human_message_pointer_rows(lines: &[&str]) -> Vec<bool> {
+    let rows: Vec<&str> = lines
+        .iter()
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .collect();
+    let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
+    let mut literal = vec![false; rows.len()];
+    let mut message_column = None;
+    for (n, line) in rows.iter().enumerate() {
+        if let Some(column) = message_start(line) {
+            message_column = Some(column);
+        } else if message_column.is_some_and(|column| !line.is_empty() && indent(line) >= column) {
+            literal[n] = span_line(line);
+        } else {
+            message_column = None;
+        }
+    }
+    let mut primary_follows = false;
+    for (n, line) in rows.iter().enumerate().rev() {
+        if span_line(line) {
+            literal[n] |= primary_follows;
+            primary_follows |= line.trim_start().starts_with("-->");
+        } else {
+            primary_follows = false;
+        }
+    }
+    for (n, line) in rows.iter().enumerate() {
+        if literal[n]
+            && rows
+                .get(n + 1)
+                .is_some_and(|next| aligned_follow(line, next))
+        {
+            literal[n] = false;
+        }
+    }
+    literal
+}
+
+// Column where a header's message text begins: `level[code]: ` at column 0,
+// or a gutter note such as `   = note: `.
+fn message_start(line: &str) -> Option<usize> {
+    let (label, _) = line.split_once(": ")?;
+    let column = label.len() + 2;
+    let name = label.split_once('[').map_or(
+        label,
+        |(name, code)| {
+            if code.ends_with(']') { name } else { "" }
+        },
+    );
+    if matches!(
+        name,
+        "error" | "warning" | "note" | "help" | "suggestion" | "failure-note"
+    ) {
+        return Some(column);
+    }
+    let note = label.trim_start_matches(' ').strip_prefix("= ")?;
+    (!note.is_empty() && note.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-'))
+        .then_some(column)
+}
+
+// The row after a source pointer: the gutter bar one column right of the
+// arrow, or a secondary-file pointer at the same indentation.
+fn aligned_follow(pointer: &str, next: &str) -> bool {
+    let arrow = pointer.len() - pointer.trim_start_matches(' ').len();
+    let bar = next.len() - next.trim_start_matches(' ').len();
+    (bar == arrow + 1 && next[bar..].starts_with('|'))
+        || (bar == arrow && next[bar..].starts_with(":::") && span_line(next))
+}
+
 fn normalize_message(message: &mut Value) {
     let Some(object) = message.as_object_mut() else {
         return;
@@ -427,8 +512,10 @@ fn human_signature(text: &str) -> Option<String> {
     let mut in_gutter = false;
     let mut suggestion = false;
     let mut patched: Option<(&str, &str)> = None;
-    let mut lines = text.split('\n').peekable();
-    while let Some(line) = lines.next() {
+    let rows: Vec<_> = text.split('\n').collect();
+    let message_pointers = human_message_pointer_rows(&rows);
+    let mut lines = rows.iter().copied().zip(message_pointers).peekable();
+    while let Some((line, message_pointer)) = lines.next() {
         let (body, cr) = match line.strip_suffix('\r') {
             Some(body) => (body, "\r"),
             None => (line, ""),
@@ -454,7 +541,7 @@ fn human_signature(text: &str) -> Option<String> {
             })
             .map(|(_, rest)| rest.trim_start());
         let gutter = numbered.is_some() || trimmed.starts_with('|') || trimmed == "...";
-        let is_span = span_line(body);
+        let is_span = span_line(body) && !message_pointer;
         if !has_span && !is_span {
             // Before a source span, gutter-shaped rows belong to the literal
             // multiline message. Preserve them while carrying help/edit state
@@ -495,7 +582,7 @@ fn human_signature(text: &str) -> Option<String> {
             } else {
                 let continues = lines
                     .peek()
-                    .is_some_and(|next| next.trim_start().starts_with('|'));
+                    .is_some_and(|(next, _)| next.trim_start().starts_with('|'));
                 annotation_entries(
                     drawing,
                     cr,
@@ -765,6 +852,7 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
             result.causes += 1;
             result.merged += site_count - 1;
             let original: HashSet<_> = first.text.split('\n').map(str::to_owned).collect();
+            let structured = first.signature.is_some();
             let mut sites = Vec::new();
             if first.level == Level::Warning {
                 first.warning_locations.push(WarningLocation {
@@ -788,9 +876,15 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
                 sites.push(format!("[{}]", site + 2));
                 // Keep every original span line and every changed gutter line.
                 // This also preserves the frozen corpus's whole-line anchors.
-                for line in member.text.split('\n').skip(1) {
-                    if span_line(line) || !original.contains(line) {
-                        sites.push(line.to_owned());
+                let rows: Vec<_> = member.text.split('\n').collect();
+                let message_pointers = if structured {
+                    vec![false; rows.len()]
+                } else {
+                    human_message_pointer_rows(&rows)
+                };
+                for (line, message_pointer) in rows.iter().zip(message_pointers).skip(1) {
+                    if (span_line(line) && !message_pointer) || !original.contains(*line) {
+                        sites.push((*line).to_owned());
                     }
                 }
             }
@@ -809,10 +903,26 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
     result
 }
 
+/// Human fallback only; structured diagnostics carry `primary_location`.
+/// Returns the row number in `text.lines()`, so a message row with the same
+/// spelling as the source pointer is never mistaken for it.
+pub(crate) fn primary_location_row(text: &str) -> Option<usize> {
+    let rows: Vec<_> = text.lines().collect();
+    let message_pointers = human_message_pointer_rows(&rows);
+    let pointer = |primary: bool| {
+        rows.iter()
+            .zip(&message_pointers)
+            .position(|(line, message_pointer)| {
+                !*message_pointer
+                    && span_line(line)
+                    && (!primary || line.trim_start().starts_with("-->"))
+            })
+    };
+    pointer(true).or_else(|| pointer(false))
+}
+
 pub(crate) fn primary_location_line(text: &str) -> Option<&str> {
-    text.lines()
-        .find(|line| line.trim_start().starts_with("-->") && span_line(line))
-        .or_else(|| text.lines().find(|line| span_line(line)))
+    primary_location_row(text).and_then(|row| text.lines().nth(row))
 }
 
 fn primary_location(text: &str) -> String {

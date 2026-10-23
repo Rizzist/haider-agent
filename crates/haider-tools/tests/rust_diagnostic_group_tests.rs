@@ -2256,3 +2256,302 @@ fn human_drawing_only_label_width_and_whitespace_are_literal() {
         }
     }
 }
+
+// A multiline human message can itself contain rows shaped like `--> f:l:c`
+// or `::: f:l:c`. rustc writes one `-->` per diagnostic or child, first, so
+// pointer-shaped rows directly before that `-->` are message text: they stay
+// in the cause key and never become the location or the compact identity.
+fn message_pointer_site(level: &str, file: &str, prefix: &str, row: usize) -> String {
+    format!(
+        "{level}: same error\n{prefix} fictional.rs:{row}:7\n  --> {file}:1:1\n   |\n1  | call(value)\n   | ^^^ actual label\n"
+    )
+}
+
+fn message_pointer_views(input: &str) -> [(&'static str, String); 2] {
+    let padded = "    Checking message-span-probe\n".repeat(180) + input;
+    [
+        (
+            "foreground",
+            haider_tools::reduce_tool_output_with_budget("process_exec", &padded, true, 4096).text,
+        ),
+        (
+            "background",
+            task_completion_digest(padded.as_bytes(), true)
+                .expect("Rust message pointer digest")
+                .0,
+        ),
+    ]
+}
+
+#[test]
+fn human_message_pointer_rows_before_the_source_pointer_are_message_text() {
+    let prefixes = [
+        "-->", " -->", "  -->", "    -->", ":::", "::: ", "  :::", "\t-->",
+    ];
+    for level in ["error", "warning"] {
+        for prefix in prefixes {
+            for ending in ["\n", "\r\n"] {
+                let site = |file: &str, row: usize| {
+                    message_pointer_site(level, file, prefix, row).replace('\n', ending)
+                };
+                let differing = site("src/actual-a.rs", 40) + &site("src/actual-b.rs", 41);
+                for (surface, view) in message_pointer_views(&differing) {
+                    assert!(
+                        !view.contains("same cause:"),
+                        "{surface} {level} {prefix:?} {ending:?}: message coordinates differ\n{view}"
+                    );
+                    for pointer in ["--> src/actual-a.rs:1:1", "--> src/actual-b.rs:1:1"] {
+                        assert!(
+                            view.contains(pointer),
+                            "{surface}: missing {pointer}\n{view}"
+                        );
+                    }
+                }
+                // Negative control: identical message text still groups, and
+                // the shared message row is not repeated as a location.
+                let same = site("src/actual-a.rs", 40) + &site("src/actual-b.rs", 40);
+                for (surface, view) in message_pointer_views(&same) {
+                    assert!(
+                        view.contains("same cause: 2 diagnostics"),
+                        "{surface} {level} {prefix:?} {ending:?}: identical messages\n{view}"
+                    );
+                    for pointer in ["--> src/actual-a.rs:1:1", "--> src/actual-b.rs:1:1"] {
+                        assert!(
+                            view.contains(pointer),
+                            "{surface}: missing {pointer}\n{view}"
+                        );
+                    }
+                    if surface == "foreground" {
+                        assert_eq!(
+                            view.matches("fictional.rs:40:7").count(),
+                            1,
+                            "{prefix:?}: message row is not a location\n{view}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn human_message_pointer_runs_and_child_messages_stay_message_text() {
+    // A run of several message rows, mixing both markers, before the real
+    // primary pointer; and a child note whose own multiline message quotes a
+    // pointer just before the child's real pointer.
+    let site = |file: &str, row: usize| {
+        format!(
+            "error[E0277]: trait bound\n  --> fictional-{row}.rs:1:1\n  ::: quoted-{row}.rs:2:2\n  --> {file}:3:5\n   |\n3  | bound(value)\n   | ^^^^^ unsatisfied\n   |\nnote: required by\n  --> child-quote-{row}.rs:9:9\n  --> src/lib.rs:10:1\n   |\n10 | fn bound<T: Trait>(t: T) {{}}\n   |             ^^^^^ required here\n"
+        )
+    };
+    for (surface, view) in message_pointer_views(&(site("src/a.rs", 40) + &site("src/b.rs", 41))) {
+        assert!(!view.contains("same cause:"), "{surface}: {view}");
+        assert!(view.contains("--> src/a.rs:3:5") && view.contains("--> src/b.rs:3:5"));
+    }
+    for (surface, view) in message_pointer_views(&(site("src/a.rs", 40) + &site("src/b.rs", 40))) {
+        assert!(
+            view.contains("same cause: 2 diagnostics"),
+            "{surface}: {view}"
+        );
+        assert!(view.contains("--> src/a.rs:3:5") && view.contains("--> src/b.rs:3:5"));
+        if surface == "foreground" {
+            for literal in ["fictional-40.rs", "quoted-40.rs", "child-quote-40.rs"] {
+                assert_eq!(view.matches(literal).count(), 1, "{literal}\n{view}");
+            }
+        }
+    }
+}
+
+#[test]
+fn human_compact_identity_skips_message_pointer_rows() {
+    let text = "same error\n".to_owned()
+        + &(0..500)
+            .map(|row| format!("  --> fictional-{row}.rs:404:7\n"))
+            .collect::<String>();
+    for level in ["error", "warning"] {
+        let site = |file: &str| {
+            format!(
+                "{level}: {text}  --> {file}:1:1\n   |\n1  | call(value)\n   | ^^^ actual label\n"
+            )
+        };
+        // Warnings are summarized by location only when an error is present.
+        let error =
+            "error[E0001]: distinct error\n  --> src/error.rs:1:1\n   |\n1  | x\n   | ^ here\n";
+        let input = error.to_owned() + &site("src/actual-a.rs") + &site("src/actual-b.rs");
+        for (surface, view) in [
+            (
+                "foreground",
+                haider_tools::reduce_tool_output_with_budget("process_exec", &input, true, 4096)
+                    .text,
+            ),
+            (
+                "background",
+                task_completion_digest(input.as_bytes(), true)
+                    .expect("Rust message index digest")
+                    .0,
+            ),
+        ] {
+            assert!(
+                view.contains("--> src/actual-a.rs:1:1"),
+                "{surface} {level}: compact identity must use the source pointer\n{view}"
+            );
+            assert!(
+                view.contains("--> src/actual-b.rs:1:1")
+                    || view.contains("same cause: 2 diagnostics; remaining locations in capture"),
+                "{surface} {level}: second site\n{view}"
+            );
+            if level == "error" {
+                assert!(view.contains("^^^ actual label"), "{surface}: {view}");
+            }
+            assert!(
+                provider_request_text_projection_bytes(&view) <= 4096,
+                "{surface}"
+            );
+        }
+    }
+}
+
+#[test]
+fn human_message_row_spelled_like_the_pointer_keeps_the_caret_label() {
+    // The message quotes the exact pointer row. Hundreds of child pointers
+    // make even the shortened body too large, so the compact index is used:
+    // it must take the label below the real pointer, not stop at the quote.
+    let notes: String = (0..300)
+        .map(|n| {
+            format!(
+                "note: also here\n  --> src/n{n}.rs:2:2\n   |\n2  | other\n   | --- note label\n"
+            )
+        })
+        .collect();
+    let input = format!(
+        "error: same error\n  --> src/a.rs:1:1\n  --> src/a.rs:1:1\n   |\n1  | call(value)\n   | ^^^ actual label\n{notes}"
+    );
+    let view =
+        haider_tools::reduce_tool_output_with_budget("process_exec", &input, true, 4096).text;
+    assert!(view.contains("--> src/a.rs:1:1"), "{view}");
+    assert!(view.contains("^^^ actual label"), "{view}");
+    assert!(
+        !view.contains("src/n299.rs"),
+        "the compact index must be in use: {view}"
+    );
+}
+
+#[test]
+fn human_real_pointer_layouts_remain_locations() {
+    // Negative controls for real rustc layouts: a primary pointer followed by
+    // a secondary `:::` file (primary source unavailable), and a pointer with
+    // no excerpt at all. These are locations, so differing coordinates still
+    // group and every one of them is kept.
+    let collapsed = |row: usize| {
+        format!(
+            "error[E0004]: non-exhaustive patterns\n  --> src/match.rs:{row}:5\n   |\n{row}  | match value {{\n   |       ^^^^^ pattern not covered\n   |\nnote: `Kind` defined here\n   --> src/kind.rs:{row}:0\n   ::: src/kind.rs:{}:4\n    |\n    = note: not covered\n",
+            row + 30
+        )
+    };
+    let unavailable = |row: usize| {
+        format!(
+            "error[E0277]: the trait bound is not satisfied\n  --> src/use.rs:{row}:9\n   |\n{row}  | takes(value);\n   |         ^^^^^ unsatisfied\n   |\nnote: required by a bound in `takes`\n  --> /rustc/0000/library/core/src/lib.rs:{row}:5\n"
+        )
+    };
+    for (name, site) in [
+        ("collapsed", &collapsed as &dyn Fn(usize) -> String),
+        ("unavailable", &unavailable),
+    ] {
+        let view = reduce(&(site(10) + &site(20)));
+        assert!(view.contains("same cause: 2 diagnostics"), "{name}: {view}");
+        for row in [10, 20] {
+            let first = site(row);
+            for pointer in first.lines().filter(|line| {
+                line.trim_start().starts_with("-->") || line.trim_start().starts_with(":::")
+            }) {
+                assert!(
+                    view.contains(pointer.trim_start()),
+                    "{name}: {pointer}\n{view}"
+                );
+            }
+        }
+    }
+}
+
+// Real rustc 1.95 layouts (captured in the lane evidence): every continuation
+// row of a multiline message is indented to the message column, and may be
+// followed by more message text before the real pointer.
+#[test]
+fn human_rustc_indented_message_rows_are_message_text() {
+    let compile_error = |file: &str, row: usize| {
+        format!(
+            "error: same error\n       \n         --> fictional.rs:{row}:7\n           Tab\n --> {file}:1:1\n  |\n1 | compile_error!(\"same error\");\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
+        )
+    };
+    let deprecated = |file: &str, row: usize| {
+        format!(
+            "warning: use of deprecated function `old`: first line\n           --> fictional.rs:{row}:9\n         last\n --> {file}:6:13\n  |\n6 | fn user() {{ old(); }}\n  |             ^^^\n  |\n  = note: `#[warn(deprecated)]` on by default\n\n"
+        )
+    };
+    let gutter_note = |file: &str, row: usize| {
+        format!(
+            "error[E0277]: m\n --> {file}:4:15\n  |\n4 | fn main() {{ f(1u8); }}\n  |             - ^^^ the trait `T` is not implemented for `u8`\n  |             |\n  |             required by a bound introduced by this call\n  |\n  = note: first\n            --> fictional.rs:{row}:9\nhelp: this trait has no implementations, consider adding one\n --> src/lib.rs:2:1\n  |\n2 | trait T {{}}\n  | ^^^^^^^\n\n"
+        )
+    };
+    let error = "error[E0001]: distinct error\n --> src/error.rs:1:1\n  |\n1 | x\n  | ^ here\n\n";
+    for (name, site) in [
+        (
+            "compile_error",
+            &compile_error as &dyn Fn(&str, usize) -> String,
+        ),
+        ("deprecated", &deprecated),
+        ("gutter note", &gutter_note),
+    ] {
+        for ending in ["\n", "\r\n"] {
+            let differing = (error.to_owned() + &site("src/a.rs", 40) + &site("src/b.rs", 41))
+                .replace('\n', ending);
+            for (surface, view) in message_pointer_views(&differing) {
+                assert!(!view.contains("same cause:"), "{surface} {name}: {view}");
+                assert!(
+                    view.contains("src/a.rs:") && view.contains("src/b.rs:"),
+                    "{surface} {name}: {view}"
+                );
+            }
+            let same = (error.to_owned() + &site("src/a.rs", 40) + &site("src/b.rs", 40))
+                .replace('\n', ending);
+            for (surface, view) in message_pointer_views(&same) {
+                assert!(
+                    view.contains("same cause: 2 diagnostics"),
+                    "{surface} {name}: {view}"
+                );
+                assert!(
+                    view.contains("src/a.rs:") && view.contains("src/b.rs:"),
+                    "{surface} {name}: {view}"
+                );
+                // Warning summaries and indexes name the source pointer.
+                for line in view.lines().filter(|line| line.contains("fictional.rs")) {
+                    assert!(
+                        !line.starts_with("warning: ") && !line.starts_with("error"),
+                        "{surface} {name}: message row used as a location: {line}\n{view}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn human_wide_gutter_pointers_at_the_message_column_remain_locations() {
+    // A 6-digit line number indents the pointer to the `note: ` message
+    // column; its aligned gutter still identifies it as a source pointer.
+    let site = |file: &str, row: usize| {
+        format!(
+            "error[E0277]: trait bound\n      --> src/use.rs:{row}:9\n       |\n{row} | takes(value);\n       |         ^^^^^ unsatisfied\n       |\nnote: required by a bound in `takes`\n      --> {file}:100000:5\n       |\n100000 | fn takes<T: Trait>(t: T) {{}}\n       |             ^^^^^ required here\n\n"
+        )
+    };
+    let view = reduce(&(site("src/lib-a.rs", 123456) + &site("src/lib-b.rs", 123457)));
+    assert!(view.contains("same cause: 2 diagnostics"), "{view}");
+    for pointer in [
+        "--> src/use.rs:123456:9",
+        "--> src/use.rs:123457:9",
+        "--> src/lib-a.rs:100000:5",
+        "--> src/lib-b.rs:100000:5",
+    ] {
+        assert!(view.contains(pointer), "{pointer}\n{view}");
+    }
+}
