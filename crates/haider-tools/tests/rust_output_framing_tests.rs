@@ -809,7 +809,14 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
         for quoted in [false, true] {
             for repeats in [1, 2000] {
                 for statuses in [false, true] {
-                    for nested_name in ["actual", "invented"] {
+                    // A fully valid raw same-owner transcript is ambiguous
+                    // with a real next invocation; quoted copies are data.
+                    let nested_names: &[&str] = if quoted {
+                        &["actual", "invented"]
+                    } else {
+                        &["invented"]
+                    };
+                    for nested_name in nested_names {
                         for banner in ["     Running tests/printed.rs", "   Doc-tests printed"] {
                             for kind in ["failure", "partial", "passing"] {
                                 let nested = if kind == "passing" {
@@ -939,6 +946,44 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                             .contains("Running tests/first.rs")
                     );
                 }
+            }
+        }
+    }
+    for newline in ["\n", "\r\n"] {
+        for first_nested in [false, true] {
+            for second_name in ["shared", "second"] {
+                let suite = |binary: &str, name: &str, nested: bool| {
+                    let printed = if nested {
+                        format!(
+                            "failures:\n    {name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n     Running tests/printed.rs\nrunning 1 test\ntest invented ... FAILED\nfailures:\n\n---- invented stdout ----\nthread 'invented' panicked at printed.rs:99:5:\nprinted nested data\n\nfailures:\n    invented\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+                        )
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "     Running tests/{binary}.rs\nrunning 1 test\ntest {name} ... FAILED\nfailures:\n\n---- {name} stdout ----\nthread '{name}' panicked at src/{binary}.rs:7:5:\n{printed}after printed data\n\nfailures:\n    {name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+                    )
+                };
+                let raw = (suite("first", "shared", first_nested)
+                    + &suite("second", second_name, true))
+                    .replace('\n', newline);
+                let summary = summarize_test_output(&raw);
+                assert_eq!(summary.counts.expect("genuine suites").failed, 2, "{raw}");
+                assert_eq!(summary.failures.len(), 2, "{raw}");
+                assert_eq!(summary.failures[0].name, "shared");
+                assert_eq!(summary.failures[1].name, second_name);
+                assert!(
+                    summary.failures[0]
+                        .detail
+                        .starts_with("     Running tests/first.rs\n")
+                );
+                assert!(
+                    summary.failures[1]
+                        .detail
+                        .starts_with("     Running tests/second.rs\n")
+                );
+                assert!(!summary.failures[0].detail.contains("src/second.rs"));
+                assert!(!summary.failures[1].detail.contains("src/first.rs"));
             }
         }
     }

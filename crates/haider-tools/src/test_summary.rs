@@ -457,6 +457,7 @@ fn cargo_detail_lines(
 ) -> (Vec<bool>, Vec<bool>) {
     let possible_names = cargo_name_lines(lines, &[], status_names);
     let mut returning_footers = vec![false; lines.len()];
+    let mut detail_positions: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut independent_headers = vec![false; lines.len()];
     let mut panic_owners = vec![None; lines.len()];
     let mut after_summary = false;
@@ -480,6 +481,10 @@ fn cargo_detail_lines(
                 scope_summary = None;
                 preceding_detail = None;
             } else if let Some(name) = cargo_detail_name(line) {
+                detail_positions
+                    .entry(failure_key(name))
+                    .or_default()
+                    .push(n);
                 if let Some(summary) = pending_summary.take() {
                     independent_headers[n] = true;
                     scope_summary = Some(summary);
@@ -602,25 +607,55 @@ fn cargo_detail_lines(
             .ok()
             .is_some_and(|n| lists[n].1.contains(name))
     };
+    let returning_lists: Vec<_> = lists
+        .iter()
+        .enumerate()
+        .filter_map(|(n, (start, _))| returning_footers[*start].then_some(n))
+        .collect();
     let closing_list = |after: usize, expected: &HashSet<&str>| {
         let next = lists.partition_point(|(start, _)| *start <= after);
-        let mut candidates = lists[next..]
+        let first = next
+            + lists[next..]
+                .iter()
+                .position(|(_, names)| expected.is_subset(names))?;
+        let start = lists[first].0;
+        // A returning list can corroborate the still-open owner only until
+        // that name is introduced again. Do not borrow a later real binary's
+        // footer, even when its own output also prints Cargo transcripts.
+        let introduced = expected
             .iter()
-            .filter(|(_, names)| expected.is_subset(names));
-        let (first, _) = candidates.next()?;
-        let mut boundary = following_boundary[*first];
-        let mut closing = *first;
-        // Panic messages can print a complete matching list after the panic
-        // location, even followed by a nested Cargo transcript. A later list
-        // without a new suite/status/detail after the nested summary returns
-        // to this owner. Independently opened suites remain separate.
-        for (start, _) in candidates {
-            if following_boundary[*start] == boundary || returning_footers[*start] {
-                closing = *start;
-                boundary = following_boundary[*start];
-            }
-        }
-        Some(closing)
+            .filter_map(|name| {
+                let positions = detail_positions.get(name)?;
+                positions
+                    .get(positions.partition_point(|position| *position <= start))
+                    .copied()
+            })
+            .min()
+            .unwrap_or(lines.len());
+        let selected = if expected.is_empty() {
+            // Bootstrap native-name corroboration from the nearest scope;
+            // no owner exists yet to justify a returning-footer search.
+            first
+        } else {
+            let next_return = returning_lists.partition_point(|n| lists[*n].0 <= start);
+            returning_lists[next_return..]
+                .iter()
+                .copied()
+                .take_while(|n| lists[*n].0 < introduced)
+                .filter(|n| expected.is_subset(&lists[*n].1))
+                .last()
+                .unwrap_or(first)
+        };
+        let boundary = following_boundary[lists[selected].0];
+        let scope_end = lists.partition_point(|(start, _)| following_boundary[*start] <= boundary);
+        let owner_end = lists.partition_point(|(start, _)| *start < introduced);
+        Some(
+            lists[selected..scope_end.min(owner_end)]
+                .iter()
+                .filter(|(_, names)| expected.is_subset(names))
+                .last()
+                .map_or(lists[selected].0, |(start, _)| *start),
+        )
     };
     for (n, line) in lines.iter().enumerate() {
         if owner.is_some()
