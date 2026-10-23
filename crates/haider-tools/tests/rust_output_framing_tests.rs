@@ -898,7 +898,14 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
 fn returning_footer_detection_keeps_independent_binary_inventories() {
     for newline in ["\n", "\r\n"] {
         for second_name in ["shared", "second"] {
-            for opening in ["headered", "count", "status", "detail", "list-only"] {
+            for opening in [
+                "headered",
+                "count",
+                "status",
+                "detail",
+                "bare-detail",
+                "list-only",
+            ] {
                 let first = "     Running tests/first.rs\nrunning 1 test\ntest shared ... FAILED\nfailures:\n\n---- shared stdout ----\nthread 'shared' panicked at src/first.rs:7:5:\nrepair first\n\nfailures:\n    shared\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n";
                 let headered = matches!(opening, "headered" | "list-only");
                 let mut second = if headered {
@@ -909,11 +916,16 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 if matches!(opening, "headered" | "count") {
                     second.push_str("running 1 test\n");
                 }
-                if opening != "detail" && opening != "list-only" {
+                if matches!(opening, "headered" | "count" | "status") {
                     second.push_str(&format!("test {second_name} ... FAILED\n"));
                 }
                 if opening != "list-only" {
-                    second.push_str(&format!("failures:\n\n---- {second_name} stdout ----\nthread '{second_name}' panicked at src/second.rs:9:3:\nrepair second\n\n"));
+                    let detail_opening = if opening == "bare-detail" {
+                        ""
+                    } else {
+                        "failures:\n\n"
+                    };
+                    second.push_str(&format!("{detail_opening}---- {second_name} stdout ----\nthread '{second_name}' panicked at src/second.rs:9:3:\nrepair second\n\n"));
                 }
                 second.push_str(&format!("failures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = (first.to_owned() + &second).replace('\n', newline);

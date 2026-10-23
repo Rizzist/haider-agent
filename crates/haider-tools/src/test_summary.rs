@@ -869,7 +869,10 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             ended_list = false;
         } else if current.is_none()
             && (suite_ended || ended_list && suite_depth <= 1)
-            && (line.starts_with("running ") || line.starts_with("test ") || line == "failures:")
+            && (line.starts_with("running ")
+                || line.starts_with("test ")
+                || line == "failures:"
+                || detail_headers[line_number])
         {
             binaries.push(None);
             suite = binaries.len() - 1;
