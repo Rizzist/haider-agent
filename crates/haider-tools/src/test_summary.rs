@@ -393,10 +393,43 @@ pub(crate) fn cargo_suite_launch(line: &str) -> bool {
             .is_some_and(|name| !name.trim().is_empty())
 }
 
+#[derive(Clone, Copy, Default)]
+enum CargoAbortTrailer {
+    #[default]
+    None,
+    Rerun,
+    Cause,
+    Exited,
+}
+
+impl CargoAbortTrailer {
+    fn observe(&mut self, line: &str) {
+        *self = match (*self, line) {
+            (_, line)
+                if line.starts_with("error: test failed, ")
+                    || line.starts_with("error: doctest failed, ") =>
+            {
+                Self::Rerun
+            }
+            (Self::Rerun, "Caused by:") => Self::Cause,
+            (Self::Cause, line)
+                if line
+                    .trim_start()
+                    .starts_with("process didn't exit successfully: ") =>
+            {
+                Self::Exited
+            }
+            (state, line) if line.trim().is_empty() => state,
+            _ => Self::None,
+        };
+    }
+}
+
 /// Libtest stdout is unescaped data. A delimiter alone is not a boundary:
 /// a closing list must be followed by a summary, next suite, or capture's end and
 /// corroborate the outer failures. Other detail headers must belong to that
-/// inventory. Assertion strings can contain even corroborated delimiters.
+/// inventory. Cargo's complete abort trailer also ends a binary before the next
+/// Cargo suite header. Assertion strings can contain even corroborated delimiters.
 fn cargo_detail_lines(
     lines: &[&str],
     status_names: &CargoStatusNames<'_>,
@@ -497,6 +530,7 @@ fn cargo_detail_lines(
     let mut owner = None;
     let mut closing = None;
     let mut quoted_value = CargoValueQuoteState::default();
+    let mut abort_trailer = CargoAbortTrailer::default();
     let list_has_name = |start: usize, name: &str| {
         lists
             .binary_search_by_key(&start, |(start, _)| *start)
@@ -521,12 +555,29 @@ fn cargo_detail_lines(
         )
     };
     for (n, line) in lines.iter().enumerate() {
+        if owner.is_some()
+            && !quoted_value.quoted
+            && matches!(abort_trailer, CargoAbortTrailer::Exited)
+            && !possible_names[n]
+            && (line.trim_start().starts_with("Running ")
+                || line.trim_start().starts_with("Doc-tests "))
+        {
+            // A killed test binary cannot print its final list or tally.
+            // Its Cargo trailer corroborates this next suite independently
+            // of the previous inventory, including equal test names.
+            owner = None;
+            closing = None;
+            expected.clear();
+            abort_trailer = CargoAbortTrailer::default();
+            quoted_value = CargoValueQuoteState::default();
+        }
         if owner.is_some() && quoted_value.quoted && closing == Some(n) {
             closing = closing_list(n, &expected);
         }
         if owner.is_some() && !quoted_value.quoted && closing == Some(n) {
             owner = None;
             closing = None;
+            abort_trailer = CargoAbortTrailer::default();
         }
         if !quoted_value.quoted
             && let Some(name) = cargo_detail_name(line)
@@ -576,10 +627,14 @@ fn cargo_detail_lines(
                 }
                 owner = Some(key);
                 headers[n] = true;
+                abort_trailer = CargoAbortTrailer::default();
             }
         }
         owned[n] = owner.is_some();
         if owned[n] {
+            if !quoted_value.quoted {
+                abort_trailer.observe(line);
+            }
             // Track escaped quotes only in libtest's multiline assertion
             // values; ordinary stdout quotes do not change framing state.
             cargo_value_quote_state(line, &mut quoted_value);
