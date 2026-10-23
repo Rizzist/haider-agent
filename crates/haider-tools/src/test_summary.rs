@@ -457,7 +457,10 @@ fn cargo_detail_lines(
 ) -> (Vec<bool>, Vec<bool>) {
     let possible_names = cargo_name_lines(lines, &[], status_names);
     let mut returning_footers = vec![false; lines.len()];
-    let mut detail_positions: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut introduced_positions: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut unmatched_panics: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut scope_starts = vec![0; lines.len()];
+    let mut scope_start = 0;
     let mut independent_headers = vec![false; lines.len()];
     let mut panic_owners = vec![None; lines.len()];
     let mut after_summary = false;
@@ -466,6 +469,10 @@ fn cargo_detail_lines(
     let mut preceding_detail = None;
     for (n, line) in lines.iter().enumerate() {
         let suite_start = !possible_names[n] && cargo_suite_start(line);
+        if suite_start {
+            scope_start = n;
+        }
+        scope_starts[n] = scope_start;
         if *line == "failures:" {
             returning_footers[n] = after_summary;
         }
@@ -481,7 +488,7 @@ fn cargo_detail_lines(
                 scope_summary = None;
                 preceding_detail = None;
             } else if let Some(name) = cargo_detail_name(line) {
-                detail_positions
+                introduced_positions
                     .entry(failure_key(name))
                     .or_default()
                     .push(n);
@@ -490,9 +497,23 @@ fn cargo_detail_lines(
                     scope_summary = Some(summary);
                 }
                 preceding_detail = Some((n, failure_key(name), scope_summary));
+            } else if let Some(name) = line
+                .strip_prefix("test ")
+                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+            {
+                introduced_positions
+                    .entry(failure_key(status_names.status_name(name)))
+                    .or_default()
+                    .push(n);
             }
         }
         panic_owners[n] = preceding_detail;
+        for name in cargo_panic_names(line) {
+            let name = failure_key(name);
+            if preceding_detail.is_none_or(|(_, owner, _)| owner != name) {
+                unmatched_panics.entry(name).or_default().push(n);
+            }
+        }
     }
     let mut following_panic = vec![None; lines.len()];
     let mut following_header = vec![None; lines.len()];
@@ -610,7 +631,19 @@ fn cargo_detail_lines(
     let returning_lists: Vec<_> = lists
         .iter()
         .enumerate()
-        .filter_map(|(n, (start, _))| returning_footers[*start].then_some(n))
+        .filter_map(|(n, (start, names))| {
+            // A printed partial suite need not reach its own summary. A
+            // still-unmatched named panic corroborates its owner's returning
+            // list inside this Cargo scope, even before any inner tally.
+            let owner_panic = names.iter().any(|name| {
+                unmatched_panics.get(name).is_some_and(|positions| {
+                    positions
+                        .get(positions.partition_point(|position| *position < scope_starts[*start]))
+                        .is_some_and(|position| *position < *start)
+                })
+            });
+            (returning_footers[*start] || owner_panic).then_some(n)
+        })
         .collect();
     let closing_list = |after: usize, expected: &HashSet<&str>| {
         let next = lists.partition_point(|(start, _)| *start <= after);
@@ -625,7 +658,7 @@ fn cargo_detail_lines(
         let introduced = expected
             .iter()
             .filter_map(|name| {
-                let positions = detail_positions.get(name)?;
+                let positions = introduced_positions.get(name)?;
                 positions
                     .get(positions.partition_point(|position| *position <= start))
                     .copied()

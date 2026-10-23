@@ -999,4 +999,108 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
             }
         }
     }
+    for newline in ["\n", "\r\n"] {
+        for second_name in ["shared", "second"] {
+            for captured in [false, true] {
+                let mut raw = "     Running tests/first.rs\nrunning 1 test\ntest shared ... FAILED\nfailures:\n\n---- shared stdout ----\nthread 'shared' panicked at src/first.rs:7:5:\nrepair first\n\nfailures:\n    shared\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n     Running tests/second.rs\nrunning 1 test\n".to_owned();
+                if captured {
+                    raw.push_str(&format!("test {second_name} ... FAILED\nfailures:\n\n---- {second_name} stdout ----\n"));
+                }
+                raw.push_str(
+                    "thread 'shared' panicked at src/second.rs:9:3:\nError: worker join failed\n",
+                );
+                if !captured {
+                    raw.push_str(&format!("test {second_name} ... FAILED\n"));
+                }
+                raw.push_str(&format!("\nfailures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
+                let raw = raw.replace('\n', newline);
+                let summary = summarize_test_output(&raw);
+                assert_eq!(
+                    summary.counts.expect("genuine invocation tallies").failed,
+                    2,
+                    "{raw}"
+                );
+                assert_eq!(summary.failures.len(), 2, "{raw}");
+                assert_eq!(summary.failures[0].name, "shared");
+                assert_eq!(summary.failures[1].name, second_name);
+                assert!(
+                    summary.failures[0]
+                        .detail
+                        .starts_with("     Running tests/first.rs\n")
+                );
+                assert!(
+                    summary.failures[1]
+                        .detail
+                        .starts_with("     Running tests/second.rs\n")
+                );
+                assert!(!summary.failures[0].detail.contains("src/second.rs"));
+                assert!(!summary.failures[1].detail.contains("src/first.rs"));
+            }
+        }
+    }
+}
+
+#[test]
+fn incomplete_printed_suites_cannot_detach_the_owning_panic() {
+    for newline in ["\n", "\r\n"] {
+        for quoted in [false, true] {
+            for repeats in [1, 2000] {
+                for statuses in [false, true] {
+                    for banner in [
+                        "     Running tests/invented.rs",
+                        "   Doc-tests invented",
+                        "running 99 tests",
+                    ] {
+                        for channel in [" stdout", " stderr", ""] {
+                            let printed = format!(
+                                "failures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n{banner}\nrunning 99 tests\ntest invented ... FAILED\nfailures:\n\n---- invented{channel} ----\nprinted incomplete nested data\n"
+                            );
+                            let value = if quoted {
+                                format!(
+                                    "  left: \"opening\n{printed}closing\"\n right: \"expected\"\n"
+                                )
+                            } else {
+                                printed.clone()
+                            };
+                            let mut raw =
+                                "     Running tests/outer.rs\nrunning 301 tests\n".to_owned();
+                            for n in 0..300 {
+                                raw.push_str(&format!("test pass_{n:03} ... ok\n"));
+                            }
+                            if statuses {
+                                raw.push_str("test actual ... FAILED\n");
+                            }
+                            raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{value}{}\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
+                            let raw = raw.replace('\n', newline);
+                            let summary = summarize_test_output(&raw);
+                            assert_eq!(
+                                summary.counts,
+                                Some(TestCounts {
+                                    passed: 300,
+                                    failed: 1,
+                                    ignored: 0
+                                }),
+                                "quoted={quoted} statuses={statuses} repeats={repeats} banner={banner} channel={channel} newline={newline:?}"
+                            );
+                            assert_eq!(summary.failures.len(), 1);
+                            assert_eq!(summary.failures[0].name, "actual");
+                            assert!(summary.failures[0].detail.contains(&printed));
+                            assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
+                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                            let (digest, _) =
+                                task_completion_digest(raw.as_bytes(), true).expect("digest");
+                            for (view, cap) in [(&foreground, 65536), (&digest, 4096)] {
+                                assert!(
+                                    view.contains("cargo test: 1 failed, 300 passed, 0 ignored"),
+                                    "{view}"
+                                );
+                                assert!(view.contains("src/actual.rs:7:5:"), "{view}");
+                                assert!(provider_request_text_projection_bytes(view) <= cap);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
