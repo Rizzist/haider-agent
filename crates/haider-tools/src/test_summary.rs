@@ -378,6 +378,42 @@ fn cargo_running_count(line: &str) -> Option<u64> {
         .and_then(|count| count.parse().ok())
 }
 
+fn cargo_suite_start(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("Running ")
+        || line.starts_with("Doc-tests ")
+        || cargo_running_count(line).is_some()
+}
+
+fn cargo_summary_counts(line: &str) -> Option<TestCounts> {
+    let rest = line.trim_start().strip_prefix("test result: ")?;
+    let (_verdict, tallies) = rest.split_once(". ")?;
+    let mut counts = TestCounts::default();
+    let mut fields = 0;
+    for part in tallies.split(';') {
+        let mut words = part.split_whitespace();
+        let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
+            continue;
+        };
+        match words.next() {
+            Some("passed") => {
+                counts.passed = count;
+                fields |= 1;
+            }
+            Some("failed") => {
+                counts.failed = count;
+                fields |= 2;
+            }
+            Some("ignored") => {
+                counts.ignored = count;
+                fields |= 4;
+            }
+            _ => {}
+        }
+    }
+    (fields == 7).then_some(counts)
+}
+
 #[derive(Clone, Copy, Default)]
 enum CargoAbortTrailer {
     #[default]
@@ -420,26 +456,62 @@ fn cargo_detail_lines(
     status_names: &CargoStatusNames<'_>,
 ) -> (Vec<bool>, Vec<bool>) {
     let possible_names = cargo_name_lines(lines, &[], status_names);
+    let mut returning_footers = vec![false; lines.len()];
+    let mut independent_headers = vec![false; lines.len()];
+    let mut panic_owners = vec![None; lines.len()];
+    let mut after_summary = false;
+    let mut pending_summary = None;
+    let mut scope_summary = None;
+    let mut preceding_detail = None;
+    for (n, line) in lines.iter().enumerate() {
+        let suite_start = !possible_names[n] && cargo_suite_start(line);
+        if *line == "failures:" {
+            returning_footers[n] = after_summary;
+        }
+        if !possible_names[n] && cargo_summary_counts(line).is_some() {
+            after_summary = true;
+            pending_summary = Some(n);
+        } else if !possible_names[n]
+            && (suite_start || line.starts_with("test ") || cargo_detail_name(line).is_some())
+        {
+            after_summary = false;
+            if suite_start {
+                pending_summary = None;
+                scope_summary = None;
+                preceding_detail = None;
+            } else if let Some(name) = cargo_detail_name(line) {
+                if let Some(summary) = pending_summary.take() {
+                    independent_headers[n] = true;
+                    scope_summary = Some(summary);
+                }
+                preceding_detail = Some((n, failure_key(name), scope_summary));
+            }
+        }
+        panic_owners[n] = preceding_detail;
+    }
     let mut following_panic = vec![None; lines.len()];
     let mut following_header = vec![None; lines.len()];
     let mut following_boundary = vec![lines.len(); lines.len()];
+    let mut following_cargo_boundary = vec![lines.len(); lines.len()];
     let mut panic_positions: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut next_panic = None;
     let mut next_header = None;
     let mut next_boundary = lines.len();
+    let mut next_cargo_boundary = lines.len();
     for (n, line) in lines.iter().enumerate().rev() {
         following_panic[n] = next_panic;
         following_header[n] = next_header;
         following_boundary[n] = next_boundary;
+        following_cargo_boundary[n] = next_cargo_boundary;
         let trimmed = line.trim_start();
-        if !possible_names[n]
-            && (trimmed.starts_with("Running ")
-                || trimmed.starts_with("Doc-tests ")
-                || cargo_running_count(trimmed).is_some())
-        {
+        let cargo_boundary = !possible_names[n] && cargo_suite_start(trimmed);
+        if cargo_boundary || independent_headers[n] {
             next_panic = None;
             next_header = None;
             next_boundary = n;
+            if cargo_boundary {
+                next_cargo_boundary = n;
+            }
         } else if let Some(name) = cargo_detail_name(line) {
             next_header = Some(failure_key(name));
         } else if cargo_panic_names(line).next().is_some() {
@@ -459,7 +531,18 @@ fn cargo_detail_lines(
         panic_positions.get(name).is_some_and(|positions| {
             positions
                 .get(positions.partition_point(|position| *position <= start))
-                .is_some_and(|position| *position < end)
+                .is_some_and(|position| {
+                    // A matching detail after a completed earlier suite can
+                    // own this panic even when its Cargo banner was lost.
+                    // Printed sibling headers without that match cannot
+                    // detach the still-pending outer panic from its owner.
+                    *position < end
+                        && !panic_owners[*position].is_some_and(|(header, owner, summary)| {
+                            header > start
+                                && owner == name
+                                && summary.is_some_and(|summary| summary > start)
+                        })
+                })
         })
     };
     let mut lists = Vec::new();
@@ -494,16 +577,13 @@ fn cargo_detail_lines(
                             .is_some_and(|count| count >= names.len())
                     })
                 });
-        let following_suite = end < lines.len()
-            && !possible_names[end]
-            && (lines[end].trim_start().starts_with("Running ")
-                || lines[end].trim_start().starts_with("Doc-tests ")
-                || cargo_running_count(lines[end].trim_start()).is_some());
+        let following_suite =
+            end < lines.len() && !possible_names[end] && cargo_suite_start(lines[end]);
         if !names.is_empty()
             && (end == lines.len() || matching_summary || following_suite)
             && !names
                 .iter()
-                .any(|name| has_later_panic(name, start, following_boundary[start]))
+                .any(|name| has_later_panic(name, start, following_cargo_boundary[start]))
             && following_header[start].is_none_or(|header| !names.contains(header))
         {
             lists.push((start, names));
@@ -528,16 +608,19 @@ fn cargo_detail_lines(
             .iter()
             .filter(|(_, names)| expected.is_subset(names));
         let (first, _) = candidates.next()?;
-        let boundary = following_boundary[*first];
+        let mut boundary = following_boundary[*first];
+        let mut closing = *first;
         // Panic messages can print a complete matching list after the panic
-        // location. The final list in this suite closes the detail; lists in
-        // a subsequent suite with equal names must remain separate.
-        Some(
-            candidates
-                .take_while(|(start, _)| following_boundary[*start] == boundary)
-                .last()
-                .map_or(*first, |(start, _)| *start),
-        )
+        // location, even followed by a nested Cargo transcript. A later list
+        // without a new suite/status/detail after the nested summary returns
+        // to this owner. Independently opened suites remain separate.
+        for (start, _) in candidates {
+            if following_boundary[*start] == boundary || returning_footers[*start] {
+                closing = *start;
+                boundary = following_boundary[*start];
+            }
+        }
+        Some(closing)
     };
     for (n, line) in lines.iter().enumerate() {
         if owner.is_some()
@@ -681,55 +764,27 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             suite_open = true;
             suite_started = true;
         }
-        let Some(rest) = trimmed.strip_prefix("test result: ") else {
+        let Some(suite) = cargo_summary_counts(line) else {
             continue;
         };
-        let Some((_verdict, tallies)) = rest.split_once(". ") else {
-            continue;
-        };
-        let mut suite = TestCounts::default();
-        let mut fields = 0;
-        for part in tallies.split(';') {
-            let mut words = part.split_whitespace();
-            let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
-                continue;
-            };
-            match words.next() {
-                Some("passed") => {
-                    suite.passed = count;
-                    fields |= 1;
-                }
-                Some("failed") => {
-                    suite.failed = count;
-                    fields |= 2;
-                }
-                Some("ignored") => {
-                    suite.ignored = count;
-                    fields |= 4;
-                }
-                _ => {}
+        match (
+            counts.passed.checked_add(suite.passed),
+            counts.failed.checked_add(suite.failed),
+            counts.ignored.checked_add(suite.ignored),
+        ) {
+            (Some(passed), Some(failed), Some(ignored)) => {
+                counts = TestCounts {
+                    passed,
+                    failed,
+                    ignored,
+                };
             }
+            _ => counts_overflow = true,
         }
-        if fields == 7 {
-            match (
-                counts.passed.checked_add(suite.passed),
-                counts.failed.checked_add(suite.failed),
-                counts.ignored.checked_add(suite.ignored),
-            ) {
-                (Some(passed), Some(failed), Some(ignored)) => {
-                    counts = TestCounts {
-                        passed,
-                        failed,
-                        ignored,
-                    };
-                }
-                _ => counts_overflow = true,
-            }
-            any_summary = true;
-            suite_open = false;
-            suite_started = false;
-            unreported_failures = false;
-        }
+        any_summary = true;
+        suite_open = false;
+        suite_started = false;
+        unreported_failures = false;
     }
     // A bare list is a useful partial libtest capture, but must not steal a
     // recognized runner's stdout when no original Cargo framing survived.
