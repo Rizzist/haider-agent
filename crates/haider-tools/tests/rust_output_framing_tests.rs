@@ -5,6 +5,143 @@ use haider_tools::{
     task_completion_digest,
 };
 
+#[test]
+fn interrupted_binary_details_keep_later_failures_separate() {
+    for newline in ["\n", "\r\n"] {
+        for next_name in ["first", "second"] {
+            for statuses in [false, true] {
+                for closed_first in [false, true] {
+                    for next_binary in [
+                        "     Running tests/second.rs (target/debug/deps/second)",
+                        "Running tests/second.rs (target/debug/deps/second)",
+                        "   Doc-tests second",
+                    ] {
+                        for (failure_kind, exit) in [
+                            ("test", "exit status: 101"),
+                            ("test", "signal: 9, SIGKILL: kill"),
+                            ("test", "signal: 11, SIGSEGV: invalid memory reference"),
+                            ("doctest", "exit status: 101"),
+                            ("doctest", "signal: 9, SIGKILL: kill"),
+                            ("doctest", "signal: 11, SIGSEGV: invalid memory reference"),
+                        ] {
+                            let first_binary = if failure_kind == "doctest" {
+                                "   Doc-tests first"
+                            } else {
+                                "     Running tests/first.rs (target/debug/deps/first)"
+                            };
+                            let rerun = if failure_kind == "doctest" {
+                                "--doc"
+                            } else {
+                                "--test first"
+                            };
+                            let mut raw = format!(
+                                "{first_binary}\nrunning 1 test\ntest first ... FAILED\nfailures:\n\n---- first stdout ----\n{}\n",
+                                "thread 'first' panicked at src/first.rs:7:5:\nrepair first\n"
+                                    .repeat(2000)
+                            );
+                            if closed_first {
+                                raw.push_str("failures:\n    first\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n");
+                            } else {
+                                raw.push_str(&format!(
+                                    "error: {failure_kind} failed, to rerun pass `{rerun}`\n\nCaused by:\n  process didn't exit successfully: `target/debug/deps/first` ({exit})\n"
+                                ));
+                            }
+                            raw.push_str(&format!("{next_binary}\nrunning 1 test\n"));
+                            if statuses {
+                                raw.push_str(&format!("test {next_name} ... FAILED\n"));
+                            }
+                            raw.push_str(&format!(
+                                "failures:\n\n---- {next_name} stdout ----\nthread '{next_name}' panicked at src/second.rs:9:3:\nrepair second\n\nfailures:\n    {next_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test second`\n"
+                            ));
+                            let raw = raw.replace('\n', newline);
+                            let summary = summarize_test_output(&raw);
+                            assert_eq!(
+                                summary.failures.len(),
+                                2,
+                                "closed={closed_first} statuses={statuses} name={next_name} kind={failure_kind} binary={next_binary} exit={exit} newline={newline:?}"
+                            );
+                            assert_eq!(summary.failures[0].name, "first");
+                            assert_eq!(summary.failures[1].name, next_name);
+                            assert!(summary.failures[0].detail.starts_with(first_binary));
+                            assert!(summary.failures[1].detail.starts_with(next_binary));
+                            assert!(!summary.failures[0].detail.contains("src/second.rs"));
+                            assert!(!summary.failures[1].detail.contains("src/first.rs"));
+                            if closed_first {
+                                assert_eq!(summary.counts.expect("both tallies").failed, 2);
+                            } else {
+                                assert!(summary.counts.is_none(), "the first binary has no tally");
+                            }
+                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                            let (digest, _) =
+                                task_completion_digest(raw.as_bytes(), true).expect("digest");
+                            for view in [&foreground, &digest] {
+                                assert!(view.contains("test first ... FAILED\nthread 'first' panicked at src/first.rs:7:5:"), "{view}");
+                                assert!(view.contains(&format!("{next_binary}\ntest {next_name} ... FAILED\nthread '{next_name}' panicked at src/second.rs:9:3:")), "{view}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn quoted_or_incomplete_abort_trailers_remain_owned_output() {
+    let trailer = "error: test failed, to rerun pass `--test actual`\n\nCaused by:\n  process didn't exit successfully: `target/debug/deps/actual` (signal: 9, SIGKILL: kill)\n";
+    for newline in ["\n", "\r\n"] {
+        for next_binary in ["     Running tests/printed.rs", "   Doc-tests printed"] {
+            for quoted in [false, true] {
+                let variants = if quoted {
+                    vec![
+                        trailer.to_owned(),
+                        trailer.replace("error: test failed", "error: doctest failed"),
+                    ]
+                } else {
+                    vec![
+                        trailer.replace(
+                            "error: test failed, to rerun pass `--test actual`",
+                            "printed error",
+                        ),
+                        trailer.replace("Caused by:", "printed cause"),
+                        trailer.replace("process didn't exit successfully:", "printed exit:"),
+                        trailer.replace("Caused by:", "  Caused by:"),
+                        trailer.to_owned() + "unrelated stdout after the trailer\n",
+                    ]
+                };
+                for printed in variants {
+                    let printed = format!(
+                        "{printed}{next_binary}\nrunning 99 tests\ntest invented ... FAILED\n"
+                    );
+                    let message = if quoted {
+                        format!("  left: \"opening\n{printed}closing\"\n right: \"expected\"\n")
+                    } else {
+                        printed.clone()
+                    };
+                    let raw = format!(
+                        "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{message}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+                    ).replace('\n', newline);
+                    let summary = summarize_test_output(&raw);
+                    assert_eq!(summary.counts.expect("outer tally").failed, 1);
+                    assert_eq!(
+                        summary.failures.len(),
+                        1,
+                        "quoted={quoted} printed={printed}"
+                    );
+                    assert_eq!(summary.failures[0].name, "actual");
+                    assert!(summary.failures[0].detail.contains(&printed));
+                    assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
+                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
+                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+                    for view in [&foreground, &digest] {
+                        assert!(view.contains("src/actual.rs:7:5:"), "{view}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn list_suite(binary: &str, count: usize, statuses: bool) -> String {
     let mut text = format!("     Running tests/{binary}.rs (target/debug/deps/{binary})\n");
     if statuses {
