@@ -3814,8 +3814,8 @@ pub trait ProviderAttemptResolver: Send + Sync + std::fmt::Debug {
     }
 }
 
-/// A route already durably committed by `session.provider.rebind` or by an
-/// explicit selection made while a run is parked.
+/// A replacement route whose resolved account has been durably published under
+/// its captured selection epoch before core installs the adapter.
 pub struct ProviderRebindTarget {
     pub provider: Arc<dyn Provider>,
     pub provider_name: String,

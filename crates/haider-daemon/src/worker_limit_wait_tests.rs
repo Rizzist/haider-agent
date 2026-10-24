@@ -1899,7 +1899,7 @@ pub(crate) async fn exercise_confirmed_account_alternate(
     store.close().await.expect("close");
     let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("recovered hub");
-    let second = manager_with_factory(&hub, factory);
+    let second = manager_with_factory(&hub, factory.clone());
     recover(&store, &second).await;
     accounts_store
         .finalize_account_add_receipt(
@@ -1931,6 +1931,7 @@ pub(crate) async fn exercise_confirmed_account_alternate(
             .any(|p| matches!(p, EventPayload::Rotation(p) if p.to == alternate.alias))
     );
     assert_eq!(provider.requests().len(), 1);
+    assert_saved_alternate_route_publication(factory, provider_name, model).await;
     second.shutdown().await.expect("shutdown");
     hub.shutdown().await.expect("hub shutdown");
     store.close().await.expect("close");
@@ -1980,5 +1981,117 @@ async fn recovered_explicit_provider_selection_keeps_priority_at_the_reset_deadl
     assert!(payloads(&store, &session).await.iter().any(|event| matches!(event,
         EventPayload::RunResumed(value) if value.cause == haider_protocol::state::RunResumeCauseV1::Switch)));
     hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("close");
+}
+
+/// Exercise the production request-boundary resolver with the real saved-account
+/// factory used by each matrix row, after that factory admitted the alternate.
+pub(crate) async fn assert_saved_alternate_route_publication(
+    factory: Arc<dyn ProviderFactory>,
+    provider: &str,
+    model: &str,
+) {
+    use haider_core::ProviderRebindResolver as _;
+    let root = tempfile::tempdir().expect("route profile");
+    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+        .await
+        .expect("route hub");
+    let session = SessionId::new("matrix-live-route");
+    hub.create_internal_session(haider_core::SessionCreateCommand {
+        command_id: "matrix-route-create".into(),
+        request_digest: "matrix-route-create".into(),
+        request_json: "{}".into(),
+        session_id: session.clone(),
+        cwd: "/tmp".into(),
+        provider: provider.into(),
+        model: model.into(),
+        max_tokens: 4096,
+        max_tokens_source: None,
+        permission_overrides: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        system_prompt_version: "test".into(),
+        event_id: EventId::new("matrix-route-create"),
+        device_id: DeviceId::new("matrix-route"),
+    })
+    .await
+    .expect("create route session");
+    let run = RunId::new("matrix-route-run");
+    hub.bind_lockdown_turn(
+        &session,
+        &run,
+        provider,
+        crate::auto_hermetic::ProviderLockdownPolicy::Full,
+    )
+    .expect("bind");
+    hub.activate_lockdown_turn(&session, &run)
+        .expect("activate");
+    let lease = hub
+        .acquire_worker_lease(session.clone())
+        .await
+        .expect("lease");
+    let metadata = lease
+        .session_metadata()
+        .await
+        .expect("metadata")
+        .expect("typed");
+    lease
+        .commit_resolved_route(&metadata, Some("waiting-B"))
+        .await
+        .expect("primary route");
+    let metadata = lease
+        .session_metadata()
+        .await
+        .expect("metadata")
+        .expect("typed");
+    let resolver = provider_rebind::DaemonProviderRebindResolver::new(
+        lease.clone(),
+        factory,
+        metadata,
+        WebCapabilityDegrade::default(),
+    );
+    hub.rebind_session_provider(haider_store::SessionProviderRebindCommand {
+        command_id: "matrix-route-rebind".into(),
+        request_digest: "matrix-route-rebind".into(),
+        request_json: "{}".into(),
+        session_id: session.clone(),
+        worker_generation: store.worker_generation(),
+        provider: provider.into(),
+        base_url: None,
+        account: None,
+        event_id: EventId::new("matrix-route-rebind"),
+        device_id: DeviceId::new("matrix-route"),
+    })
+    .await
+    .expect("unpinned route selection");
+    let target = resolver
+        .refresh(model, "{}")
+        .await
+        .expect("live refresh")
+        .expect("target");
+    let saved = lease
+        .session_metadata()
+        .await
+        .expect("metadata")
+        .expect("typed");
+    assert_eq!(
+        target.account.as_ref().map(|a| a.as_str()),
+        Some("healthy-C")
+    );
+    assert_eq!(
+        saved.resolved_route_alias.as_deref(),
+        Some("healthy-C"),
+        "saved-account factory must publish its actual alternate before returning the target"
+    );
+    assert!(saved.selection_epoch.is_some());
+    assert!(target.model.is_none());
+    assert!(
+        saved.account_alias.is_none(),
+        "route publication cannot pin a saved account"
+    );
+    drop(resolver);
+    drop(lease);
+    hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
 }

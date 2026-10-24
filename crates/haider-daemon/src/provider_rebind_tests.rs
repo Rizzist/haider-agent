@@ -61,6 +61,9 @@ struct RecordingRebindFactory {
     provider: Option<Arc<haider_provider::FakeProvider>>,
     parked_cause: std::sync::Mutex<Option<haider_protocol::state::RunResumeCauseV1>>,
     usage_resume_calls: std::sync::atomic::AtomicUsize,
+    alternate: Option<String>,
+    resolving: Option<Arc<tokio::sync::Notify>>,
+    release: Option<Arc<tokio::sync::Notify>>,
 }
 
 #[async_trait]
@@ -95,6 +98,10 @@ impl ProviderFactory for RecordingRebindFactory {
             .lock()
             .expect("record metadata")
             .push(metadata.clone());
+        if let (Some(resolving), Some(release)) = (&self.resolving, &self.release) {
+            resolving.notify_one();
+            release.notified().await;
+        }
         Ok(ResolvedTurnProvider {
             provider: self
                 .provider
@@ -103,7 +110,10 @@ impl ProviderFactory for RecordingRebindFactory {
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
             context_window: Some(128_000),
-            account_alias: metadata.account_alias.clone(),
+            account_alias: metadata
+                .account_alias
+                .clone()
+                .or_else(|| self.alternate.clone()),
             account_incarnation: Some(1),
             quota_account: None,
             active_no_auth: self.active_no_auth.load(Ordering::Acquire),
@@ -233,6 +243,10 @@ async fn provider_rebind_after_automatic_model_change_builds_current_live_reques
     assert_eq!(
         target.account.as_ref().map(|alias| alias.as_str()),
         Some("selected-account")
+    );
+    assert!(
+        target.model.is_none() && target.max_tokens.is_none(),
+        "pending selection must keep the current request tuning"
     );
     let calls = factory.calls.lock().expect("calls").clone();
     assert_eq!(calls.len(), 1);
@@ -876,6 +890,204 @@ async fn account_change_does_not_rotate_the_saved_account_using_an_older_request
             "only an alternate-account wake may use the saved account's rejected window"
         );
         assert_eq!(factory.calls.lock().expect("normal resolutions").len(), 1);
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+/// R5-F1: every live refresh publishes the resolved account before its target
+/// escapes to core. Route publication must neither pin an unpinned session nor
+/// donate a newer explicit selection's epoch to an older resolution.
+#[tokio::test]
+async fn live_usage_refresh_publishes_guarded_route_and_updates_rotation_context() {
+    for mode in [
+        "alternate",
+        "explicit-unpinned",
+        "unchanged",
+        "pinned",
+        "newer-selection",
+    ] {
+        let root = tempfile::tempdir().expect("store root");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session_id = SessionId::new(format!("live-route-{mode}"));
+        create_rebind_test_session(&hub, &session_id).await;
+        let lease = hub
+            .acquire_worker_lease(session_id.clone())
+            .await
+            .expect("lease");
+        let initial = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        lease
+            .commit_resolved_route(&initial, Some("lw-a"))
+            .await
+            .expect("initial route");
+        if mode == "pinned" {
+            commit_test_rebind(&hub, &session_id, store.worker_generation(), 1).await;
+        }
+        let initial = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        let old_epoch = initial.selection_epoch;
+        let turn_selection = Arc::new(tokio::sync::Mutex::new(initial.clone()));
+        let resolving = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let factory = Arc::new(RecordingRebindFactory {
+            alternate: Some(
+                if mode == "unchanged" {
+                    "lw-a"
+                } else {
+                    "healthy-C"
+                }
+                .into(),
+            ),
+            resolving: (mode == "newer-selection").then(|| resolving.clone()),
+            release: (mode == "newer-selection").then(|| release.clone()),
+            ..Default::default()
+        });
+        let resolver = Arc::new(
+            DaemonProviderRebindResolver::new(
+                lease.clone(),
+                factory,
+                initial,
+                WebCapabilityDegrade::default(),
+            )
+            .with_turn_selection(turn_selection.clone()),
+        );
+        if mode == "explicit-unpinned" {
+            hub.rebind_session_provider(haider_store::SessionProviderRebindCommand {
+                command_id: "explicit-unpinned".into(),
+                request_digest: "explicit-unpinned".into(),
+                request_json: "{}".into(),
+                session_id: session_id.clone(),
+                worker_generation: store.worker_generation(),
+                provider: "fake".into(),
+                base_url: None,
+                account: None,
+                event_id: EventId::new("explicit-unpinned"),
+                device_id: DeviceId::new("rebind-test-device"),
+            })
+            .await
+            .expect("explicit unpinned selection");
+        }
+        resolver
+            .parked_selection_pending
+            .store(true, Ordering::Release);
+        let target = if mode == "newer-selection" {
+            let running = resolver.clone();
+            let refresh = tokio::spawn(async move { running.refresh("initial-model", "{}").await });
+            resolving.notified().await;
+            commit_test_rebind(&hub, &session_id, store.worker_generation(), 2).await;
+            let newer = lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed");
+            lease
+                .commit_resolved_route(&newer, Some("selected-account"))
+                .await
+                .expect("newer route");
+            release.notify_one();
+            let stale = refresh
+                .await
+                .expect("refresh joined")
+                .expect("refresh")
+                .expect("target");
+            let saved = lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed");
+            assert_eq!(
+                saved.resolved_route_alias.as_deref(),
+                Some("selected-account"),
+                "stale refresh cannot replace the newer selection's route"
+            );
+            assert_eq!(
+                stale.account.as_ref().map(|alias| alias.as_str()),
+                Some("healthy-C")
+            );
+            assert_ne!(
+                turn_selection.lock().await.selection_epoch,
+                saved.selection_epoch,
+                "stale refresh cannot acquire the newer epoch"
+            );
+            release.notify_one();
+            resolver
+                .refresh("initial-model", "{}")
+                .await
+                .expect("new selection refresh")
+                .expect("target")
+        } else {
+            resolver.revalidate_resume().await.expect("revalidate");
+            resolver
+                .refresh("initial-model", "{}")
+                .await
+                .expect("refresh")
+                .expect("target")
+        };
+        let expected = match mode {
+            "pinned" | "newer-selection" => "selected-account",
+            "unchanged" => "lw-a",
+            _ => "healthy-C",
+        };
+        let saved = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        assert!(saved.resolved_route_seen);
+        assert_eq!(
+            saved.resolved_route_alias.as_deref(),
+            Some(expected),
+            "{mode}: publish before returning target"
+        );
+        assert_eq!(target.account.as_ref().map(|a| a.as_str()), Some(expected));
+        if mode == "unchanged" {
+            assert_eq!(saved.selection_epoch, old_epoch);
+        }
+        if mode != "pinned" && mode != "newer-selection" {
+            assert!(
+                saved.account_alias.is_none(),
+                "automatic resolution must not pin"
+            );
+        }
+        assert_eq!(
+            turn_selection.lock().await.selection_epoch,
+            saved.selection_epoch,
+            "ordinary rotation must inherit the refresh epoch"
+        );
+        let committer = DaemonProviderRouteCommitter {
+            store: lease.clone(),
+            selection: turn_selection,
+        };
+        committer
+            .commit(
+                "fake",
+                "initial-model",
+                &haider_protocol::ids::CredentialAlias::new("healthy-D"),
+            )
+            .await
+            .expect("subsequent ordinary rotation");
+        assert_eq!(
+            lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed")
+                .resolved_route_alias
+                .as_deref(),
+            Some("healthy-D")
+        );
+        drop(committer);
         drop(resolver);
         drop(lease);
         hub.shutdown().await.expect("shutdown");

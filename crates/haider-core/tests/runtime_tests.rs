@@ -7177,76 +7177,90 @@ async fn rotation_is_once_pre_first_event_and_durable_before_the_alternate() {
 /// turn's initial account resolution, including publishing pending Thinking.
 #[tokio::test]
 async fn provider_rebind_initial_rotation_is_durable_before_target_request() {
-    let store = Arc::new(MemoryStore::new());
-    let target = Arc::new(RotationAwareFinishProvider {
-        store: store.clone(),
-        requests: AtomicUsize::new(0),
-        saw_rotation_before_request: AtomicBool::new(false),
-        cache_account: Mutex::new(None),
-    });
-    let rotation = RotationEvent {
-        provider: "fake".into(),
-        from: CredentialAlias::new("rebind-a"),
-        to: CredentialAlias::new("rebind-b"),
-        cause: RotationCause::RateLimit,
-    };
-    let original = Arc::new(FakeProvider::new(Vec::new()));
-    let mut cfg = config();
-    cfg.usage_account = Some(rotation.from.clone());
-    cfg.provider_rebind_resolver = Some(Arc::new(OneRebindResolver(Mutex::new(Some(
-        ProviderRebindTarget {
-            preflight_usage_limit: None,
-            provider: target.clone(),
-            provider_name: "fake".into(),
-            model: None,
-            max_tokens: None,
-            account: Some(rotation.to.clone()),
-            account_incarnation: Some(2),
-            quota_account: None,
-            context_window: None,
-            cached_input_is_subset: false,
-            provider_request_state: Default::default(),
-            auth_scope: "api_key".into(),
-            attempt_resolver: None,
-            route_epoch: "factory-rotated-rebind".into(),
-            initial_rotation: Some(rotation.clone()),
-            // The Rotation itself also spends the budget; these two facts
-            // need not be redundant for every resolver implementation.
-            rotation_budget_consumed: false,
-        },
-    )))));
-    let handle = HarnessActor::spawn(cfg, original.clone(), store.clone());
-    let outcome = handle
-        .submit_turn(SubmitTurn::new("rebind factory rotated"))
-        .await
-        .expect("turn accepted")
-        .wait()
-        .await
-        .expect("turn outcome");
-    assert_eq!(outcome.state, RunState::Done);
-    assert!(original.requests().is_empty());
-    assert_eq!(target.requests.load(Ordering::SeqCst), 1);
-    assert!(target.saw_rotation_before_request.load(Ordering::SeqCst));
-    assert_eq!(
-        *target.cache_account.lock().expect("cache scope"),
-        Some(("rebind-b".into(), None))
-    );
-    let events = store.events(&SessionId::new(SESSION)).await;
-    let rotations: Vec<_> = events
-        .iter()
-        .filter_map(|event| match typed(event) {
-            EventPayload::Rotation(value) => Some((event.seq, value)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(rotations.len(), 1);
-    assert_eq!(rotations[0].1, rotation);
-    assert!(
-        events.iter().any(|event| event.seq < rotations[0].0
-            && matches!(typed(event), EventPayload::RunState(RunState::Thinking))),
-        "pending Thinking must be committed before the rebind Rotation"
-    );
-    handle.stop().await.expect("actor stops");
+    for (admitted_epoch, expected_epoch) in [(Some(41), Some(41)), (None, None)] {
+        let store = Arc::new(MemoryStore::new());
+        let target = Arc::new(RotationAwareFinishProvider {
+            store: store.clone(),
+            requests: AtomicUsize::new(0),
+            saw_rotation_before_request: AtomicBool::new(false),
+            cache_account: Mutex::new(None),
+        });
+        let rotation = RotationEvent {
+            provider: "fake".into(),
+            from: CredentialAlias::new("rebind-a"),
+            to: CredentialAlias::new("rebind-b"),
+            cause: RotationCause::RateLimit,
+        };
+        let original = Arc::new(FakeProvider::new(Vec::new()));
+        let mut cfg = config();
+        cfg.context_compaction_v1 = true;
+        cfg.selection_epoch = admitted_epoch;
+        cfg.usage_account = Some(rotation.from.clone());
+        cfg.provider_rebind_resolver = Some(Arc::new(OneRebindResolver(Mutex::new(Some(
+            ProviderRebindTarget {
+                preflight_usage_limit: None,
+                provider: target.clone(),
+                provider_name: "fake".into(),
+                model: None,
+                max_tokens: None,
+                account: Some(rotation.to.clone()),
+                account_incarnation: Some(2),
+                quota_account: None,
+                context_window: None,
+                cached_input_is_subset: false,
+                provider_request_state: Default::default(),
+                auth_scope: "api_key".into(),
+                attempt_resolver: None,
+                route_epoch: "factory-rotated-rebind".into(),
+                initial_rotation: Some(rotation.clone()),
+                // The Rotation itself also spends the budget; these two facts
+                // need not be redundant for every resolver implementation.
+                rotation_budget_consumed: false,
+            },
+        )))));
+        let handle = HarnessActor::spawn(cfg, original.clone(), store.clone());
+        let outcome = handle
+            .submit_turn(SubmitTurn::new("rebind factory rotated"))
+            .await
+            .expect("turn accepted")
+            .wait()
+            .await
+            .expect("turn outcome");
+        assert_eq!(outcome.state, RunState::Done);
+        assert!(original.requests().is_empty());
+        assert_eq!(target.requests.load(Ordering::SeqCst), 1);
+        assert!(target.saw_rotation_before_request.load(Ordering::SeqCst));
+        assert_eq!(
+            *target.cache_account.lock().expect("cache scope"),
+            Some(("rebind-b".into(), None))
+        );
+        let events = store.events(&SessionId::new(SESSION)).await;
+        assert_eq!(
+            events
+                .iter()
+                .filter_map(completed_footprint)
+                .next_back()
+                .expect("request occupancy")
+                .selection_epoch,
+            expected_epoch,
+            "ordinary rebind preserves the active request epoch"
+        );
+        let rotations: Vec<_> = events
+            .iter()
+            .filter_map(|event| match typed(event) {
+                EventPayload::Rotation(value) => Some((event.seq, value)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rotations.len(), 1);
+        assert_eq!(rotations[0].1, rotation);
+        assert!(
+            events.iter().any(|event| event.seq < rotations[0].0
+                && matches!(typed(event), EventPayload::RunState(RunState::Thinking))),
+            "pending Thinking must be committed before the rebind Rotation"
+        );
+        handle.stop().await.expect("actor stops");
+    }
 }
 
 /// The target's consumed flag, its factory rotation, and the turn's prior

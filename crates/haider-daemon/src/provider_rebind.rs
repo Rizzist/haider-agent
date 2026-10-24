@@ -168,6 +168,7 @@ pub(super) struct DaemonProviderRebindResolver {
     store: HubStoreHandle,
     factory: Arc<dyn ProviderFactory>,
     metadata: std::sync::Mutex<SessionMetadataV1>,
+    turn_selection: Option<Arc<tokio::sync::Mutex<SessionMetadataV1>>>,
     web_degrade: WebCapabilityDegrade,
     seen_revision: AtomicU64,
     active_no_auth: AtomicBool,
@@ -195,6 +196,7 @@ impl DaemonProviderRebindResolver {
             store,
             factory,
             metadata: std::sync::Mutex::new(metadata),
+            turn_selection: None,
             web_degrade,
             // Start at zero: a commit during turn setup must be picked up
             // even if it preceded construction of this resolver.
@@ -209,6 +211,14 @@ impl DaemonProviderRebindResolver {
 
     pub(super) fn with_active_no_auth(self, active_no_auth: bool) -> Self {
         self.active_no_auth.store(active_no_auth, Ordering::Release);
+        self
+    }
+
+    pub(super) fn with_turn_selection(
+        mut self,
+        selection: Arc<tokio::sync::Mutex<SessionMetadataV1>>,
+    ) -> Self {
+        self.turn_selection = Some(selection);
         self
     }
 }
@@ -597,6 +607,19 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             self.factory
                 .limited_usage_limit(&resolved.provider_name, alias, &metadata.model)
         });
+        // Resolving an unpinned selection can choose a different saved account.
+        // Publish that actual route before core can install its adapter or send
+        // a request. The store's pair/epoch CAS preserves any newer selection.
+        let epoch = self
+            .store
+            .commit_resolved_route(&metadata, resolved.account_alias.as_deref())
+            .await?;
+        metadata.selection_epoch = Some(epoch);
+        if let Some(selection) = &self.turn_selection {
+            // Subsequent ordinary rotations must use this admitted selection,
+            // rather than the stale coordinates from initial turn setup.
+            *selection.lock().await = metadata.clone();
+        }
         let target = haider_core::ProviderRebindTarget {
             preflight_usage_limit,
             provider: resolved.provider,

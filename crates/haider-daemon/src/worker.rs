@@ -10086,7 +10086,8 @@ async fn start_turn(
             metadata.clone(),
             web_degrade,
         )
-        .with_active_no_auth(resolved.active_no_auth),
+        .with_active_no_auth(resolved.active_no_auth)
+        .with_turn_selection(Arc::clone(&turn_selection)),
     ));
     config.provider_attempt_resolver = resolved.attempt_resolver;
     config.compaction_promotion = resolved.compaction_promotion;

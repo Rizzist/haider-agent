@@ -1265,9 +1265,265 @@ async fn saved_account_confirmed_alternate_matrix() {
                             "{provider}/{receipt}/known={known_reset}: {detail}"
                         ));
                     }
+                    crate::worker::worker_limit_wait_tests::assert_saved_alternate_route_publication(
+                        Arc::new(factory), provider, &metadata.model,
+                    ).await;
                     actor.shutdown().await;
                     store.close().await.expect("close fixture store");
                 }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "confirmed account must retain healthy alternate routing: {failures:?}"
+    );
+}
+
+#[tokio::test]
+async fn saved_account_live_route_four_family_consistency_matrix() {
+    use crate::worker::ProviderFactory as _;
+    let mut failures = Vec::new();
+    for provider in [
+        "openai",
+        "anthropic",
+        "haider-code",
+        OPENAI_OAUTH_PROVIDER_NAME,
+    ] {
+        for receipt in ["pending", "legacy", "committed"] {
+            for known_reset in [false, true] {
+                let dir = test_store_dir();
+                let store = open_store(dir.path()).await;
+                let alias = CredentialAlias::new("waiting-B");
+                let mut accounts = AccountStore::new(
+                    Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>
+                )
+                .expect("fixture accounts");
+                let descriptor = CredentialDescriptor {
+                    alias: alias.clone(),
+                    provider: provider.into(),
+                    base_url: None,
+                    auth_method: if provider == OPENAI_OAUTH_PROVIDER_NAME {
+                        AuthMethod::OAuth
+                    } else {
+                        AuthMethod::ApiKey
+                    },
+                    identity: "synthetic B".into(),
+                    status: CredentialStatus::Ok,
+                    active: true,
+                    label: None,
+                    account_identity: None,
+                    created_at_ms: Some(2),
+                };
+                accounts.add(descriptor.clone()).expect("B");
+                let mut other = descriptor.clone();
+                other.alias = CredentialAlias::new("healthy-C");
+                other.active = false;
+                accounts.add(other.clone()).expect("C");
+                let vault = Arc::new(MemoryVault::new());
+                for item in [&descriptor, &other] {
+                    let value = if provider == OPENAI_OAUTH_PROVIDER_NAME {
+                        let registration = crate::oauth::SANCTIONED_PROVIDER_REGISTRATIONS
+                            .iter()
+                            .find(|r| r.provider_id == provider)
+                            .expect("registration");
+                        haider_accounts::OAuthTokenBundleV1::new(
+                            provider.into(),
+                            registration.issuer.into(),
+                            registration.audience.into(),
+                            registration.resource.map(str::to_owned),
+                            "Bearer".into(),
+                            Zeroizing::new(b"r5-synthetic-access".to_vec()),
+                            None,
+                            u64::MAX,
+                            None,
+                            registration
+                                .scopes
+                                .iter()
+                                .map(|s| (*s).to_owned())
+                                .collect(),
+                            haider_accounts::OAuthIdentityV1 {
+                                subject_hash: format!("r5-{}", item.alias),
+                                display_identity: item.identity.clone(),
+                            },
+                            1,
+                        )
+                        .expect("fixture bundle")
+                        .encode()
+                        .expect("encode fixture")
+                    } else {
+                        Zeroizing::new(b"r5-synthetic-value".to_vec())
+                    };
+                    vault.put(&item.alias, &value).expect("fixture value");
+                }
+                if receipt != "legacy" {
+                    store
+                        .account_add_claim_receipt(
+                            "save-B".into(),
+                            "save-B".into(),
+                            serde_json::json!({"alias":alias,"provider":provider}).to_string(),
+                        )
+                        .await
+                        .expect("save record");
+                    if receipt == "committed" {
+                        store
+                            .finalize_account_add_receipt(
+                                "save-B".into(),
+                                AccountAddReceiptResponse {
+                                    descriptor: descriptor.clone(),
+                                },
+                            )
+                            .await
+                            .expect("confirmed B");
+                    }
+                }
+                let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+                let management = ManagementSnapshot::new(0, accounts.list().to_vec(), vec![]);
+                let mut actor = start_account_actor(AccountActorConfig {
+                    store: store.clone(),
+                    accounts,
+                    vault: vault.clone(),
+                    validator: Arc::new(ProviderCredentialValidator),
+                    snapshot: snapshot.clone(),
+                    management: Some(management.clone()),
+                    device_discovery: DeviceDiscoverySnapshot::new(false),
+                    profile_id: "astra-r4-alternate".into(),
+                    default_model: "fake-model".into(),
+                    providers: test_provider_registry(),
+                    provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+                    reserved_aliases: HashSet::new(),
+                    refresh_fences: RefreshFenceRegistry::default(),
+                    source_registry: empty_source_registry(),
+                    source_snapshot: empty_source_snapshot(),
+                });
+                let broker = CredentialBroker::new(
+                    vault.clone(),
+                    OAuthProviderCatalog::default(),
+                    snapshot.clone(),
+                    actor.commands(),
+                )
+                .expect("broker");
+                let factory = AccountsProviderFactory::with_broker_and_management(
+                    snapshot.clone(),
+                    management,
+                    VaultProvision::Available(vault),
+                    TuningRecordingBuilder::new(),
+                    broker,
+                );
+                let metadata = enterprise_metadata(
+                    provider,
+                    if provider == OPENAI_OAUTH_PROVIDER_NAME {
+                        "gpt-5.6-sol"
+                    } else {
+                        "fake-model"
+                    },
+                );
+                let limit = haider_provider::UsageLimitInfo {
+                    window: "weekly".into(),
+                    resets_at_ms: known_reset.then(|| unix_ms_after(Duration::from_secs(300))),
+                    source: haider_provider::UsageLimitSource::BodyTyped,
+                    credit_offer: false,
+                };
+                let context = factory
+                    .quota_account(&metadata)
+                    .await
+                    .expect("context read");
+                assert_eq!(context.is_some(), receipt != "pending");
+                let health = factory
+                    .record_usage_park(alias.as_str(), &limit, context.as_ref())
+                    .await
+                    .expect("record wait");
+                let cause = factory
+                    .parked_account_resume_cause(
+                        &metadata,
+                        alias.as_str(),
+                        Some(&limit),
+                        context.as_ref(),
+                        health.as_ref(),
+                    )
+                    .await;
+                assert_eq!(
+                    cause,
+                    Some(haider_protocol::state::RunResumeCauseV1::AccountRotated),
+                    "healthy C is selected as a resume cause"
+                );
+                let before_health = snapshot
+                    .lock()
+                    .expect("rows")
+                    .iter()
+                    .find(|r| r.alias == alias)
+                    .expect("primary")
+                    .status
+                    .clone();
+                for explicit in ["account", "endpoint"] {
+                    let mut pinned = metadata.clone();
+                    if explicit == "account" {
+                        pinned.account_alias = Some(alias.as_str().into());
+                    } else {
+                        pinned.provider_base_url = Some("http://127.0.0.1:1".into());
+                    }
+                    assert!(
+                        factory
+                            .resolve_for_usage_resume(
+                                &pinned,
+                                crate::worker::WebCapabilityDegrade::default(),
+                                alias.as_str(),
+                                &limit
+                            )
+                            .await
+                            .is_err(),
+                        "explicit route must not rotate"
+                    );
+                }
+                let resolved = factory
+                    .resolve_for_usage_resume(
+                        &metadata,
+                        crate::worker::WebCapabilityDegrade::default(),
+                        alias.as_str(),
+                        &limit,
+                    )
+                    .await;
+                assert_eq!(
+                    snapshot
+                        .lock()
+                        .expect("rows")
+                        .iter()
+                        .find(|r| r.alias == alias)
+                        .expect("primary")
+                        .status,
+                    before_health,
+                    "alternate lookup must preserve primary health"
+                );
+                let (ok, detail) = match resolved {
+                    Ok(value) => (
+                        value.account_alias.as_deref() == Some("healthy-C"),
+                        format!("account={:?}", value.account_alias),
+                    ),
+                    Err(error) => (
+                        false,
+                        format!(
+                            "code={:?} retryable={} message={}",
+                            error.code, error.retryable, error.message
+                        ),
+                    ),
+                };
+                println!(
+                    "ASTRA_R5_ACCOUNT_CHECK provider={provider} receipt={receipt} known_reset={known_reset} confirmed={} cause={cause:?} selected_C={ok} {detail}",
+                    context.is_some()
+                );
+                if !ok {
+                    failures.push(format!(
+                        "{provider}/{receipt}/known={known_reset}: {detail}"
+                    ));
+                }
+                crate::worker::worker_limit_wait_tests::assert_saved_alternate_route_publication(
+                    Arc::new(factory),
+                    provider,
+                    &metadata.model,
+                )
+                .await;
+                actor.shutdown().await;
+                store.close().await.expect("close fixture store");
             }
         }
     }
