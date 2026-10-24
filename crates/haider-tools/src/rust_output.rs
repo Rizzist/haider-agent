@@ -108,13 +108,13 @@ fn shortened_diagnostic(
     let rows: Vec<_> = block.lines().collect();
     // Structured renderings own their pointer rows. Human pointer-shaped
     // message text is ordinary body text, not a mandatory location.
-    let message_pointers = if primary_location.is_some() {
+    let message_rows = if primary_location.is_some() {
         vec![false; rows.len()]
     } else {
-        rust_diagnostic_group::human_message_pointer_rows(&rows)
+        rust_diagnostic_group::human_message_rows(&rows)
     };
-    for (number, (line, message_pointer)) in rows.into_iter().zip(message_pointers).enumerate() {
-        let span = !message_pointer
+    for (number, (line, message_row)) in rows.into_iter().zip(message_rows).enumerate() {
+        let span = !message_row
             && ["-->", ":::"]
                 .iter()
                 .any(|prefix| line.trim_start().starts_with(*prefix));
@@ -123,6 +123,7 @@ fn shortened_diagnostic(
             || span
             || (primary_location.is_none()
                 && source_seen
+                && !message_row
                 && rust_diagnostic_group::primary_caret_row(line));
         let cost = provider_request_text_projection_bytes(line) + 2;
         if required || cost <= remaining {

@@ -2617,3 +2617,41 @@ fn human_wide_gutter_secondary_pointer_runs_remain_locations() {
         assert!(view.contains(pointer), "{pointer}: {view}");
     }
 }
+
+#[test]
+fn human_multiline_child_message_gutters_are_literal_after_a_source_span() {
+    for header in ["  = note: first", "note: first", "help: first"] {
+        let column = header.find(": ").expect("message separator") + 2;
+        for (left, right) in [
+            ("1 | alpha", "1 | beta"),
+            ("1 | code", "2 | code"),
+            ("| ^ literal", "| ^^^ literal"),
+            ("| |", "| ||"),
+            ("| ^ ", "| ^"),
+        ] {
+            let site = |file: &str, message: &str| {
+                format!(
+                    "error[E0277]: trait bound\n --> {file}:1:1\n  |\n1 | call(value);\n  | ^^^ actual label\n{header}\n{:column$}{message}\n\n",
+                    ""
+                )
+            };
+            for ending in ["\n", "\r\n"] {
+                let different =
+                    (site("src/a.rs", left) + &site("src/b.rs", right)).replace('\n', ending);
+                for (surface, view) in message_pointer_views(&different) {
+                    assert!(
+                        !view.contains("same cause:"),
+                        "{surface} {header} {left:?} vs {right:?}: {view}"
+                    );
+                }
+                let same = (site("src/a.rs", left) + &site("src/b.rs", left)).replace('\n', ending);
+                for (surface, view) in message_pointer_views(&same) {
+                    assert!(
+                        view.contains("same cause: 2 diagnostics"),
+                        "{surface} {header} {left:?}: {view}"
+                    );
+                }
+            }
+        }
+    }
+}
