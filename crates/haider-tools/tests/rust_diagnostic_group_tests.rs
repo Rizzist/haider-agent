@@ -2555,3 +2555,65 @@ fn human_wide_gutter_pointers_at_the_message_column_remain_locations() {
         assert!(view.contains(pointer), "{pointer}\n{view}");
     }
 }
+
+#[test]
+fn human_message_pointers_with_aligned_follow_rows_stay_literal() {
+    let error = "error[E0001]: distinct error\n --> src/error.rs:1:1\n  |\n1 | x\n  | ^ here\n\n";
+    for level in ["error", "warning"] {
+        for tail in [
+            "       ::: imaginary.rs:5:9\n",
+            "        |\n       1 | literal code\n        | ^^^ literal label\n",
+            "       ::: imaginary.rs:5:9\n        |\n       1 | literal code\n        | ^^^ literal label\n",
+        ] {
+            let site = |file: &str, row: usize| {
+                format!(
+                    "{level}: first line\n       --> fictional.rs:{row}:7\n{tail}  --> {file}:1:1\n   |\n1  | call(value)\n   | ^^^ actual label\n\n"
+                )
+            };
+            for ending in ["\n", "\r\n"] {
+                let different = (error.to_owned() + &site("src/a.rs", 40) + &site("src/b.rs", 41))
+                    .replace('\n', ending);
+                for (surface, view) in message_pointer_views(&different) {
+                    assert!(
+                        !view.contains("same cause:"),
+                        "{surface} {level} {tail:?}: {view}"
+                    );
+                    assert!(
+                        view.contains("src/a.rs:1:1") && view.contains("src/b.rs:1:1"),
+                        "{view}"
+                    );
+                }
+                let same = (error.to_owned() + &site("src/a.rs", 40) + &site("src/b.rs", 40))
+                    .replace('\n', ending);
+                for (surface, view) in message_pointer_views(&same) {
+                    assert!(
+                        view.contains("same cause: 2 diagnostics"),
+                        "{surface} {level} {tail:?}: {view}"
+                    );
+                    assert!(
+                        view.contains("src/a.rs:1:1") && view.contains("src/b.rs:1:1"),
+                        "{view}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn human_wide_gutter_secondary_pointer_runs_remain_locations() {
+    let site = |file: &str, row: usize| {
+        format!(
+            "error[E0277]: bound\nnote: required here\n      --> {file}:{row}:5\n      ::: src/other.rs:100000:5\n       |\n100000 | call(value);\n       | ^^^ required here\n\n"
+        )
+    };
+    let view = reduce(&(site("src/a.rs", 123456) + &site("src/b.rs", 123457)));
+    assert!(view.contains("same cause: 2 diagnostics"), "{view}");
+    for pointer in [
+        "src/a.rs:123456:5",
+        "src/b.rs:123457:5",
+        "src/other.rs:100000:5",
+    ] {
+        assert!(view.contains(pointer), "{pointer}: {view}");
+    }
+}

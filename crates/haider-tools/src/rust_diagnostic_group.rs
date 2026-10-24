@@ -261,10 +261,11 @@ fn span_line(line: &str) -> bool {
 ///   file; other files follow as `:::`. So in a run of adjacent pointer-shaped
 ///   rows, every row before the run's last `-->` row is message text.
 ///
-/// A row followed by an aligned gutter (`|` one column right of the arrow) or
-/// an aligned `:::` row is a source pointer even when a wide gutter (files of
-/// 100,000+ lines) indents it to the message column. A real primary may also
-/// stand alone (source unavailable) or precede a `:::` row. JSON renderings
+/// A wide line-number gutter may indent a real pointer to the message column.
+/// Corroborate that pointer with a source row whose line number starts at
+/// column zero and whose gutter aligns with the pointer. Message continuation
+/// rows cannot supply that evidence: rustc indents all of them to the message
+/// column, including literal arrows, bars and line numbers. JSON renderings
 /// carry structured pointers and must not use this.
 pub(crate) fn human_message_pointer_rows(lines: &[&str]) -> Vec<bool> {
     let rows: Vec<&str> = lines
@@ -292,13 +293,27 @@ pub(crate) fn human_message_pointer_rows(lines: &[&str]) -> Vec<bool> {
             primary_follows = false;
         }
     }
-    for (n, line) in rows.iter().enumerate() {
-        if literal[n]
-            && rows
-                .get(n + 1)
-                .is_some_and(|next| aligned_follow(line, next))
+    let mut source_gutter = None;
+    for (n, line) in rows.iter().enumerate().rev() {
+        if let Some((number, _)) = line.split_once('|')
+            && line.starts_with(|c: char| c.is_ascii_digit())
+            && !number.trim_end().is_empty()
+            && number.trim_end().bytes().all(|b| b.is_ascii_digit())
         {
+            source_gutter = Some(number.len());
+        } else if line.trim_start_matches(' ').starts_with('|') {
+            if source_gutter != Some(indent(line)) {
+                source_gutter = None;
+            }
+        } else if span_line(line) && source_gutter == Some(indent(line) + 1) {
             literal[n] = false;
+            // Only secondary pointers can follow a primary within the same
+            // annotated span. An earlier primary belongs to the message.
+            if line.trim_start().starts_with("-->") {
+                source_gutter = None;
+            }
+        } else {
+            source_gutter = None;
         }
     }
     literal
@@ -324,15 +339,6 @@ fn message_start(line: &str) -> Option<usize> {
     let note = label.trim_start_matches(' ').strip_prefix("= ")?;
     (!note.is_empty() && note.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-'))
         .then_some(column)
-}
-
-// The row after a source pointer: the gutter bar one column right of the
-// arrow, or a secondary-file pointer at the same indentation.
-fn aligned_follow(pointer: &str, next: &str) -> bool {
-    let arrow = pointer.len() - pointer.trim_start_matches(' ').len();
-    let bar = next.len() - next.trim_start_matches(' ').len();
-    (bar == arrow + 1 && next[bar..].starts_with('|'))
-        || (bar == arrow && next[bar..].starts_with(":::") && span_line(next))
 }
 
 fn normalize_message(message: &mut Value) {
