@@ -393,6 +393,42 @@ pub(crate) fn cargo_suite_launch(line: &str) -> bool {
             .is_some_and(|name| !name.trim().is_empty())
 }
 
+fn cargo_suite_boundary(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("Running ")
+        || line.starts_with("Doc-tests ")
+        || cargo_running_count(line).is_some()
+}
+
+fn cargo_summary_counts(line: &str) -> Option<TestCounts> {
+    let rest = line.trim_start().strip_prefix("test result: ")?;
+    let (_verdict, tallies) = rest.split_once(". ")?;
+    let mut counts = TestCounts::default();
+    let mut fields = 0;
+    for part in tallies.split(';') {
+        let mut words = part.split_whitespace();
+        let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
+            continue;
+        };
+        match words.next() {
+            Some("passed") => {
+                counts.passed = count;
+                fields |= 1;
+            }
+            Some("failed") => {
+                counts.failed = count;
+                fields |= 2;
+            }
+            Some("ignored") => {
+                counts.ignored = count;
+                fields |= 4;
+            }
+            _ => {}
+        }
+    }
+    (fields == 7).then_some(counts)
+}
+
 #[derive(Clone, Copy, Default)]
 enum CargoAbortTrailer {
     #[default]
@@ -435,26 +471,88 @@ fn cargo_detail_lines(
     status_names: &CargoStatusNames<'_>,
 ) -> (Vec<bool>, Vec<bool>) {
     let possible_names = cargo_name_lines(lines, &[], status_names);
+    let mut returning_footers = vec![false; lines.len()];
+    let mut introduced_positions: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut unmatched_panics: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut scope_starts = vec![0; lines.len()];
+    let mut scope_start = 0;
+    let mut independent_headers = vec![false; lines.len()];
+    let mut panic_owners = vec![None; lines.len()];
+    let mut after_summary = false;
+    let mut pending_summary = None;
+    let mut scope_summary = None;
+    let mut preceding_detail = None;
+    for (n, line) in lines.iter().enumerate() {
+        let suite_start = !possible_names[n] && cargo_suite_boundary(line);
+        if suite_start {
+            scope_start = n;
+        }
+        scope_starts[n] = scope_start;
+        if *line == "failures:" {
+            returning_footers[n] = after_summary;
+        }
+        if !possible_names[n] && cargo_summary_counts(line).is_some() {
+            after_summary = true;
+            pending_summary = Some(n);
+        } else if !possible_names[n]
+            && (suite_start || line.starts_with("test ") || cargo_detail_name(line).is_some())
+        {
+            after_summary = false;
+            if suite_start {
+                pending_summary = None;
+                scope_summary = None;
+                preceding_detail = None;
+            } else if let Some(name) = cargo_detail_name(line) {
+                introduced_positions
+                    .entry(failure_key(name))
+                    .or_default()
+                    .push(n);
+                if let Some(summary) = pending_summary.take() {
+                    independent_headers[n] = true;
+                    scope_summary = Some(summary);
+                }
+                preceding_detail = Some((n, failure_key(name), scope_summary));
+            } else if let Some(name) = line
+                .strip_prefix("test ")
+                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+            {
+                introduced_positions
+                    .entry(failure_key(status_names.status_name(name)))
+                    .or_default()
+                    .push(n);
+            }
+        }
+        panic_owners[n] = preceding_detail;
+        for name in cargo_panic_names(line) {
+            let name = failure_key(name);
+            if preceding_detail.is_none_or(|(_, owner, _)| owner != name) {
+                unmatched_panics.entry(name).or_default().push(n);
+            }
+        }
+    }
     let mut following_panic = vec![None; lines.len()];
     let mut following_header = vec![None; lines.len()];
     let mut following_boundary = vec![lines.len(); lines.len()];
+    let mut following_cargo_boundary = vec![lines.len(); lines.len()];
     let mut panic_positions: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut next_panic = None;
     let mut next_header = None;
     let mut next_boundary = lines.len();
+    let mut next_cargo_boundary = lines.len();
     for (n, line) in lines.iter().enumerate().rev() {
         following_panic[n] = next_panic;
         following_header[n] = next_header;
         following_boundary[n] = next_boundary;
+        following_cargo_boundary[n] = next_cargo_boundary;
         let trimmed = line.trim_start();
-        if !possible_names[n]
-            && (trimmed.starts_with("Running ")
-                || trimmed.starts_with("Doc-tests ")
-                || cargo_running_count(trimmed).is_some())
-        {
+        let cargo_boundary = !possible_names[n] && cargo_suite_boundary(trimmed);
+        if cargo_boundary || independent_headers[n] {
             next_panic = None;
             next_header = None;
             next_boundary = n;
+            if cargo_boundary {
+                next_cargo_boundary = n;
+            }
         } else if let Some(name) = cargo_detail_name(line) {
             next_header = Some(failure_key(name));
         } else if cargo_panic_names(line).next().is_some() {
@@ -474,7 +572,18 @@ fn cargo_detail_lines(
         panic_positions.get(name).is_some_and(|positions| {
             positions
                 .get(positions.partition_point(|position| *position <= start))
-                .is_some_and(|position| *position < end)
+                .is_some_and(|position| {
+                    // A matching detail after a completed earlier suite can
+                    // own this panic even when its Cargo banner was lost.
+                    // Printed sibling headers without that match cannot
+                    // detach the still-pending outer panic from its owner.
+                    *position < end
+                        && !panic_owners[*position].is_some_and(|(header, owner, summary)| {
+                            header > start
+                                && owner == name
+                                && summary.is_some_and(|summary| summary > start)
+                        })
+                })
         })
     };
     let mut lists = Vec::new();
@@ -509,16 +618,13 @@ fn cargo_detail_lines(
                             .is_some_and(|count| count >= names.len())
                     })
                 });
-        let following_suite = end < lines.len()
-            && !possible_names[end]
-            && (lines[end].trim_start().starts_with("Running ")
-                || lines[end].trim_start().starts_with("Doc-tests ")
-                || cargo_running_count(lines[end].trim_start()).is_some());
+        let following_suite =
+            end < lines.len() && !possible_names[end] && cargo_suite_boundary(lines[end]);
         if !names.is_empty()
             && (end == lines.len() || matching_summary || following_suite)
             && !names
                 .iter()
-                .any(|name| has_later_panic(name, start, following_boundary[start]))
+                .any(|name| has_later_panic(name, start, following_cargo_boundary[start]))
             && following_header[start].is_none_or(|header| !names.contains(header))
         {
             lists.push((start, names));
@@ -537,21 +643,66 @@ fn cargo_detail_lines(
             .ok()
             .is_some_and(|n| lists[n].1.contains(name))
     };
+    let returning_lists: Vec<_> = lists
+        .iter()
+        .enumerate()
+        .filter_map(|(n, (start, names))| {
+            // A printed partial suite need not reach its own summary. A
+            // still-unmatched named panic corroborates its owner's returning
+            // list inside this Cargo scope, even before any inner tally.
+            let owner_panic = names.iter().any(|name| {
+                unmatched_panics.get(name).is_some_and(|positions| {
+                    positions
+                        .get(positions.partition_point(|position| *position < scope_starts[*start]))
+                        .is_some_and(|position| *position < *start)
+                })
+            });
+            (returning_footers[*start] || owner_panic).then_some(n)
+        })
+        .collect();
     let closing_list = |after: usize, expected: &HashSet<&str>| {
         let next = lists.partition_point(|(start, _)| *start <= after);
-        let mut candidates = lists[next..]
+        let first = next
+            + lists[next..]
+                .iter()
+                .position(|(_, names)| expected.is_subset(names))?;
+        let start = lists[first].0;
+        // A returning list can corroborate the still-open owner only until
+        // that name is introduced again. Do not borrow a later real binary's
+        // footer, even when its own output also prints Cargo transcripts.
+        let introduced = expected
             .iter()
-            .filter(|(_, names)| expected.is_subset(names));
-        let (first, _) = candidates.next()?;
-        let boundary = following_boundary[*first];
-        // Panic messages can print a complete matching list after the panic
-        // location. The final list in this suite closes the detail; lists in
-        // a subsequent suite with equal names must remain separate.
-        Some(
-            candidates
-                .take_while(|(start, _)| following_boundary[*start] == boundary)
+            .filter_map(|name| {
+                let positions = introduced_positions.get(name)?;
+                positions
+                    .get(positions.partition_point(|position| *position <= start))
+                    .copied()
+            })
+            .min()
+            .unwrap_or(lines.len());
+        let selected = if expected.is_empty() {
+            // Bootstrap native-name corroboration from the nearest scope;
+            // no owner exists yet to justify a returning-footer search.
+            first
+        } else {
+            let next_return = returning_lists.partition_point(|n| lists[*n].0 <= start);
+            returning_lists[next_return..]
+                .iter()
+                .copied()
+                .take_while(|n| lists[*n].0 < introduced)
+                .filter(|n| expected.is_subset(&lists[*n].1))
                 .last()
-                .map_or(*first, |(start, _)| *start),
+                .unwrap_or(first)
+        };
+        let boundary = following_boundary[lists[selected].0];
+        let scope_end = lists.partition_point(|(start, _)| following_boundary[*start] <= boundary);
+        let owner_end = lists.partition_point(|(start, _)| *start < introduced);
+        Some(
+            lists[selected..scope_end.min(owner_end)]
+                .iter()
+                .filter(|(_, names)| expected.is_subset(names))
+                .last()
+                .map_or(lists[selected].0, |(start, _)| *start),
         )
     };
     for (n, line) in lines.iter().enumerate() {
@@ -700,55 +851,27 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         structured_compiler_in_suite |= suite_open
             && (crate::rust_diagnostic_group::cargo_diagnostic(line).is_some()
                 || crate::rust_diagnostic_group::cargo_summary(line).is_some());
-        let Some(rest) = trimmed.strip_prefix("test result: ") else {
+        let Some(suite) = cargo_summary_counts(line) else {
             continue;
         };
-        let Some((_verdict, tallies)) = rest.split_once(". ") else {
-            continue;
-        };
-        let mut suite = TestCounts::default();
-        let mut fields = 0;
-        for part in tallies.split(';') {
-            let mut words = part.split_whitespace();
-            let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
-                continue;
-            };
-            match words.next() {
-                Some("passed") => {
-                    suite.passed = count;
-                    fields |= 1;
-                }
-                Some("failed") => {
-                    suite.failed = count;
-                    fields |= 2;
-                }
-                Some("ignored") => {
-                    suite.ignored = count;
-                    fields |= 4;
-                }
-                _ => {}
+        match (
+            counts.passed.checked_add(suite.passed),
+            counts.failed.checked_add(suite.failed),
+            counts.ignored.checked_add(suite.ignored),
+        ) {
+            (Some(passed), Some(failed), Some(ignored)) => {
+                counts = TestCounts {
+                    passed,
+                    failed,
+                    ignored,
+                };
             }
+            _ => counts_overflow = true,
         }
-        if fields == 7 {
-            match (
-                counts.passed.checked_add(suite.passed),
-                counts.failed.checked_add(suite.failed),
-                counts.ignored.checked_add(suite.ignored),
-            ) {
-                (Some(passed), Some(failed), Some(ignored)) => {
-                    counts = TestCounts {
-                        passed,
-                        failed,
-                        ignored,
-                    };
-                }
-                _ => counts_overflow = true,
-            }
-            any_summary = true;
-            suite_open = false;
-            suite_started = false;
-            unreported_failures = false;
-        }
+        any_summary = true;
+        suite_open = false;
+        suite_started = false;
+        unreported_failures = false;
     }
     // A bare list is a useful partial libtest capture, but must not steal a
     // recognized runner's stdout when no original Cargo framing survived.
@@ -798,7 +921,10 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             ended_list = false;
         } else if current.is_none()
             && (suite_ended || ended_list && suite_depth <= 1)
-            && (line.starts_with("running ") || line.starts_with("test ") || line == "failures:")
+            && (line.starts_with("running ")
+                || line.starts_with("test ")
+                || line == "failures:"
+                || detail_headers[line_number])
         {
             binaries.push(None);
             suite = binaries.len() - 1;
