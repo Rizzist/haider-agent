@@ -2693,3 +2693,30 @@ fn human_message_header_shaped_continuations_do_not_reset_the_message_column() {
         }
     }
 }
+
+#[test]
+fn human_multiline_message_display_padding_is_location_but_user_spaces_are_literal() {
+    let site = |file: &str, padding: usize, user_spaces: &str| {
+        let column = padding + "= note: ".len();
+        format!(
+            "error[E0277]: trait bound\n --> {file}:1:1\n  |\n1 | call(value);\n  | ^^^ actual label\n{:padding$}= note: first\n{:column$}{user_spaces}1 | literal message\n\n",
+            "", ""
+        )
+    };
+    for ending in ["\n", "\r\n"] {
+        let same = (site("src/a.rs", 2, "") + &site("src/b.rs", 7, "")).replace('\n', ending);
+        for (surface, view) in message_pointer_views(&same) {
+            assert!(
+                view.contains("same cause: 2 diagnostics"),
+                "{surface}: display padding is not message text: {view}"
+            );
+        }
+        let different = (site("src/a.rs", 2, "") + &site("src/b.rs", 7, " ")).replace('\n', ending);
+        for (surface, view) in message_pointer_views(&different) {
+            assert!(
+                !view.contains("same cause:"),
+                "{surface}: user whitespace is literal message text: {view}"
+            );
+        }
+    }
+}

@@ -268,16 +268,26 @@ fn span_line(line: &str) -> bool {
 /// column, including literal arrows, bars and line numbers. JSON renderings
 /// carry structured pointers and must not use this.
 pub(crate) fn human_message_rows(lines: &[&str]) -> Vec<bool> {
+    human_message_columns(lines)
+        .into_iter()
+        .map(|column| column.is_some())
+        .collect()
+}
+
+// Keep the renderer's message column so cause keys can remove display padding
+// while retaining every space the message itself contains. A pointer-run-only
+// inference has no known display padding and uses column zero.
+fn human_message_columns(lines: &[&str]) -> Vec<Option<usize>> {
     let rows: Vec<&str> = lines
         .iter()
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .collect();
     let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
-    let mut literal = vec![false; rows.len()];
+    let mut literal = vec![None; rows.len()];
     let mut message_column = None;
     for (n, line) in rows.iter().enumerate() {
         if message_column.is_some_and(|column| !line.is_empty() && indent(line) >= column) {
-            literal[n] = true;
+            literal[n] = message_column;
         } else if let Some(column) = message_start(line) {
             message_column = Some(column);
         } else {
@@ -287,7 +297,7 @@ pub(crate) fn human_message_rows(lines: &[&str]) -> Vec<bool> {
     let mut primary_follows = false;
     for (n, line) in rows.iter().enumerate().rev() {
         if span_line(line) {
-            literal[n] |= primary_follows;
+            literal[n] = literal[n].or(primary_follows.then_some(0));
             primary_follows |= line.trim_start().starts_with("-->");
         } else {
             primary_follows = false;
@@ -303,12 +313,12 @@ pub(crate) fn human_message_rows(lines: &[&str]) -> Vec<bool> {
             source_gutter = Some(number.len());
         } else if line.trim_start_matches(' ').starts_with('|') {
             if source_gutter == Some(indent(line)) {
-                literal[n] = false;
+                literal[n] = None;
             } else {
                 source_gutter = None;
             }
         } else if span_line(line) && source_gutter == Some(indent(line) + 1) {
-            literal[n] = false;
+            literal[n] = None;
             // Only secondary pointers can follow a primary within the same
             // annotated span. An earlier primary belongs to the message.
             if line.trim_start().starts_with("-->") {
@@ -521,18 +531,18 @@ fn human_signature(text: &str) -> Option<String> {
     let mut suggestion = false;
     let mut patched: Option<(&str, &str)> = None;
     let rows: Vec<_> = text.split('\n').collect();
-    let message_rows = human_message_rows(&rows);
-    let mut lines = rows.iter().copied().zip(message_rows).peekable();
-    while let Some((line, message_row)) = lines.next() {
+    let message_columns = human_message_columns(&rows);
+    let mut lines = rows.iter().copied().zip(message_columns).peekable();
+    while let Some((line, message_column)) = lines.next() {
         let (body, cr) = match line.strip_suffix('\r') {
             Some(body) => (body, "\r"),
             None => (line, ""),
         };
         let trimmed = body.trim_start();
-        if message_row {
-            // Every continuation row is literal message text, including
-            // source/gutter-shaped rows in a multiline note after a span.
-            signature.push(human_literal(line));
+        if let Some(column) = message_column {
+            // Every continuation row is literal message text. Remove only
+            // rustc's display padding; user whitespace remains part of it.
+            signature.push(human_literal(&line[column..]));
             continue;
         }
         if let Some((code, code_cr)) = patched.take() {
@@ -555,7 +565,7 @@ fn human_signature(text: &str) -> Option<String> {
             })
             .map(|(_, rest)| rest.trim_start());
         let gutter = numbered.is_some() || trimmed.starts_with('|') || trimmed == "...";
-        let is_span = span_line(body) && !message_row;
+        let is_span = span_line(body);
         if !has_span && !is_span {
             // Before a source span, gutter-shaped rows belong to the literal
             // multiline message. Preserve them while carrying help/edit state
