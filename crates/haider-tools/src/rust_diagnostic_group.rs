@@ -276,10 +276,10 @@ pub(crate) fn human_message_rows(lines: &[&str]) -> Vec<bool> {
     let mut literal = vec![false; rows.len()];
     let mut message_column = None;
     for (n, line) in rows.iter().enumerate() {
-        if let Some(column) = message_start(line) {
-            message_column = Some(column);
-        } else if message_column.is_some_and(|column| !line.is_empty() && indent(line) >= column) {
+        if message_column.is_some_and(|column| !line.is_empty() && indent(line) >= column) {
             literal[n] = true;
+        } else if let Some(column) = message_start(line) {
+            message_column = Some(column);
         } else {
             message_column = None;
         }

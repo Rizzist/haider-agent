@@ -2655,3 +2655,41 @@ fn human_multiline_child_message_gutters_are_literal_after_a_source_span() {
         }
     }
 }
+
+#[test]
+fn human_message_header_shaped_continuations_do_not_reset_the_message_column() {
+    for header in ["  = note: first", "note: first", "help: first"] {
+        let column = header.find(": ").expect("message separator") + 2;
+        for quoted in [
+            "= note: quoted",
+            "= help: quoted",
+            "= label: quoted",
+            "= future-kind: quoted",
+        ] {
+            let site = |file: &str, message: &str| {
+                format!(
+                    "error[E0277]: trait bound\n --> {file}:1:1\n  |\n1 | call(value);\n  | ^^^ actual label\n{header}\n{:column$}{quoted}\n{:column$}1 | {message}\n\n",
+                    "", ""
+                )
+            };
+            for ending in ["\n", "\r\n"] {
+                let different =
+                    (site("src/a.rs", "alpha") + &site("src/b.rs", "beta")).replace('\n', ending);
+                for (surface, view) in message_pointer_views(&different) {
+                    assert!(
+                        !view.contains("same cause:"),
+                        "{surface} {header} {quoted}: {view}"
+                    );
+                }
+                let same =
+                    (site("src/a.rs", "alpha") + &site("src/b.rs", "alpha")).replace('\n', ending);
+                for (surface, view) in message_pointer_views(&same) {
+                    assert!(
+                        view.contains("same cause: 2 diagnostics"),
+                        "{surface} {header} {quoted}: {view}"
+                    );
+                }
+            }
+        }
+    }
+}
