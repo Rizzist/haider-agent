@@ -448,10 +448,10 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                             "{view}"
                         );
                         if large {
-                            for n in 0..2 {
+                            for (n, owner) in native_owners.iter().enumerate() {
                                 assert!(view.contains(&format!(
                                 "test {} ... FAILED\nthread '{}' panicked at src/native_{n}.rs:7:5:",
-                                native_owners[n], native_owners[n]
+                                owner, owner
                             )), "{view}");
                             }
                         }

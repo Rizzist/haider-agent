@@ -96,13 +96,6 @@ fn shortened_diagnostic(
     occurrences: usize,
     primary_location: Option<&str>,
 ) -> String {
-    let mut remaining = budget.saturating_sub(
-        provider_request_text_projection_bytes(&diagnostic_index(
-            block,
-            occurrences,
-            primary_location,
-        )) + 100,
-    );
     let mut lines = Vec::new();
     let mut source_seen = false;
     let rows: Vec<_> = block.lines().collect();
@@ -113,18 +106,44 @@ fn shortened_diagnostic(
     } else {
         rust_diagnostic_group::human_message_rows(&rows)
     };
-    for (number, (line, message_row)) in rows.into_iter().zip(message_rows).enumerate() {
-        let span = !message_row
-            && ["-->", ":::"]
-                .iter()
-                .any(|prefix| line.trim_start().starts_with(*prefix));
-        source_seen |= span;
-        let required = number == 0
-            || span
-            || (primary_location.is_none()
-                && source_seen
-                && !message_row
-                && rust_diagnostic_group::primary_caret_row(line));
+    let mut spans = 0;
+    let rows: Vec<_> = rows
+        .into_iter()
+        .zip(message_rows)
+        .enumerate()
+        .map(|(number, (line, message_row))| {
+            let span = !message_row
+                && ["-->", ":::"]
+                    .iter()
+                    .any(|prefix| line.trim_start().starts_with(*prefix));
+            source_seen |= span;
+            spans += usize::from(span);
+            let required = number == 0
+                || span
+                || (primary_location.is_none()
+                    && source_seen
+                    && (occurrences == 1 || spans == 1)
+                    && !message_row
+                    && rust_diagnostic_group::primary_caret_row(line));
+            (line, required)
+        })
+        .collect();
+    let reserved = if occurrences > 1 {
+        // A group can contain hundreds of mandatory pointers. Reserve all of
+        // them before filling the remaining budget with complete excerpts.
+        rows.iter()
+            .filter(|(_, required)| *required)
+            .map(|(line, _)| provider_request_text_projection_bytes(line) + 2)
+            .sum()
+    } else {
+        provider_request_text_projection_bytes(&diagnostic_index(
+            block,
+            occurrences,
+            primary_location,
+        ))
+    };
+    let mut remaining = budget.saturating_sub(reserved + 100);
+    for (line, required) in rows {
         let cost = provider_request_text_projection_bytes(line) + 2;
         if required || cost <= remaining {
             lines.push(line.to_owned());
@@ -230,7 +249,11 @@ fn select_blocks(
         let shortened = if shorten_giant && costs[n] > budget {
             shortened_diagnostic(
                 body,
-                selection.remaining.min(8192),
+                if occurrences[n] > 1 {
+                    selection.remaining
+                } else {
+                    selection.remaining.min(8192)
+                },
                 occurrences[n],
                 location,
             )

@@ -2743,3 +2743,51 @@ fn human_wide_multiline_source_gutters_remain_locations() {
         }
     }
 }
+
+#[test]
+fn human_multiple_connector_columns_follow_the_source_layout() {
+    let raw = moved(2, "a", ".clone()") + &moved(3, "much_longer_name", ".clone()");
+    for (surface, view) in message_pointer_views(&raw) {
+        assert!(
+            view.contains("same cause: 2 diagnostics"),
+            "{surface}: {view}"
+        );
+        for row in [2, 3] {
+            assert!(view.contains(&format!("src/main.rs:{row}:")), "{view}");
+        }
+    }
+    // Pipes that are literal labels do not become continuation columns.
+    for (left, right) in [("| |", "|  |"), ("||", "|||")] {
+        let first = labelled_site("src/a.rs", "^^^^", left);
+        assert!(!grouped(&first, &labelled_site("src/b.rs", "^^^^", right)));
+        assert!(grouped(
+            &first,
+            &labelled_site("src/b.rs", "^^^^^^^^", left)
+        ));
+    }
+}
+
+#[test]
+fn human_grouped_locations_keep_each_complete_excerpt() {
+    let site = |file: &str, row: usize| {
+        format!(
+            "error[E0308]: mismatched types\n --> {file}:{row}:1\n  |\n{row} | let value: u64 = \"text\";\n  | --- ^^^ expected `u64`, found `&str`\n  | |\n  | expected due to this\n\n"
+        )
+    };
+    let raw = site("src/a.rs", 1) + &site("src/b.rs", 2);
+    for (surface, view) in message_pointer_views(&raw) {
+        assert!(
+            view.contains("same cause: 2 diagnostics"),
+            "{surface}: {view}"
+        );
+        assert_eq!(view.matches("expected due to this").count(), 2, "{view}");
+        assert_eq!(
+            view.matches("^^^ expected `u64`, found `&str`").count(),
+            2,
+            "{view}"
+        );
+        for pointer in ["src/a.rs:1:1", "src/b.rs:2:1"] {
+            assert!(view.contains(pointer), "{view}");
+        }
+    }
+}

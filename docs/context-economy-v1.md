@@ -170,8 +170,8 @@ When an annotation contains only drawing characters, its suffix after the first
 marker stays literal, including marker widths, token order and spaces. This
 conservatively keeps ambiguous unlabelled spans separate when their layout differs.
 Later drawing-only rows stay literal from the known span column, including terminal
-labels below connectors. A single continuation pipe before another gutter row
-remains layout.
+labels below connectors. Continuation pipes at known span starts before another
+gutter row remain layout, as does a single continuation pipe.
 Literal diagnostic lines are quoted in their own key records, so text that spells an
 internal span, label, source-line or edit token cannot impersonate that record.
 Gutter-shaped multiline message text before the first source span stays literal,
@@ -187,7 +187,9 @@ Suggestion gutters below a
 the one exception is rustc's inline `+`/`~` edit on ASCII, tab-free lines,
 which is keyed on the inserted text like JSON `suggested_replacement`. The
 derived `rendered` field and the diagnostic type tag are ignored. Each group counts every
-diagnostic and lists every span location with that site's own excerpt.
+diagnostic and lists every span location with that site's own complete excerpt,
+including annotation rows shared with the first site. Oversized groups reserve
+their source pointers before filling the available view budget with excerpts.
 Groups that exceed the view budget point to the paginated capture. Errors
 precede warnings, and a mixed error/warning view lists at most ten warning
 locations. A single JSON diagnostic keeps its raw line.

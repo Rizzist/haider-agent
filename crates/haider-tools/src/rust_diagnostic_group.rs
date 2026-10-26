@@ -250,6 +250,16 @@ fn span_line(line: &str) -> bool {
     matches!((parts.next(), parts.next(), parts.next()), (Some(column), Some(row), Some(file)) if !file.is_empty() && column.parse::<u64>().is_ok() && row.parse::<u64>().is_ok())
 }
 
+fn source_gutter_line(line: &str) -> bool {
+    let trimmed = line.trim_start_matches(' ');
+    trimmed.starts_with('|')
+        || trimmed == "..."
+        || line.split_once('|').is_some_and(|(number, _)| {
+            let number = number.trim_matches(' ');
+            !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
 /// Human rendering only: which continuation rows of `lines` are text inside
 /// a multiline message (`compile_error!`, `#[deprecated(note)]`, diagnostic
 /// attribute notes) rather than source pointers. Two independent rustc layout
@@ -258,8 +268,9 @@ fn span_line(line: &str) -> bool {
 ///   the message began (`error: `, `note: `, `  = note: `). A source pointer
 ///   is indented only by the line-number gutter, so it ends the message;
 /// - rustc writes one `-->` per annotated diagnostic or child, as its first
-///   file; other files follow as `:::`. So in a run of adjacent pointer-shaped
-///   rows, every row before the run's last `-->` row is message text.
+///   file; other files follow as `:::`. In a pointer run, possibly separated
+///   by indented message gutters, rows before its last `-->` are message text.
+///   A column-zero source row ends the run.
 ///
 /// A wide line-number gutter may indent a real pointer to the message column.
 /// Corroborate that pointer with a source row whose line number starts at
@@ -295,12 +306,21 @@ fn human_message_columns(lines: &[&str]) -> Vec<Option<usize>> {
         }
     }
     let mut primary_follows = false;
+    let mut gutter_rows = Vec::new();
     for (n, line) in rows.iter().enumerate().rev() {
         if span_line(line) {
             literal[n] = literal[n].or(primary_follows.then_some(0));
+            if primary_follows {
+                for row in gutter_rows.drain(..) {
+                    literal[row] = literal[row].or(Some(0));
+                }
+            }
             primary_follows |= line.trim_start().starts_with("-->");
+        } else if primary_follows && line.starts_with(' ') && source_gutter_line(line) {
+            gutter_rows.push(n);
         } else {
             primary_follows = false;
+            gutter_rows.clear();
         }
     }
     let mut source_gutter = None;
@@ -705,6 +725,20 @@ struct AnnotationPrefix {
     label_start: usize,
 }
 
+// Multiple pipes at known span starts continue those spans. Their spacing
+// follows the source columns; drawing-only labels elsewhere remain literal.
+fn connected_pipes(drawing: &str, roles: &[(Range<usize>, char)]) -> bool {
+    let mut count = 0;
+    for (column, character) in drawing.char_indices() {
+        if character == '|' && roles.iter().any(|(columns, _)| columns.start == column) {
+            count += 1;
+        } else if character != ' ' {
+            return false;
+        }
+    }
+    count > 1
+}
+
 fn annotation_prefix(drawing: &str) -> AnnotationPrefix {
     let run = &drawing[..drawing.len() - drawing.trim_start_matches(drawing_character).len()];
     // A marker attached to a word is literal label text, not part of the
@@ -771,7 +805,7 @@ fn annotation_entries(
     // another gutter row remains the renderer's continuation connector.
     if drawing.chars().all(drawing_character) {
         let suffix = if !roles.is_empty() {
-            if continues && drawing.trim() == "|" {
+            if continues && (drawing.trim() == "|" || connected_pipes(drawing, roles)) {
                 ""
             } else {
                 let column = roles
@@ -906,8 +940,8 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
                     });
                 }
                 sites.push(format!("[{}]", site + 2));
-                // Keep every original span line and every changed gutter line.
-                // This also preserves the frozen corpus's whole-line anchors.
+                // Each site owns its complete excerpt, including shared
+                // annotation rows. Only repeated cause prose is omitted.
                 let rows: Vec<_> = member.text.split('\n').collect();
                 let message_rows = if structured {
                     vec![false; rows.len()]
@@ -915,7 +949,9 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
                     human_message_rows(&rows)
                 };
                 for (line, message_row) in rows.iter().zip(message_rows).skip(1) {
-                    if (span_line(line) && !message_row) || !original.contains(*line) {
+                    if (!message_row && (span_line(line) || source_gutter_line(line)))
+                        || !original.contains(*line)
+                    {
                         sites.push((*line).to_owned());
                     }
                 }
