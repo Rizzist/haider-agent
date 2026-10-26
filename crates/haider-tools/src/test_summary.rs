@@ -700,8 +700,7 @@ fn cargo_detail_lines(
         Some(
             lists[selected..scope_end.min(owner_end)]
                 .iter()
-                .filter(|(_, names)| expected.is_subset(names))
-                .last()
+                .rfind(|(_, names)| expected.is_subset(names))
                 .map_or(lists[selected].0, |(start, _)| *start),
         )
     };
