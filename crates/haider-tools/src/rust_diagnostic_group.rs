@@ -306,7 +306,7 @@ fn human_message_columns(lines: &[&str]) -> Vec<Option<usize>> {
         }
     }
     let mut primary_follows = false;
-    let mut gutter_rows = Vec::new();
+    let mut gutter_rows: Vec<usize> = Vec::new();
     for (n, line) in rows.iter().enumerate().rev() {
         if span_line(line) {
             literal[n] = literal[n].or(primary_follows.then_some(0));
@@ -728,9 +728,10 @@ struct AnnotationPrefix {
 // Multiple pipes at known span starts continue those spans. Their spacing
 // follows the source columns; drawing-only labels elsewhere remain literal.
 fn connected_pipes(drawing: &str, roles: &[(Range<usize>, char)]) -> bool {
+    let starts: HashSet<_> = roles.iter().map(|(columns, _)| columns.start).collect();
     let mut count = 0;
     for (column, character) in drawing.char_indices() {
-        if character == '|' && roles.iter().any(|(columns, _)| columns.start == column) {
+        if character == '|' && starts.contains(&column) {
             count += 1;
         } else if character != ' ' {
             return false;
