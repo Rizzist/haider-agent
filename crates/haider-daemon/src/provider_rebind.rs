@@ -3,6 +3,22 @@
 #[path = "provider_rebind_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "run_route_recovery_tests.rs"]
+mod run_route_recovery_tests;
+
+#[cfg(test)]
+#[path = "automatic_switch_rebind_tests.rs"]
+mod automatic_switch_rebind_tests;
+
+#[cfg(test)]
+#[path = "automatic_switch_rebind_order_tests.rs"]
+mod automatic_switch_rebind_order_tests;
+
+#[cfg(test)]
+#[path = "automatic_switch_rebind_recovery_tests.rs"]
+mod automatic_switch_rebind_recovery_tests;
+
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -27,66 +43,29 @@ pub(crate) fn limit_resume_lockdown_changed(
 /// A headless spec pins run tuning, while an explicit durable rebind owns the
 /// provider route. Restoring only the spec provider would combine its adapter
 /// with another provider's rebound endpoint and account after recovery.
-pub(super) async fn pin_headless_turn_metadata(
+pub(crate) async fn pin_headless_turn_metadata(
     metadata: &mut SessionMetadataV1,
     spec: &HeadlessRunSpecV1,
     store: &HubStoreHandle,
     run_id: &RunId,
 ) -> Result<(), HaiderError> {
-    metadata.model.clone_from(&spec.model);
-    metadata.max_tokens = spec.max_output_tokens;
+    let pair = store
+        .hub()
+        .run_output_pair(store.session_id(), run_id)
+        .await?
+        .ok_or_else(|| {
+            haider_protocol::session::run_route_history_unavailable(
+                "headless run has no admission boundary",
+            )
+        })?;
+    pair.restore_route(metadata)?;
+    metadata.provider = pair.provider;
+    metadata.model = pair.model;
+    metadata.max_tokens = pair.max_tokens;
+    metadata.max_tokens_source = pair.source;
     metadata.effort.clone_from(&spec.effort);
     metadata.fast = spec.fast;
-    if metadata.provider_rebind_id.is_none() {
-        if metadata.provider != spec.provider {
-            metadata.provider_base_url = None;
-        }
-        metadata.provider.clone_from(&spec.provider);
-        return Ok(());
-    }
-    // An automatic promotion belongs to this run; a mutable session model
-    // selection may instead be queued for the next turn. Scan only explicitly
-    // rebound runs, leaving ordinary turn startup's reads unchanged.
-    let mut cursor = 0;
-    loop {
-        let page = store
-            .read_for(
-                haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
-                store.session_id(),
-                cursor,
-                256,
-            )
-            .await?;
-        let page_len = page.len();
-        for envelope in page {
-            cursor = envelope.seq;
-            if envelope.run_id.as_ref() != Some(run_id) {
-                continue;
-            }
-            let Ok(EventPayload::Item(ItemEvent::Completed {
-                item: TurnItem::Extension { kind, data },
-                ..
-            })) = envelope.payload.decode_event()
-            else {
-                continue;
-            };
-            if kind == "provider_pair_switch_v1"
-                && data
-                    .get("to_provider")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(|provider| !provider.is_empty())
-                && let Some(model) = data
-                    .get("to_model")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|model| !model.is_empty())
-            {
-                metadata.model = model.to_owned();
-            }
-        }
-        if page_len < 256 {
-            return Ok(());
-        }
-    }
+    Ok(())
 }
 
 /// Recovery retains the accepted run's authority identity. An explicit Full
@@ -164,8 +143,9 @@ struct ParkedUsageAccount {
     health_at_park: Option<haider_protocol::credential::CredentialStatus>,
 }
 
-pub(super) struct DaemonProviderRebindResolver {
+pub(crate) struct DaemonProviderRebindResolver {
     store: HubStoreHandle,
+    run_id: RunId,
     factory: Arc<dyn ProviderFactory>,
     metadata: std::sync::Mutex<SessionMetadataV1>,
     turn_selection: Option<Arc<tokio::sync::Mutex<SessionMetadataV1>>>,
@@ -176,6 +156,7 @@ pub(super) struct DaemonProviderRebindResolver {
     parked_alternate_pending: AtomicBool,
     parked_limit: std::sync::Mutex<Option<ParkedUsageAccount>>,
     parked_resolution: tokio::sync::Mutex<Option<(SessionMetadataV1, ResolvedTurnProvider)>>,
+    initialized: AtomicBool,
 }
 
 impl std::fmt::Debug for DaemonProviderRebindResolver {
@@ -186,27 +167,48 @@ impl std::fmt::Debug for DaemonProviderRebindResolver {
 }
 
 impl DaemonProviderRebindResolver {
-    pub(super) fn new(
+    pub(crate) fn new(
         store: HubStoreHandle,
+        run_id: RunId,
         factory: Arc<dyn ProviderFactory>,
         metadata: SessionMetadataV1,
         web_degrade: WebCapabilityDegrade,
     ) -> Self {
         Self {
             store,
+            run_id,
             factory,
             metadata: std::sync::Mutex::new(metadata),
             turn_selection: None,
             web_degrade,
-            // Start at zero: a commit during turn setup must be picked up
-            // even if it preceded construction of this resolver.
+            // The first boundary also consults durable state after a restart,
+            // where the process-local revision counter starts at zero.
             seen_revision: AtomicU64::new(0),
             active_no_auth: AtomicBool::new(false),
             parked_selection_pending: AtomicBool::new(false),
             parked_alternate_pending: AtomicBool::new(false),
             parked_limit: std::sync::Mutex::new(None),
             parked_resolution: tokio::sync::Mutex::new(None),
+            initialized: AtomicBool::new(false),
         }
+    }
+
+    async fn active_metadata(&self) -> Result<SessionMetadataV1, HaiderError> {
+        // Automatic switches publish the active run's route to this shared
+        // context. The resolver's last refresh may predate that switch.
+        if let Some(selection) = &self.turn_selection {
+            return Ok(selection.lock().await.clone());
+        }
+        self.metadata
+            .lock()
+            .map(|metadata| metadata.clone())
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "session provider binding is unavailable",
+                    false,
+                )
+            })
     }
 
     pub(super) fn with_active_no_auth(self, active_no_auth: bool) -> Self {
@@ -232,17 +234,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         limited_window: &str,
     ) -> Result<bool, HaiderError> {
         let fresh = fresh_turn_metadata(&self.store).await?;
-        let previous = self
-            .metadata
-            .lock()
-            .map_err(|_| {
-                HaiderError::new(
-                    ErrorCode::Internal,
-                    "session provider binding is unavailable",
-                    false,
-                )
-            })?
-            .clone();
+        let previous = self.active_metadata().await?;
         let selected_account = if let Some(alias) = fresh.account_alias.as_deref() {
             Some(alias.to_owned())
         } else {
@@ -431,18 +423,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             *self.parked_resolution.lock().await = Some((fresh, resolved));
             return Ok(());
         }
-        let provider = self
-            .metadata
-            .lock()
-            .map_err(|_| {
-                HaiderError::new(
-                    ErrorCode::Internal,
-                    "session provider binding is unavailable",
-                    false,
-                )
-            })?
-            .provider
-            .clone();
+        let provider = self.active_metadata().await?.provider;
         let policy = self
             .store
             .hub()
@@ -475,21 +456,14 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
     ) -> Result<Option<haider_core::ProviderRebindTarget>, HaiderError> {
         let revision = self.store.hub().provider_rebind_revision();
         let parked_selection = self.parked_selection_pending.load(Ordering::Acquire);
-        if !parked_selection && revision == self.seen_revision.load(Ordering::Acquire) {
+        if !parked_selection
+            && self.initialized.load(Ordering::Acquire)
+            && revision == self.seen_revision.load(Ordering::Acquire)
+        {
             return Ok(None);
         }
         let mut metadata = fresh_turn_metadata(&self.store).await?;
-        let previous = self
-            .metadata
-            .lock()
-            .map_err(|_| {
-                HaiderError::new(
-                    ErrorCode::Internal,
-                    "session provider binding is unavailable",
-                    false,
-                )
-            })?
-            .clone();
+        let previous = self.active_metadata().await?;
         // Model/effort selection retains its existing next-turn contract.
         // This lever changes only the explicitly bound route coordinates.
         if !parked_selection {
@@ -505,25 +479,64 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .get("fast")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
+        let active_pair = self
+            .store
+            .hub()
+            .run_output_pair(self.store.session_id(), &self.run_id)
+            .await?;
         if !parked_selection {
             metadata.effort = prior_effort;
             metadata.fast = prior_fast;
+            // Ordinary selections configure the next turn. The running turn
+            // keeps its durable route unless quota recovery selected a route.
+            if let Some(pair) = active_pair.as_ref() {
+                pair.restore_route(&mut metadata)?;
+                metadata.provider.clone_from(&pair.provider);
+            }
         }
         if !parked_selection
             && (metadata.provider_rebind_id.is_none()
                 || previous.provider_rebind_id == metadata.provider_rebind_id)
         {
             self.seen_revision.store(revision, Ordering::Release);
+            self.initialized.store(true, Ordering::Release);
             return Ok(None);
         }
-        if let Some(view) = self
-            .store
-            .hub()
-            .accounts()
-            .map_err(hub_error)?
-            .and_then(|accounts| accounts.management.read())
+        let rebind_seq = active_pair
+            .as_ref()
+            .map_or(0, |pair| pair.latest_rebind_seq);
+        let parked_pair_changed = parked_selection
+            && active_pair.as_ref().is_some_and(|pair| {
+                pair.provider != metadata.provider || pair.model != metadata.model
+            });
+        let recorded_active = active_pair
+            .filter(|pair| pair.model == current_model)
+            .map(
+                |pair| haider_protocol::output_budget::SessionOutputBudgetV1 {
+                    max_tokens: pair.max_tokens,
+                    source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+                        pair.source,
+                        pair.max_tokens,
+                    ),
+                    clamped: None,
+                },
+            );
+        let validate_budget = recorded_active.is_none() || parked_pair_changed;
+        let retain_active_ceiling = parked_pair_changed && recorded_active.is_some();
+        if let Some(budget) = recorded_active {
+            metadata.max_tokens = budget.max_tokens;
+            metadata.max_tokens_source = Some(budget.source);
+        }
+        let active_ceiling = retain_active_ceiling.then_some(metadata.max_tokens);
+        if validate_budget
+            && let Some(view) = self
+                .store
+                .hub()
+                .accounts()
+                .map_err(hub_error)?
+                .and_then(|accounts| accounts.management.read())
         {
-            crate::model_select::ModelSelectionAuthority::new(
+            let selection = crate::model_select::ModelSelectionAuthority::new(
                 self.store.hub().creatable_providers().map_err(hub_error)?,
                 view.providers,
             )
@@ -542,6 +555,22 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     false,
                 )
             })?;
+            // A pending ordinary model selection may differ from this run's
+            // active model. The receipt budgets the durable next-turn pair;
+            // the refreshed adapter must budget the pair it will dispatch.
+            let budget = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+                metadata.max_tokens_source,
+                metadata.max_tokens,
+            )
+            .apply(
+                selection.max_output_tokens,
+                selection.explicit_max_output_tokens,
+            );
+            // A quota model choice may lower the run's budget to its new
+            // model ceiling, but cannot donate a larger next-turn budget.
+            metadata.max_tokens =
+                active_ceiling.map_or(budget.max_tokens, |ceiling| ceiling.min(budget.max_tokens));
+            metadata.max_tokens_source = Some(budget.source);
         }
         // Revalidation may rotate the account actor's active alias. Reuse its
         // resolved target so that the rotation fact is not lost to a second
@@ -588,6 +617,17 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 true,
             ));
         }
+        // Publish the actual route under the captured selection epoch before
+        // returning the adapter. A diverged route remains owned by this run.
+        let epoch = self
+            .store
+            .commit_turn_resolved_route(&self.run_id, &metadata, resolved.account_alias.as_deref())
+            .await?;
+        metadata.selection_epoch = Some(epoch);
+        metadata
+            .resolved_route_alias
+            .clone_from(&resolved.account_alias);
+        metadata.resolved_route_seen = true;
         let capabilities = resolved.provider.capabilities().await;
         let request_state = provider_derived_request_state(
             &resolved.provider_name,
@@ -607,14 +647,6 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             self.factory
                 .limited_usage_limit(&resolved.provider_name, alias, &metadata.model)
         });
-        // Resolving an unpinned selection can choose a different saved account.
-        // Publish that actual route before core can install its adapter or send
-        // a request. The store's pair/epoch CAS preserves any newer selection.
-        let epoch = self
-            .store
-            .commit_resolved_route(&metadata, resolved.account_alias.as_deref())
-            .await?;
-        metadata.selection_epoch = Some(epoch);
         if let Some(selection) = &self.turn_selection {
             // Subsequent ordinary rotations must use this admitted selection,
             // rather than the stale coordinates from initial turn setup.
@@ -625,19 +657,20 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             provider: resolved.provider,
             provider_name: resolved.provider_name,
             model: parked_selection.then(|| metadata.model.clone()),
-            max_tokens: parked_selection.then_some(metadata.max_tokens),
             account: resolved
                 .account_alias
                 .map(haider_protocol::ids::CredentialAlias::new),
             account_incarnation: resolved.account_incarnation,
             quota_account: resolved.quota_account.clone(),
             context_window: resolved.context_window,
+            max_tokens: metadata.max_tokens,
             cached_input_is_subset: cached_input_is_subset_for_provider(&metadata.provider),
             provider_request_state: request_state,
             auth_scope,
             // Preserve the factory's retry policy: default-account binding
             // may rotate, while an explicitly pinned route stays pinned.
             attempt_resolver: resolved.attempt_resolver,
+            rebind_seq,
             route_epoch,
             initial_rotation: resolved.initial_rotation.or(prior_rotation),
             rotation_budget_consumed: resolved.rotation_budget_consumed,
@@ -656,6 +689,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         self.seen_revision.store(revision, Ordering::Release);
         self.parked_selection_pending
             .store(false, Ordering::Release);
+        self.initialized.store(true, Ordering::Release);
         Ok(Some(target))
     }
 }

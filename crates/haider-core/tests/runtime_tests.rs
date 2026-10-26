@@ -1909,6 +1909,7 @@ async fn ineffective_compaction_promotes_to_a_larger_same_provider_model() {
     assert!(promoted_window > window);
     bounded.context_window = Some(window);
     bounded.selection_epoch = Some(0);
+    bounded.provider_rebind_seq = 77;
     bounded.context_compaction_v1 = true;
     bounded.compaction_guard_v1 = true;
     let compactor = Arc::new(IneffectiveContextCompactor::default());
@@ -1972,7 +1973,25 @@ async fn ineffective_compaction_promotes_to_a_larger_same_provider_model() {
         assert_eq!(switches[0].to_provider, "fake-a");
         assert_eq!(switches[0].to_model, "model-large");
         assert_eq!(switches[0].cause, ProviderPairSwitchCause::CompactionGuard);
+        assert_eq!(switches[0].source_rebind_seq, 77);
     }
+    let marker = store
+        .events(&SessionId::new(SESSION))
+        .await
+        .into_iter()
+        .find(|event| {
+            event
+                .payload
+                .get("item")
+                .and_then(|item| item.get("kind"))
+                .and_then(serde_json::Value::as_str)
+                == Some("provider_pair_switch_v1")
+        })
+        .expect("owned switch fact");
+    assert_eq!(
+        marker.payload["item"]["data"]["source_rebind_seq"],
+        serde_json::json!(77)
+    );
     let footprints: Vec<_> = store
         .events(&SessionId::new(SESSION))
         .await
@@ -5362,11 +5381,12 @@ async fn explicit_model_switch_wakes_parked_run_before_old_reset() {
             pending: AtomicBool::new(true),
             selected: AtomicBool::new(false),
             target: Mutex::new(Some(ProviderRebindTarget {
+                rebind_seq: 0,
                 preflight_usage_limit: None,
                 provider: switched.clone(),
                 provider_name: "fake".into(),
                 model: Some("claude-sonnet-4".into()),
-                max_tokens: Some(1234),
+                max_tokens: 1234,
                 account: Some(CredentialAlias::new("same-account")),
                 account_incarnation: None,
                 quota_account: None,
@@ -5435,11 +5455,12 @@ async fn explicit_account_switch_wakes_parked_run_before_old_reset() {
             pending: AtomicBool::new(true),
             selected: AtomicBool::new(false),
             target: Mutex::new(Some(ProviderRebindTarget {
+                rebind_seq: 0,
                 preflight_usage_limit: None,
                 provider: switched.clone(),
                 provider_name: "fake".into(),
                 model: None,
-                max_tokens: None,
+                max_tokens: 4096,
                 account: Some(CredentialAlias::new("available-account")),
                 account_incarnation: None,
                 quota_account: None,
@@ -5509,11 +5530,12 @@ async fn assert_selected_limit_reparks(
         pending: AtomicBool::new(true),
         selected: AtomicBool::new(false),
         target: Mutex::new(Some(ProviderRebindTarget {
+            rebind_seq: 0,
             preflight_usage_limit: preflight,
             provider: second.clone(),
             provider_name: "fake".into(),
             model: Some("same-window-other-model".into()),
-            max_tokens: None,
+            max_tokens: 4096,
             account: Some(CredentialAlias::new("same-account")),
             account_incarnation: None,
             quota_account: None,
@@ -7198,11 +7220,12 @@ async fn provider_rebind_initial_rotation_is_durable_before_target_request() {
         cfg.usage_account = Some(rotation.from.clone());
         cfg.provider_rebind_resolver = Some(Arc::new(OneRebindResolver(Mutex::new(Some(
             ProviderRebindTarget {
+                rebind_seq: 0,
                 preflight_usage_limit: None,
                 provider: target.clone(),
                 provider_name: "fake".into(),
                 model: None,
-                max_tokens: None,
+                max_tokens: 4096,
                 account: Some(rotation.to.clone()),
                 account_incarnation: Some(2),
                 quota_account: None,
@@ -7307,15 +7330,16 @@ async fn provider_rebind_cannot_refund_or_drop_consumed_rotation_budget() {
                 provider: failed_target.clone(),
                 provider_name: "fake".into(),
                 model: None,
-                max_tokens: None,
                 account: Some(CredentialAlias::new("rebind-b")),
                 account_incarnation: Some(2),
                 quota_account: None,
                 context_window: None,
+                max_tokens: 4096,
                 cached_input_is_subset: false,
                 provider_request_state: Default::default(),
                 auth_scope: "api_key".into(),
                 attempt_resolver: Some(resolver.clone()),
+                rebind_seq: 0,
                 route_epoch: "rebind-budget".into(),
                 initial_rotation: rotation,
                 rotation_budget_consumed: target_consumed,
@@ -7366,6 +7390,57 @@ async fn provider_rebind_cannot_refund_or_drop_consumed_rotation_budget() {
 }
 
 struct OneRebindResolver(Mutex<Option<ProviderRebindTarget>>);
+
+#[tokio::test]
+async fn provider_rebind_replaces_active_request_output_budget() {
+    let store = Arc::new(MemoryStore::new());
+    let initial = Arc::new(FakeProvider::new(Vec::new()));
+    let rebound = Arc::new(FakeProvider::new(vec![
+        FakeStep::EmitText {
+            text: "bounded".into(),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+    ]));
+    let mut cfg = config();
+    cfg.max_tokens = 20_000;
+    cfg.reserved_output_tokens = 20_000;
+    cfg.provider_rebind_resolver = Some(Arc::new(OneRebindResolver(Mutex::new(Some(
+        ProviderRebindTarget {
+            model: None,
+            preflight_usage_limit: None,
+            quota_account: None,
+            provider: rebound.clone(),
+            provider_name: "fake".into(),
+            account: None,
+            account_incarnation: None,
+            context_window: Some(200_000),
+            max_tokens: 8_192,
+            cached_input_is_subset: false,
+            provider_request_state: Default::default(),
+            auth_scope: "none".into(),
+            attempt_resolver: None,
+            rebind_seq: 0,
+            route_epoch: "bounded-rebind".into(),
+            initial_rotation: None,
+            rotation_budget_consumed: false,
+        },
+    )))));
+    let handle = HarnessActor::spawn(cfg, initial.clone(), store);
+    let outcome = handle
+        .submit_turn(SubmitTurn::new("rebind output budget"))
+        .await
+        .expect("turn accepted")
+        .wait()
+        .await
+        .expect("turn outcome");
+    assert_eq!(outcome.state, RunState::Done);
+    assert!(initial.requests().is_empty());
+    assert_eq!(rebound.requests().len(), 1);
+    assert_eq!(rebound.requests()[0].max_tokens, 8_192);
+    handle.stop().await.expect("actor stops");
+}
 
 impl std::fmt::Debug for OneRebindResolver {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -10637,11 +10712,12 @@ async fn funding_wake_preserves_a_model_selection_inside_the_same_window() {
         pending: AtomicBool::new(false),
         selected: AtomicBool::new(false),
         target: Mutex::new(Some(ProviderRebindTarget {
+            rebind_seq: 0,
             preflight_usage_limit: None,
             provider: switched.clone(),
             provider_name: haider_provider::HAIDER_CODE_PROVIDER_NAME.into(),
             model: Some("selected-model".into()),
-            max_tokens: Some(1234),
+            max_tokens: 1234,
             account: Some(CredentialAlias::new("synthetic-funded-selection")),
             account_incarnation: None,
             quota_account: None,
@@ -11599,4 +11675,153 @@ async fn live_usage_alternate_retries_observe_deadline_and_task_ending() {
         }
         handle.stop().await.expect("stop");
     }
+}
+
+/// One object exposes a newer rebind only after declining the stale promotion.
+struct RebindAfterDeclinedPromotion {
+    target: Mutex<Option<ProviderRebindTarget>>,
+    pending: AtomicBool,
+    commits: AtomicUsize,
+}
+impl std::fmt::Debug for RebindAfterDeclinedPromotion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RebindAfterDeclinedPromotion")
+            .finish_non_exhaustive()
+    }
+}
+#[async_trait]
+impl ProviderPairSwitchCommitter for RebindAfterDeclinedPromotion {
+    async fn commit(&self, _: &ProviderPairSwitch) -> Result<u64, HaiderError> {
+        self.commits.fetch_add(1, Ordering::Relaxed);
+        self.pending.store(true, Ordering::Release);
+        Err(HaiderError::new(
+            ErrorCode::RevisionConflict,
+            "newer explicit rebind",
+            true,
+        ))
+    }
+}
+#[async_trait]
+impl ProviderRebindResolver for RebindAfterDeclinedPromotion {
+    async fn refresh(&self, _: &str, _: &str) -> Result<Option<ProviderRebindTarget>, HaiderError> {
+        Ok(if self.pending.swap(false, Ordering::AcqRel) {
+            self.target.lock().expect("rebind target").take()
+        } else {
+            None
+        })
+    }
+}
+
+#[tokio::test]
+async fn declined_compaction_promotion_revisits_healthy_rebind_before_dispatch() {
+    let messages = vec![
+        Message::user_text("promotion history ".repeat(500)),
+        Message::user_text("current"),
+    ];
+    let mut bounded = config();
+    bounded.model = "model-small".into();
+    bounded.usage_scope.provider = "fake-a".into();
+    bounded.usage_scope.model = bounded.model.clone();
+    bounded.usage_account = Some(CredentialAlias::new("initial-account"));
+    bounded.reserved_output_tokens = 1;
+    let used = estimated_input_tokens(&bounded, &messages);
+    let window = used.saturating_mul(100).saturating_add(84) / 85;
+    bounded.context_window = Some(window);
+    bounded.context_compaction_v1 = true;
+    bounded.compaction_guard_v1 = true;
+    let compactor = Arc::new(IneffectiveContextCompactor::default());
+    bounded.context_compactor = Some(compactor.clone());
+    let original = Arc::new(FakeProvider::new(Vec::new()));
+    let stale = Arc::new(FakeProvider::new(Vec::new()));
+    let healthy = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+        reason: FinishReason::EndTurn,
+    }]));
+    bounded.compaction_promotion = Some(ProviderPairSwitchTarget {
+        quota_account: None,
+        provider: stale.clone(),
+        account: CredentialAlias::new("automatic-account"),
+        account_incarnation: Some(1),
+        provider_name: "fake-a".into(),
+        model: "model-large".into(),
+        context_window: Some(window * 10),
+        cached_input_is_subset: true,
+        provider_request_state: Default::default(),
+        auth_scope: "none".into(),
+        attempt_resolver: None,
+        cause: ProviderPairSwitchCause::CompactionGuard,
+    });
+    let boundary = Arc::new(RebindAfterDeclinedPromotion {
+        target: Mutex::new(Some(ProviderRebindTarget {
+            model: None,
+            preflight_usage_limit: None,
+            quota_account: None,
+            provider: healthy.clone(),
+            provider_name: "fake-a".into(),
+            account: Some(CredentialAlias::new("rebound-account")),
+            account_incarnation: Some(2),
+            context_window: Some(window * 10),
+            max_tokens: 4096,
+            cached_input_is_subset: true,
+            provider_request_state: Default::default(),
+            auth_scope: "none".into(),
+            attempt_resolver: None,
+            rebind_seq: 0,
+            route_epoch: "newer-rebind".into(),
+            initial_rotation: None,
+            rotation_budget_consumed: false,
+        })),
+        pending: AtomicBool::new(false),
+        commits: AtomicUsize::new(0),
+    });
+    bounded.provider_pair_switch_committer = Some(boundary.clone());
+    bounded.provider_rebind_resolver = Some(boundary.clone());
+    let handle = HarnessActor::spawn(bounded, original.clone(), Arc::new(MemoryStore::new()));
+    let outcome = handle
+        .submit_committed_turn(SubmitCommittedTurn {
+            run_id: RunId::new("declined-promotion"),
+            messages,
+        })
+        .await
+        .expect("submit")
+        .wait()
+        .await
+        .expect("outcome");
+    assert_eq!(
+        outcome.state,
+        RunState::Done,
+        "newer healthy rebind must continue after a declined compaction target: {:?}",
+        outcome.error
+    );
+    assert_eq!(boundary.commits.load(Ordering::Relaxed), 1);
+    assert_eq!(compactor.calls.load(Ordering::Relaxed), 1);
+    assert!(original.requests().is_empty());
+    assert!(stale.requests().is_empty());
+    assert_eq!(healthy.requests().len(), 1);
+    assert_eq!(healthy.requests()[0].model, "model-small");
+    handle.stop().await.expect("stop");
+}
+
+// Non-quota retry instructions retain the original respect-cap control.
+#[tokio::test(start_paused = true)]
+async fn retry_after_above_respect_cap_terminalizes_retryable_exhaustion() {
+    let provider = Arc::new(FakeProvider::new(vec![FakeStep::Error {
+        kind: ProviderErrorKind::Transport,
+        message: "wait too long".into(),
+        retry_after_ms: Some(60_001),
+    }]));
+    let mut cfg = config();
+    cfg.limit_wait_enabled = false;
+    let handle = HarnessActor::spawn(cfg, provider.clone(), Arc::new(MemoryStore::new()));
+    let outcome = handle
+        .submit_turn(SubmitTurn::new("cap retry-after"))
+        .await
+        .expect("turn accepted")
+        .wait()
+        .await
+        .expect("outcome");
+    assert_eq!(outcome.state, RunState::Errored);
+    let error = outcome.error.expect("retryable exhaustion");
+    assert!(error.retryable);
+    assert!(error.message.contains("respect cap"));
+    assert_eq!(provider.requests().len(), 1);
 }

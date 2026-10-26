@@ -21,6 +21,7 @@ mod migrations;
 mod profile_lock;
 mod provider_model_cache_key;
 mod provider_view_store;
+mod run_output_route_history;
 mod usage_ledger;
 
 pub use cas::{CasUpload, FileCas, validate_image_block};
@@ -28,11 +29,11 @@ pub use event_store::{
     ACCOUNT_REMOVE_METHOD, ACCOUNT_SET_ACTIVE_METHOD, ACCOUNT_SET_DEFAULT_MODEL_METHOD,
     AbandonedGraph, AcceptedRunRetry, AcceptedShellExec, AcceptedTurn, AccountAddClaim,
     AccountAddReceiptResponse, AccountAddReceiptRow, AccountMeterIncarnation,
-    AccountRemoveReceiptRow, AttachedChildGraph, BranchCreateCommand, BranchCreateOutcome,
-    CachedModels, CancelledTurn, CheckpointCommitCommand, CheckpointCommitOutcome,
-    ChildGraphAttachCommand, ChildGraphAttachOutcome, ChildTemplateCacheEntry,
-    ChildTemplateObservation, ChildTemplateObservationCommand, CommittedSeqRange,
-    ComputerEvidenceCommand, ComputerEvidenceOutcome, ContextCompactionClaim,
+    AccountRemoveReceiptRow, AttachedChildGraph, AutomaticRunSelection, BranchCreateCommand,
+    BranchCreateOutcome, CachedModels, CancelledTurn, CheckpointCommitCommand,
+    CheckpointCommitOutcome, ChildGraphAttachCommand, ChildGraphAttachOutcome,
+    ChildTemplateCacheEntry, ChildTemplateObservation, ChildTemplateObservationCommand,
+    CommittedSeqRange, ComputerEvidenceCommand, ComputerEvidenceOutcome, ContextCompactionClaim,
     ContextCompactionReceiptResponse, CreatedBranch, CreatedSession, CreatedSessionFork,
     DelegationCreateOutcome, DelegationDescendant, DelegationDescendants, DelegationRecord,
     DelegationState, EventStore, GraphAbandonCommand, GraphAbandonOutcome, GraphEvidenceCommand,
@@ -52,18 +53,18 @@ pub use event_store::{
     SUBAGENT_LIVE_LIMIT, SeenSession, SelectedAgentType, SelectedEffort, SelectedFast,
     SelectedModel, SelectedWorkspace, SessionCreateCommand, SessionCreateOutcome,
     SessionForkCommand, SessionForkOutcome, SessionLaunchOriginCommand, SessionLaunchOriginOutcome,
-    SessionMetaforkCommit, SessionProjectionCheckpoint, SessionPromptForkCommand,
-    SessionProviderRebindCommand, SessionProviderRebindOutcome, SessionRecencyKey,
-    SessionRecencyRow, SessionRenameCommand, SessionRenameOutcome, SessionSeenCommand,
-    SessionSeenOutcome, SessionSelectAgentTypeCommand, SessionSelectAgentTypeOutcome,
-    SessionSelectEffortCommand, SessionSelectEffortOutcome, SessionSelectFastCommand,
-    SessionSelectFastOutcome, SessionSelectModelCommand, SessionSelectModelOutcome,
-    SessionWorkspaceSetCommand, SessionWorkspaceSetOutcome, ShellExecAcceptCommand,
-    ShellExecAcceptOutcome, Store, SwitchedGraph, TurnAcceptCommand, TurnAcceptOutcome,
-    TurnAdmissionDisposition, TurnCancelCommand, TurnCancelOutcome, TurnCancellationStatus,
-    TurnRetractCommand, TurnRetractOutcome, TypedAgentInstallCancelResult, TypedAgentInstallCas,
-    TypedAgentInstallItemCas, TypedAgentInstallRetryResult, TypedAgentInstallSnapshot,
-    TypedAgentInstallWatchPage, TypedAgentInstallWatchResult,
+    SessionMetaforkCommit, SessionOutputPairSnapshot, SessionProjectionCheckpoint,
+    SessionPromptForkCommand, SessionProviderRebindCommand, SessionProviderRebindOutcome,
+    SessionRecencyKey, SessionRecencyRow, SessionRenameCommand, SessionRenameOutcome,
+    SessionSeenCommand, SessionSeenOutcome, SessionSelectAgentTypeCommand,
+    SessionSelectAgentTypeOutcome, SessionSelectEffortCommand, SessionSelectEffortOutcome,
+    SessionSelectFastCommand, SessionSelectFastOutcome, SessionSelectModelCommand,
+    SessionSelectModelOutcome, SessionWorkspaceSetCommand, SessionWorkspaceSetOutcome,
+    ShellExecAcceptCommand, ShellExecAcceptOutcome, Store, SwitchedGraph, TurnAcceptCommand,
+    TurnAcceptOutcome, TurnAdmissionDisposition, TurnCancelCommand, TurnCancelOutcome,
+    TurnCancellationStatus, TurnRetractCommand, TurnRetractOutcome, TypedAgentInstallCancelResult,
+    TypedAgentInstallCas, TypedAgentInstallItemCas, TypedAgentInstallRetryResult,
+    TypedAgentInstallSnapshot, TypedAgentInstallWatchPage, TypedAgentInstallWatchResult,
 };
 pub use event_store::{
     ForkCacheInheritanceCandidate, fork_provider_view_prefix_digest,
@@ -71,6 +72,9 @@ pub use event_store::{
 };
 pub use haider_protocol::error::{ErrorCode, HaiderError};
 pub use provider_model_cache_key::ProviderModelCacheKey;
+pub use run_output_route_history::{
+    RunOutputRouteHistory, RunOutputSwitchOwnership, RunOutputSwitchReference,
+};
 pub use usage_ledger::{
     UsageLedgerCounters, UsageLedgerLane, UsageLedgerSlot, UsageLedgerWriter, UsageSlotAddress,
     read_usage_day, read_usage_range, reduce_journal_usage, slot_address,

@@ -476,64 +476,148 @@ async fn budget_wait_retains_notification_when_another_supervisor_arm_wins() {
     );
 }
 
+// A pre-pin writer keeps the same accepted headless journal but has no pin
+// witness. Keep envelope sequencing intact with an omitted extension item.
+fn omit_run_pin_for_legacy_quota_fixture(
+    root: &std::path::Path,
+    run: &RunId,
+    events: Vec<haider_protocol::envelope::RawEnvelope>,
+) {
+    let connection =
+        rusqlite::Connection::open(root.join("store.sqlite")).expect("fixture database");
+    let triggers = connection
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'events'")
+        .expect("fixture triggers")
+        .query_map([], |row| row.get::<_, String>(0))
+        .expect("trigger names")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("triggers");
+    for name in triggers {
+        connection
+            .execute_batch(&format!("DROP TRIGGER \"{}\"", name.replace('"', "\"\"")))
+            .expect("fixture trigger");
+    }
+    let mut omitted = 0;
+    for mut event in events {
+        if event.run_id.as_ref() != Some(run) {
+            continue;
+        }
+        if let Ok(EventPayload::Item(ItemEvent::Completed {
+            item_id,
+            item: TurnItem::Extension { kind, .. },
+        })) = event.payload.decode_event()
+            && kind == haider_protocol::session::RunOutputPairPinnedV1::KIND
+        {
+            event.payload = serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+                item_id,
+                item: TurnItem::Extension {
+                    kind: "legacy_quota_fixture_checkpoint".into(),
+                    data: serde_json::json!({}),
+                },
+            }))
+            .expect("legacy fixture checkpoint")
+            .into();
+            connection
+                .execute(
+                    "UPDATE events SET envelope_json=?1 WHERE session_id=?2 AND seq=?3",
+                    rusqlite::params![
+                        serde_json::to_string(&event).expect("legacy envelope"),
+                        event.session_id.as_str(),
+                        i64::try_from(event.seq).expect("seq")
+                    ],
+                )
+                .expect("legacy journal shape");
+            omitted += 1;
+        }
+    }
+    assert!(omitted > 0, "legacy fixture actually omits a modern pin");
+}
+
 #[tokio::test]
 async fn recovered_headless_park_keeps_model_selected_before_restart() {
-    let root = tempfile::tempdir().expect("profile");
-    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
-    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
-    let provider = provider(4);
-    let first = manager(&hub, &provider);
-    let spec: HeadlessRunSpecV1 = serde_json::from_value(serde_json::json!({
-        "cwd": root.path(), "provider": "fake", "model": "fake-model",
-        "max_output_tokens": 1234, "permission_overrides": {}, "budget": {}
-    }))
-    .expect("headless specification");
-    let (session, _) = start_with_headless(&hub, &first, root.path(), "fake", Some(spec)).await;
-    state(&store, &session, is_parked).await;
-    // Stop the worker before changing the durable selection, so that only
-    // recovery can observe it. This unknown window still covers the new
-    // model; recovery resumes at reset rather than on the selection change.
-    first.shutdown().await.expect("shutdown");
-    hub.select_session_model(haider_store::SessionSelectModelCommand {
-        command_id: "parked-selection".into(),
-        request_digest: "parked-selection-digest".into(),
-        request_json: "{}".into(),
-        session_id: session.clone(),
-        worker_generation: store.worker_generation(),
-        provider: "fake".into(),
-        model: "selected-while-parked".into(),
-        output_budget: None,
-        expected_pair: None,
-        account_alias: None,
-        event_id: EventId::new("parked-model-selected"),
-        device_id: DeviceId::new("limit-device"),
-    })
-    .await
-    .expect("select model while parked");
-    hub.shutdown().await.expect("hub shutdown");
-    store.close().await.expect("close");
-    let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
-    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("new hub");
-    let second = manager(&hub, &provider);
-    recover(&store, &second).await;
-    state(&store, &session, |state| *state == RunState::Done).await;
-    let requests = provider.requests();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].model, "fake-model");
-    assert_eq!(requests[0].max_tokens, 1234);
-    assert_eq!(requests[1].model, "selected-while-parked");
-    assert_eq!(requests[1].max_tokens, 1234);
-    assert_eq!(
-        payloads(&store, &session)
+    for legacy in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let provider = provider(4);
+        let first = manager(&hub, &provider);
+        let spec: HeadlessRunSpecV1 = serde_json::from_value(serde_json::json!({
+            "cwd": root.path(), "provider": "fake", "model": "fake-model",
+            "max_output_tokens": 1234, "permission_overrides": {}, "budget": {}
+        }))
+        .expect("headless specification");
+        let (session, run) =
+            start_with_headless(&hub, &first, root.path(), "fake", Some(spec)).await;
+        state(&store, &session, is_parked).await;
+        // Stop the worker before changing the durable selection, so that only
+        // recovery can observe it. This unknown window still covers the new
+        // model; recovery resumes at reset rather than on the selection change.
+        first.shutdown().await.expect("shutdown");
+        hub.select_session_model(haider_store::SessionSelectModelCommand {
+            automatic_run: None,
+            command_id: "parked-selection".into(),
+            request_digest: "parked-selection-digest".into(),
+            request_json: "{}".into(),
+            session_id: session.clone(),
+            worker_generation: store.worker_generation(),
+            provider: "fake".into(),
+            model: "selected-while-parked".into(),
+            output_budget: Some(haider_protocol::output_budget::SessionOutputBudgetV1 {
+                max_tokens: 8192,
+                source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived,
+                clamped: None,
+            }),
+            expected_pair: None,
+            account_alias: None,
+            event_id: EventId::new("parked-model-selected"),
+            device_id: DeviceId::new("limit-device"),
+        })
+        .await
+        .expect("select model while parked");
+        let events = store
+            .read(&session, 0, 1024)
             .await
-            .iter()
-            .filter(|payload| matches!(payload, EventPayload::RunResumed(_)))
-            .count(),
-        1
-    );
-    second.shutdown().await.expect("shutdown");
-    hub.shutdown().await.expect("hub shutdown");
-    store.close().await.expect("close");
+            .expect("fixture journal");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+        if legacy {
+            omit_run_pin_for_legacy_quota_fixture(root.path(), &run, events);
+        }
+        let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("new hub");
+        let second = manager(&hub, &provider);
+        recover(&store, &second).await;
+        state(&store, &session, |state| *state == RunState::Done).await;
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].model, "fake-model");
+        assert_eq!(requests[0].max_tokens, 1234);
+        assert_eq!(requests[1].model, "selected-while-parked");
+        assert_eq!(
+            requests[1].max_tokens, 1234,
+            "legacy={legacy}: active quota run retains its budget"
+        );
+        assert_eq!(
+            hub.session_metadata(&session)
+                .await
+                .expect("metadata")
+                .expect("typed")
+                .max_tokens,
+            8192,
+            "legacy={legacy}: next-turn budget remains selected"
+        );
+        assert_eq!(
+            payloads(&store, &session)
+                .await
+                .iter()
+                .filter(|payload| matches!(payload, EventPayload::RunResumed(_)))
+                .count(),
+            1
+        );
+        second.shutdown().await.expect("shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("close");
+    }
 }
 
 #[tokio::test]
@@ -2018,6 +2102,25 @@ pub(crate) async fn assert_saved_alternate_route_publication(
     .await
     .expect("create route session");
     let run = RunId::new("matrix-route-run");
+    hub.accept_internal_turn(haider_core::TurnAcceptCommand {
+        command_id: "matrix-route-accept".into(),
+        request_digest: "matrix-route-accept".into(),
+        request_json: "{}".into(),
+        session_id: session.clone(),
+        worker_generation: store.worker_generation(),
+        run_id: run.clone(),
+        agent_id: None,
+        branch_id: None,
+        text: "route publication fixture".into(),
+        attachments: Vec::new(),
+        mode: DeliveryMode::Queue,
+        queued_event_id: EventId::new("matrix-route-queued"),
+        user_event_id: EventId::new("matrix-route-user"),
+        active_event_id: EventId::new("matrix-route-active"),
+        device_id: DeviceId::new("matrix-route"),
+    })
+    .await
+    .expect("accept route fixture run");
     hub.bind_lockdown_turn(
         &session,
         &run,
@@ -2045,13 +2148,44 @@ pub(crate) async fn assert_saved_alternate_route_publication(
         .await
         .expect("metadata")
         .expect("typed");
+    let pin = haider_protocol::session::RunOutputPairPinnedV1 {
+        route_snapshot: Some(haider_protocol::session::RunOutputRouteSnapshotV1::capture(
+            &metadata,
+        )),
+        provider: metadata.provider.clone(),
+        model: metadata.model.clone(),
+        max_tokens: metadata.max_tokens,
+        source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+            metadata.max_tokens_source,
+            metadata.max_tokens,
+        ),
+        provider_route: haider_protocol::session::RunOutputProviderRouteV1::capture(&metadata),
+    };
+    append_payloads(
+        &lease,
+        &DeviceId::new("matrix-route"),
+        &run,
+        None,
+        &EventIdGenerator::new("matrix-route-pin"),
+        vec![
+            EventPayload::RunState(RunState::Thinking),
+            pin.to_event(&run).expect("pin"),
+        ],
+    )
+    .await
+    .expect("admitted run boundary");
     let resolver = provider_rebind::DaemonProviderRebindResolver::new(
         lease.clone(),
+        run.clone(),
         factory,
         metadata,
         WebCapabilityDegrade::default(),
     );
     hub.rebind_session_provider(haider_store::SessionProviderRebindCommand {
+        max_tokens: 4096,
+        max_tokens_source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived,
+        clamped: None,
+        active_output_budget: None,
         command_id: "matrix-route-rebind".into(),
         request_digest: "matrix-route-rebind".into(),
         request_json: "{}".into(),
