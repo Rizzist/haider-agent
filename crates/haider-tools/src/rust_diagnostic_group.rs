@@ -306,11 +306,19 @@ fn human_message_columns(lines: &[&str]) -> Vec<Option<usize>> {
     let mut source_gutter = None;
     for (n, line) in rows.iter().enumerate().rev() {
         if let Some((number, _)) = line.split_once('|')
-            && line.starts_with(|c: char| c.is_ascii_digit())
-            && !number.trim_end().is_empty()
-            && number.trim_end().bytes().all(|b| b.is_ascii_digit())
+            && !number.trim_matches(' ').is_empty()
+            && number.trim_matches(' ').bytes().all(|b| b.is_ascii_digit())
         {
-            source_gutter = Some(number.len());
+            if line.starts_with(|c: char| c.is_ascii_digit()) {
+                source_gutter = Some(number.len());
+            } else if source_gutter == Some(number.len()) {
+                // Earlier lines in a wide multiline excerpt can have padded
+                // numbers. A column-zero source row below already owns this
+                // gutter, so carry that evidence back to the real pointer.
+                literal[n] = None;
+            } else {
+                source_gutter = None;
+            }
         } else if line.trim_start_matches(' ').starts_with('|') {
             if source_gutter == Some(indent(line)) {
                 literal[n] = None;

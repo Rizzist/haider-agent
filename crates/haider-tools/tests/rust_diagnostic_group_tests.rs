@@ -2720,3 +2720,26 @@ fn human_multiline_message_display_padding_is_location_but_user_spaces_are_liter
         }
     }
 }
+
+#[test]
+fn human_wide_multiline_source_gutters_remain_locations() {
+    // The earlier numbered source row is padded to the width of the later
+    // row. It must not interrupt corroboration of the real note pointer.
+    let site = |file: &str| {
+        format!(
+            "error[E0277]: bound\nnote: required here\n      --> {file}:99999:5\n       |\n 99999 | call(\n       | ^^^^ required here\n100000 | value);\n       | ^^^^^ required here\n\n"
+        )
+    };
+    for ending in ["\n", "\r\n"] {
+        let raw = (site("src/a.rs") + &site("src/b.rs")).replace('\n', ending);
+        for (surface, view) in message_pointer_views(&raw) {
+            assert!(
+                view.contains("same cause: 2 diagnostics"),
+                "{surface} {ending:?}: {view}"
+            );
+            for pointer in ["src/a.rs:99999:5", "src/b.rs:99999:5"] {
+                assert!(view.contains(pointer), "{surface}: {pointer}\n{view}");
+            }
+        }
+    }
+}
