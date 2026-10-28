@@ -164,17 +164,26 @@ impl HubConnection {
                     Ok(selection) => selection,
                     Err(refusal) => return self.respond_selection_refusal(request_id, &refusal),
                 };
+                let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+                    active.source,
+                    active.max_tokens,
+                );
+                let budget = if active.quota_budget_owned {
+                    source.apply_to_active(
+                        active.budget_ceiling(),
+                        selection.max_output_tokens,
+                        selection.explicit_max_output_tokens,
+                    )
+                } else {
+                    source.apply(
+                        selection.max_output_tokens,
+                        selection.explicit_max_output_tokens,
+                    )
+                };
                 Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
                     run_id: active.run_id,
                     model: active.model,
-                    budget: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
-                        active.source,
-                        active.max_tokens,
-                    )
-                    .apply(
-                        selection.max_output_tokens,
-                        selection.explicit_max_output_tokens,
-                    ),
+                    budget,
                 })
             } else {
                 None

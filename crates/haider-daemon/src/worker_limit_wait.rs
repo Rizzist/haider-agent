@@ -114,7 +114,12 @@ pub(super) async fn wait_for_recovered_limit_reset(
         source: haider_provider::UsageLimitSource::Unknown,
         credit_offer: false,
     };
-    let (resume_cause, resolved) = loop {
+    let quota_admitted = store
+        .hub()
+        .run_output_pair(store.session_id(), run_id)
+        .await?
+        .is_some_and(|pair| pair.quota_resume_pending);
+    let (resume_cause, resolved, metadata, rebind_seq, ceiling) = loop {
         let mut resume_cause = if until_ms.is_some() {
             haider_protocol::state::RunResumeCauseV1::Reset
         } else {
@@ -128,6 +133,10 @@ pub(super) async fn wait_for_recovered_limit_reset(
                 .await?
             {
                 return Ok(false);
+            }
+            if quota_admitted {
+                resume_cause = haider_protocol::state::RunResumeCauseV1::Switch;
+                break;
             }
             if let Some((expected_provider, expected_account, expected_model, _window, _)) =
                 parked_selection
@@ -203,7 +212,17 @@ pub(super) async fn wait_for_recovered_limit_reset(
         // Recovery must perform the same frozen-trust check as a live parked
         // actor before publishing RunResumed. Otherwise a daemon restart could
         // announce a resume on a provider that became disallowed while down.
-        let fresh = fresh_turn_metadata(store).await?;
+        let (fresh, rebind_seq, ceiling) = {
+            let _selection = store
+                .hub()
+                .lock_workflow_selection(store.session_id())
+                .await;
+            let mut fresh = fresh_turn_metadata(store).await?;
+            let (rebind_seq, ceiling) =
+                provider_rebind::budget_recovered_quota_selection(store, run_id, &mut fresh)
+                    .await?;
+            (fresh, rebind_seq, ceiling)
+        };
         let resolved = if resume_cause == haider_protocol::state::RunResumeCauseV1::AccountRotated {
             factory
                 .resolve_for_usage_resume(
@@ -227,7 +246,7 @@ pub(super) async fn wait_for_recovered_limit_reset(
             }
             result => result?,
         };
-        break (resume_cause, resolved);
+        break (resume_cause, resolved, fresh, rebind_seq, ceiling);
     };
     let policy = store
         .hub()
@@ -258,6 +277,17 @@ pub(super) async fn wait_for_recovered_limit_reset(
     if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id).await? {
         return Ok(false);
     }
+    // Persist the admitted pair before announcing resume. Startup and a crash
+    // between resume and dispatch must both recover this same run-owned route.
+    store
+        .commit_quota_resolved_route(
+            run_id,
+            &metadata,
+            resolved.account_alias.as_deref(),
+            rebind_seq,
+            ceiling,
+        )
+        .await?;
     let mut payloads = Vec::new();
     if let Some(rotation) = resolved.initial_rotation {
         payloads.push(EventPayload::Rotation(rotation));

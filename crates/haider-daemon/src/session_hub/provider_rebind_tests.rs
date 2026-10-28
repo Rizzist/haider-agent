@@ -55,6 +55,13 @@ async fn rebind_rpc_records_active_run_budget_from_admission_snapshot() {
     }
 }
 
+#[tokio::test]
+async fn astra_r7_quota_rebind_validates_the_adopted_model() {
+    for origin in ["quota", "quota-derived"] {
+        assert_active_budget_from_origin(origin).await;
+    }
+}
+
 async fn assert_active_budget_from_origin(origin: &str) {
     use haider_protocol::output_budget::{
         OutputBudgetClampV1, SessionOutputBudgetSourceV1, SessionOutputBudgetV1,
@@ -66,7 +73,21 @@ async fn assert_active_budget_from_origin(origin: &str) {
     let mut session_id = SessionId::new("active-budget-rpc");
     let mut branch_id = None;
     let run_id = RunId::new("active-budget-run");
-    let source = SessionOutputBudgetSourceV1::UserSet { requested: 20_000 };
+    let quota = origin.starts_with("quota");
+    let derived = origin == "quota-derived";
+    let original_budget = if derived { 4096 } else { 20_000 };
+    let expected_budget = if derived {
+        4096
+    } else if quota {
+        20_000
+    } else {
+        8192
+    };
+    let source = if derived {
+        SessionOutputBudgetSourceV1::Derived
+    } else {
+        SessionOutputBudgetSourceV1::UserSet { requested: 20_000 }
+    };
     hub.create_internal_session(haider_core::SessionCreateCommand {
         command_id: "active-budget-create".into(),
         request_digest: "active-budget-create-digest".into(),
@@ -75,7 +96,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
         cwd: "/tmp".into(),
         provider: "mock-a".into(),
         model: "small".into(),
-        max_tokens: 20_000,
+        max_tokens: original_budget,
         max_tokens_source: Some(source),
         permission_overrides: None,
         effort: None,
@@ -97,7 +118,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
             cwd: "/tmp".into(),
             provider: "mock-a".into(),
             model: "small".into(),
-            max_tokens: 20_000,
+            max_tokens: original_budget,
             max_tokens_source: Some(source),
             permission_overrides: None,
             effort: None,
@@ -292,7 +313,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
         command_id: "active-budget-accept".into(),
         request_digest: "active-budget-accept-digest".into(),
         request_json: serde_json::json!({"headless": {
-            "provider":"mock-a", "model":"small", "max_output_tokens":20000,
+            "provider":"mock-a", "model":"small", "max_output_tokens":original_budget,
             "fast":false, "permission_overrides":{}, "budget":{}
         }})
         .to_string(),
@@ -357,8 +378,48 @@ async fn assert_active_budget_from_origin(origin: &str) {
     hub.append(&mut [started])
         .await
         .expect("run starts after queued selection");
+    if quota {
+        let lease = hub
+            .acquire_worker_lease(session_id.clone())
+            .await
+            .expect("lease");
+        let mut metadata = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        metadata.max_tokens = original_budget;
+        metadata.max_tokens_source = Some(source);
+        let mut route = serde_json::to_value(
+            haider_protocol::session::RunOutputRouteSnapshotV1::capture(&metadata),
+        )
+        .expect("route");
+        route["provider"] = serde_json::json!("mock-a");
+        route["model"] = serde_json::json!("wide");
+        route["quota_selection"] =
+            serde_json::json!({"source_rebind_seq":0,"max_tokens":original_budget,"source":source});
+        crate::worker::append_payloads(
+            &lease,
+            &DeviceId::new("quota"),
+            &run_id,
+            branch_id.as_ref(),
+            &haider_core::EventIdGenerator::new("quota-adoption"),
+            vec![EventPayload::Item(
+                haider_protocol::item::ItemEvent::Completed {
+                    item_id: haider_protocol::ids::ItemId::new("quota-adoption"),
+                    item: haider_protocol::item::TurnItem::Extension {
+                        kind: haider_protocol::session::RunOutputRouteSnapshotV1::RESOLVED_KIND
+                            .into(),
+                        data: route,
+                    },
+                },
+            )],
+        )
+        .await
+        .expect("quota adoption");
+    }
     let profile = |provider: &str| {
-        serde_json::from_value::<haider_rpc::ProviderSummaryWire>(serde_json::json!({
+        let mut row = serde_json::from_value::<haider_rpc::ProviderSummaryWire>(serde_json::json!({
         "provider": provider, "api_family":"openai_chat_completions", "availability":"available",
         "enabled":true, "trust":"full", "inventory":{"state":"static"},
         "models":["small","wide"], "default_model":"small",
@@ -366,7 +427,17 @@ async fn assert_active_budget_from_origin(origin: &str) {
             {"name":"small","max_output_tokens":8192,"max_output_tokens_source":"declared","context_window":1048576},
             {"name":"wide","max_output_tokens":30000,"max_output_tokens_source":"declared","context_window":1048576}
         ]
-    })).expect("profile")
+    })).expect("profile");
+        if quota && provider == "mock-b" {
+            row.models.retain(|model| model == "wide");
+            row.model_details.retain(|model| model.name == "wide");
+            if derived {
+                for model in &mut row.model_details {
+                    model.max_output_tokens = Some(16384);
+                }
+            }
+        }
+        row
     };
     let descriptor = haider_protocol::credential::CredentialDescriptor {
         alias: haider_protocol::ids::CredentialAlias::new("budget-account"),
@@ -456,11 +527,11 @@ async fn assert_active_budget_from_origin(origin: &str) {
         .expect("rebind");
     let active = haider_protocol::session::ActiveRunOutputBudgetV1 {
         run_id,
-        model: "small".into(),
+        model: if quota { "wide" } else { "small" }.into(),
         budget: SessionOutputBudgetV1 {
-            max_tokens: 8_192,
+            max_tokens: expected_budget,
             source,
-            clamped: Some(OutputBudgetClampV1 {
+            clamped: (!quota).then_some(OutputBudgetClampV1 {
                 requested: 20_000,
                 max_output_tokens: 8_192,
             }),
@@ -518,12 +589,16 @@ async fn assert_active_budget_from_origin(origin: &str) {
         .expect("receipt")
         .expect("committed receipt");
     assert_eq!(receipt.active_output_budget, Some(active));
-    let live = haider_core::ProviderRebindResolver::refresh(&resolver, "small", "{}")
-        .await
-        .expect("live refresh")
-        .expect("rebound target");
+    let live = haider_core::ProviderRebindResolver::refresh(
+        &resolver,
+        if quota { "wide" } else { "small" },
+        "{}",
+    )
+    .await
+    .expect("live refresh")
+    .expect("rebound target");
     assert_eq!(
-        live.max_tokens, 8_192,
+        live.max_tokens, expected_budget,
         "live request uses computed active record"
     );
     let mut recovered = hub
@@ -533,7 +608,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
         .expect("typed");
     let spec: haider_protocol::headless::HeadlessRunSpecV1 =
         serde_json::from_value(serde_json::json!({
-            "provider":"mock-a", "model":"small", "max_output_tokens":20_000,
+            "provider":"mock-a", "model":"small", "max_output_tokens":original_budget,
             "fast":false, "permission_overrides":{}, "budget":{}
         }))
         .expect("headless spec");
@@ -546,7 +621,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
     .await
     .expect("recovery pin");
     assert_eq!(
-        recovered.max_tokens, 8_192,
+        recovered.max_tokens, expected_budget,
         "recovery uses computed active record"
     );
     drop(resolver);

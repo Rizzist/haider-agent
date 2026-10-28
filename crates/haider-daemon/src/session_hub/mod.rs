@@ -956,6 +956,9 @@ pub(crate) struct ActiveRunOutputPairSnapshot {
     pub durably_pinned: bool,
     pub complete_pin: bool,
     pub latest_rebind_seq: u64,
+    pub quota_budget_owned: bool,
+    pub quota_resume_pending: bool,
+    quota_budget_ceiling: Option<u64>,
     pub run_id: RunId,
     pub provider: String,
     pub model: String,
@@ -965,6 +968,20 @@ pub(crate) struct ActiveRunOutputPairSnapshot {
 }
 
 impl ActiveRunOutputPairSnapshot {
+    pub(crate) fn budget_ceiling(&self) -> u64 {
+        match haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+            self.source,
+            self.max_tokens,
+        ) {
+            haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet { requested } => {
+                requested
+            }
+            haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived => {
+                self.quota_budget_ceiling.unwrap_or(self.max_tokens)
+            }
+        }
+    }
+
     pub(crate) fn restore_route(
         &self,
         metadata: &mut haider_protocol::session::SessionMetadataV1,
@@ -1002,6 +1019,7 @@ enum RunOutputPairChange {
         provider: Option<String>,
         model: Option<String>,
         route: haider_protocol::session::RunOutputRouteSnapshotV1,
+        quota_selection: Option<haider_protocol::session::RunOutputQuotaSelectionV1>,
     },
 }
 
@@ -6906,6 +6924,7 @@ impl SessionHub {
         let mut pairs = HashMap::<RunId, ActiveRunOutputPairSnapshot>::new();
         let mut pinned_at = HashMap::<RunId, u64>::new();
         let mut terminal_at = HashMap::<RunId, u64>::new();
+        let mut usage_wait_at = HashMap::<RunId, u64>::new();
         let mut first_pin_at = HashMap::<RunId, u64>::new();
         let mut epoch_origins = HashMap::<u64, (u64, bool)>::new();
         // Keep pair-changing facts in order so legacy runs can be seeded
@@ -7018,7 +7037,19 @@ impl SessionHub {
                 ) {
                     specs.entry(run_id.clone()).or_insert(spec);
                 }
-                if let Ok(EventPayload::RunState(state)) = event.payload.decode_event() {
+                let decoded = event.payload.decode_event();
+                if matches!(&decoded, Ok(EventPayload::RunParked(_))) {
+                    usage_wait_at.insert(run_id.clone(), event.seq);
+                }
+                if let Ok(EventPayload::RunState(state)) = decoded {
+                    if matches!(
+                        state,
+                        RunState::Waiting {
+                            reason: haider_protocol::state::WaitReason::UsageLimit { .. }
+                        }
+                    ) {
+                        usage_wait_at.insert(run_id.clone(), event.seq);
+                    }
                     branches
                         .entry(run_id.clone())
                         .or_insert_with(|| event.branch_id.clone());
@@ -7074,6 +7105,9 @@ impl SessionHub {
                             pairs.insert(
                                 run_id.clone(),
                                 ActiveRunOutputPairSnapshot {
+                                    quota_budget_owned: false,
+                                    quota_resume_pending: false,
+                                    quota_budget_ceiling: None,
                                     branch_id: event.branch_id.clone(),
                                     durably_pinned: true,
                                     complete_pin,
@@ -7101,6 +7135,18 @@ impl SessionHub {
                         == haider_protocol::session::RunOutputProviderRouteV1::RESOLVED_KIND
                         || kind == haider_protocol::session::RunOutputRouteSnapshotV1::RESOLVED_KIND
                     {
+                        let quota_selection = data
+                            .get("quota_selection")
+                            .cloned()
+                            .map(serde_json::from_value)
+                            .transpose()
+                            .map_err(|error| {
+                                HaiderError::new(
+                                    ErrorCode::StoreCorrupt,
+                                    format!("invalid quota selection: {error}"),
+                                    false,
+                                )
+                            })?;
                         let provider = data
                             .get("provider")
                             .and_then(serde_json::Value::as_str)
@@ -7136,6 +7182,7 @@ impl SessionHub {
                                 provider,
                                 model,
                                 route,
+                                quota_selection,
                             },
                         ));
                     } else if kind == "run_worker_pickup_v1" {
@@ -7255,6 +7302,9 @@ impl SessionHub {
                 pairs.insert(
                     run_id.clone(),
                     ActiveRunOutputPairSnapshot {
+                        quota_budget_owned: false,
+                        quota_resume_pending: false,
+                        quota_budget_ceiling: None,
                         branch_id: branches.get(run_id).cloned().flatten(),
                         durably_pinned: false,
                         complete_pin: false,
@@ -7349,6 +7399,12 @@ impl SessionHub {
                         continue;
                     }
                     if let Some(pair) = pairs.get_mut(&run_id) {
+                        // Prepared selections already install the active pair
+                        // and served alias. Once quota adopts that state,
+                        // completion facts cannot reinstate an older target.
+                        if pair.quota_budget_owned {
+                            continue;
+                        }
                         if pair.provider != provider {
                             pair.route_snapshot.clear_selectors();
                         }
@@ -7363,7 +7419,53 @@ impl SessionHub {
                     provider,
                     model,
                     route,
+                    quota_selection,
                 } => {
+                    if let Some(quota) = quota_selection {
+                        // Worker lease/generation validation owns the append.
+                        // A delayed quota resolution cannot undo a newer rebind.
+                        if quota.source_rebind_seq == latest_rebind_seq
+                            && route_boundary.is_some_and(|boundary| seq > boundary)
+                            && terminal_at.get(&run_id).is_none_or(|end| *end >= seq)
+                            && let (Some(pair), Some(provider), Some(model)) =
+                                (pairs.get_mut(&run_id), provider, model)
+                        {
+                            // Replay the admitted quota transition and later
+                            // rebinds when the first complete pin is a migration
+                            // checkpoint. Its tuning cannot replace this owner.
+                            pair.quota_budget_owned = true;
+                            // A crash between adoption and RunResumed must
+                            // finish this admission, rather than adopt a newer
+                            // next-turn choice. A later wait starts a new cycle.
+                            pair.quota_resume_pending =
+                                usage_wait_at.get(&run_id).is_some_and(|wait| seq > *wait);
+                            let ceiling = quota.ceiling.unwrap_or(match quota.source {
+                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet { requested } => requested,
+                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived => quota.max_tokens,
+                            });
+                            pair.quota_budget_ceiling = Some(ceiling);
+                            if let Some(pin) = pinned_at.get_mut(&run_id)
+                                && *pin >= seq
+                            {
+                                *pin = route_boundary.unwrap_or(*pin);
+                            }
+                            if pinned_at.get(&run_id).is_some_and(|pin| *pin < seq) {
+                                pair.provider = provider;
+                                pair.model = model;
+                                let budget = quota.source.apply_to_active(
+                                    ceiling,
+                                    quota.max_tokens,
+                                    quota.max_tokens,
+                                );
+                                pair.max_tokens = budget.max_tokens;
+                                pair.source = Some(budget.source);
+                                pair.route_snapshot =
+                                    haider_store::RunOutputRouteHistory::known(route);
+                                legacy_checkpoint_tainted = false;
+                            }
+                        }
+                        continue;
+                    }
                     if pinned_at.get(&run_id).is_none_or(|pin| *pin >= seq)
                         || terminal_at.get(&run_id).is_some_and(|end| *end < seq)
                     {
@@ -7436,10 +7538,23 @@ impl SessionHub {
                             .as_ref()
                             .filter(|active| active.run_id == *run_id && active.model == pair.model)
                         {
-                            pair.max_tokens = active.budget.max_tokens;
-                            pair.source = Some(active.budget.source);
-                        } else if pair.durably_pinned || specs.contains_key(run_id) {
+                            let budget = if pair.quota_budget_owned {
+                                // Older peers can record a newly derived
+                                // ceiling here. The quota owner's intent still
+                                // bounds that admitted route's active budget.
+                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
+                                    .apply_to_active(pair.budget_ceiling(), active.budget.max_tokens, active.budget.max_tokens)
+                            } else {
+                                active.budget
+                            };
+                            pair.max_tokens = budget.max_tokens;
+                            pair.source = Some(budget.source);
+                        } else if pair.durably_pinned
+                            || specs.contains_key(run_id)
+                            || pair.quota_budget_owned
+                        {
                             if !pair.durably_pinned
+                                && !pair.quota_budget_owned
                                 && specs.contains_key(run_id)
                                 && started.get(run_id).is_some_and(|start| *start < seq)
                             {
@@ -7499,8 +7614,19 @@ impl SessionHub {
                                             false,
                                         )
                                     })?;
-                                let budget = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
-                                    .apply(selection.max_output_tokens, selection.explicit_max_output_tokens);
+                                let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens);
+                                let budget = if pair.quota_budget_owned {
+                                    source.apply_to_active(
+                                        pair.budget_ceiling(),
+                                        selection.max_output_tokens,
+                                        selection.explicit_max_output_tokens,
+                                    )
+                                } else {
+                                    source.apply(
+                                        selection.max_output_tokens,
+                                        selection.explicit_max_output_tokens,
+                                    )
+                                };
                                 pair.max_tokens = budget.max_tokens;
                                 pair.source = Some(budget.source);
                             }
@@ -9405,6 +9531,42 @@ impl HubStoreHandle {
         metadata: &haider_protocol::session::SessionMetadataV1,
         alias: Option<&str>,
     ) -> Result<u64, HaiderError> {
+        self.commit_run_resolved_route(run_id, metadata, alias, None)
+            .await
+    }
+
+    pub(crate) async fn commit_quota_resolved_route(
+        &self,
+        run_id: &RunId,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        alias: Option<&str>,
+        source_rebind_seq: u64,
+        ceiling: u64,
+    ) -> Result<u64, HaiderError> {
+        self.commit_run_resolved_route(
+            run_id,
+            metadata,
+            alias,
+            Some(haider_protocol::session::RunOutputQuotaSelectionV1 {
+                source_rebind_seq,
+                ceiling: Some(ceiling),
+                max_tokens: metadata.max_tokens,
+                source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+                    metadata.max_tokens_source,
+                    metadata.max_tokens,
+                ),
+            }),
+        )
+        .await
+    }
+
+    async fn commit_run_resolved_route(
+        &self,
+        run_id: &RunId,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        alias: Option<&str>,
+        quota_selection: Option<haider_protocol::session::RunOutputQuotaSelectionV1>,
+    ) -> Result<u64, HaiderError> {
         let mut route = haider_protocol::session::RunOutputRouteSnapshotV1::capture(metadata);
         let current = metadata.selection_epoch.unwrap_or(0);
         let session = self.session_metadata().await?.ok_or_else(|| {
@@ -9425,7 +9587,10 @@ impl HubStoreHandle {
         } else {
             None
         };
-        if route.resolved_seen && route.resolved_alias.as_deref() == alias {
+        if quota_selection.is_none()
+            && route.resolved_seen
+            && route.resolved_alias.as_deref() == alias
+        {
             return Ok(session_epoch.unwrap_or(current));
         }
         // An accepted session commit owns its epoch, and a run's first
@@ -9478,6 +9643,16 @@ impl HubStoreHandle {
                             })?;
                             data["provider"] = serde_json::Value::String(route_provider);
                             data["model"] = serde_json::Value::String(route_model);
+                            if let Some(quota) = quota_selection {
+                                data["quota_selection"] =
+                                    serde_json::to_value(quota).map_err(|error| {
+                                        HaiderError::new(
+                                            ErrorCode::Internal,
+                                            error.to_string(),
+                                            false,
+                                        )
+                                    })?;
+                            }
                             data
                         },
                     },

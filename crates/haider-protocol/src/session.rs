@@ -18,6 +18,19 @@ pub struct RunOutputPairPinnedV1 {
     pub route_snapshot: Option<RunOutputRouteSnapshotV1>,
 }
 
+/// Run-owned quota adoption, carried additively on a resolved-route fact.
+/// Ordinary selections configure the next turn; only a quota boundary may
+/// adopt their pair while retaining this run's output budget provenance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunOutputQuotaSelectionV1 {
+    pub source_rebind_seq: u64,
+    pub max_tokens: u64,
+    pub source: crate::output_budget::SessionOutputBudgetSourceV1,
+    /// Original run-owned ceiling, retained across model-specific clamps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ceiling: Option<u64>,
+}
+
 /// Fail closed when an older journal cannot prove a run's original route.
 /// The stable error code remains decodable by older schema-33 daemons.
 pub fn run_route_history_unavailable(detail: &str) -> crate::error::HaiderError {

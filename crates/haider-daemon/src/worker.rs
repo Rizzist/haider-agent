@@ -9036,7 +9036,7 @@ async fn start_turn(
     // The selection fence fixes the native pair at pickup and makes the
     // durable pin visible to rebind before provider resolution can suspend.
     // Recovery reuses that pin rather than the mutable next-turn selection.
-    let (mut pinned_metadata, run_rebind_seq) = {
+    let (mut pinned_metadata, run_rebind_seq, admitted_route) = {
         let _selection = lease
             .hub()
             .lock_workflow_selection(lease.session_id())
@@ -9052,14 +9052,11 @@ async fn start_turn(
         if let Some(pair) = recorded_pair.as_ref().filter(|pair| {
             pair.durably_pinned || headless.is_none() || limit_wait_selection.is_some()
         }) {
-            // Quota recovery deliberately accepts the live parked selection,
-            // matching the actor's quota-resume boundary. Ordinary recovery
-            // keeps the run's route and model across next-turn selections.
-            if limit_wait_selection.is_none() {
-                pair.restore_route(&mut fresh)?;
-                fresh.provider.clone_from(&pair.provider);
-                fresh.model.clone_from(&pair.model);
-            }
+            // The quota wake durably adopts its selection before RunResumed.
+            // Every startup restores that pair, including a crash after resume.
+            pair.restore_route(&mut fresh)?;
+            fresh.provider.clone_from(&pair.provider);
+            fresh.model.clone_from(&pair.model);
             fresh.max_tokens = pair.max_tokens;
             fresh.max_tokens_source = pair.source;
         } else if let Some(context) = headless.as_ref().filter(|_| limit_wait_selection.is_none()) {
@@ -9120,12 +9117,18 @@ async fn start_turn(
             })],
         )
         .await?;
-        let rebind_seq = lease
+        let pair = lease
             .hub()
             .run_output_pair(lease.session_id(), &accepted.run_id)
-            .await?
-            .map_or(0, |pair| pair.latest_rebind_seq);
-        (fresh, rebind_seq)
+            .await?;
+        // Capture proof with the restored coordinates. A newer rebind during
+        // provider resolution remains a later request-boundary change; it
+        // cannot make this already-admitted startup a fresh authority bind.
+        let admitted_route = pair
+            .as_ref()
+            .is_some_and(|pair| pair.provider == fresh.provider && pair.model == fresh.model);
+        let rebind_seq = pair.map_or(0, |pair| pair.latest_rebind_seq);
+        (fresh, rebind_seq, admitted_route)
     };
     pinned_metadata.context_economy = refresh_context_economy_from_journal(
         lease,
@@ -9495,7 +9498,7 @@ async fn start_turn(
                 lease.hub(),
                 lease.session_id(),
                 &accepted.run_id,
-                metadata.provider_rebind_id.is_some(),
+                admitted_route,
                 &resolved.provider_name,
                 provider_policy,
             )?;

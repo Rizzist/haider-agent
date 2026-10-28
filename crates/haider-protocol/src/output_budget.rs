@@ -92,6 +92,23 @@ impl SessionOutputBudgetSourceV1 {
             },
         }
     }
+
+    /// Revalidate an active run without borrowing a new derived budget.
+    /// Explicit user intent may recover from a prior model clamp; a derived
+    /// run retains its original active ceiling when a route advertises more output.
+    #[must_use]
+    pub fn apply_to_active(
+        self,
+        active_ceiling: u64,
+        model_max_output_tokens: u64,
+        explicit_max_output_tokens: u64,
+    ) -> SessionOutputBudgetV1 {
+        let mut budget = self.apply(model_max_output_tokens, explicit_max_output_tokens);
+        if self == Self::Derived {
+            budget.max_tokens = active_ceiling.min(budget.max_tokens);
+        }
+        budget
+    }
 }
 
 /// The effective per-response budget committed by a model selection.
@@ -122,5 +139,41 @@ impl OutputBudgetClampV1 {
              Switching to a larger model restores {}.",
             self.requested, self.max_output_tokens, self.requested
         )
+    }
+}
+
+#[cfg(test)]
+mod active_budget_tests {
+    use super::*;
+
+    #[test]
+    fn active_budget_revalidation_preserves_derived_ceiling_and_original_user_intent() {
+        for (source, active, ceiling, expected) in [
+            (SessionOutputBudgetSourceV1::Derived, 4096, 16384, 4096),
+            (SessionOutputBudgetSourceV1::Derived, 4096, 2048, 2048),
+            (
+                SessionOutputBudgetSourceV1::UserSet { requested: 6000 },
+                2048,
+                16384,
+                6000,
+            ),
+            (
+                SessionOutputBudgetSourceV1::UserSet { requested: 6000 },
+                6000,
+                2048,
+                2048,
+            ),
+        ] {
+            let budget = source.apply_to_active(active, ceiling, ceiling);
+            assert_eq!(budget.max_tokens, expected);
+            assert_eq!(budget.source, source);
+        }
+        assert_eq!(
+            SessionOutputBudgetSourceV1::Derived
+                .apply(16384, 16384)
+                .max_tokens,
+            16384,
+            "ordinary next-turn derivation retains its existing contract"
+        );
     }
 }
