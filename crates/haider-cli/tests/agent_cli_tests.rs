@@ -1570,6 +1570,18 @@ impl Profile {
     /// A long `agent wait` keeps a client attached (so the ephemeral daemon
     /// never idles out) and doubles as the "wait resolves" observer.
     fn holder(&self, parent_session: &str, agent: &str) -> std::process::Child {
+        // The delegation row is visible before Core publishes AgentSpawned.
+        // Attach the observer only once its child is public in the journal.
+        wait_for(
+            "published child before agent wait",
+            STOP_OBSERVATION,
+            || {
+                self.journal(parent_session).iter().any(|event| {
+                    event["payload"]["type"] == "agent_spawned"
+                        && event["payload"]["agent"] == agent
+                })
+            },
+        );
         self.command(&[
             "agent",
             "wait",
