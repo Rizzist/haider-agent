@@ -345,6 +345,21 @@ pub(crate) fn contains_jwt_credential(value: &str) -> bool {
     })
 }
 
+/// Keep structural tuple dots until URI classification has consumed them.
+pub(crate) fn trailing_jwt_credential_end(value: &str, punctuation_start: usize) -> Option<usize> {
+    if punctuation_start == value.len() {
+        return None;
+    }
+    JWT_CANDIDATES.find_iter(value).find_map(|found| {
+        if found.start() >= punctuation_start || found.end() <= punctuation_start {
+            return None;
+        }
+        let (start, end) =
+            consume_credential_value(value, CredentialCandidate::JwtWord(found.start()), None);
+        (start.is_some() && end > punctuation_start).then_some(end)
+    })
+}
+
 fn redact_jwt_credentials(detail: &str) -> String {
     let mut output = String::with_capacity(detail.len());
     let mut copied = 0;
@@ -570,28 +585,30 @@ fn consume_credential_value(
             }
             let atom = &detail[offset..end];
             let mut dots = atom.bytes().filter(|byte| *byte == b'.').count();
-            while dots > 2 && detail.as_bytes()[end - 1] == b'.' {
-                end -= 1;
-                dots -= 1;
-            }
             let mut label_start = offset;
             for header in detail[offset..end].split('.') {
                 if dots < 2 {
                     break;
                 }
-                if let Some(start) = jwt_header_start(header)
-                    && end - label_start - start >= 24
-                {
-                    return (
-                        Some(CredentialStart {
-                            introducer: label_start + start,
-                            value: label_start + start,
-                            redact: offset,
-                            authorization: false,
-                            assignment: false,
-                        }),
-                        end,
-                    );
+                if let Some(start) = jwt_header_start(header) {
+                    let mut candidate_end = end;
+                    let mut candidate_dots = dots;
+                    while candidate_dots > 2 && detail.as_bytes()[candidate_end - 1] == b'.' {
+                        candidate_end -= 1;
+                        candidate_dots -= 1;
+                    }
+                    if candidate_end - label_start - start >= 24 {
+                        return (
+                            Some(CredentialStart {
+                                introducer: label_start + start,
+                                value: label_start + start,
+                                redact: offset,
+                                authorization: false,
+                                assignment: false,
+                            }),
+                            candidate_end,
+                        );
+                    }
                 }
                 label_start += header.len() + 1;
                 dots -= 1;

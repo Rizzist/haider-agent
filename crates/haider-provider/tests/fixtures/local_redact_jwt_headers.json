@@ -2580,5 +2580,5391 @@
       "Denied ",
       "/v1/messages; retry."
     ]
+  },
+  {
+    "name": "uri-ending/compact//.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact//.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/req_/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/ctx-/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/compact/gateway.zone./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied IAogeyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied IAogeyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace//.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied IAogeyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_IAogeyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_IAogeyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_IAogeyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_IAogeyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_IAogeyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/req_/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_IAogeyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-IAogeyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-IAogeyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-IAogeyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-IAogeyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-IAogeyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/ctx-/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-IAogeyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.IAogeyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.IAogeyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.IAogeyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.IAogeyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.IAogeyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.IAogeyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.IAogeyJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.IAogeyJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.IAogeyJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/whitespace/gateway.zone./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.IAogeyJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered//.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/req_/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/ctx-/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.. rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30...; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/reordered/gateway.zone./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30... rejected; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJcdTAwNjFsZyI6Im5vbmUifQ.e30. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped//.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJcdTAwNjFsZyI6Im5vbmUifQ.e30... rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/req_/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJcdTAwNjFsZyI6Im5vbmUifQ.e30... rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/ctx-/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJcdTAwNjFsZyI6Im5vbmUifQ.e30... rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30... rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.. rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30...; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/escaped/gateway.zone./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30... rejected; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0=.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0=.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded//.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied eyJhbGciOiJub25lIn0=.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0=.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0=.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0=.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0=.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://req_eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://req_eyJhbGciOiJub25lIn0=.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/req_/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied req_eyJhbGciOiJub25lIn0=.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0=.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJhbGciOiJub25lIn0=.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0=.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJhbGciOiJub25lIn0=.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://ctx-eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ctx-eyJhbGciOiJub25lIn0=.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/ctx-/.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ctx-eyJhbGciOiJub25lIn0=.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0=.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJhbGciOiJub25lIn0=.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0=.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJhbGciOiJub25lIn0=.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0=.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.eyJhbGciOiJub25lIn0=.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30./https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30./wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30./https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0=.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30.// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJhbGciOiJub25lIn0=.e30. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0=.e30../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30..// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJhbGciOiJub25lIn0=.e30.. rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30.../https:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30.../wss:///",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied wss://gateway.zone.eyJhbGciOiJub25lIn0=.e30...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30.../https:////v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIn0=.e30.../v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/padded/gateway.zone./.e30...// rejected",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gateway.zone.eyJhbGciOiJub25lIn0=.e30... rejected; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      " rejected"
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/compact/.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/compact/)",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30.); retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/compact/).",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30.).; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/compact/,.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30.,.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/compact/.):",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30..):; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/http",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied http://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/ftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftp://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/ftps",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftps://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/sftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied sftp://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/git",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied git://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/ws",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ws://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/s3",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied s3://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/compact/gs",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gs://gateway.eyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/whitespace/.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/whitespace/)",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30.); retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/whitespace/).",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30.).; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/whitespace/,.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30.,.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/whitespace/.):",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://IAogeyJhbGciOiJub25lIn0.e30..):; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/http",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied http://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/ftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftp://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/ftps",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftps://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/sftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied sftp://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/git",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied git://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/ws",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ws://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/s3",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied s3://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/whitespace/gs",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gs://gateway.IAogeyJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "IAogeyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/reordered/.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/reordered/)",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.); retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/reordered/).",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.).; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/reordered/,.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.,.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/reordered/.):",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30..):; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/http",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied http://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/ftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftp://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/ftps",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftps://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/sftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied sftp://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/git",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied git://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/ws",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ws://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/s3",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied s3://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/reordered/gs",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gs://gateway.eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0.e30.; retry.",
+    "secrets": [
+      "eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/escaped/.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/escaped/)",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.); retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/escaped/).",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.).; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/escaped/,.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.,.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/escaped/.):",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJcdTAwNjFsZyI6Im5vbmUifQ.e30..):; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/http",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied http://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/ftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftp://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/ftps",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftps://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/sftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied sftp://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/git",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied git://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/ws",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ws://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/s3",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied s3://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/escaped/gs",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gs://gateway.eyJcdTAwNjFsZyI6Im5vbmUifQ.e30.; retry.",
+    "secrets": [
+      "eyJcdTAwNjFsZyI6Im5vbmUifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/padded/.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/padded/)",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30.); retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/padded/).",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30.).; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/padded/,.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30.,.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/punctuation/padded/.):",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIn0=.e30..):; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/http",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied http://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/ftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftp://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/ftps",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ftps://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/sftp",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied sftp://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/git",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied git://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/ws",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied ws://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/s3",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied s3://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/scheme/padded/gs",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied gs://gateway.eyJhbGciOiJub25lIn0=.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0="
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components//..",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components//...",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components//.e30.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components//.e30..",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway./..",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway./...",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway./.e30.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway./.e30..",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway.zone./..",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway.zone./...",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ...; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway.zone./.e30.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ.e30.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/empty-components/gateway.zone./.e30..",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.zone.eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ.e30..; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIiwibm90ZSI6ImVuZGluZzkifQ"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/percent/",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://%65%79%4A%68%62%47%63%69%4F%69%4A%75%62%32%35%6C%49%6E%30%2E%65%33%30%2E; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "%65%79%4A%68%62%47%63%69%4F%69%4A%75%62%32%35%6C%49%6E%30%2E%65%33%30%2E"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/percent/gateway.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.%65%79%4A%68%62%47%63%69%4F%69%4A%75%62%32%35%6C%49%6E%30%2E%65%33%30%2E; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "%65%79%4A%68%62%47%63%69%4F%69%4A%75%62%32%35%6C%49%6E%30%2E%65%33%30%2E"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/double-percent/",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://%2565%2579%254A%2568%2562%2547%2563%2569%254F%2569%254A%2575%2562%2532%2535%256C%2549%256E%2530%252E%2565%2533%2530%252E; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "%2565%2579%254A%2568%2562%2547%2563%2569%254F%2569%254A%2575%2562%2532%2535%256C%2549%256E%2530%252E%2565%2533%2530%252E"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/double-percent/gateway.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.%2565%2579%254A%2568%2562%2547%2563%2569%254F%2569%254A%2575%2562%2532%2535%256C%2549%256E%2530%252E%2565%2533%2530%252E; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "%2565%2579%254A%2568%2562%2547%2563%2569%254F%2569%254A%2575%2562%2532%2535%256C%2549%256E%2530%252E%2565%2533%2530%252E"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/backslash/",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://\\u0065\\u0079\\u004a\\u0068\\u0062\\u0047\\u0063\\u0069\\u004f\\u0069\\u004a\\u0075\\u0062\\u0032\\u0035\\u006c\\u0049\\u006e\\u0030\\u002e\\u0065\\u0033\\u0030\\u002e; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "\\u0065\\u0079\\u004a\\u0068\\u0062\\u0047\\u0063\\u0069\\u004f\\u0069\\u004a\\u0075\\u0062\\u0032\\u0035\\u006c\\u0049\\u006e\\u0030\\u002e\\u0065\\u0033\\u0030\\u002e"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/backslash/gateway.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.\\u0065\\u0079\\u004a\\u0068\\u0062\\u0047\\u0063\\u0069\\u004f\\u0069\\u004a\\u0075\\u0062\\u0032\\u0035\\u006c\\u0049\\u006e\\u0030\\u002e\\u0065\\u0033\\u0030\\u002e; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "\\u0065\\u0079\\u004a\\u0068\\u0062\\u0047\\u0063\\u0069\\u004f\\u0069\\u004a\\u0075\\u0062\\u0032\\u0035\\u006c\\u0049\\u006e\\u0030\\u002e\\u0065\\u0033\\u0030\\u002e"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/entity/",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://&#101;&#121;&#74;&#104;&#98;&#71;&#99;&#105;&#79;&#105;&#74;&#117;&#98;&#50;&#53;&#108;&#73;&#110;&#48;&#46;&#101;&#51;&#48;&#46;; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "&#101;&#121;&#74;&#104;&#98;&#71;&#99;&#105;&#79;&#105;&#74;&#117;&#98;&#50;&#53;&#108;&#73;&#110;&#48;&#46;&#101;&#51;&#48;&#46;"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/entity/gateway.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.&#101;&#121;&#74;&#104;&#98;&#71;&#99;&#105;&#79;&#105;&#74;&#117;&#98;&#50;&#53;&#108;&#73;&#110;&#48;&#46;&#101;&#51;&#48;&#46;; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "&#101;&#121;&#74;&#104;&#98;&#71;&#99;&#105;&#79;&#105;&#74;&#117;&#98;&#50;&#53;&#108;&#73;&#110;&#48;&#46;&#101;&#51;&#48;&#46;"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/fullwidth/",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://ｅｙＪｈｂＧｃｉＯｉＪｕｂ２５ｌＩｎ０．ｅ３０．; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "ｅｙＪｈｂＧｃｉＯｉＪｕｂ２５ｌＩｎ０．ｅ３０．"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/fullwidth/gateway.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.ｅｙＪｈｂＧｃｉＯｉＪｕｂ２５ｌＩｎ０．ｅ３０．; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "ｅｙＪｈｂＧｃｉＯｉＪｕｂ２５ｌＩｎ０．ｅ３０．"
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/invisible/",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://e​y​J​h​b​G​c​i​O​i​J​u​b​2​5​l​I​n​0​.​e​3​0​.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "e​y​J​h​b​G​c​i​O​i​J​u​b​2​5​l​I​n​0​.​e​3​0​."
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/canonical/invisible/gateway.",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.e​y​J​h​b​G​c​i​O​i​J​u​b​2​5​l​I​n​0​.​e​3​0​.; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0",
+      "e​y​J​h​b​G​c​i​O​i​J​u​b​2​5​l​I​n​0​.​e​3​0​."
+    ],
+    "must": [
+      "Denied ",
+      "; retry."
+    ]
+  },
+  {
+    "name": "uri-ending/routing-suffix/:443",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30.:443; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      ":443"
+    ]
+  },
+  {
+    "name": "uri-ending/routing-suffix/:443/v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30.:443/v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      ":443/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/routing-suffix/?page=2",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30.?page=2; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "?"
+    ]
+  },
+  {
+    "name": "uri-ending/routing-suffix/#help",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30.#help; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "#"
+    ]
+  },
+  {
+    "name": "uri-ending/routing-suffix//v1/messages",
+    "group": "URI_ENDING_CLASS",
+    "expect": "parts",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0.e30./v1/messages; retry.",
+    "secrets": [
+      "eyJhbGciOiJub25lIn0"
+    ],
+    "must": [
+      "Denied ",
+      "; retry.",
+      "/v1/messages"
+    ]
+  },
+  {
+    "name": "uri-ending/control/0",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://api.example.com.; retry."
+  },
+  {
+    "name": "uri-ending/control/1",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://api.example.com.:443/v1/messages; retry."
+  },
+  {
+    "name": "uri-ending/control/2",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied http://localhost:11434/api/chat.; retry."
+  },
+  {
+    "name": "uri-ending/control/3",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://127.0.0.1:8443.; retry."
+  },
+  {
+    "name": "uri-ending/control/4",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied http://[::1]:8080.; retry."
+  },
+  {
+    "name": "uri-ending/control/5",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied http://[::1].; retry."
+  },
+  {
+    "name": "uri-ending/control/6",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://api.openai.com/v1/models.; retry."
+  },
+  {
+    "name": "uri-ending/control/7",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://gateway.example.org...; retry."
+  },
+  {
+    "name": "uri-ending/control/8",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://api.example.com).; retry."
+  },
+  {
+    "name": "uri-ending/control/9",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e3.; retry."
+  },
+  {
+    "name": "uri-ending/control/10",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://gateway.eyJhbGciOiJub25lIn0..; retry."
+  },
+  {
+    "name": "uri-ending/control/11",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://eyJ0eXAiOiJKV1QifQ.e30.; retry."
+  },
+  {
+    "name": "uri-ending/control/12",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://eyJhbGciOm51bGx9.e30.; retry."
+  },
+  {
+    "name": "uri-ending/control/13",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://eyJhbGciOjN9.e30.; retry."
+  },
+  {
+    "name": "uri-ending/control/14",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "keep",
+    "input": "Denied https://eyJub3QtanNvbg.e30.; retry."
+  },
+  {
+    "name": "uri-ending/earlier-userinfo-tuple",
+    "group": "URI_ENDING_CONTROLS",
+    "expect": "exact",
+    "input": "Denied https://eyJhbGciOiJub25lIn0.e30.@api.example.com.; retry.",
+    "wanted": "Denied https://[REDACTED:high_entropy]@api.example.com.; retry."
   }
 ]

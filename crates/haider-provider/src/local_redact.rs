@@ -1264,7 +1264,10 @@ pub(crate) fn shield_benign_uris(
             view.original_token_end(found.start(), found.end())
         });
         let url = &text[found.start()..end];
-        let trimmed = url.trim_end_matches(['.', ',', ';', ')', ':']);
+        let punctuation_start = url.trim_end_matches(['.', ',', ';', ')', ':']).len();
+        let trimmed_end = crate::error_detail::trailing_jwt_credential_end(url, punctuation_start)
+            .unwrap_or(punctuation_start);
+        let trimmed = &url[..trimmed_end];
         let bare_ipv6 = trimmed
             .split_once("://")
             .and_then(|(_, rest)| rest.strip_prefix('[')?.strip_suffix(']'))
