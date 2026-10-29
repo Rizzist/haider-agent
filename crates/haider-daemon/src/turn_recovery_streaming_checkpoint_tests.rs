@@ -85,6 +85,15 @@ async fn usage_limit_checkpoint_keeps_only_the_current_partial_suffix() {
 
 #[tokio::test]
 async fn restart_rearms_park_and_replays_resume_before_next_request() {
+    assert_restart_rearms_park_and_replays_resume(None).await;
+}
+
+#[tokio::test]
+async fn old_parent_v10_checkpoint_replays_a_quota_wait() {
+    assert_restart_rearms_park_and_replays_resume(Some("startup-turn-recovery-v10")).await;
+}
+
+async fn assert_restart_rearms_park_and_replays_resume(old_version: Option<&'static str>) {
     let root = tempfile::tempdir().expect("profile");
     let first = SqliteStoreHandle::open(root.path())
         .await
@@ -165,10 +174,43 @@ async fn restart_rearms_park_and_replays_resume_before_next_request() {
     StoreHandle::append(&first, &mut events)
         .await
         .expect("append park");
+    if let Some(old_version) = old_version {
+        let boundary = events.last().expect("waiting boundary");
+        let reductions = HashMap::new();
+        // Both parent lanes called their different reducers v10. A cache
+        // produced without quota support can omit this parked run entirely.
+        let payload = rmp_serde::to_vec_named(&DurableTurnRecoveryCheckpointRef {
+            shape_version: CHECKPOINT_SHAPE_VERSION,
+            reducer_version: old_version,
+            through_seq: boundary.seq,
+            reductions: &reductions,
+        })
+        .expect("old checkpoint");
+        first
+            .put_projection_checkpoint(SessionProjectionCheckpoint {
+                session_id: session.clone(),
+                projection: CHECKPOINT_PROJECTION.into(),
+                timeline_key: CHECKPOINT_TIMELINE.into(),
+                through_seq: boundary.seq,
+                boundary_event_id: boundary.event_id.clone(),
+                payload,
+            })
+            .await
+            .expect("install parent v10 checkpoint");
+    }
     first.close().await.expect("stop first daemon store");
     let second = SqliteStoreHandle::open(root.path())
         .await
         .expect("second store");
+    if old_version.is_some() {
+        let (_, cursor) = load_recovery_checkpoint(&second, &session)
+            .await
+            .expect("old parent cache is readable but incompatible");
+        assert_eq!(
+            cursor, 0,
+            "the merged reducer must replay either parent's v10"
+        );
+    }
     let recovered = recover_interrupted_turns(&second, &device)
         .await
         .expect("recover park");
