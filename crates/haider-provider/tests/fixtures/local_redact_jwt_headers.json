@@ -7940,25 +7940,25 @@
     "name": "uri-ending/control/11",
     "group": "URI_ENDING_CONTROLS",
     "expect": "keep",
-    "input": "Denied https://eyJ0eXAiOiJKV1QifQ.e30.; retry."
+    "input": "Denied https://eyJ0eXAiOiJKV1QiLCJyb3V0ZSI6InB1YmxpYzkifQ.e30.; retry."
   },
   {
     "name": "uri-ending/control/12",
     "group": "URI_ENDING_CONTROLS",
     "expect": "keep",
-    "input": "Denied https://eyJhbGciOm51bGx9.e30.; retry."
+    "input": "Denied https://eyJhbGciOm51bGwsInJvdXRlIjoicHVibGljOSJ9.e30.; retry."
   },
   {
     "name": "uri-ending/control/13",
     "group": "URI_ENDING_CONTROLS",
     "expect": "keep",
-    "input": "Denied https://eyJhbGciOjN9.e30.; retry."
+    "input": "Denied https://eyJhbGciOjMsInJvdXRlIjoicHVibGljOSJ9.e30.; retry."
   },
   {
     "name": "uri-ending/control/14",
     "group": "URI_ENDING_CONTROLS",
     "expect": "keep",
-    "input": "Denied https://eyJub3QtanNvbg.e30.; retry."
+    "input": "Denied https://eyJyb3V0ZSI6InB1YmxpYzkiLCJsYWJlbCI6ImluY29tcGxldGU5Ig.e30.; retry."
   },
   {
     "name": "uri-ending/earlier-userinfo-tuple",
