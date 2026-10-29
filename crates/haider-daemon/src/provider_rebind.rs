@@ -4,6 +4,10 @@
 mod tests;
 
 #[cfg(test)]
+#[path = "quota_recovery_tests.rs"]
+mod quota_recovery_tests;
+
+#[cfg(test)]
 #[path = "run_route_recovery_tests.rs"]
 mod run_route_recovery_tests;
 

@@ -3416,6 +3416,3 @@ async fn automatic_route_is_not_a_new_parked_selection() {
         "an installed automatic route is not a newer explicit quota selection: {results:?}"
     );
 }
-
-#[path = "quota_recovery_tests.rs"]
-mod quota_recovery_tests;

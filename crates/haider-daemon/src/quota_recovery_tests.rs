@@ -1,9 +1,14 @@
 #![allow(clippy::expect_used)]
+use super::tests::{
+    RecordingRebindFactory, commit_test_rebind, create_rebind_test_session,
+    rebound_recovery_headless_spec, select_rotation_test_model, start_legacy_rebind_test_run,
+};
 use super::*;
+use haider_core::ProviderRebindResolver as _;
 
 #[tokio::test]
 async fn astra_r7_quota_adoption_ignores_delayed_automatic_confirmations() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     let mut failures = Vec::new();
     for (mode, legacy_headless) in [
         (BoundaryMode::Native, false),
@@ -264,7 +269,7 @@ async fn astra_r7_quota_adoption_ignores_delayed_automatic_confirmations() {
 
 #[tokio::test]
 async fn astra_r7_quota_pair_matches_the_installed_route() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     let mut failures = Vec::new();
     for mode in [
         BoundaryMode::Native,
@@ -483,7 +488,7 @@ async fn astra_r7_quota_pair_matches_the_installed_route() {
 
 #[tokio::test]
 async fn astra_r7_repeated_quota_choice_and_later_rebind_keep_active_budget() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     let mut results = Vec::new();
     for variant in [
         "second-quota-choice",
@@ -622,7 +627,7 @@ async fn astra_r7_repeated_quota_choice_and_later_rebind_keep_active_budget() {
 
 #[tokio::test]
 async fn astra_r7_admitted_provider_transitions_survive_restart() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     use haider_protocol::state::{LimitResetSource, RunParkedV1, WaitReason};
     let mut failures = Vec::new();
     for (mode, legacy_headless) in [
@@ -1167,7 +1172,7 @@ async fn astra_r7_admitted_provider_transitions_survive_restart() {
 
 #[tokio::test]
 async fn live_quota_model_choice_keeps_the_active_run_budget_with_declared_ceilings() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     let mut results = Vec::new();
     for (mode, legacy_headless) in [
         (BoundaryMode::Native, false),
@@ -1478,7 +1483,7 @@ async fn astra_r7_quota_clamp_restores_only_the_original_user_budget() {
 
 #[tokio::test]
 async fn astra_r7_delayed_quota_adoption_keeps_selection_and_rebind_ownership() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     for newer_rebind in [false, true] {
         let root = tempfile::tempdir().expect("profile");
         let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
@@ -1716,7 +1721,7 @@ async fn configure_legacy_headless(
 
 #[tokio::test]
 async fn astra_r7_legacy_active_receipt_keeps_quota_derived_budget() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     use haider_protocol::output_budget::{SessionOutputBudgetSourceV1, SessionOutputBudgetV1};
     let mut budgets = Vec::new();
     for (mode, legacy_headless) in [
@@ -1838,7 +1843,7 @@ async fn astra_r7_legacy_active_receipt_keeps_quota_derived_budget() {
 
 #[tokio::test]
 async fn astra_r7_quota_budget_survives_a_legacy_current_model_mismatch() {
-    use super::super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     let mut results = Vec::new();
     for (mode, legacy_headless) in [
         (BoundaryMode::Native, false),
