@@ -481,6 +481,7 @@ async fn child_done_parent_wait_crash_recovers_the_same_logical_turn() {
                     name: "spawn_subagent".into(),
                     args: serde_json::json!({}),
                     status: ToolStatus::InProgress,
+                    activity: None,
                 },
             }),
         ),
@@ -977,7 +978,8 @@ async fn restart_recovery_keeps_interleaved_runs_on_their_accepted_branches() {
             | RecoveredWork::ChildWait(_)
             | RecoveredWork::AdmissionRetry(_)
             | RecoveredWork::WorkflowContinuation(_)
-            | RecoveredWork::DelegationMirror(_) => None,
+            | RecoveredWork::DelegationMirror(_)
+            | RecoveredWork::DetachedChildren(_) => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -1334,7 +1336,8 @@ async fn failed_recovery_start_terminalizes_on_the_accepted_branch() {
             | RecoveredWork::ChildWait(_)
             | RecoveredWork::AdmissionRetry(_)
             | RecoveredWork::WorkflowContinuation(_)
-            | RecoveredWork::DelegationMirror(_) => None,
+            | RecoveredWork::DelegationMirror(_)
+            | RecoveredWork::DetachedChildren(_) => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(
