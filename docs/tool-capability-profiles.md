@@ -18,8 +18,9 @@ pass/fail/ignored counts plus verbatim failing tests); it is not in any
 initial pack — the default instruct-pipe byte budget has no headroom — so
 promote it with `list_tools(filter="test_run")`. Unknown or unset profile names
 use `coding` for interactive sessions and `headless` for autonomous sessions
-created by CLI `run`/`exec`. This uses the durable session interaction mode, so
-restart and compaction select the same default. Ordinary turns submitted with
+created by CLI `run` or agent/workflow automation. This uses the durable session
+interaction mode, so restart and compaction select the same default. Ordinary
+turns submitted with
 `run --session` inherit that session's mode. An explicit profile, including
 `coding`, overrides the default in either mode.
 The selection applies to the daemon's sessions; changing a client's environment
