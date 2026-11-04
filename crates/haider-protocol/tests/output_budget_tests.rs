@@ -83,3 +83,34 @@ fn source_wire_shape_is_tagged() -> Result<(), serde_json::Error> {
     );
     Ok(())
 }
+
+#[test]
+fn active_budget_revalidation_preserves_derived_ceiling_and_original_user_intent() {
+    for (source, active, ceiling, expected) in [
+        (SessionOutputBudgetSourceV1::Derived, 4096, 16384, 4096),
+        (SessionOutputBudgetSourceV1::Derived, 4096, 2048, 2048),
+        (
+            SessionOutputBudgetSourceV1::UserSet { requested: 6000 },
+            2048,
+            16384,
+            6000,
+        ),
+        (
+            SessionOutputBudgetSourceV1::UserSet { requested: 6000 },
+            6000,
+            2048,
+            2048,
+        ),
+    ] {
+        let budget = source.apply_to_active(active, ceiling, ceiling);
+        assert_eq!(budget.max_tokens, expected);
+        assert_eq!(budget.source, source);
+    }
+    assert_eq!(
+        SessionOutputBudgetSourceV1::Derived
+            .apply(16384, 16384)
+            .max_tokens,
+        16384,
+        "ordinary next-turn derivation retains its existing contract"
+    );
+}
