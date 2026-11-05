@@ -141,6 +141,7 @@ pub(crate) struct StallDeadlineTestClock {
     checked: Mutex<(u64, u64)>,
     parked_checks: Mutex<(u64, u64)>,
     wait_clock_origin: Option<tokio::time::Instant>,
+    paused_wait_setup: AtomicBool,
 }
 
 #[cfg(all(test, unix))]
@@ -150,8 +151,18 @@ impl StallDeadlineTestClock {
     pub(crate) fn for_paused_wait_deadline() -> Self {
         Self {
             wait_clock_origin: Some(tokio::time::Instant::now()),
+            paused_wait_setup: AtomicBool::new(true),
             ..Self::default()
         }
+    }
+
+    /// Resume ordinary polling after the fixture's durable wait is established.
+    pub(crate) fn finish_wait_setup(&self) {
+        self.paused_wait_setup.store(false, Ordering::SeqCst);
+    }
+
+    fn wait_setup_is_paused(&self) -> bool {
+        self.wait_clock_origin.is_some() && self.paused_wait_setup.load(Ordering::SeqCst)
     }
 
     fn wait_elapsed_ms(&self) -> Option<u64> {
@@ -3679,7 +3690,7 @@ impl DelegationHandle {
         if self
             .stall_deadline_clock
             .as_ref()
-            .is_some_and(|clock| clock.wait_elapsed_ms().is_some())
+            .is_some_and(|clock| clock.wait_setup_is_paused())
         {
             tokio::task::yield_now().await;
             return;
