@@ -172,7 +172,7 @@ pub(super) async fn budget_recovered_quota_selection(
     {
         let selection = crate::model_select::ModelSelectionAuthority::new(
             store.hub().creatable_providers().map_err(hub_error)?,
-            view.providers,
+            Some(view.providers),
         )
         .validate_selection_with_status(&pair.provider, Some(&metadata.provider), &metadata.model)
         .map_err(|refusal| {
