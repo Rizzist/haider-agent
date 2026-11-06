@@ -242,18 +242,20 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                 accounts.list().to_vec(),
                 vec![],
             );
-            let providers = test_provider_registry();
+            let mut providers = test_provider_registry();
+            let refresh_fences = RefreshFenceRegistry::default();
             let mut pending = HashMap::new();
             let mut discoveries = AutomaticCatalogDiscoveryQueue::new(true);
             let (sink, mut frames) = channel_sink();
             handle_login(
+                &refresh_fences,
                 &store,
                 &mut accounts,
                 &vault,
                 &validator,
                 &snapshot,
                 Some(&management),
-                &providers,
+                &mut providers,
                 "astra-synthetic",
                 "fake-model",
                 &mut pending,
@@ -317,7 +319,7 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                 &vault,
                 &snapshot,
                 None,
-                &providers,
+                &mut providers,
                 &mut discoveries,
                 "haider-code",
                 None,

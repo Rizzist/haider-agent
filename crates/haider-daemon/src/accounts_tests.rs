@@ -310,7 +310,8 @@ async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add:
             replacement.identity.subject_hash =
                 blake3::hash(b"synthetic-account-B").to_hex().to_string();
             replacement.identity.display_identity = "account B".into();
-            let providers = test_provider_registry();
+            let mut providers = test_provider_registry();
+            let refresh_fences = RefreshFenceRegistry::default();
             let mut discoveries = AutomaticCatalogDiscoveryQueue::new(false);
             let (sink, mut frames) = channel_sink();
             // No management subscriber or active plan recipient is installed.
@@ -321,12 +322,13 @@ async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add:
             };
             if add {
                 handle_oauth_add(
+                    &refresh_fences,
                     &store,
                     &mut accounts,
                     vault.clone(),
                     &snapshot,
                     None,
-                    &providers,
+                    &mut providers,
                     &mut discoveries,
                     "synthetic",
                     &HashSet::new(),
@@ -350,10 +352,10 @@ async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add:
                     vault.clone(),
                     &snapshot,
                     None,
-                    &providers,
+                    &mut providers,
                     &mut discoveries,
                     &HashSet::new(),
-                    &RefreshFenceRegistry::default(),
+                    &refresh_fences,
                     OAuthImportJob {
                         command_id: "replacement".into(),
                         source: "codex".into(),
@@ -401,7 +403,7 @@ async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add:
                 vault.as_ref(),
                 &snapshot,
                 None,
-                &providers,
+                &mut providers,
                 &mut discoveries,
                 OPENAI_OAUTH_PROVIDER_NAME,
                 None,
@@ -901,7 +903,15 @@ fn provider_availability_tracks_active_credential_health() {
     ] {
         for (status, selectable) in [
             (CredentialStatus::Ok, true),
-            (CredentialStatus::Limited { until_ms: u64::MAX }, true),
+            (
+                CredentialStatus::Limited {
+                    until_ms: u64::MAX,
+                    window: None,
+                    reset_unknown: false,
+                    additional_windows: vec![],
+                },
+                true,
+            ),
             (CredentialStatus::Expired, false),
             (CredentialStatus::Revoked, false),
             (
@@ -18832,18 +18842,20 @@ async fn production_api_intake_meter_receipt_boundary(with_receipt: bool) {
                 lock_path: fail_receipt.then(|| dir.path().join("store.sqlite")),
                 writer: StdMutex::new(None),
             };
-            let providers = test_provider_registry();
+            let mut providers = test_provider_registry();
+            let refresh_fences = RefreshFenceRegistry::default();
             let mut pending = HashMap::new();
             let mut discoveries = AutomaticCatalogDiscoveryQueue::new(true);
             let (sink, mut frames) = channel_sink();
             handle_login(
+                &refresh_fences,
                 &store,
                 &mut accounts,
                 &vault,
                 &validator,
                 &snapshot,
                 None,
-                &providers,
+                &mut providers,
                 "astra-synthetic",
                 "fake-model",
                 &mut pending,
@@ -18907,7 +18919,7 @@ async fn production_api_intake_meter_receipt_boundary(with_receipt: bool) {
                 &vault,
                 &snapshot,
                 None,
-                &providers,
+                &mut providers,
                 &mut discoveries,
                 "haider-code",
                 None,
@@ -19020,13 +19032,14 @@ async fn production_api_intake_meter_receipt_boundary(with_receipt: bool) {
                 };
                 let (retry_sink, mut retry_frames) = channel_sink();
                 handle_login(
+                    &refresh_fences,
                     &restarted_store,
                     &mut restarted_accounts,
                     restarted_vault.as_ref(),
                     &retry_validator,
                     &snapshot,
                     None,
-                    &providers,
+                    &mut providers,
                     "astra-synthetic",
                     "fake-model",
                     &mut HashMap::new(),

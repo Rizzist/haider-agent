@@ -1999,7 +1999,7 @@ fn tui_ages_configured_absence_with_shared_policy_and_matching_account_proof() {
                 for anonymous in [false, true] {
                     for status in [
                         CredentialStatus::Ok,
-                        CredentialStatus::Limited { until_ms: u64::MAX },
+                        CredentialStatus::Limited { until_ms: u64::MAX, window: None, reset_unknown: false, additional_windows: vec![] },
                         CredentialStatus::Expired,
                         CredentialStatus::Revoked,
                         CredentialStatus::NeedsAttention {
@@ -2333,7 +2333,7 @@ fn tui_ages_configured_absence_with_shared_policy_and_matching_account_proof() {
                             ("ok", Some(CredentialStatus::Ok), true),
                             (
                                 "limited",
-                                Some(CredentialStatus::Limited { until_ms: u64::MAX }),
+                                Some(CredentialStatus::Limited { until_ms: u64::MAX, window: None, reset_unknown: false, additional_windows: vec![] }),
                                 true,
                             ),
                             ("expired", Some(CredentialStatus::Expired), true),

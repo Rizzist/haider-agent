@@ -295,7 +295,8 @@ fn future_reset_sources_keep_typed_waits_and_raw_data_without_inventing_authorit
     Ok(())
 }
 #[test]
-fn quota_catalog_coordinates_are_additive_and_legacy_bytes_stay_unchanged() {
+fn quota_catalog_coordinates_are_additive_and_legacy_bytes_stay_unchanged()
+-> Result<(), serde_json::Error> {
     use haider_protocol::output_budget::SessionOutputBudgetSourceV1;
     use haider_protocol::session::RunOutputQuotaSelectionV1;
 
@@ -304,20 +305,21 @@ fn quota_catalog_coordinates_are_additive_and_legacy_bytes_stay_unchanged() {
         "max_tokens": 4096,
         "source": SessionOutputBudgetSourceV1::Derived,
     });
-    let mut quota: RunOutputQuotaSelectionV1 = serde_json::from_value(legacy.clone()).unwrap();
+    let mut quota: RunOutputQuotaSelectionV1 = serde_json::from_value(legacy.clone())?;
     assert_eq!(quota.resolved_model, None);
     assert_eq!(quota.model_catalog_key, None);
-    assert_eq!(serde_json::to_value(&quota).unwrap(), legacy);
+    assert_eq!(serde_json::to_value(&quota)?, legacy);
     quota.resolved_model = Some("canonical-model".into());
     quota.model_catalog_key = Some("catalog-owner".into());
-    let saved = serde_json::to_value(&quota).unwrap();
+    let saved = serde_json::to_value(&quota)?;
     assert_eq!(saved["resolved_model"], "canonical-model");
     assert_eq!(saved["model_catalog_key"], "catalog-owner");
     assert_eq!(
-        serde_json::from_value::<RunOutputQuotaSelectionV1>(saved).unwrap(),
+        serde_json::from_value::<RunOutputQuotaSelectionV1>(saved)?,
         quota
     );
     quota.resolved_model = None;
     quota.model_catalog_key = None;
-    assert_eq!(serde_json::to_value(quota).unwrap(), legacy);
+    assert_eq!(serde_json::to_value(quota)?, legacy);
+    Ok(())
 }
