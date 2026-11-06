@@ -103,6 +103,8 @@ async fn assert_restart_rearms_park_and_replays_resume(old_version: Option<&'sta
     let device = DeviceId::new("limit-restart-device");
     first
         .create_session(haider_core::SessionCreateCommand {
+            model_catalog_key: None,
+            resolved_model: None,
             command_id: "limit-restart-create".into(),
             request_digest: "limit-restart-digest".into(),
             request_json: r#"{"session":"limit-restart"}"#.into(),
@@ -382,6 +384,7 @@ async fn daemon_restart_preserves_route_wait_with_partial_and_completed_tool_eff
     let device_id = DeviceId::new("route-wait-device");
     first
         .create_session(haider_core::SessionCreateCommand {
+            resolved_model: None,
             command_id: "create-route-wait".into(),
             request_digest: "create-route-wait-digest".into(),
             request_json: r#"{"session":"route-wait"}"#.into(),
@@ -391,6 +394,7 @@ async fn daemon_restart_preserves_route_wait_with_partial_and_completed_tool_eff
                 .to_string_lossy()
                 .into_owned(),
             provider: "fake".into(),
+            model_catalog_key: None,
             model: "fake-model".into(),
             max_tokens: 4096,
             max_tokens_source: None,

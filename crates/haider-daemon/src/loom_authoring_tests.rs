@@ -87,6 +87,7 @@ async fn response(sink: &CapturingSink, request_id: &str) -> ResponseBody {
 
 fn metadata() -> SessionMetadataV1 {
     SessionMetadataV1 {
+        resolved_model: None,
         selection_epoch: None,
         route_reset_epoch: None,
         budget_clamp_notice_epoch: None,
@@ -99,6 +100,7 @@ fn metadata() -> SessionMetadataV1 {
         cwd: "/workspace".into(),
         provider: "fake".into(),
         account_alias: None,
+        model_catalog_key: None,
         model: "fake-model".into(),
         max_tokens: 4_096,
         max_tokens_source: None,
@@ -181,6 +183,7 @@ async fn authoring_rpc_registers_and_executes_each_confirmed_hash() {
         .expect("install author provider");
     let session_id = SessionId::new("loom-authoring-session");
     hub.create_internal_session(SessionCreateCommand {
+        resolved_model: None,
         command_id: "create-loom-authoring-session".into(),
         request_digest: "create-loom-authoring-session-digest".into(),
         request_json: r#"{"session":"loom-authoring-session"}"#.into(),
@@ -190,6 +193,7 @@ async fn authoring_rpc_registers_and_executes_each_confirmed_hash() {
             .to_string_lossy()
             .into_owned(),
         provider: "fake".into(),
+        model_catalog_key: None,
         model: "fake-model".into(),
         max_tokens: 4_096,
         max_tokens_source: None,

@@ -39,6 +39,12 @@ Headless summaries and `run --status` report the provider and model in the
 latest main-run provider request ledger, falling back to the initial run spec
 when no request has been made. Child requests cannot overwrite that identity.
 
+Quota recovery keeps the public model spelling and its admitted request
+coordinate together. Model-specific windows, saved-account preflight and
+provider requests use that admitted coordinate. A recovered quota choice also
+restores its own catalog producer and active response budget; a later ordinary
+choice remains the next turn's intent.
+
 `haider-daemon`'s `limit_wait_accounts` example is a dedicated real-CLI fixture:
 it accepts only a numeric loopback HTTP origin and synthetic lw-a/lw-b/lw-c
 OAuth descriptors. It mints test bundles in MemoryVault and uses the normal

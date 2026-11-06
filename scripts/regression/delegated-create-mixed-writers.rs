@@ -17,6 +17,8 @@ fn o17_create(
     use haider_protocol::ids::{DeviceId, EventId, SessionId};
     let json = body.to_string();
     haider_store::SessionCreateCommand {
+        model_catalog_key: None,
+        resolved_model: None,
         command_id: format!("delegation-session-{id}"),
         request_digest: blake3::hash(json.as_bytes()).to_hex().to_string(),
         request_json: json,
@@ -127,6 +129,7 @@ fn pick(
     use haider_protocol::ids::{DeviceId, EventId};
     store
         .select_session_model(&haider_store::SessionSelectModelCommand {
+            model_catalog_key: None,
             command_id: format!("mixed-pick-{n}"),
             request_digest: format!("mixed-digest-{n}"),
             request_json: "{}".into(),

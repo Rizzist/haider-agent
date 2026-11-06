@@ -6,6 +6,8 @@ use haider_store::{AccountAddReceiptResponse, LoginReceiptFailure, LoginReceiptR
 
 fn descriptor() -> CredentialDescriptor {
     CredentialDescriptor {
+        credential_digest: None,
+        incarnation: 0,
         alias: CredentialAlias::new("same-alias"),
         provider: "synthetic".into(),
         base_url: None,

@@ -181,8 +181,10 @@ observations even without a rebind id; `run_output_route_resolved_v1` retains
 the older explicit-rebind shape. Ordinary observations update only the run's
 route. They never borrow later session selectors or epochs. An admitted quota
 choice adds optional `quota_selection` metadata (`source_rebind_seq`,
-`max_tokens`, `source`, and `ceiling`) to the same route extension. It adopts the
-run's provider/model, served alias and active budget together, behind the
+`max_tokens`, `source`, `ceiling`, `resolved_model`, and `model_catalog_key`) to
+the same route extension. The last two fields default to absent and are omitted
+when absent. It adopts the run's provider/model, admitted model coordinate,
+catalog producer, served alias and active budget together, behind the
 existing generation and rebind fences. Later ordinary choices remain next-turn
 intent. The original budget ceiling permits restoration after a model clamp
 without expanding a derived active budget. Previous readers ignore this
@@ -1056,3 +1058,13 @@ badges, including inferred orchestration. Its attached, background and
 parked-branch reducers preserve raw envelope provenance and effectless
 running-tool metadata, so operator run states obey the same rules as the
 daemon. Demo mode continues to use its locally fabricated typed activity.
+
+Catalog provenance at a run boundary: `run_output_pair_pinned_v1` optionally
+records `resolved_model` and `model_catalog_key` alongside the admitted model.
+Recovery keeps these with the run's route and budget, independently of a pending
+next-turn selection. Both fields are additive and omitted when absent; older
+schema-33 readers continue to decode the enclosing extension and session data.
+The automatic selection fact also carries an optional `automatic_output_budget`
+when its target has an effective budget. Run recovery consumes it at the prepared
+switch boundary, before the later Core completion fact, under the same route
+ownership fence. Older readers ignore the additive key.

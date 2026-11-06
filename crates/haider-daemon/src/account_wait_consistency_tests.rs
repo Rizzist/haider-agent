@@ -139,6 +139,8 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                     .expect("real synthetic descriptor file store");
             accounts
                 .add(CredentialDescriptor {
+                    credential_digest: None,
+                    incarnation: 0,
                     alias: alias.clone(),
                     provider: "haider-code".into(),
                     base_url: None,
@@ -557,6 +559,8 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                 AccountStore::new(Box::new(JsonFileStore::new(dir.path())) as Box<dyn StoreLike>)
                     .expect("accounts");
             let descriptor = CredentialDescriptor {
+                credential_digest: None,
+                incarnation: 0,
                 alias: alias.clone(),
                 provider: provider.into(),
                 base_url: None,
@@ -832,6 +836,8 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
     for provider in haider_provider::BUILTIN_PROVIDER_NAMES {
         for auth_method in [AuthMethod::ApiKey, AuthMethod::OAuth] {
             let descriptor = CredentialDescriptor {
+                credential_digest: None,
+                incarnation: 0,
                 alias: CredentialAlias::new("saved-account"),
                 provider: provider.into(),
                 base_url: None,
@@ -992,6 +998,8 @@ async fn saved_account_confirmed_alternate_matrix() {
                     )
                     .expect("fixture accounts");
                     let descriptor = CredentialDescriptor {
+                        credential_digest: None,
+                        incarnation: 0,
                         alias: alias.clone(),
                         provider: provider.into(),
                         base_url: None,
@@ -1300,6 +1308,8 @@ async fn saved_account_live_route_four_family_consistency_matrix() {
                 )
                 .expect("fixture accounts");
                 let descriptor = CredentialDescriptor {
+                    credential_digest: None,
+                    incarnation: 0,
                     alias: alias.clone(),
                     provider: provider.into(),
                     base_url: None,

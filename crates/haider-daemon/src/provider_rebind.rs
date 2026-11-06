@@ -62,11 +62,7 @@ pub(crate) async fn pin_headless_turn_metadata(
                 "headless run has no admission boundary",
             )
         })?;
-    pair.restore_route(metadata)?;
-    metadata.provider = pair.provider;
-    metadata.model = pair.model;
-    metadata.max_tokens = pair.max_tokens;
-    metadata.max_tokens_source = pair.source;
+    pair.restore_metadata(metadata)?;
     metadata.effort.clone_from(&spec.effort);
     metadata.fast = spec.fast;
     Ok(())
@@ -158,9 +154,7 @@ pub(super) async fn budget_recovered_quota_selection(
             )
         })?;
     if pair.quota_resume_pending {
-        pair.restore_route(metadata)?;
-        metadata.provider.clone_from(&pair.provider);
-        metadata.model.clone_from(&pair.model);
+        pair.restore_metadata(metadata)?;
     }
     metadata.max_tokens = pair.max_tokens;
     let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
@@ -313,7 +307,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .is_some_and(|selected| Some(selected) != current_account.map(|alias| alias.as_str()));
         let provider_changed = fresh.provider != previous.provider
             || fresh.provider_rebind_id != previous.provider_rebind_id;
-        let model_changed = fresh.model != current_model;
+        let model_changed = fresh.model_coordinate() != current_model;
         if !account_changed && !provider_changed && !model_changed {
             self.parked_selection_pending
                 .store(false, Ordering::Release);
@@ -329,7 +323,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             || (model_changed
                 && !haider_accounts::limited_window_covers_model(
                     Some(limited_window),
-                    Some(&fresh.model),
+                    Some(fresh.model_coordinate()),
                 )))
     }
 
@@ -538,6 +532,9 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         // Model/effort selection retains its existing next-turn contract.
         // This lever changes only the explicitly bound route coordinates.
         if !parked_selection {
+            if metadata.model != current_model {
+                metadata.resolved_model = None;
+            }
             metadata.model = current_model.to_owned();
         }
         let reasoning: serde_json::Value =
@@ -558,6 +555,9 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             if let Some(pair) = active_pair.as_ref() {
                 pair.restore_route(&mut metadata)?;
                 metadata.provider.clone_from(&pair.provider);
+                metadata
+                    .model_catalog_key
+                    .clone_from(&pair.model_catalog_key);
             }
         }
         if !parked_selection
@@ -577,7 +577,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 pair.provider != metadata.provider || pair.model != metadata.model
             });
         let recorded_active = active_pair
-            .filter(|pair| parked_selection || pair.model == current_model)
+            .filter(|pair| parked_selection || pair.model_coordinate() == current_model)
             .map(
                 |pair| haider_protocol::output_budget::SessionOutputBudgetV1 {
                     max_tokens: pair.max_tokens,
@@ -604,7 +604,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         {
             let selection = crate::model_select::ModelSelectionAuthority::new(
                 self.store.hub().creatable_providers().map_err(hub_error)?,
-                view.providers,
+                Some(view.providers),
             )
             .validate_selection_with_status(
                 &previous.provider,
@@ -733,7 +733,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         });
         let preflight_usage_limit = resolved.account_alias.as_deref().and_then(|alias| {
             self.factory
-                .limited_usage_limit(&resolved.provider_name, alias, &metadata.model)
+                .limited_usage_limit(&resolved.provider_name, alias, &resolved.model)
         });
         if let Some(selection) = &self.turn_selection {
             // Subsequent ordinary rotations must use this admitted selection,
@@ -744,7 +744,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             preflight_usage_limit,
             provider: resolved.provider,
             provider_name: resolved.provider_name,
-            model: parked_selection.then(|| metadata.model.clone()),
+            model: parked_selection.then(|| resolved.model.clone()),
             account: resolved
                 .account_alias
                 .map(haider_protocol::ids::CredentialAlias::new),

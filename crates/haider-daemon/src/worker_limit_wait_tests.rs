@@ -300,6 +300,8 @@ async fn start_with_model(
     let session = SessionId::new("limit-recovery-live");
     let run = RunId::new("limit-recovery-live-run");
     hub.create_internal_session(SessionCreateCommand {
+        model_catalog_key: None,
+        resolved_model: None,
         command_id: "limit-create".into(),
         request_digest: "create-digest".into(),
         request_json: "{}".into(),
@@ -554,6 +556,7 @@ async fn recovered_headless_park_keeps_model_selected_before_restart() {
         // model; recovery resumes at reset rather than on the selection change.
         first.shutdown().await.expect("shutdown");
         hub.select_session_model(haider_store::SessionSelectModelCommand {
+            model_catalog_key: None,
             automatic_run: None,
             command_id: "parked-selection".into(),
             request_digest: "parked-selection-digest".into(),
@@ -1245,6 +1248,8 @@ async fn local_funding_wakes_live_and_recovered_preflight_without_a_meter_reques
             reason: haider_protocol::provider::FinishReason::EndTurn,
         }]));
         let descriptor = haider_protocol::credential::CredentialDescriptor {
+            credential_digest: None,
+            incarnation: 0,
             alias: CredentialAlias::new("synthetic-funded-recovery"),
             provider: haider_provider::HAIDER_CODE_PROVIDER_NAME.into(),
             base_url: None,
@@ -1347,6 +1352,8 @@ async fn headless_time_budget_completes_while_prepark_meter_cache_is_held() {
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
     let alias = CredentialAlias::new("unknown-reset-account");
     let descriptor = haider_protocol::credential::CredentialDescriptor {
+        credential_digest: None,
+        incarnation: 0,
         alias,
         provider: "fake".into(),
         base_url: None,
@@ -1459,6 +1466,8 @@ async fn unconfirmed_saved_account_wait_keeps_one_request_until_stop() {
             .put(&alias, b"synthetic-key")
             .expect("fixture credential");
         let descriptor = haider_protocol::credential::CredentialDescriptor {
+            credential_digest: None,
+            incarnation: 0,
             alias,
             provider: provider_name.into(),
             base_url: None,
@@ -2082,6 +2091,8 @@ pub(crate) async fn assert_saved_alternate_route_publication(
         .expect("route hub");
     let session = SessionId::new("matrix-live-route");
     hub.create_internal_session(haider_core::SessionCreateCommand {
+        model_catalog_key: None,
+        resolved_model: None,
         command_id: "matrix-route-create".into(),
         request_digest: "matrix-route-create".into(),
         request_json: "{}".into(),
@@ -2149,6 +2160,8 @@ pub(crate) async fn assert_saved_alternate_route_publication(
         .expect("metadata")
         .expect("typed");
     let pin = haider_protocol::session::RunOutputPairPinnedV1 {
+        model_catalog_key: None,
+        resolved_model: None,
         route_snapshot: Some(haider_protocol::session::RunOutputRouteSnapshotV1::capture(
             &metadata,
         )),

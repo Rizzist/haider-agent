@@ -7,6 +7,298 @@ use super::*;
 use haider_core::ProviderRebindResolver as _;
 
 #[tokio::test]
+async fn quota_refresh_uses_the_admitted_model_coordinate_and_retains_the_public_alias() {
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+    use super::tests::create_rebind_test_session_with_model;
+
+    for public_model in ["PUBLIC_ALIAS", "claude-sonnet-4"] {
+        let root = tempfile::tempdir().expect("profile");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let session = SessionId::new("quota-model-coordinate");
+        let run = RunId::new("rebind-test-run");
+        let coordinate = (public_model != "claude-sonnet-4").then_some("claude-sonnet-4");
+        create_rebind_test_session_with_model(
+            &hub,
+            &session,
+            public_model,
+            coordinate,
+            Some("catalog-owner"),
+        )
+        .await;
+        start_ordering_run(
+            &hub,
+            &session,
+            store.worker_generation(),
+            BoundaryMode::Native,
+        )
+        .await;
+        let lease = hub
+            .acquire_worker_lease(session.clone())
+            .await
+            .expect("lease");
+        let metadata = lease
+            .session_metadata()
+            .await
+            .expect("metadata")
+            .expect("typed");
+        let factory = Arc::new(RecordingRebindFactory {
+            alternate: Some("quota-account".into()),
+            ..Default::default()
+        });
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            run.clone(),
+            factory.clone(),
+            metadata,
+            WebCapabilityDegrade::default(),
+        );
+        assert!(
+            !resolver
+                .parked_selection_changed("claude-sonnet-4", None, "weekly")
+                .await
+                .expect("compare admitted model"),
+            "an unchanged public alias is not a new quota choice: {public_model}"
+        );
+        assert!(
+            resolver
+                .parked_selection_changed("claude-opus-4", None, "weekly_opus")
+                .await
+                .expect("outside limited model family"),
+            "the admitted Sonnet coordinate is outside an Opus window: {public_model}"
+        );
+        assert!(
+            !resolver
+                .parked_selection_changed("claude-haiku-4", None, "weekly_sonnet")
+                .await
+                .expect("inside limited model family"),
+            "the admitted Sonnet coordinate retains its own window: {public_model}"
+        );
+        resolver
+            .parked_selection_pending
+            .store(true, Ordering::Release);
+        let target = resolver
+            .refresh("claude-sonnet-4", "{}")
+            .await
+            .expect("quota refresh")
+            .expect("target");
+        assert_eq!(target.model.as_deref(), Some("claude-sonnet-4"));
+        assert_eq!(target.max_tokens, 4096);
+        let pair = hub
+            .run_output_pair(&session, &run)
+            .await
+            .expect("pair")
+            .expect("active");
+        assert_eq!(pair.model, public_model);
+        assert_eq!(pair.resolved_model.as_deref(), coordinate);
+        assert_eq!(pair.model_coordinate(), "claude-sonnet-4");
+        assert_eq!(pair.model_catalog_key.as_deref(), Some("catalog-owner"));
+        assert_eq!(pair.max_tokens, 4096);
+        let observed = factory
+            .calls
+            .lock()
+            .expect("calls")
+            .last()
+            .expect("resolution")
+            .clone();
+        assert_eq!(observed.model, public_model);
+        assert_eq!(observed.model_coordinate(), "claude-sonnet-4");
+        assert_eq!(
+            factory
+                .limited_model_calls
+                .lock()
+                .expect("limit models")
+                .last()
+                .map(String::as_str),
+            Some("claude-sonnet-4")
+        );
+        println!("QUOTA-COORDINATE public={public_model} request=claude-sonnet-4 active=4096");
+        drop(target);
+        drop(resolver);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn quota_adoption_restores_its_catalog_owner_and_model_coordinate_after_restart() {
+    use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for owner in [None, Some("quota-owner")] {
+            for coordinate in [None, Some("quota-canonical")] {
+                let root = tempfile::tempdir().expect("profile");
+                let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                    .await
+                    .expect("hub");
+                let session = SessionId::new("quota-catalog-owner");
+                let run = RunId::new("rebind-test-run");
+                create_rebind_test_session(&hub, &session).await;
+                start_ordering_run(&hub, &session, store.worker_generation(), mode).await;
+                let lease = hub
+                    .acquire_worker_lease(session.clone())
+                    .await
+                    .expect("lease");
+                let mut metadata = lease
+                    .session_metadata()
+                    .await
+                    .expect("metadata")
+                    .expect("typed");
+                metadata.model_catalog_key = Some("prior-owner".into());
+                metadata.resolved_model = Some("prior-coordinate".into());
+                lease
+                    .commit_quota_resolved_route(&run, &metadata, Some("prior-account"), 0, 4096)
+                    .await
+                    .expect("initial quota owner");
+                let initial = hub
+                    .run_output_pair(&session, &run)
+                    .await
+                    .expect("pair")
+                    .expect("active");
+                assert_eq!(initial.model_catalog_key.as_deref(), Some("prior-owner"));
+                assert_eq!(initial.model_coordinate(), "prior-coordinate");
+
+                append_payloads(
+                    &lease,
+                    &DeviceId::new("quota-catalog"),
+                    &run,
+                    None,
+                    &EventIdGenerator::new("quota-catalog-wait"),
+                    vec![EventPayload::RunParked(
+                        haider_protocol::state::RunParkedV1 {
+                            until_ms: Some(60000),
+                            window: "weekly".into(),
+                            provider: "fake".into(),
+                            account: "prior-account".into(),
+                            model: Some("initial-model".into()),
+                            source: haider_protocol::state::LimitResetSource::Header,
+                            credit_offer: false,
+                        },
+                    )],
+                )
+                .await
+                .expect("park before quota adoption");
+
+                metadata.provider = "fake-next".into();
+                metadata.model = "quota-public".into();
+                metadata.model_catalog_key = owner.map(str::to_owned);
+                metadata.resolved_model = coordinate.map(str::to_owned);
+                lease
+                    .commit_quota_resolved_route(&run, &metadata, Some("quota-account"), 0, 4096)
+                    .await
+                    .expect("adopt quota coordinates");
+                hub.select_session_model(haider_store::SessionSelectModelCommand {
+                    command_id: "next-choice".into(),
+                    request_digest: "next-choice".into(),
+                    request_json: "{}".into(),
+                    session_id: session.clone(),
+                    worker_generation: store.worker_generation(),
+                    provider: "next-provider".into(),
+                    model: "next-model".into(),
+                    model_catalog_key: Some("next-owner".into()),
+                    expected_pair: None,
+                    automatic_run: None,
+                    account_alias: None,
+                    output_budget: Some(
+                        haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet {
+                            requested: 16384,
+                        }
+                        .apply(16384, 16384),
+                    ),
+                    event_id: EventId::new("next-choice"),
+                    device_id: DeviceId::new("quota-catalog"),
+                })
+                .await
+                .expect("ordinary next-turn choice");
+
+                let verify = |pair: &crate::session_hub::ActiveRunOutputPairSnapshot,
+                              next: SessionMetadataV1| {
+                    assert_eq!(next.model, "next-model");
+                    assert_eq!(next.model_catalog_key.as_deref(), Some("next-owner"));
+                    assert_eq!(next.max_tokens, 16384);
+                    assert_eq!(pair.provider, "fake-next");
+                    assert_eq!(pair.model, "quota-public");
+                    assert_eq!(pair.resolved_model.as_deref(), coordinate);
+                    assert_eq!(pair.model_catalog_key.as_deref(), owner);
+                    assert_eq!(
+                        pair.model_coordinate(),
+                        coordinate.unwrap_or("quota-public")
+                    );
+                    assert_eq!(pair.max_tokens, 4096);
+                    assert!(pair.quota_resume_pending);
+                    let mut restored = next;
+                    pair.restore_metadata(&mut restored)
+                        .expect("restore active metadata");
+                    assert_eq!(restored.provider, "fake-next");
+                    assert_eq!(restored.model, "quota-public");
+                    assert_eq!(restored.resolved_model.as_deref(), coordinate);
+                    assert_eq!(restored.model_catalog_key.as_deref(), owner);
+                    assert_eq!(
+                        restored.resolved_route_alias.as_deref(),
+                        Some("quota-account")
+                    );
+                    assert_eq!(restored.max_tokens, 4096);
+                    restored
+                };
+                let pair = hub
+                    .run_output_pair(&session, &run)
+                    .await
+                    .expect("pair")
+                    .expect("active");
+                let mut recovered = lease
+                    .session_metadata()
+                    .await
+                    .expect("metadata")
+                    .expect("typed");
+                let expected = verify(&pair, recovered.clone());
+                budget_recovered_quota_selection(&lease, &run, &mut recovered)
+                    .await
+                    .expect("recover admitted quota metadata");
+                assert_eq!(recovered, expected);
+                drop(lease);
+                hub.shutdown().await.expect("shutdown");
+                store.close().await.expect("close");
+
+                let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                    .await
+                    .expect("reopen hub");
+                let pair = hub
+                    .run_output_pair(&session, &run)
+                    .await
+                    .expect("reopened pair")
+                    .expect("active");
+                let mut recovered = hub
+                    .session_metadata(&session)
+                    .await
+                    .expect("metadata")
+                    .expect("typed");
+                let expected = verify(&pair, recovered.clone());
+                let lease = hub
+                    .acquire_worker_lease(session.clone())
+                    .await
+                    .expect("reopened lease");
+                budget_recovered_quota_selection(&lease, &run, &mut recovered)
+                    .await
+                    .expect("recover after reopen");
+                assert_eq!(recovered, expected);
+                println!(
+                    "QUOTA-CATALOG mode={mode:?} owner={owner:?} coordinate={coordinate:?} active=4096 next=16384"
+                );
+                drop(lease);
+                hub.shutdown().await.expect("shutdown");
+                store.close().await.expect("close");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn astra_r7_quota_adoption_ignores_delayed_automatic_confirmations() {
     use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
     let mut failures = Vec::new();
@@ -55,6 +347,8 @@ async fn astra_r7_quota_adoption_ignores_delayed_automatic_confirmations() {
                 let _old_selection_epoch = haider_core::ProviderPairSwitchCommitter::commit(
                     &committer,
                     &haider_core::ProviderPairSwitch {
+                        model_catalog_key: None,
+                        output_budget: None,
                         run_id: run.clone(),
                         switch_ordinal: 0,
                         source_rebind_seq: 0,
@@ -183,6 +477,8 @@ async fn astra_r7_quota_adoption_ignores_delayed_automatic_confirmations() {
                 let _future_selection_epoch = haider_core::ProviderPairSwitchCommitter::commit(
                     &future,
                     &haider_core::ProviderPairSwitch {
+                        model_catalog_key: None,
+                        output_budget: None,
                         run_id: run.clone(),
                         switch_ordinal: 1,
                         source_rebind_seq: pair.latest_rebind_seq,
@@ -379,6 +675,8 @@ async fn astra_r7_quota_pair_matches_the_installed_route() {
             // A migration checkpoint may mix old coordinates with next-turn
             // tuning. It cannot rewind the quota-owned pair or observation.
             let checkpoint = haider_protocol::session::RunOutputPairPinnedV1 {
+                model_catalog_key: None,
+                resolved_model: None,
                 provider: original.provider.clone(),
                 model: original.model.clone(),
                 max_tokens: saved.max_tokens,
@@ -683,6 +981,8 @@ async fn astra_r7_admitted_provider_transitions_survive_restart() {
                 haider_core::ProviderPairSwitchCommitter::commit(
                     &committer,
                     &haider_core::ProviderPairSwitch {
+                        model_catalog_key: None,
+                        output_budget: None,
                         run_id: run.clone(),
                         switch_ordinal: 0,
                         source_rebind_seq: 0,
