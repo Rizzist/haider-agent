@@ -339,27 +339,125 @@ pub(crate) fn cargo_panic_matches(line: &str, owner: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct CargoValueQuoteState {
     pub(crate) quoted: bool,
+    raw_hashes: Option<usize>,
     awaiting_value: bool,
+    containers: Vec<char>,
+}
+
+impl CargoValueQuoteState {
+    pub(crate) fn has_pending_value(&self) -> bool {
+        self.awaiting_value || !self.containers.is_empty()
+    }
+
+    pub(crate) fn value_label<'a>(&self, line: &'a str) -> Option<&'a str> {
+        if self.quoted || !self.containers.is_empty() {
+            return None;
+        }
+        let trimmed = line.trim_start();
+        trimmed
+            .strip_prefix("left:")
+            .or_else(|| trimmed.strip_prefix("right:"))
+    }
+}
+
+// Character Debug values may contain quotes or container delimiters. Consume
+// the complete character before interpreting those bytes as value structure.
+fn cargo_character_value_len(value: &str) -> Option<usize> {
+    let value = value.strip_prefix('\'')?;
+    let first = value.chars().next()?;
+    let end = if first == '\\' {
+        match value.as_bytes().get(1)? {
+            b'u' => {
+                let digits = value.strip_prefix("\\u{")?;
+                let end = digits.find(|ch: char| !ch.is_ascii_hexdigit() && ch != '_')?;
+                if end == 0 || digits.as_bytes().get(end) != Some(&b'}') {
+                    return None;
+                }
+                end + 4
+            }
+            b'x' => {
+                if !value
+                    .as_bytes()
+                    .get(2..4)?
+                    .iter()
+                    .all(u8::is_ascii_hexdigit)
+                {
+                    return None;
+                }
+                4
+            }
+            b'n' | b'r' | b't' | b'0' | b'\\' | b'\'' | b'"' => 2,
+            _ => return None,
+        }
+    } else {
+        first.len_utf8()
+    };
+    value.get(end..)?.starts_with('\'').then_some(end + 2)
+}
+
+fn cargo_raw_value_hashes(before_quote: &str) -> Option<usize> {
+    let prefix = before_quote.trim_end_matches('#');
+    let before_r = prefix.strip_suffix('r')?;
+    let before_prefix = before_r.strip_suffix(['b', 'c']).unwrap_or(before_r);
+    if before_prefix.ends_with(|ch: char| ch.is_alphanumeric() || ch == '_') {
+        return None;
+    }
+    Some(before_quote.len() - prefix.len())
 }
 
 pub(crate) fn cargo_value_quote_state(line: &str, state: &mut CargoValueQuoteState) {
     let trimmed = line.trim_start();
-    let label_value = if state.quoted {
-        None
-    } else {
-        trimmed
-            .strip_prefix("left:")
-            .or_else(|| trimmed.strip_prefix("right:"))
-    };
-    let deferred_quote = state.awaiting_value && trimmed.starts_with('"');
+    let label_value = state.value_label(line);
+    let deferred_value = state.has_pending_value() && !trimmed.is_empty();
     if !trimmed.is_empty() {
         state.awaiting_value = false;
     }
-    if state.quoted || label_value.is_some() || deferred_quote {
+    if state.quoted || label_value.is_some() || deferred_value {
         let mut escaped = false;
-        for ch in line.chars() {
-            if ch == '"' && !escaped {
-                state.quoted = !state.quoted;
+        let mut character_end = 0;
+        for (n, ch) in line.char_indices() {
+            if n < character_end {
+                continue;
+            }
+            if !state.quoted {
+                if ch == '\''
+                    && let Some(len) = cargo_character_value_len(&line[n..])
+                {
+                    character_end = n + len;
+                    escaped = false;
+                    continue;
+                }
+                match ch {
+                    '(' => state.containers.push(')'),
+                    '[' => state.containers.push(']'),
+                    '{' => state.containers.push('}'),
+                    ')' | ']' | '}' => {
+                        if state.containers.last() == Some(&ch) {
+                            state.containers.pop();
+                        } else {
+                            state.containers.clear();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if ch == '"' {
+                if let Some(hashes) = state.raw_hashes {
+                    // Raw values can contain lone quotes and backslashes.
+                    // Only their matching quote/hash terminator closes them.
+                    if line
+                        .get(n + 1..n + 1 + hashes)
+                        .is_some_and(|suffix| suffix.bytes().all(|ch| ch == b'#'))
+                    {
+                        state.quoted = false;
+                        state.raw_hashes = None;
+                    }
+                } else if !escaped {
+                    state.quoted = !state.quoted;
+                    if state.quoted {
+                        state.raw_hashes = cargo_raw_value_hashes(&line[..n]);
+                    }
+                }
             }
             escaped = ch == '\\' && !escaped;
         }
@@ -467,6 +565,7 @@ fn cargo_detail_lines(
     let mut pending_summary = None;
     let mut scope_summary = None;
     let mut preceding_detail = None;
+    let mut preceding_diagnostic = false;
     for (n, line) in lines.iter().enumerate() {
         let suite_start = !possible_names[n] && cargo_suite_start(line);
         if suite_start {
@@ -487,16 +586,25 @@ fn cargo_detail_lines(
                 pending_summary = None;
                 scope_summary = None;
                 preceding_detail = None;
+                preceding_diagnostic = false;
             } else if let Some(name) = cargo_detail_name(line) {
-                introduced_positions
-                    .entry(failure_key(name))
-                    .or_default()
-                    .push(n);
-                if let Some(summary) = pending_summary.take() {
+                let key = failure_key(name);
+                // A printed footer and repeated header cannot complete an
+                // owner whose failure diagnostic has not appeared yet.
+                let pending_owner = pending_summary.is_some()
+                    && !preceding_diagnostic
+                    && preceding_detail.is_some_and(|(_, owner, _)| owner == key);
+                if !pending_owner {
+                    introduced_positions.entry(key).or_default().push(n);
+                }
+                if let Some(summary) = pending_summary.take()
+                    && !pending_owner
+                {
                     independent_headers[n] = true;
                     scope_summary = Some(summary);
                 }
-                preceding_detail = Some((n, failure_key(name), scope_summary));
+                preceding_detail = Some((n, key, scope_summary));
+                preceding_diagnostic = false;
             } else if let Some(name) = line
                 .strip_prefix("test ")
                 .and_then(|rest| rest.strip_suffix(" ... FAILED"))
@@ -510,9 +618,20 @@ fn cargo_detail_lines(
         panic_owners[n] = preceding_detail;
         for name in cargo_panic_names(line) {
             let name = failure_key(name);
+            if preceding_detail.is_some_and(|(_, owner, _)| {
+                owner == name || name == "main" && owner.contains(" (line ")
+            }) {
+                preceding_diagnostic = true;
+            }
             if preceding_detail.is_none_or(|(_, owner, _)| owner != name) {
                 unmatched_panics.entry(name).or_default().push(n);
             }
+        }
+        if preceding_detail.is_some()
+            && (line.trim_start().starts_with("Error:")
+                || line.contains("test did not panic as expected"))
+        {
+            preceding_diagnostic = true;
         }
     }
     let mut following_panic = vec![None; lines.len()];
@@ -685,8 +804,7 @@ fn cargo_detail_lines(
         Some(
             lists[selected..scope_end.min(owner_end)]
                 .iter()
-                .filter(|(_, names)| expected.is_subset(names))
-                .last()
+                .rfind(|(_, names)| expected.is_subset(names))
                 .map_or(lists[selected].0, |(start, _)| *start),
         )
     };
@@ -763,6 +881,7 @@ fn cargo_detail_lines(
                 }
                 owner = Some(key);
                 headers[n] = true;
+                quoted_value = CargoValueQuoteState::default();
                 abort_trailer = CargoAbortTrailer::default();
             }
         }
@@ -771,8 +890,8 @@ fn cargo_detail_lines(
             if !quoted_value.quoted {
                 abort_trailer.observe(line);
             }
-            // Track escaped quotes only in libtest's multiline assertion
-            // values; ordinary stdout quotes do not change framing state.
+            // Track quotes only in libtest's multiline assertion values;
+            // ordinary stdout quotes do not change framing state.
             cargo_value_quote_state(line, &mut quoted_value);
         } else if let Some(name) = line
             .strip_prefix("test ")
