@@ -1,10 +1,53 @@
 #![allow(clippy::expect_used)]
 use super::accounts_tests::{
-    TuningRecordingBuilder, channel_sink, empty_source_registry, empty_source_snapshot,
-    enterprise_metadata, expect_error, open_store, test_provider_registry, test_store_dir,
+    TestProviderStore, TuningRecordingBuilder, channel_sink, empty_source_registry,
+    empty_source_snapshot, enterprise_metadata, expect_error, open_store, test_store_dir,
 };
 use super::*;
 use crate::worker::ProviderFactory as _;
+
+/// The account actor publishes this registry after every account change.
+/// Keep all four matrix families and their synthetic models available in the
+/// initial snapshot and every later publication, without remote discovery.
+fn saved_account_provider_registry() -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
+    let names = std::collections::BTreeSet::from([
+        OPENAI_PROVIDER_NAME.to_owned(),
+        ANTHROPIC_PROVIDER_NAME.to_owned(),
+        HAIDER_CODE_PROVIDER_NAME.to_owned(),
+        OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
+    ]);
+    let source = Arc::new(CachedProviderModelSource::default());
+    for provider in &names {
+        source.replace(
+            provider.clone(),
+            ProviderInventory::Configured {
+                models: ["fake-model", "gpt-5.6-sol"]
+                    .into_iter()
+                    .map(|slug| DiscoveredModel {
+                        slug: slug.into(),
+                        display_name: slug.into(),
+                        context_window: None,
+                        max_output_tokens: None,
+                        description: None,
+                        default_effort: None,
+                        supported_efforts: Vec::new(),
+                        visible: true,
+                        priority: None,
+                        use_responses_lite: None,
+                        extensions: None,
+                    })
+                    .collect(),
+            },
+        );
+    }
+    let store: Box<dyn ProviderRegistryStoreLike> = Box::new(TestProviderStore::default());
+    ProviderRegistry::new(
+        store,
+        initial_provider_profiles(&names, "fake-model"),
+        source,
+    )
+    .expect("complete saved-account fixture registry")
+}
 
 // Saved account record consistency checks adapted from the review diagnostic. Synthetic accounts only.
 struct SavedAccountPlanObserver {
@@ -233,6 +276,7 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                 lock_path: fail_receipt.then(|| dir.path().join("store.sqlite")),
                 writer: StdMutex::new(None),
             };
+            let mut providers = saved_account_provider_registry();
             let management = ManagementSnapshot::new(
                 store
                     .account_incarnation_revision(&alias)
@@ -240,9 +284,8 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                     .expect("initial revision")
                     .unwrap_or(0),
                 accounts.list().to_vec(),
-                vec![],
+                catalog_summaries(&accounts, &providers),
             );
-            let mut providers = test_provider_registry();
             let refresh_fences = RefreshFenceRegistry::default();
             let mut pending = HashMap::new();
             let mut discoveries = AutomaticCatalogDiscoveryQueue::new(true);
@@ -401,7 +444,7 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                 device_discovery: DeviceDiscoverySnapshot::new(false),
                 profile_id: "astra-r3-synthetic".into(),
                 default_model: "fake-model".into(),
-                providers: test_provider_registry(),
+                providers,
                 provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                 reserved_aliases: HashSet::new(),
                 refresh_fences: RefreshFenceRegistry::default(),
@@ -597,6 +640,7 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                 .await
                 .expect("pending saved account record");
             let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+            let providers = saved_account_provider_registry();
             let management = ManagementSnapshot::new(
                 0,
                 snapshot
@@ -606,7 +650,7 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                     .filter(|row| row.alias != alias)
                     .cloned()
                     .collect(),
-                vec![],
+                catalog_summaries(&accounts, &providers),
             );
             let mut actor = start_account_actor(AccountActorConfig {
                 store: store.clone(),
@@ -618,7 +662,7 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                 device_discovery: DeviceDiscoverySnapshot::new(false),
                 profile_id: "saved-account-consistency".into(),
                 default_model: "fake-model".into(),
-                providers: test_provider_registry(),
+                providers,
                 provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                 reserved_aliases: HashSet::new(),
                 refresh_fences: RefreshFenceRegistry::default(),
@@ -1094,7 +1138,12 @@ async fn saved_account_confirmed_alternate_matrix() {
                     }
                     let snapshot: AccountsSnapshot =
                         Arc::new(StdMutex::new(accounts.list().to_vec()));
-                    let management = ManagementSnapshot::new(0, accounts.list().to_vec(), vec![]);
+                    let providers = saved_account_provider_registry();
+                    let management = ManagementSnapshot::new(
+                        0,
+                        accounts.list().to_vec(),
+                        catalog_summaries(&accounts, &providers),
+                    );
                     let mut actor = start_account_actor(AccountActorConfig {
                         store: store.clone(),
                         accounts,
@@ -1105,7 +1154,7 @@ async fn saved_account_confirmed_alternate_matrix() {
                         device_discovery: DeviceDiscoverySnapshot::new(false),
                         profile_id: "astra-r4-alternate".into(),
                         default_model: "fake-model".into(),
-                        providers: test_provider_registry(),
+                        providers,
                         provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                         reserved_aliases: HashSet::new(),
                         refresh_fences: RefreshFenceRegistry::default(),
@@ -1390,7 +1439,12 @@ async fn saved_account_live_route_four_family_consistency_matrix() {
                     }
                 }
                 let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
-                let management = ManagementSnapshot::new(0, accounts.list().to_vec(), vec![]);
+                let providers = saved_account_provider_registry();
+                let management = ManagementSnapshot::new(
+                    0,
+                    accounts.list().to_vec(),
+                    catalog_summaries(&accounts, &providers),
+                );
                 let mut actor = start_account_actor(AccountActorConfig {
                     store: store.clone(),
                     accounts,
@@ -1401,7 +1455,7 @@ async fn saved_account_live_route_four_family_consistency_matrix() {
                     device_discovery: DeviceDiscoverySnapshot::new(false),
                     profile_id: "astra-r4-alternate".into(),
                     default_model: "fake-model".into(),
-                    providers: test_provider_registry(),
+                    providers,
                     provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                     reserved_aliases: HashSet::new(),
                     refresh_fences: RefreshFenceRegistry::default(),
