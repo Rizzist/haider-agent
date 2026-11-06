@@ -2791,3 +2791,633 @@ fn human_grouped_locations_keep_each_complete_excerpt() {
         }
     }
 }
+
+#[test]
+fn human_ellipsis_rows_survive_complete_groups_and_compact_indexes_with_either_line_ending() {
+    let site = |row: usize| {
+        format!(
+            "error[E0308]: mismatch\n --> src/ellipsis.rs:{row}:1\n  |\n{row} | call(value)\n...\n  | ^^^ actual primary label\n\n"
+        )
+    };
+    for ending in ["\n", "\r\n"] {
+        let small_capture = (site(1) + &site(2)).replace('\n', ending);
+        for view in [
+            haider_tools::reduce_tool_output("process_exec", &small_capture, true).text,
+            task_completion_digest(small_capture.as_bytes(), true)
+                .expect("complete ellipsis group")
+                .0,
+        ] {
+            assert!(view.contains("same cause: 2 diagnostics"));
+            assert_eq!(
+                view.lines().filter(|line| *line == "...").count(),
+                2,
+                "complete {ending:?}: preserve every site's ellipsis row"
+            );
+        }
+        let mut input = String::new();
+        for row in 1..=1000 {
+            input.push_str(&site(row));
+        }
+        let input = input.replace('\n', ending);
+        // All pointers cannot fit. The compact index must still cross the
+        // excerpt's ellipsis row to retain the first primary caret label.
+        for (surface, view) in [
+            (
+                "foreground",
+                haider_tools::reduce_tool_output_with_budget("process_exec", &input, true, 4096)
+                    .text,
+            ),
+            (
+                "background",
+                task_completion_digest(input.as_bytes(), true)
+                    .expect("ellipsis group digest")
+                    .0,
+            ),
+        ] {
+            assert!(view.contains("src/ellipsis.rs:1:1"), "{surface}: {view}");
+            assert!(
+                view.contains("^^^ actual primary label"),
+                "{surface}: {view}"
+            );
+            assert!(
+                view.contains("same cause: 1000 diagnostics"),
+                "{surface}: {view}"
+            );
+            assert!(
+                view.contains("remaining locations in capture"),
+                "{surface}: {view}"
+            );
+            assert!(provider_request_text_projection_bytes(&view) <= 4096);
+        }
+    }
+}
+
+fn ambiguous_json_record(
+    site: usize,
+    wrapped: bool,
+    level: &str,
+    parent: &str,
+    metadata: &str,
+) -> String {
+    let mut event = diagnostic(&format!("src/duplicate-{site}.rs"), site);
+    let mut message = event["message"].take();
+    message["level"] = json!(level);
+    message.pointer_mut(parent).expect("metadata parent")["future"] =
+        json!("DUPLICATE_METADATA_SLOT");
+    let event = if wrapped {
+        event["message"] = message;
+        event
+    } else {
+        message["$message_type"] = json!("diagnostic");
+        message
+    };
+    event
+        .to_string()
+        .replace("\"DUPLICATE_METADATA_SLOT\"", metadata)
+}
+
+#[test]
+fn duplicate_json_metadata_values_preserve_ambiguous_raw_records() {
+    for wrapped in [false, true] {
+        for level in ["error", "warning"] {
+            for ending in ["\n", "\r\n"] {
+                for parent in ["", "/code", "/spans/0", "/spans/0/text/0", "/children/0"] {
+                    for key in ["hidden", "hid\\u0064en"] {
+                        for (left, right) in [
+                            ("\"alpha\"", "\"beta\""),
+                            ("true", "false"),
+                            ("null", "true"),
+                            ("{\"tag\":\"alpha\"}", "{\"tag\":\"beta\"}"),
+                            ("[\"alpha\"]", "[\"beta\"]"),
+                        ] {
+                            let first = ambiguous_json_record(
+                                2,
+                                wrapped,
+                                level,
+                                parent,
+                                &format!("{{\"{key}\":{left},\"hidden\":\"last\"}}"),
+                            );
+                            let second = ambiguous_json_record(
+                                20,
+                                wrapped,
+                                level,
+                                parent,
+                                &format!("{{\"{key}\":{right},\"hidden\":\"last\"}}"),
+                            );
+                            let input = format!("{first}{ending}{second}{ending}");
+                            for (surface, view) in [
+                                (
+                                    "foreground",
+                                    haider_tools::reduce_tool_output_with_budget(
+                                        "process_exec",
+                                        &input,
+                                        true,
+                                        4096,
+                                    )
+                                    .text,
+                                ),
+                                (
+                                    "background",
+                                    task_completion_digest(input.as_bytes(), true)
+                                        .expect("ambiguous metadata digest")
+                                        .0,
+                                ),
+                            ] {
+                                assert!(
+                                    !view.contains("same cause:"),
+                                    "{surface} {wrapped} {level} {parent}: duplicate fields must not erase a cause: {view}"
+                                );
+                                assert!(
+                                    view.contains(&first) && view.contains(&second),
+                                    "{surface}: preserve both ambiguous raw records: {view}"
+                                );
+                                assert!(provider_request_text_projection_bytes(&view) <= 4096);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn giant_ambiguous_json_records_keep_source_identities_and_capture_disclosure() {
+    for wrapped in [false, true] {
+        for level in ["error", "warning"] {
+            for ending in ["\n", "\r\n"] {
+                let metadata = format!(
+                    "{{\"hidden\":\"{}\",\"hidden\":\"last\"}}",
+                    "alpha ".repeat(10000)
+                );
+                let first = ambiguous_json_record(2, wrapped, level, "", &metadata);
+                let second = ambiguous_json_record(20, wrapped, level, "", &metadata);
+                let input = format!("{first}{ending}{second}{ending}");
+                for view in [
+                    haider_tools::reduce_tool_output_with_budget(
+                        "process_exec",
+                        &input,
+                        true,
+                        4096,
+                    )
+                    .text,
+                    task_completion_digest(input.as_bytes(), true)
+                        .expect("large ambiguous digest")
+                        .0,
+                ] {
+                    for pointer in ["src/duplicate-2.rs:2:9", "src/duplicate-20.rs:20:9"] {
+                        assert!(
+                            view.contains(pointer),
+                            "keep source identity {pointer}: {view}"
+                        );
+                    }
+                    assert!(
+                        !view.contains("same cause:"),
+                        "ambiguous records stay separate: {view}"
+                    );
+                    assert!(
+                        view.contains("capture"),
+                        "disclose incomplete raw records: {view}"
+                    );
+                    assert!(provider_request_text_projection_bytes(&view) <= 4096);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn duplicate_metadata_cannot_turn_ambiguous_records_into_spanless_totals() {
+    for wrapped in [false, true] {
+        for (level, total) in [
+            ("error", "aborting due to 2 previous errors"),
+            ("warning", "2 warnings emitted"),
+        ] {
+            let record = |value: &str| {
+                let mut event = diagnostic("src/unused.rs", 2);
+                let mut message = event["message"].take();
+                message["level"] = json!(level);
+                message["message"] = json!(total);
+                message["code"] = Value::Null;
+                message["spans"] = json!([]);
+                message["children"] = json!([]);
+                message["future"] = json!("DUPLICATE_METADATA_SLOT");
+                let event = if wrapped {
+                    event["message"] = message;
+                    event
+                } else {
+                    message["$message_type"] = json!("diagnostic");
+                    message
+                };
+                event.to_string().replace(
+                    "\"DUPLICATE_METADATA_SLOT\"",
+                    &format!("{{\"hidden\":\"{value}\",\"hidden\":\"last\"}}"),
+                )
+            };
+            let first = record("alpha");
+            let second = record("beta");
+            let view = reduce(&format!("{first}\n{second}\n"));
+            assert!(
+                view.contains(&first) && view.contains(&second),
+                "ambiguous total records must survive: {view}"
+            );
+            assert!(!view.contains("same cause:"));
+        }
+    }
+}
+
+#[test]
+fn duplicate_json_metadata_reserved_names_stay_context_sensitive() {
+    let record = |site: usize, metadata: &str| {
+        serde_json::json!({
+            "$message_type":"diagnostic", "level":"error",
+            "code":{"code":"E0308","explanation":null},
+            "message":"mismatched types", "future":"DUPLICATE_METADATA_SLOT",
+            "spans":[{"file_name":format!("src/duplicate-{site}.rs"),
+                "byte_start":site * 10,"byte_end":site * 10 + 1,
+                "line_start":site,"line_end":site,"column_start":1,"column_end":2,
+                "is_primary":true,"text":[{"text":"x","highlight_start":1,"highlight_end":2}],
+                "label":"expected type","suggested_replacement":null,
+                "suggestion_applicability":null,"expansion":null}],
+            "children":[],"rendered":null
+        })
+        .to_string()
+        .replace("\"DUPLICATE_METADATA_SLOT\"", metadata)
+    };
+    for (key, name) in [
+        ("hidden", "hidden"),
+        ("hid\\u0064en", "hidden"),
+        ("file_name", "file_name"),
+        ("file_\\u006eame", "file_name"),
+        ("rendered", "rendered"),
+        ("rend\\u0065red", "rendered"),
+        ("line_start", "line_start"),
+        ("line_\\u0073tart", "line_start"),
+    ] {
+        for (left, right) in [
+            ("\"alpha\"", "\"beta\""),
+            ("true", "false"),
+            ("null", "true"),
+            ("{\"tag\":\"alpha\"}", "{\"tag\":\"beta\"}"),
+            ("[\"alpha\"]", "[\"beta\"]"),
+        ] {
+            let left = format!("{{\"{key}\":{left},\"{name}\":\"last\"}}");
+            let right = format!("{{\"{key}\":{right},\"{name}\":\"last\"}}");
+            let first = record(2, &left);
+            let second = record(20, &right);
+            let input = format!("{first}\n{second}\n");
+            for (surface, view) in [
+                (
+                    "foreground",
+                    haider_tools::reduce_tool_output("process_exec", &input, true).text,
+                ),
+                (
+                    "background",
+                    haider_tools::task_completion_digest(input.as_bytes(), true)
+                        .expect("duplicate metadata digest")
+                        .0,
+                ),
+            ] {
+                assert!(
+                    !view.contains("same cause:"),
+                    "{surface}: duplicate metadata must not erase a cause: {view}"
+                );
+                assert!(
+                    view.contains(&first) && view.contains(&second),
+                    "{surface}: preserve each ambiguous raw record: {view}"
+                );
+            }
+        }
+    }
+    for kind in [
+        "unique",
+        "duplicate location",
+        "escaped duplicate location",
+        "duplicate rendered",
+    ] {
+        let control = |site: usize| {
+            let record = record(site, "{\"hidden\":\"same\"}");
+            if kind == "duplicate rendered" {
+                record.replace(
+                    "\"rendered\":null",
+                    &format!("\"rendered\":\"older-{site}\",\"rendered\":null"),
+                )
+            } else if kind.ends_with("duplicate location") {
+                let key = if kind.starts_with("escaped") {
+                    "file_\\u006eame"
+                } else {
+                    "file_name"
+                };
+                let field = format!("\"file_name\":\"src/duplicate-{site}.rs\"");
+                record.replace(&field, &format!("\"{key}\":\"earlier-{site}.rs\",{field}"))
+            } else {
+                record
+            }
+        };
+        let input = format!("{}\n{}\n", control(2), control(20));
+        assert!(
+            haider_tools::reduce_tool_output("process_exec", &input, true)
+                .text
+                .contains("same cause: 2 diagnostics"),
+            "{kind}: ignored locations/derived display fields must remain ignored"
+        );
+    }
+}
+
+#[test]
+fn grouped_excerpts_preserve_literal_shortening_words() {
+    let literal = "literal failure body shortened value; ";
+    let site = |file: &str, row: usize, note: &str| {
+        format!(
+            "error[E0308]: mismatch\n --> {file}:{row}:1\n  |\n{row} | call(value)\n  | ^^^ actual primary label\nnote: {note}\n\n"
+        )
+    };
+    for ending in ["\n", "\r\n"] {
+        let note = literal.repeat(2000);
+        let raw = (site("src/a.rs", 2, &note) + &site("src/b.rs", 20, &note)).replace('\n', ending);
+        for (surface, view) in [
+            (
+                "foreground",
+                haider_tools::reduce_tool_output_with_budget("process_exec", &raw, true, 4096).text,
+            ),
+            (
+                "background",
+                haider_tools::task_completion_digest(raw.as_bytes(), true)
+                    .expect("literal marker grouped digest")
+                    .0,
+            ),
+        ] {
+            assert!(
+                view.contains("same cause: 2 diagnostics"),
+                "{surface}: {view}"
+            );
+            assert!(
+                view.contains(literal.trim_end()),
+                "{surface}: shortening must not rename the literal repair text: {view}"
+            );
+            assert!(
+                view.contains("diagnostic line shortened"),
+                "{surface}: explicit excerpt marker: {view}"
+            );
+            assert!(haider_tools::provider_request_text_projection_bytes(&view) <= 4096);
+        }
+        let raw =
+            (site("src/a.rs", 2, literal) + &site("src/b.rs", 20, literal)).replace('\n', ending);
+        let view =
+            haider_tools::reduce_tool_output_with_budget("process_exec", &raw, true, 4096).text;
+        assert!(
+            view.contains(literal.trim_end()),
+            "complete note must remain literal: {view}"
+        );
+        assert!(
+            !view.contains("diagnostic line shortened"),
+            "complete note needs no excerpt marker: {view}"
+        );
+    }
+}
+
+#[test]
+fn decoded_json_displays_preserve_the_redaction_boundary() {
+    // Deliberately generated, synthetic known-shape token; never an account
+    // credential. Exercise the actual redactor-before-reducer call order.
+    let synthetic = format!("sk-{}", "q".repeat(24));
+    let colored = format!("sk-\u{1b}[31m{}", "q".repeat(24));
+    let hidden = format!("\u{1b}]2;{synthetic}\u{7}");
+    let record = |site: usize, wrapped: bool, level: &str, field: &str, payload: &str| {
+        let source_span = serde_json::json!({
+            "file_name":format!("src/decoded-{site}.rs"),
+            "byte_start":site * 10,"byte_end":site * 10 + 1,
+            "line_start":site,"line_end":site,"column_start":1,"column_end":2,
+            "is_primary":true,"text":[{"text":"x","highlight_start":1,"highlight_end":2}],
+            "label":"expected type","suggested_replacement":null,
+            "suggestion_applicability":null,"expansion":null
+        });
+        let mut message = serde_json::json!({
+            "level":level,"code":{"code":"E0308","explanation":null},
+            "message":"mismatched types","spans":[source_span],
+            "children":[],"rendered":null
+        });
+        match field {
+            "message" => message["message"] = serde_json::json!("DECODED_DISPLAY_SLOT"),
+            "label" => message["spans"][0]["label"] = serde_json::json!("DECODED_DISPLAY_SLOT"),
+            "source" => {
+                message["spans"][0]["text"][0]["text"] = serde_json::json!("DECODED_DISPLAY_SLOT")
+            }
+            "replacement" => {
+                message["spans"][0]["suggested_replacement"] =
+                    serde_json::json!("DECODED_DISPLAY_SLOT");
+                message["spans"][0]["suggestion_applicability"] =
+                    serde_json::json!("MachineApplicable");
+            }
+            "file" => message["spans"][0]["file_name"] = serde_json::json!("DECODED_DISPLAY_SLOT"),
+            "code" => message["code"]["code"] = serde_json::json!("DECODED_DISPLAY_SLOT"),
+            "macro" => {
+                let call = message["spans"][0].clone();
+                message["spans"][0]["expansion"] = serde_json::json!({"macro_decl_name":"DECODED_DISPLAY_SLOT","span":call,"def_site_span":null});
+            }
+            "summary" => {
+                message["message"] = serde_json::json!("DECODED_DISPLAY_SLOT");
+                message["code"] = serde_json::Value::Null;
+                message["spans"] = serde_json::json!([]);
+            }
+            "help" | "note" => {
+                message["children"] = serde_json::json!([{"level":field,"code":null,"message":"DECODED_DISPLAY_SLOT","spans":[],"children":[],"rendered":null}])
+            }
+            _ => {}
+        }
+        let mut event = if wrapped {
+            serde_json::json!({"reason":"compiler-message","message":message})
+        } else {
+            message["$message_type"] = serde_json::json!("diagnostic");
+            message
+        };
+        if field == "package" {
+            event["package_id"] = serde_json::json!("DECODED_DISPLAY_SLOT");
+        } else if field == "target" {
+            event["target"] = serde_json::json!({"name":"DECODED_DISPLAY_SLOT"});
+        }
+        let escaped: String = payload
+            .chars()
+            .map(|c| format!("\\u{:04x}", u32::from(c)))
+            .collect();
+        event
+            .to_string()
+            .replace("\"DECODED_DISPLAY_SLOT\"", &format!("\"{escaped}\""))
+    };
+    for wrapped in [false, true] {
+        for level in ["error", "warning"] {
+            for ending in ["\n", "\r\n"] {
+                for field in [
+                    "message",
+                    "label",
+                    "source",
+                    "replacement",
+                    "file",
+                    "macro",
+                    "help",
+                    "note",
+                    "code",
+                    "package",
+                    "target",
+                ] {
+                    for payload in [&synthetic, &colored, &hidden] {
+                        let input = format!(
+                            "{}{ending}{}{ending}",
+                            record(2, wrapped, level, field, payload),
+                            record(20, wrapped, level, field, payload)
+                        );
+                        let safe = haider_tools::redact_output_text(&input);
+                        for (surface, view) in [
+                            (
+                                "foreground",
+                                haider_tools::reduce_tool_output_with_budget(
+                                    "process_exec",
+                                    &safe,
+                                    true,
+                                    4096,
+                                )
+                                .text,
+                            ),
+                            (
+                                "background",
+                                haider_tools::task_completion_digest(safe.as_bytes(), true)
+                                    .expect("decoded display digest")
+                                    .0,
+                            ),
+                        ] {
+                            assert!(
+                                !view.contains(&synthetic),
+                                "{surface} {wrapped} {level} {field}: decoding must not expose the synthetic token"
+                            );
+                            assert!(
+                                view.contains("[REDACTED:api_key]"),
+                                "{surface} {wrapped} {level} {field}: redact decoded/ANSI-normalized known shapes"
+                            );
+                            assert!(
+                                haider_tools::provider_request_text_projection_bytes(&view) <= 4096
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let input = format!(
+            "{}\n{}\n",
+            record(2, wrapped, "error", "message", "ordinary repair 猫"),
+            record(20, wrapped, "error", "message", "ordinary repair 猫")
+        );
+        let safe = haider_tools::redact_output_text(&input);
+        let view = haider_tools::reduce_tool_output("process_exec", &safe, true).text;
+        assert!(view.contains("ordinary repair 猫"));
+        assert!(view.contains("src/decoded-2.rs:2:1") && view.contains("src/decoded-20.rs:20:1"));
+        assert!(view.contains("same cause: 2 diagnostics"));
+        assert!(!view.contains("[REDACTED:"));
+        // Encoded non-secret controls are literal cause content. Security
+        // classification must not erase them into a broader cause match.
+        for payload in [
+            "literal\u{1f}value",
+            "literal\u{1b}[31mvalue",
+            "literal\u{1b}]2;value\u{7}",
+        ] {
+            let input = format!(
+                "{}\n{}\n",
+                record(2, wrapped, "error", "label", payload),
+                record(20, wrapped, "error", "label", "literalvalue")
+            );
+            let safe = haider_tools::redact_output_text(&input);
+            let view = haider_tools::reduce_tool_output("process_exec", &safe, true).text;
+            assert!(
+                !view.contains("same cause:"),
+                "non-secret encoded control text must still distinguish a cause"
+            );
+            assert!(
+                view.contains(payload),
+                "preserve non-secret literal control text in complete bodies"
+            );
+        }
+        let total = format!("aborting due to 2 previous errors: {synthetic}");
+        let input = format!(
+            "{}\n{}\n",
+            record(2, wrapped, "error", "summary", &total),
+            record(20, wrapped, "error", "summary", &total)
+        );
+        let safe = haider_tools::redact_output_text(&input);
+        for view in [
+            haider_tools::reduce_tool_output("process_exec", &safe, true).text,
+            haider_tools::task_completion_digest(safe.as_bytes(), true)
+                .expect("decoded summary digest")
+                .0,
+        ] {
+            assert!(
+                !view.contains(&synthetic),
+                "decoded aggregate summaries must not expose the synthetic token"
+            );
+            assert!(view.contains("[REDACTED:api_key]"));
+        }
+    }
+}
+
+#[test]
+fn medium_single_error_cause_retains_complete_warning_details() {
+    // Derived diagnostic blocks from a frozen real compiler capture. The
+    // original fixture stays byte-identical and remains a raw-output control.
+    let original = include_str!("fixtures/output_corpus/62-ax-build.log");
+    let warning_start = original.find("warning: unused import:").expect("warning");
+    let warning_end = warning_start
+        + original[warning_start..]
+            .find("\n\nerror[")
+            .expect("warning end");
+    let warning = &original[warning_start..warning_end];
+    let moved_start = original.find("error[E0382]:").expect("moved error");
+    let moved_end = moved_start
+        + original[moved_start..]
+            .find("\n\nSome errors")
+            .expect("moved end");
+    let moved = &original[moved_start..moved_end];
+    let errors: String = ["src/first.rs", "src/second.rs", "src/third.rs"]
+        .into_iter()
+        .map(|file| moved.replace("src/lib.rs:9:67", &format!("{file}:9:67")) + "\n\n")
+        .collect();
+    let raw = format!(
+        "{warning}\n\n{errors}error: could not compile `fixture` due to 3 previous errors; 1 warning emitted\n"
+    );
+    for ending in ["\n", "\r\n"] {
+        let input = raw.replace('\n', ending);
+        assert!(input.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+        let view = haider_tools::reduce_tool_output("process_exec", &input, true).text;
+        assert!(
+            view.contains("same cause: 3 diagnostics"),
+            "one error cause must remain grouped with complete warning bodies"
+        );
+        assert_eq!(view.matches("error[E0382]:").count(), 1);
+        for pointer in [
+            "src/first.rs:9:67",
+            "src/second.rs:9:67",
+            "src/third.rs:9:67",
+        ] {
+            assert!(
+                view.contains(pointer),
+                "missing grouped source identity {pointer}"
+            );
+        }
+        assert_eq!(view.matches(".clone()").count(), 3);
+        for line in warning.lines().filter(|line| !line.is_empty()) {
+            assert!(
+                view.contains(line),
+                "complete fitting warning detail must survive: {line}"
+            );
+        }
+        // The same policy must retain the previous verbatim fallback if one
+        // warning carries more source pointers than the reduced warning cap.
+        let mut wide_warning = warning.to_owned();
+        for row in 0..10 {
+            wide_warning.push_str(&format!("\n  ::: src/related-{row}.rs:1:1\n   |\n1  | related();\n   | --- related location\n"));
+        }
+        let capped = format!("{wide_warning}\n\n{errors}error: could not compile `fixture` due to 3 previous errors; 1 warning emitted\n").replace('\n', ending);
+        assert_eq!(
+            haider_tools::reduce_tool_output("process_exec", &capped, true).text,
+            capped,
+            "a mixed capture beyond the warning pointer cap keeps its full verbatim repair detail"
+        );
+    }
+}

@@ -32,7 +32,7 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
     if !line.trim_start().starts_with('{') {
         return None;
     }
-    let event: Value = serde_json::from_str(line).ok()?;
+    let event = diagnostic_event(line)?;
     let message = compiler_message(&event)?;
     let level = match message.get("level")?.as_str()? {
         "error" | "error: internal compiler error" => Level::Error,
@@ -44,14 +44,27 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
     message.get("children")?.as_array()?;
     // Spanless totals are control records, just as in human output. A macro
     // emitting the same words has a real span and remains a diagnostic.
-    if is_total(message) {
+    let metadata = crate::rust_diagnostic_numbers::signature(line, &event)?;
+    let ambiguous = matches!(
+        &metadata,
+        crate::rust_diagnostic_numbers::Signature::Ambiguous
+    );
+    if !ambiguous && is_total(message) {
         return None;
     }
-    let mut signature = message.clone();
-    normalize_message(&mut signature);
-    canonicalize_objects(&mut signature);
-    let numbers = crate::rust_diagnostic_numbers::signature(line, &event)?;
-    let signature = format!("json:{signature};numbers:{numbers}");
+    let signature = match metadata {
+        crate::rust_diagnostic_numbers::Signature::Exact(numbers) => {
+            let mut signature = message.clone();
+            normalize_message(&mut signature);
+            canonicalize_objects(&mut signature);
+            format!("json:{signature};numbers:{numbers}")
+        }
+        // Preserve the entire ambiguous record as its identity. Never
+        // infer equivalence from the parser's last-member view.
+        crate::rust_diagnostic_numbers::Signature::Ambiguous => {
+            format!("json-ambiguous:{line}")
+        }
+    };
     // Render from the structured fields even when rustc supplies `rendered`:
     // it can omit expansion/child spans, and must not become the cause key.
     let mut text = Vec::new();
@@ -75,6 +88,12 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
     {
         text.push(format!("   = target: {target}"));
     }
+    if ambiguous {
+        // Keep a usable header and structured source pointer even when
+        // a giant raw record must be excerpted into the capture.
+        text.push("[duplicate JSON metadata; raw diagnostic follows]".to_owned());
+        text.push(line.to_owned());
+    }
     Some(Diagnostic {
         level,
         text: text.join("\n"),
@@ -83,6 +102,38 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
         occurrences: 1,
         warning_locations: Vec::new(),
     })
+}
+
+// The capture has already been redacted, but JSON escapes can hide a
+// known token shape until decoding. Classify each decoded string before it
+// can enter a cause key or a displayed field. Keep non-secret control text
+// literal: stripping it unconditionally would broaden the cause key.
+fn diagnostic_event(line: &str) -> Option<Value> {
+    let mut event = serde_json::from_str(line).ok()?;
+    redact_json_strings(&mut event);
+    Some(event)
+}
+
+fn redact_json_strings(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            let plain = crate::shell::strip_ansi(text);
+            let redacted = crate::redact_output_text(&plain);
+            if redacted != plain {
+                *text = redacted;
+            } else if plain != *text {
+                // A control's hidden payload can itself contain a secret.
+                // Check it too, while keeping benign encoded controls exact.
+                let redacted = crate::redact_output_text(text);
+                if redacted != *text {
+                    *text = redacted;
+                }
+            }
+        }
+        Value::Array(values) => values.iter_mut().for_each(redact_json_strings),
+        Value::Object(values) => values.values_mut().for_each(redact_json_strings),
+        _ => {}
+    }
 }
 
 // Object order is not diagnostic metadata, even if another workspace
@@ -210,7 +261,7 @@ pub(crate) fn cargo_summary(line: &str) -> Option<String> {
     if !line.trim_start().starts_with('{') {
         return None;
     }
-    let event: Value = serde_json::from_str(line).ok()?;
+    let event = diagnostic_event(line)?;
     let message = compiler_message(&event)?;
     is_total(message).then(|| {
         format!(
@@ -235,7 +286,7 @@ pub(crate) fn cargo_progress(line: &str) -> bool {
         })
 }
 
-fn span_line(line: &str) -> bool {
+pub(crate) fn span_line(line: &str) -> bool {
     let Some(location) = line
         .trim_start()
         .strip_prefix("-->")
@@ -250,8 +301,11 @@ fn span_line(line: &str) -> bool {
     matches!((parts.next(), parts.next(), parts.next()), (Some(column), Some(row), Some(file)) if !file.is_empty() && column.parse::<u64>().is_ok() && row.parse::<u64>().is_ok())
 }
 
-fn source_gutter_line(line: &str) -> bool {
-    let trimmed = line.trim_start_matches(' ');
+pub(crate) fn source_gutter_line(line: &str) -> bool {
+    let trimmed = line
+        .strip_suffix('\r')
+        .unwrap_or(line)
+        .trim_start_matches(' ');
     trimmed.starts_with('|')
         || trimmed == "..."
         || line.split_once('|').is_some_and(|(number, _)| {

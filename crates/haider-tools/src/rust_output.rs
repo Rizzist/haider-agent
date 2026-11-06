@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
 const WARNING_LOCATION_CAP: usize = 10;
+const COMPLETE_WARNING_OVERHEAD_BYTES: usize = 2048;
 const FAILURE_BODY_BYTES: usize = 4096;
 
 fn headline(line: &str, source_location_next: bool) -> Option<Level> {
@@ -70,12 +71,7 @@ fn diagnostic_index(block: &str, occurrences: usize, primary_location: Option<&s
         && let Some(label) = block
             .lines()
             .skip(row + 1)
-            .take_while(|line| {
-                let line = line.trim_start();
-                !["-->", ":::", "help:", "note:", "= "]
-                    .iter()
-                    .any(|prefix| line.starts_with(prefix))
-            })
+            .take_while(|line| rust_diagnostic_group::source_gutter_line(line))
             .find(|line| rust_diagnostic_group::primary_caret_row(line))
     {
         index.push(label);
@@ -133,7 +129,7 @@ fn shortened_diagnostic(
         // them before filling the remaining budget with complete excerpts.
         rows.iter()
             .filter(|(_, required)| *required)
-            .map(|(line, _)| provider_request_text_projection_bytes(line) + 2)
+            .map(|(line, _)| provider_request_text_projection_bytes(line))
             .sum()
     } else {
         provider_request_text_projection_bytes(&diagnostic_index(
@@ -142,19 +138,20 @@ fn shortened_diagnostic(
             primary_location,
         ))
     };
+    // A row's JSON quotes account for the escaped newline between joined
+    // rows. Adding another two bytes per row would leave large groups with
+    // unused budget, despite fitting complete excerpts in the capture.
     let mut remaining = budget.saturating_sub(reserved + 100);
     for (line, required) in rows {
-        let cost = provider_request_text_projection_bytes(line) + 2;
+        let cost = provider_request_text_projection_bytes(line);
         if required || cost <= remaining {
             lines.push(line.to_owned());
             if !required {
                 remaining = remaining.saturating_sub(cost);
             }
         } else if remaining >= 256 {
-            let preview = failure_line_excerpt(line, remaining.min(2048))
-                .replace("failure body shortened", "diagnostic line shortened");
-            remaining =
-                remaining.saturating_sub(provider_request_text_projection_bytes(&preview) + 2);
+            let preview = line_excerpt(line, remaining.min(2048), "diagnostic line");
+            remaining = remaining.saturating_sub(provider_request_text_projection_bytes(&preview));
             lines.push(preview);
         }
     }
@@ -370,6 +367,20 @@ fn add_count(total: &mut usize, overflow: &mut bool, count: usize) {
     } else {
         *overflow = true;
     }
+}
+
+fn warning_span_count(blocks: &[String]) -> usize {
+    blocks
+        .iter()
+        .map(|block| {
+            let rows: Vec<_> = block.lines().collect();
+            let message_rows = rust_diagnostic_group::human_message_rows(&rows);
+            rows.into_iter()
+                .zip(message_rows)
+                .filter(|(line, literal)| !*literal && rust_diagnostic_group::span_line(line))
+                .count()
+        })
+        .sum()
 }
 
 fn warning_location(block: &str, primary_location: Option<&str>) -> String {
@@ -727,19 +738,31 @@ fn reduce_compiler_with_budget(
         format!("{parsed_warnings} {warning_noun}")
     };
     let warning_occurrences = warning_counts.clone();
-    // Small cause groups must bypass verbatim retention, and grouped warnings
-    // need their location accounting. Medium human error groups still pay the
-    // existing savings floor, so grouping cannot hide repair text merely to
-    // offset presentation overhead. Exact duplicates above the retention
-    // window must disclose their count even without a second distinct site.
+    let grouped_warning_sites = grouped_warning_locations
+        .iter()
+        .any(|sites| !sites.is_empty());
+    // A medium capture with one repeated error cause can stay grouped while
+    // retaining every warning body. Do not trade warning repair text for
+    // compactness, and do not exceed the reduced view's source-pointer cap.
+    let complete_warning_bodies = !structured_json
+        && grouped.merged > 0
+        && errors.len() == 1
+        && parsed_warnings > 0
+        && parsed_warnings <= WARNING_LOCATION_CAP
+        && input.len() > crate::shell::PROCESS_INLINE_RETENTION_BYTES
+        && !grouped_warning_sites
+        && provider_request_text_projection_bytes(input)
+            .saturating_add(COMPLETE_WARNING_OVERHEAD_BYTES)
+            <= budget
+        && warning_span_count(&warnings) <= WARNING_LOCATION_CAP;
     let compact = structured_json
         || (duplicates > 0 && input.len() > crate::shell::PROCESS_INLINE_RETENTION_BYTES)
         || (grouped.merged > 0
             && (budget == 0
+                || warnings.is_empty()
                 || input.len() <= crate::shell::PROCESS_INLINE_RETENTION_BYTES
-                || grouped_warning_locations
-                    .iter()
-                    .any(|sites| !sites.is_empty())));
+                || grouped_warning_sites
+                || complete_warning_bodies));
     let warning_views = if parsed_errors > 0 {
         let mut remaining = WARNING_LOCATION_CAP;
         let mut views = Vec::new();
@@ -763,7 +786,9 @@ fn reduce_compiler_with_budget(
                     .map(|location| location.occurrences)
                     .sum()
             };
-            let view = if locations.is_empty() {
+            let view = if complete_warning_bodies {
+                text.clone()
+            } else if locations.is_empty() {
                 warning_location(text, primary_location.as_deref())
             } else {
                 let header = text.lines().next().unwrap_or_default();
@@ -976,6 +1001,10 @@ fn escaped_suffix_start(line: &str, budget: usize, floor: usize) -> usize {
 }
 
 fn failure_line_excerpt(line: &str, budget: usize) -> String {
+    line_excerpt(line, budget, "failure body")
+}
+
+fn line_excerpt(line: &str, budget: usize, subject: &str) -> String {
     if provider_request_text_projection_bytes(line) <= budget {
         return line.to_owned();
     }
@@ -987,7 +1016,7 @@ fn failure_line_excerpt(line: &str, budget: usize) -> String {
     let head = escaped_prefix_end(line, quarter);
     let tail = escaped_suffix_start(line, quarter, head);
     format!(
-        "{} [... failure body shortened ...] {}",
+        "{} [... {subject} shortened ...] {}",
         &line[..head],
         &line[tail..]
     )

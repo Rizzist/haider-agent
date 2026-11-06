@@ -192,7 +192,14 @@ including annotation rows shared with the first site. Oversized groups reserve
 their source pointers before filling the available view budget with excerpts.
 Groups that exceed the view budget point to the paginated capture. Errors
 precede warnings, and a mixed error/warning view lists at most ten warning
-locations. A single JSON diagnostic keeps its raw line.
+locations. A single JSON diagnostic keeps its raw line. Records with
+duplicate cause metadata remain separate and keep their raw JSON when
+it fits; oversized records retain source identities and point to the capture.
+Duplicate location coordinates and derived display fields remain excluded
+from the cause. Excerpt markers never rewrite literal diagnostic text.
+Decoded JSON strings pass the output redactor before grouping and rendering,
+so JSON escapes and decoded terminal styling cannot reveal a token shape
+that was hidden in the original encoded line.
 
 The 64 KiB foreground output and 4 KiB background-notice caps are hard ceilings,
 including all accounting and elision markers and terminal diagnoses. The worker
@@ -205,10 +212,15 @@ again for legacy facts. If the remaining identity index
 cannot fit, it keeps the first N remaining identities and an exact
 `K more omitted; page with task_output` line. The capture remains pageable;
 hints instruct the agent to discover `task_output` with `list_tools` first.
-Medium human error captures keep the existing verbatim fallback when their
-provider projection fits the cap and reduction plus paging/accounting overhead
-would grow the view. Small cause groups, grouped warning locations and exact
-duplicate accounting above the inline retention window keep their compact views.
+Human captures with one repeated error cause and warnings within the source-pointer
+cap keep the error group and complete warning bodies. This applies when warning
+sites have not already been cause-grouped and the capture plus presentation
+reserve fits the view budget. Smaller caller budgets keep their existing
+identity selection. Error-only groups at every capture
+size, small mixed groups, grouped warning locations and exact duplicate accounting
+above the inline retention window also keep their compact views. Other medium
+mixed captures retain the verbatim fallback when their provider projection fits
+the cap and reduction plus paging/accounting overhead would grow the view.
 Partial libtest captures with structured compiler records retain test ownership
 and leave unfinished test totals unknown.
 Generic and unrecognized adapters keep their

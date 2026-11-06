@@ -1,9 +1,15 @@
-//! Preserve exact numeric metadata: Value's f64 fallback can round distinct
-//! large integers or decimal literals into the same diagnostic signature.
+//! Preserve exact JSON cause metadata: Value can collapse duplicate
+//! members or round distinct numeric literals into the same signature.
 //! This scanner only walks JSON already validated by serde_json; it does not
 //! change the workspace parser's features or interpret reserved object keys.
 
 use serde_json::Value;
+use std::collections::HashSet;
+
+pub(crate) enum Signature {
+    Exact(String),
+    Ambiguous,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
@@ -16,7 +22,7 @@ enum Role {
     Ignored,
 }
 
-pub(crate) fn signature(input: &str, event: &Value) -> Option<String> {
+pub(crate) fn signature(input: &str, event: &Value) -> Option<Signature> {
     let role = if event.get("reason").and_then(Value::as_str) == Some("compiler-message") {
         Role::Envelope
     } else {
@@ -27,12 +33,16 @@ pub(crate) fn signature(input: &str, event: &Value) -> Option<String> {
         position: 0,
         path: Vec::new(),
         numbers: Vec::new(),
+        ambiguous: false,
     };
     scanner.walk(role, event)?;
-    // Keep encounter order for duplicate keys: serde uses their last value,
-    // and distinct last literals can otherwise round to the same f64.
+    if scanner.ambiguous {
+        return Some(Signature::Ambiguous);
+    }
     scanner.numbers.sort_by(|left, right| left.0.cmp(&right.0));
-    serde_json::to_string(&scanner.numbers).ok()
+    serde_json::to_string(&scanner.numbers)
+        .ok()
+        .map(Signature::Exact)
 }
 
 struct Scanner<'a> {
@@ -40,6 +50,7 @@ struct Scanner<'a> {
     position: usize,
     path: Vec<String>,
     numbers: Vec<(Vec<String>, &'a str)>,
+    ambiguous: bool,
 }
 
 impl Scanner<'_> {
@@ -73,6 +84,7 @@ impl Scanner<'_> {
         self.whitespace();
         match self.input.as_bytes().get(self.position)? {
             b'{' => {
+                let mut keys = HashSet::new();
                 self.position += 1;
                 self.whitespace();
                 while self.input.as_bytes().get(self.position)? != &b'}' {
@@ -80,6 +92,12 @@ impl Scanner<'_> {
                     self.whitespace();
                     self.position += 1; // colon; the input was validated
                     let child = child_role(role, &key, value);
+                    // Value keeps only the last member. Earlier values can
+                    // contain any type, including unknown cause metadata.
+                    // Decoding names also catches escaped key aliases.
+                    if !keys.insert(key.clone()) && child != Role::Ignored {
+                        self.ambiguous = true;
+                    }
                     // Cargo's envelope does not participate in the cause key.
                     let add_path = role != Role::Envelope;
                     if add_path {
