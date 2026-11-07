@@ -61,6 +61,7 @@ tools-concurrent-patches	macos	haider-tools	test:filesystem_tools_tests	concurre
 tools-finalizer-race	macos	haider-tools	test:filesystem_tools_tests	finalizer_and_unknown_race_forces_the_loser_before_the_winner_append	crates/haider-tools/tests/filesystem_tools_tests.rs
 tools-same-inode-edit	macos	haider-tools	lib	same_inode_concurrent_edit_is_typed_path_change	crates/haider-tools/src/filesystem.rs
 tools-output-interleaving	linux	haider-tools	lib	stderr_interleaving_does_not_split_stdout_secret_classification	crates/haider-tools/src/output_redactor_tests.rs
+tools-rust-diagnostic-json-interleaving	all	haider-tools	test:rust_diagnostic_group_tests	cargo_test_compile_groups_survive_mixed_runtime_output_and_json_interleaving	crates/haider-tools/tests/rust_diagnostic_group_tests.rs
 tools-workspace-receipt	linux	haider-tools	lib	an_interleaved_known_filesystem_mutation_invalidates_a_live_process_comparison	crates/haider-tools/src/workspace_receipt_tests.rs
 cli-simultaneous-launchers	macos	haider-cli	test:autospawn_tests	two_simultaneous_launchers_elect_one_daemon_and_both_reach_ready	crates/haider-cli/tests/autospawn_tests.rs
 cli-concurrent-staging	macos	haider-cli	test:update_tests	concurrent_staging_verifies_all_signatures_before_any_smoke	crates/haider-cli/tests/update_tests.rs
