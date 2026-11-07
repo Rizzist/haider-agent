@@ -643,13 +643,13 @@ fn normalize_body(body: &[u8], workspace: &Path) -> String {
 }
 
 const POSIX_PROCESS_COMMAND_DESCRIPTION: &str =
-    "Exact shell program passed to /bin/zsh -c when available, otherwise /bin/sh -c";
+    "POSIX shell program";
 const WINDOWS_PROCESS_COMMAND_DESCRIPTION: &str =
-    "Exact PowerShell program passed to the absolute System32 Windows PowerShell";
+    "Windows PowerShell program";
 
 /// The request golden is shared across platforms. Only this schema field is
-/// platform-specific: 78 POSIX bytes versus 75 Windows bytes. Validate the
-/// native manual before replacing its exact JSON string; preserve every other
+/// platform-specific: compact POSIX versus Windows PowerShell syntax. Validate
+/// the native hint before replacing its exact JSON string; preserve every other
 /// request byte, including field order and formatting, for the golden check.
 fn normalize_process_command_description(body: &str, native_description: &str) -> String {
     let parsed: serde_json::Value = serde_json::from_str(body).expect("chat body JSON");
