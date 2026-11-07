@@ -110,7 +110,7 @@ fn default_delegation_definition(tool: &ToolDefinition) -> Option<ToolDefinition
         return None;
     }
     let mut definition = tool.clone();
-    definition.description = "Delegate task; inherits model/provider. Waits by default; background/wait_ms override. More: list_tools(filter=\"spawn_subagent\").".into();
+    definition.description = "Delegate task; inherits model/provider. Waits by default; background/wait_ms override. list_tools(filter=\"spawn_subagent\").".into();
     let mut initial_properties = serde_json::json!({
         "task": task,
         "prompt": prompt,
