@@ -16606,7 +16606,7 @@ pub(crate) fn loom_run_tail(workflow: &haider_protocol::loom::LoomWorkflow) -> S
         .map_or(tail, |elided| elided.text)
 }
 
-fn discovery_description(manifest: &ToolManifest) -> String {
+fn usage_description(manifest: &ToolManifest) -> String {
     // One native description per tool, with structural schemas. Preserve the
     // actbias what/when descriptions verbatim. Other tools inherit the former
     // manual's semantics without repeating signatures already in the schema.
@@ -16619,6 +16619,17 @@ fn discovery_description(manifest: &ToolManifest) -> String {
         _ => tool_manual_line(&manifest.name)
             .and_then(|line| line.split_once(" — ").map(|(_, usage)| usage.to_owned()))
             .unwrap_or_else(|| manifest.description.clone()),
+    }
+}
+
+fn discovery_description(manifest: &ToolManifest) -> String {
+    let usage = usage_description(manifest);
+    if manifest.name == "spawn_subagent" {
+        // Keep landed child-lifetime/cancel guidance and selector/workflow
+        // keywords in explicit discovery, outside the provider's native prose.
+        format!("{} {usage}", manifest.description)
+    } else {
+        usage
     }
 }
 
@@ -16642,7 +16653,7 @@ fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
         "todo_write" => {
             "Replace the whole plan; keep stable ids and one processing item. dep blocks until its id completes; [] clears the plan.".into()
         }
-        _ => discovery_description(manifest),
+        _ => usage_description(manifest),
     };
     ToolDefinition {
         name: manifest.name.clone(),

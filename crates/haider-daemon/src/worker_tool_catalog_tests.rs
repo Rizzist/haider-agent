@@ -62,10 +62,11 @@ fn wire_schema_trim_preserves_spawn_wait_controls_and_rich_guidance() {
     assert_eq!(compact.input_schema["properties"]["wait_ms"]["description"],
         "Wait up to this many ms; expiry leaves the child running.");
     let details = discovery_description(&full);
-    for guidance in ["waits for child report by default", "background=true", "wait_ms bounds only the observation", "haider agent wait/list/message/cancel"] {
+    assert!(details.contains(full.description.as_str()), "rich discovery retains every landed lifecycle detail");
+    for guidance in ["waits for child report by default", "background=true", "wait_ms bounds only the observation", "haider agent wait/list/message/cancel", "cancel stops only that child", "stopping this turn leaves children running"] {
         assert!(details.contains(guidance), "rich wait guidance: {guidance}");
     }
-    assert_eq!(registered_tool_by_name("spawn_subagent").expect("registered spawn").manifest, full);
+    assert_eq!(registered_tool_by_name("spawn_subagent").expect("registered spawn on desktop and Android").manifest, full);
     let mut with_default = full.input_schema.clone();
     with_default["properties"]["background"]["default"] = false.into();
     let projected = advertised_input_schema("spawn_subagent", &with_default);
@@ -162,9 +163,26 @@ fn wire_schema_trim_search_advertises_canonical_fields_and_keeps_runtime_aliases
         assert_eq!(search.query, "needle");
     }
     for args in [
+        serde_json::json!({"pattern":"€ \t", "path":"src"}),
+        serde_json::json!({"query":"€ \t", "root":"src"}),
+    ] {
+        let ParsedToolOperation::FsSearch(search) = BrokerToolDispatcher::parse_tool_operation(
+            "fs_search", RegisteredToolRoute::FsSearch, "unicode-whitespace", &args,
+        ).expect("preserve nonempty Unicode and whitespace") else { panic!("search operation") };
+        assert_eq!(search.query, "€ \t");
+        assert_eq!(search.root, PathBuf::from("src"));
+    }
+    for args in [
         serde_json::json!({"query":""}),
         serde_json::json!({"query":7}),
+        serde_json::json!({"Pattern":"needle"}),
         serde_json::json!({"pattern":"needle", "root":false}),
+        serde_json::json!({"pattern":"needle", "query":7, "path":"src"}),
+        serde_json::json!({"pattern":"needle", "path":"src", "root":false}),
+        serde_json::json!({"pattern":"", "query":"needle"}),
+        serde_json::json!({"query":"needle", "path":"", "root":"src"}),
+        serde_json::json!({"pattern":"needle", "file_glob":{"include":7}}),
+        serde_json::json!({"pattern":"needle", "file_glob":{"include":vec!["*.rs";33]}}),
     ] {
         let Err(error) = BrokerToolDispatcher::parse_tool_operation(
             "fs_search",
@@ -218,7 +236,7 @@ fn wire_schema_trim_keeps_full_process_contract_and_long_runtime_arguments() {
     );
     // Ordinary calls use the existing typed parser; its historical acceptance
     // of a nonempty long string must not silently become a wire-schema bound.
-    for command in ["x".repeat(8192), "€".repeat(8193)] {
+    for command in ["x".repeat(8192), "€".repeat(8193), " \t".into()] {
         assert!(
             BrokerToolDispatcher::parse_tool_operation(
                 "process_exec",

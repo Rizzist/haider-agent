@@ -1675,7 +1675,7 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // 973 wire-schema trim includes explicit background/wait_ms controls;
     // full manifests stay pinned independently below. The exact measured pin
     // excludes only the platform-specific shell-syntax hint.
-    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_463;
+    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 4_439;
     let factory: Arc<dyn TurnToolFactory> = Arc::new(BrokerToolFactory);
     let authorized =
         advertised_tool_definitions(&factory, None, "fake", WebCapabilityDegrade::default());
