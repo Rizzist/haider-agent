@@ -6,9 +6,21 @@ use super::accounts_tests::{
 use super::*;
 use crate::worker::ProviderFactory as _;
 
+fn saved_account_model(provider: &str) -> &'static str {
+    match provider {
+        HAIDER_CODE_PROVIDER_NAME => haider_provider::subscription_static_model_ids(provider)
+            .first()
+            .copied()
+            .expect("Haider Code fixture has a maintained model"),
+        OPENAI_OAUTH_PROVIDER_NAME => "gpt-5.6-sol",
+        _ => "fake-model",
+    }
+}
+
 /// The account actor publishes this registry after every account change.
-/// Keep all four matrix families and their synthetic models available in the
-/// initial snapshot and every later publication, without remote discovery.
+/// Keep all four matrix families and their fixture models available in the
+/// initial snapshot and every later publication. These account/quota fixtures
+/// disable optional discovery so synthetic credentials never trigger catalog I/O.
 fn saved_account_provider_registry() -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
     let names = std::collections::BTreeSet::from([
         OPENAI_PROVIDER_NAME.to_owned(),
@@ -21,7 +33,7 @@ fn saved_account_provider_registry() -> ProviderRegistry<Box<dyn ProviderRegistr
         source.replace(
             provider.clone(),
             ProviderInventory::Configured {
-                models: ["fake-model", "gpt-5.6-sol"]
+                models: [saved_account_model(provider)]
                     .into_iter()
                     .map(|slug| DiscoveredModel {
                         slug: slug.into(),
@@ -33,7 +45,8 @@ fn saved_account_provider_registry() -> ProviderRegistry<Box<dyn ProviderRegistr
                         supported_efforts: Vec::new(),
                         visible: true,
                         priority: None,
-                        use_responses_lite: None,
+                        use_responses_lite: (provider == OPENAI_OAUTH_PROVIDER_NAME)
+                            .then_some(true),
                         extensions: None,
                     })
                     .collect(),
@@ -267,7 +280,12 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
             );
             assert_eq!(
                 meter
-                    .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                    .cached_limit(
+                        "haider-code",
+                        &alias,
+                        "weekly",
+                        saved_account_model("haider-code")
+                    )
                     .await
                     .is_some(),
                 credits == 0.0
@@ -288,7 +306,7 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
             );
             let refresh_fences = RefreshFenceRegistry::default();
             let mut pending = HashMap::new();
-            let mut discoveries = AutomaticCatalogDiscoveryQueue::new(true);
+            let mut discoveries = AutomaticCatalogDiscoveryQueue::new(false);
             let (sink, mut frames) = channel_sink();
             handle_login(
                 &refresh_fences,
@@ -300,7 +318,7 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                 Some(&management),
                 &mut providers,
                 "astra-synthetic",
-                "fake-model",
+                saved_account_model("haider-code"),
                 &mut pending,
                 &mut discoveries,
                 &HashSet::new(),
@@ -308,7 +326,7 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                     command_id: "astra-replacement".into(),
                     provider: "haider-code".into(),
                     display_alias: Some(alias.as_str().into()),
-                    validation_model: Some("fake-model".into()),
+                    validation_model: Some(saved_account_model("haider-code").into()),
                     replace_existing: true,
                     secret: Some(Zeroizing::new(b"ASTRA_SYNTHETIC_REPLACEMENT".to_vec())),
                     route: LoginRoute {
@@ -397,7 +415,12 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
             println!("ACCOUNT_SWITCH descriptor_file_is_B=true");
             let funded = meter.overage_funded("haider-code", &alias).await;
             let limit = meter
-                .cached_limit("haider-code", &alias, "weekly", "fake-model")
+                .cached_limit(
+                    "haider-code",
+                    &alias,
+                    "weekly",
+                    saved_account_model("haider-code"),
+                )
                 .await;
             println!(
                 "ACCOUNT_SWITCH with_receipt={with_receipt} fail_receipt={fail_receipt} credits={credits} credential_is_B=true snapshot_is_A={} funded={funded} cached_limit={}",
@@ -441,9 +464,9 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                 validator: Arc::new(ProviderCredentialValidator),
                 snapshot: snapshot.clone(),
                 management: Some(management.clone()),
-                device_discovery: DeviceDiscoverySnapshot::new(false),
+                device_discovery: DeviceDiscoverySnapshot::new(true),
                 profile_id: "astra-r3-synthetic".into(),
-                default_model: "fake-model".into(),
+                default_model: saved_account_model("haider-code").into(),
                 providers,
                 provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                 reserved_aliases: HashSet::new(),
@@ -473,7 +496,8 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                 Arc::new(SavedAccountWaitProviderBuilder(wait_provider.clone())),
                 broker.clone(),
             );
-            let mut metadata = enterprise_metadata("haider-code", "fake-model");
+            let mut metadata =
+                enterprise_metadata("haider-code", saved_account_model("haider-code"));
             let request_quota = factory
                 .quota_account(&metadata)
                 .await
@@ -572,6 +596,7 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                     Arc::new(factory),
                     wait_provider,
                     "haider-code",
+                    saved_account_model("haider-code"),
                     (credits > 0.0).then(|| {
                         (
                             store.clone(),
@@ -659,9 +684,9 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                 validator: Arc::new(ProviderCredentialValidator),
                 snapshot: snapshot.clone(),
                 management: Some(management.clone()),
-                device_discovery: DeviceDiscoverySnapshot::new(false),
+                device_discovery: DeviceDiscoverySnapshot::new(true),
                 profile_id: "saved-account-consistency".into(),
-                default_model: "fake-model".into(),
+                default_model: saved_account_model(provider).into(),
                 providers,
                 provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                 reserved_aliases: HashSet::new(),
@@ -683,7 +708,7 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                 TuningRecordingBuilder::new(),
                 broker,
             );
-            let metadata = enterprise_metadata(provider, "fake-model");
+            let metadata = enterprise_metadata(provider, saved_account_model(provider));
             let limit = haider_provider::UsageLimitInfo {
                 window: "weekly".into(),
                 resets_at_ms: Some(unix_ms_after(Duration::from_secs(300))),
@@ -796,7 +821,7 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                 let error = factory
                     .resolve_account_for_attempt(
                         provider,
-                        Some("fake-model"),
+                        Some(saved_account_model(provider)),
                         (
                             CredentialAlias::new("healthy-C"),
                             RotationTrigger::RateLimit {
@@ -900,7 +925,7 @@ async fn saved_account_wait_preserves_alternate_selection_and_committed_repair()
                 VaultProvision::Available(Arc::new(MemoryVault::new())),
                 TuningRecordingBuilder::new(),
             );
-            let metadata = enterprise_metadata(provider, "fake-model");
+            let metadata = enterprise_metadata(provider, saved_account_model(provider));
             assert_eq!(
                 factory
                     .parked_account_resume_cause(
@@ -1151,9 +1176,9 @@ async fn saved_account_confirmed_alternate_matrix() {
                         validator: Arc::new(ProviderCredentialValidator),
                         snapshot: snapshot.clone(),
                         management: Some(management.clone()),
-                        device_discovery: DeviceDiscoverySnapshot::new(false),
+                        device_discovery: DeviceDiscoverySnapshot::new(true),
                         profile_id: "astra-r4-alternate".into(),
-                        default_model: "fake-model".into(),
+                        default_model: saved_account_model(provider).into(),
                         providers,
                         provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                         reserved_aliases: HashSet::new(),
@@ -1183,14 +1208,7 @@ async fn saved_account_confirmed_alternate_matrix() {
                         Arc::new(SavedAccountWaitProviderBuilder(wait_provider.clone())),
                         broker,
                     );
-                    let metadata = enterprise_metadata(
-                        provider,
-                        if provider == OPENAI_OAUTH_PROVIDER_NAME {
-                            "gpt-5.6-sol"
-                        } else {
-                            "fake-model"
-                        },
-                    );
+                    let metadata = enterprise_metadata(provider, saved_account_model(provider));
                     let limit = haider_provider::UsageLimitInfo {
                         window: "weekly".into(),
                         resets_at_ms: known_reset.then(|| unix_ms_after(Duration::from_secs(300))),
@@ -1242,7 +1260,7 @@ async fn saved_account_confirmed_alternate_matrix() {
                         );
                         if alternate_receipt == "repaired" && context.is_some() {
                             crate::worker::worker_limit_wait_tests::exercise_confirmed_account_alternate(
-                            Arc::new(factory), wait_provider, provider, store.clone(), other.clone(), known_reset,
+                            Arc::new(factory), wait_provider, provider, saved_account_model(provider), store.clone(), other.clone(), known_reset,
                         ).await;
                             println!(
                                 "ALTERNATE_CHECK alternate_receipt={alternate_receipt} provider={provider} receipt={receipt} known_reset={known_reset} confirmed=true selected_C=true recovered_production_factory=true"
@@ -1452,9 +1470,9 @@ async fn saved_account_live_route_four_family_consistency_matrix() {
                     validator: Arc::new(ProviderCredentialValidator),
                     snapshot: snapshot.clone(),
                     management: Some(management.clone()),
-                    device_discovery: DeviceDiscoverySnapshot::new(false),
+                    device_discovery: DeviceDiscoverySnapshot::new(true),
                     profile_id: "astra-r4-alternate".into(),
-                    default_model: "fake-model".into(),
+                    default_model: saved_account_model(provider).into(),
                     providers,
                     provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
                     reserved_aliases: HashSet::new(),
@@ -1476,14 +1494,7 @@ async fn saved_account_live_route_four_family_consistency_matrix() {
                     TuningRecordingBuilder::new(),
                     broker,
                 );
-                let metadata = enterprise_metadata(
-                    provider,
-                    if provider == OPENAI_OAUTH_PROVIDER_NAME {
-                        "gpt-5.6-sol"
-                    } else {
-                        "fake-model"
-                    },
-                );
+                let metadata = enterprise_metadata(provider, saved_account_model(provider));
                 let limit = haider_provider::UsageLimitInfo {
                     window: "weekly".into(),
                     resets_at_ms: known_reset.then(|| unix_ms_after(Duration::from_secs(300))),

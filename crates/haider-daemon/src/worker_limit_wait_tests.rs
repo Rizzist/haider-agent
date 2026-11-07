@@ -1522,6 +1522,7 @@ pub(crate) async fn exercise_saved_account_wait(
     factory: Arc<dyn ProviderFactory>,
     provider: Arc<FakeProvider>,
     provider_name: &str,
+    model: &str,
     repair: Option<(
         SqliteStoreHandle,
         String,
@@ -1534,7 +1535,8 @@ pub(crate) async fn exercise_saved_account_wait(
         .expect("session store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
     let manager = manager_with_factory(&hub, factory);
-    let (session, run) = start_with_provider(&hub, &manager, root.path(), provider_name).await;
+    let (session, run) =
+        start_with_model(&hub, &manager, root.path(), provider_name, None, model).await;
     state(&store, &session, is_parked).await;
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(
@@ -1958,6 +1960,7 @@ pub(crate) async fn exercise_confirmed_account_alternate(
     factory: Arc<dyn ProviderFactory>,
     provider: Arc<FakeProvider>,
     provider_name: &str,
+    model: &str,
     accounts_store: SqliteStoreHandle,
     alternate: haider_protocol::credential::CredentialDescriptor,
     known_reset: bool,
@@ -1966,11 +1969,6 @@ pub(crate) async fn exercise_confirmed_account_alternate(
     let store = SqliteStoreHandle::open(root.path()).await.expect("store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
     let first = manager_with_factory(&hub, factory.clone());
-    let model = if provider_name == haider_provider::OPENAI_OAUTH_PROVIDER_NAME {
-        "gpt-5.6-sol"
-    } else {
-        "fake-model"
-    };
     let (session, _) =
         start_with_model(&hub, &first, root.path(), provider_name, None, model).await;
     state(&store, &session, is_parked).await;
