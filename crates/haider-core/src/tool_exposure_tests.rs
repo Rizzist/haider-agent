@@ -122,9 +122,9 @@ fn default_spawn_preserves_required_contract_and_full_discovery() {
             .as_object()
             .expect("required properties")
             .len(),
-        2
+        4
     );
-    for name in ["task", "prompt"] {
+    for name in ["task", "prompt", "background", "wait_ms"] {
         assert_eq!(
             default.input_schema["properties"][name],
             full.input_schema["properties"][name]
@@ -134,15 +134,14 @@ fn default_spawn_preserves_required_contract_and_full_discovery() {
         assert_eq!(default.input_schema[key], full.input_schema[key]);
     }
     for guidance in [
-        "depth-capped",
-        "AgentSpawn policy",
-        "waits for child report",
-        "Inherits the current model/provider",
+        "inherits model/provider",
+        "Waits by default",
+        "background/wait_ms",
         "list_tools(filter=\"spawn_subagent\")",
-        "workflow, specialist, and request-budget controls",
     ] {
         assert!(default.description.contains(guidance));
     }
+    assert!(default.description.len() <= 125);
     assert!(tool_call_within_advertised_ceiling(
         &config,
         "spawn_subagent"
