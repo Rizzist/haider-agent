@@ -2830,6 +2830,9 @@ async fn run_account_actor(
                         )));
                         continue;
                     }
+                    // A pending replacement may retain its prior publication.
+                    // A successful resolution follows the saved descriptor.
+                    refresh_resolver_snapshot(&snapshot, &accounts);
                     let current = resolved_quota_account(&store, &descriptor).await;
                     if quota_account.is_none()
                         || !haider_core::UsageMeterAccount::same_context(
@@ -2903,11 +2906,14 @@ async fn run_account_actor(
                 completed,
             } => {
                 let result = match accounts.get(&alias).cloned() {
-                    Some(descriptor) if descriptor.provider == provider => Ok(ResolvedAccount {
-                        quota_account: resolved_quota_account(&store, &descriptor).await,
-                        descriptor,
-                        rotation: None,
-                    }),
+                    Some(descriptor) if descriptor.provider == provider => {
+                        refresh_resolver_snapshot(&snapshot, &accounts);
+                        Ok(ResolvedAccount {
+                            quota_account: resolved_quota_account(&store, &descriptor).await,
+                            descriptor,
+                            rotation: None,
+                        })
+                    }
                     Some(_) => Err(HaiderError::new(
                         ErrorCode::InvalidArgument,
                         "selected account does not belong to the session provider",
@@ -4781,6 +4787,8 @@ async fn resolve_account_with_health(
         let resolver = Resolver::new(accounts, vault, &policy);
         let selected = resolver.resolve_descriptor_for_provider_model(provider, model)?;
         let Some(trigger) = trigger.filter(|_| selected.alias != active.alias) else {
+            // Resolution can follow a saved replacement whose receipt failed.
+            refresh_resolver_snapshot(snapshot, accounts);
             return Ok(ResolvedAccount {
                 quota_account: resolved_quota_account(store, &selected).await,
                 descriptor: selected,
@@ -13200,7 +13208,7 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
         quota_account: Option<&haider_core::UsageMeterAccount>,
         health_at_park: Option<&CredentialStatus>,
     ) -> Option<haider_protocol::state::RunResumeCauseV1> {
-        let descriptors = self.snapshot.lock().ok()?.clone();
+        let mut descriptors = self.snapshot.lock().ok()?.clone();
         // An unstored execution route has no saved account to repair or
         // rotate. Explicit route selection is observed separately.
         if current_account == metadata.provider
@@ -13210,41 +13218,68 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
         {
             return None;
         }
-        let selected = metadata.account_alias.as_deref().or_else(|| {
-            descriptors
-                .iter()
-                .find(|row| row.provider == metadata.provider && row.active)
-                .map(|row| row.alias.as_str())
-        });
-        if selected.is_some_and(|selected| selected != current_account) {
+        let selection_changed = |rows: &[CredentialDescriptor]| {
+            metadata
+                .account_alias
+                .as_deref()
+                .or_else(|| {
+                    rows.iter()
+                        .find(|row| row.provider == metadata.provider && row.active)
+                        .map(|row| row.alias.as_str())
+                })
+                .is_some_and(|selected| selected != current_account)
+        };
+        if selection_changed(&descriptors) {
             return Some(haider_protocol::state::RunResumeCauseV1::Switch);
         }
+        // A failed replacement can preserve the prior published descriptor.
+        // Health-based resumption needs the current intake, not that older view.
+        let quota_is_current = if self.broker.is_some() {
+            let resolved = self
+                .resolve_selected_account(&metadata.provider, current_account)
+                .await
+                .ok()?;
+            descriptors = self.snapshot.lock().ok()?.clone();
+            if selection_changed(&descriptors) {
+                return Some(haider_protocol::state::RunResumeCauseV1::Switch);
+            }
+            haider_core::UsageMeterAccount::same_context(
+                quota_account,
+                resolved.quota_account.as_ref(),
+            )
+        } else {
+            true
+        };
         // A local re-authentication/status repair may clear the parked
         // account without changing its alias. Unknown-reset cooldown expiry
         // still belongs to the existing Reprobe timer, not this status path.
-        if descriptors.iter().any(|descriptor| {
-            quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
-                && health_at_park.is_none_or(|previous| previous != &descriptor.status)
-                && descriptor.provider == metadata.provider
-                && descriptor.alias.as_str() == current_account
-                && descriptor.status == CredentialStatus::Ok
-        }) {
+        if quota_is_current
+            && descriptors.iter().any(|descriptor| {
+                quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
+                    && health_at_park.is_none_or(|previous| previous != &descriptor.status)
+                    && descriptor.provider == metadata.provider
+                    && descriptor.alias.as_str() == current_account
+                    && descriptor.status == CredentialStatus::Ok
+            })
+        {
             return Some(haider_protocol::state::RunResumeCauseV1::Reset);
         }
-        if descriptors.iter().any(|descriptor| {
-            quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
-                && health_at_park.is_none_or(|previous| previous != &descriptor.status)
-                && health_at_park
-                    .is_none_or(|previous| matches!(previous, CredentialStatus::Limited { .. }))
-                && descriptor.provider == metadata.provider
-                && descriptor.alias.as_str() == current_account
-                && Self::current_quota_became_usable(
-                    &descriptor.status,
-                    &metadata.model,
-                    parked_limit,
-                    unix_ms_after(Duration::ZERO),
-                )
-        }) {
+        if quota_is_current
+            && descriptors.iter().any(|descriptor| {
+                quota_account.is_some_and(|context| context.matches_descriptor(descriptor))
+                    && health_at_park.is_none_or(|previous| previous != &descriptor.status)
+                    && health_at_park
+                        .is_none_or(|previous| matches!(previous, CredentialStatus::Limited { .. }))
+                    && descriptor.provider == metadata.provider
+                    && descriptor.alias.as_str() == current_account
+                    && Self::current_quota_became_usable(
+                        &descriptor.status,
+                        &metadata.model,
+                        parked_limit,
+                        unix_ms_after(Duration::ZERO),
+                    )
+            })
+        {
             return Some(haider_protocol::state::RunResumeCauseV1::Reset);
         }
         if metadata.account_alias.is_some() || metadata.provider_base_url.is_some() {
@@ -15397,6 +15432,10 @@ mod accounts_tests;
 #[cfg(test)]
 #[path = "account_wait_consistency_tests.rs"]
 mod account_wait_consistency_tests;
+
+#[cfg(test)]
+#[path = "account_receipt_publication_tests.rs"]
+mod account_receipt_publication_tests;
 
 #[cfg(test)]
 #[path = "accounts_partial_write_tests.rs"]
