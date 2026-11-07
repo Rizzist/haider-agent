@@ -65,8 +65,12 @@ fn wire_schema_trim_preserves_spawn_wait_controls_and_rich_guidance() {
     for guidance in ["waits for child report by default", "background=true", "wait_ms bounds only the observation", "haider agent wait/list/message/cancel"] {
         assert!(details.contains(guidance), "rich wait guidance: {guidance}");
     }
-    assert!(full.input_schema["properties"]["background"].get("default").is_some());
-    assert!(compact.input_schema["properties"]["background"].get("default").is_none());
+    assert_eq!(registered_tool_by_name("spawn_subagent").expect("registered spawn").manifest, full);
+    let mut with_default = full.input_schema.clone();
+    with_default["properties"]["background"]["default"] = false.into();
+    let projected = advertised_input_schema("spawn_subagent", &with_default);
+    assert!(projected["properties"]["background"].get("default").is_none());
+    assert_eq!(with_default["properties"]["background"]["default"], false);
 }
 
 #[test]
