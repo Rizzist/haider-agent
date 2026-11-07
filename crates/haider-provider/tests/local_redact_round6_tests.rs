@@ -1511,3 +1511,99 @@ fn request_metadata_and_templates_reject_recognized_credential_formats() {
         }
     }
 }
+
+#[test]
+fn url_query_keys_share_the_complete_url_digit_budget() {
+    // Each key is otherwise a permitted version atom. Digits in another path,
+    // parameter, fragment or port must still determine whether that key stays.
+    type Key = (&'static str, &'static str, bool);
+    let cases: &[(&str, &[Key])] = &[
+        ("/download/v123?v12=3", &[("v12", "v12", false)]),
+        ("/download/v123?v12=34", &[("v12", "v12", true)]),
+        ("/download/v123?v1=23", &[("v1", "v1", false)]),
+        ("/download/v123?v1=234", &[("v1", "v1", true)]),
+        (
+            "/download?v12=3&v45=6",
+            &[("v12", "v12", false), ("v45", "v45", false)],
+        ),
+        (
+            "/download?v12=3&v45=67",
+            &[("v12", "v12", true), ("v45", "v45", true)],
+        ),
+        ("/download?v12.34=12", &[("v12.34", "v12.34", false)]),
+        ("/download?v12.34=123", &[("v12.34", "v12.34", true)]),
+        ("/download?v1.2.3=123", &[("v1.2.3", "v1.2.3", false)]),
+        ("/download?v1.2.3=1234", &[("v1.2.3", "v1.2.3", true)]),
+        ("/download?v12-v34=12", &[("v12-v34", "v12-v34", false)]),
+        ("/download?v12-v34=123", &[("v12-v34", "v12-v34", true)]),
+        ("/download?v12_v34=12", &[("v12_v34", "v12_v34", false)]),
+        ("/download?v12_v34=123", &[("v12_v34", "v12_v34", true)]),
+        ("/download/v123?V12=3", &[("V12", "V12", false)]),
+        ("/download/v123?V12=34", &[("V12", "V12", true)]),
+        ("/download/v123?v%31%32=3", &[("v12", "v%31%32", false)]),
+        ("/download/v123?v%31%32=34", &[("v12", "v%31%32", true)]),
+        (
+            "/download/v123?%2576%2531%2532=3",
+            &[("v12", "%2576%2531%2532", false)],
+        ),
+        (
+            "/download/v123?%2576%2531%2532=34",
+            &[("v12", "%2576%2531%2532", true)],
+        ),
+        ("/download/v123?ｖ１２=3", &[("v12", "ｖ１２", false)]),
+        ("/download/v123?ｖ１２=34", &[("v12", "ｖ１２", true)]),
+        ("/download?v12=3#123", &[("v12", "v12", false)]),
+        ("/download?v12=3#1234", &[("v12", "v12", true)]),
+        (":443/download?v12=3", &[("v12", "v12", false)]),
+        (":11434/download?v1=2", &[("v1", "v1", true)]),
+        ("/v1/messages?v12=345", &[("v12", "v12", false)]),
+        ("/v1/messages?v12=3456", &[("v12", "v12", true)]),
+        ("/download/2026-10-06?v12=34", &[("v12", "v12", true)]),
+        (
+            "/download/v123?download=1234&v1=0",
+            &[("download", "download", false), ("v1", "v1", true)],
+        ),
+    ];
+    for &(suffix, keys) in cases {
+        for prefix in ["https://", "HTTP://", "s3://", "gs://", ""] {
+            // Digits in a routing hostname do not consume the suffix budget.
+            for host in ["files.example.com", "files123.example.com"] {
+                let input = format!("Read {prefix}{host}{suffix} failed");
+                for classify in CLASSIFIERS {
+                    let output = local(classify, &input);
+                    assert!(output.starts_with("Read ") && output.ends_with(" failed"));
+                    assert!(output.contains(host), "{input}: {output}");
+                    assert!(output.contains("[REDACTED"), "{input}: {output}");
+                    for &(canonical, original, masked) in keys {
+                        let spellings = [format!("{canonical}="), format!("{original}=")];
+                        let visible = spellings.iter().any(|key| output.contains(key));
+                        assert_eq!(visible, !masked, "{input}: {output}");
+                    }
+                    if suffix.starts_with(':') {
+                        let port = suffix.split('/').next().expect("port");
+                        assert!(output.contains(&format!("{host}{port}/")), "{output}");
+                    }
+                }
+            }
+        }
+    }
+    // One URL cannot consume another URL's budget.
+    let input = "Read https://files.example.com/download/v123?v12=3 and https://files.example.com/download/v123?v12=34 failed";
+    for classify in CLASSIFIERS {
+        let output = local(classify, input);
+        assert_eq!(output.matches("v12=").count(), 1, "{output}");
+        assert_eq!(output.matches("/v123?").count(), 1, "{output}");
+        assert!(output.starts_with("Read ") && output.ends_with(" failed"));
+    }
+    // Fixed protocol metadata remains outside the variable capability budget.
+    for (port, masked) in [("", false), (":443", true)] {
+        let input = format!(
+            "Read https://synthetic.openai.azure.com{port}/openai/deployments/gpt-4o/chat/completions?api-version=2026-10-06&v12=3 failed"
+        );
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(output.contains("api-version=2026-10-06"), "{output}");
+            assert_eq!(output.contains("v12="), !masked, "{input}: {output}");
+        }
+    }
+}
