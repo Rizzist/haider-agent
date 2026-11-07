@@ -5177,6 +5177,46 @@ fn refresh_resolver_snapshot(
     }
 }
 
+/// Keep a replacement's previous publication until its receipt commits.
+/// First admission has no predecessor to retain: its saved execution identity
+/// stays visible, while pending intake metadata still prevents quota use.
+struct AccountReceiptPublication<'a> {
+    snapshot: &'a AccountsSnapshot,
+    previous: Option<Vec<CredentialDescriptor>>,
+}
+
+impl<'a> AccountReceiptPublication<'a> {
+    fn begin(
+        snapshot: &'a AccountsSnapshot,
+        accounts: &AccountStore<Box<dyn StoreLike>>,
+        alias: &CredentialAlias,
+    ) -> Self {
+        let previous = snapshot.lock().ok().and_then(|mut view| {
+            let previous = view
+                .iter()
+                .any(|descriptor| &descriptor.alias == alias)
+                .then(|| view.clone());
+            *view = accounts.list().to_vec();
+            previous
+        });
+        Self { snapshot, previous }
+    }
+
+    fn commit(mut self) {
+        self.previous = None;
+    }
+}
+
+impl Drop for AccountReceiptPublication<'_> {
+    fn drop(&mut self) {
+        if let Some(previous) = self.previous.take()
+            && let Ok(mut view) = self.snapshot.lock()
+        {
+            *view = previous;
+        }
+    }
+}
+
 fn try_refresh_resolver_snapshot(
     snapshot: &AccountsSnapshot,
     accounts: &AccountStore<Box<dyn StoreLike>>,
@@ -9881,10 +9921,9 @@ async fn finalize_oauth_commit(
         }
         return;
     };
-    // Execution follows the externally persisted descriptor, independently of
-    // the committed management view. Its pending intake receipt fences meters
-    // until this resolver snapshot and the completed receipt agree.
-    refresh_resolver_snapshot(snapshot, accounts);
+    // Publish before a successful receipt can enable meters. A failed
+    // replacement restores its predecessor before the error response.
+    let publication = AccountReceiptPublication::begin(snapshot, accounts, alias);
     let revision = match store
         .finalize_account_add_receipt(
             command_id.to_owned(),
@@ -9896,6 +9935,7 @@ async fn finalize_oauth_commit(
     {
         Ok(revision) => revision,
         Err(error) => {
+            drop(publication);
             match response {
                 OAuthCommitResponse::Add => {
                     respond_error(route, ERROR_CODE_PROVIDER_ERROR, &error.message, true);
@@ -9907,6 +9947,7 @@ async fn finalize_oauth_commit(
             return;
         }
     };
+    publication.commit();
     publish_management_snapshot_with_inventory(snapshot, management, accounts, providers, revision);
     enqueue_catalog_discovery(&descriptor.provider, providers, pending_catalog_discoveries);
     match response {
@@ -10014,22 +10055,24 @@ async fn finalize_and_respond(
     let response = LoginReceiptResponse {
         descriptor: descriptor.clone(),
     };
-    // Publish execution identity before finalization can make meters usable.
-    // Management subscribers still receive only the completed revision below.
-    refresh_resolver_snapshot(snapshot, accounts);
+    // Publish before a successful receipt can enable meters. Management
+    // subscribers still receive only the completed revision below.
+    let publication = AccountReceiptPublication::begin(snapshot, accounts, alias);
     let revision = match store
         .finalize_login_receipt(command_id.to_owned(), response)
         .await
     {
         Ok(revision) => revision,
         Err(error) => {
-            // The external commit is real (vault + descriptor). Execution
-            // resolves that account, but its pending receipt disables quota
-            // caches until reconciliation; management retains its old revision.
+            // The vault and descriptor remain saved, but a failed replacement
+            // retains its previous publication. The next resolver reads the
+            // saved descriptor with pending intake quota metadata unavailable.
+            drop(publication);
             respond_error(route, ERROR_CODE_PROVIDER_ERROR, &error.message, true);
             return;
         }
     };
+    publication.commit();
     // A login can flip a SEEDED-inventory provider's availability (G4b
     // decision 6 — bedrock/vertex light Available once a credential
     // exists), so the login publish carries the full provider view.

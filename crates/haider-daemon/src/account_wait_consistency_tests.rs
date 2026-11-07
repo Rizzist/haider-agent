@@ -374,6 +374,13 @@ async fn saved_account_receipt_wait_and_plan_boundary(with_receipt: bool) -> Vec
                     .expose_secret(),
                 b"ASTRA_SYNTHETIC_REPLACEMENT"
             );
+            if fail_receipt {
+                assert_eq!(
+                    snapshot.lock().expect("failed replacement publication")[0],
+                    original,
+                    "failed API-key replacement preserves its predecessor until resolution"
+                );
+            }
             let resolved = resolve_account(
                 &store,
                 &mut accounts,

@@ -295,6 +295,10 @@ async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add:
                 }
             }
             let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+            let published_before = snapshot
+                .lock()
+                .expect("prior execution publication")
+                .clone();
             let meter = UsageReportService::with_clock(
                 snapshot.clone(),
                 None,
@@ -396,6 +400,13 @@ async fn oauth_intake_meter_receipt_boundary(response: OAuthCommitResponse, add:
                         ..
                     }
                 ));
+            }
+            if fail_receipt {
+                assert_eq!(
+                    *snapshot.lock().expect("failed replacement publication"),
+                    published_before,
+                    "failed OAuth replacement preserves its predecessor until resolution"
+                );
             }
             let resolved = resolve_account(
                 &store,
