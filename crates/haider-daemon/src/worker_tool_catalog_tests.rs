@@ -53,24 +53,53 @@ fn wire_schema_trim_preserves_spawn_wait_controls_and_rich_guidance() {
     for field in ["background", "wait_ms"] {
         let mut expected = stub_schema(&full.input_schema["properties"][field]);
         let mut actual = compact.input_schema["properties"][field].clone();
-        expected.as_object_mut().expect("full control").remove("description");
-        actual.as_object_mut().expect("compact control").remove("description");
+        expected
+            .as_object_mut()
+            .expect("full control")
+            .remove("description");
+        actual
+            .as_object_mut()
+            .expect("compact control")
+            .remove("description");
         assert_eq!(actual, expected, "control bounds and type: {field}");
     }
-    assert_eq!(compact.input_schema["properties"]["background"]["description"],
-        "Return a durable child handle immediately.");
-    assert_eq!(compact.input_schema["properties"]["wait_ms"]["description"],
-        "Wait up to this many ms; expiry leaves the child running.");
+    assert_eq!(
+        compact.input_schema["properties"]["background"]["description"],
+        "Return a durable child handle immediately."
+    );
+    assert_eq!(
+        compact.input_schema["properties"]["wait_ms"]["description"],
+        "Wait up to this many ms; expiry leaves the child running."
+    );
     let details = discovery_description(&full);
-    assert!(details.contains(full.description.as_str()), "rich discovery retains every landed lifecycle detail");
-    for guidance in ["waits for child report by default", "background=true", "wait_ms bounds only the observation", "haider agent wait/list/message/cancel", "cancel stops only that child", "stopping this turn leaves children running"] {
+    assert!(
+        details.contains(full.description.as_str()),
+        "rich discovery retains every landed lifecycle detail"
+    );
+    for guidance in [
+        "waits for child report by default",
+        "background=true",
+        "wait_ms bounds only the observation",
+        "haider agent wait/list/message/cancel",
+        "cancel stops only that child",
+        "stopping this turn leaves children running",
+    ] {
         assert!(details.contains(guidance), "rich wait guidance: {guidance}");
     }
-    assert_eq!(registered_tool_by_name("spawn_subagent").expect("registered spawn on desktop and Android").manifest, full);
+    assert_eq!(
+        registered_tool_by_name("spawn_subagent")
+            .expect("registered spawn on desktop and Android")
+            .manifest,
+        full
+    );
     let mut with_default = full.input_schema.clone();
     with_default["properties"]["background"]["default"] = false.into();
     let projected = advertised_input_schema("spawn_subagent", &with_default);
-    assert!(projected["properties"]["background"].get("default").is_none());
+    assert!(
+        projected["properties"]["background"]
+            .get("default")
+            .is_none()
+    );
     assert_eq!(with_default["properties"]["background"]["default"], false);
 }
 
@@ -167,8 +196,14 @@ fn wire_schema_trim_search_advertises_canonical_fields_and_keeps_runtime_aliases
         serde_json::json!({"query":"€ \t", "root":"src"}),
     ] {
         let ParsedToolOperation::FsSearch(search) = BrokerToolDispatcher::parse_tool_operation(
-            "fs_search", RegisteredToolRoute::FsSearch, "unicode-whitespace", &args,
-        ).expect("preserve nonempty Unicode and whitespace") else { panic!("search operation") };
+            "fs_search",
+            RegisteredToolRoute::FsSearch,
+            "unicode-whitespace",
+            &args,
+        )
+        .expect("preserve nonempty Unicode and whitespace") else {
+            panic!("search operation")
+        };
         assert_eq!(search.query, "€ \t");
         assert_eq!(search.root, PathBuf::from("src"));
     }

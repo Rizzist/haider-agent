@@ -1761,9 +1761,15 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     for name in ["task", "prompt", "background", "wait_ms"] {
         let mut expected = stub_schema(&full_spawn.input_schema["properties"][name]);
         if matches!(name, "background" | "wait_ms") {
-            expected.as_object_mut().expect("parameter").remove("description");
+            expected
+                .as_object_mut()
+                .expect("parameter")
+                .remove("description");
             let mut actual = spawn.input_schema["properties"][name].clone();
-            actual.as_object_mut().expect("parameter").remove("description");
+            actual
+                .as_object_mut()
+                .expect("parameter")
+                .remove("description");
             assert_eq!(actual, expected, "handle control validation: {name}");
         } else {
             assert_eq!(spawn.input_schema["properties"][name], expected);

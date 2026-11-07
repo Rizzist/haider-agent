@@ -16727,7 +16727,10 @@ fn advertised_input_schema(name: &str, schema: &serde_json::Value) -> serde_json
     if name == "spawn_subagent" {
         for (field, description) in [
             ("background", "Return a durable child handle immediately."),
-            ("wait_ms", "Wait up to this many ms; expiry leaves the child running."),
+            (
+                "wait_ms",
+                "Wait up to this many ms; expiry leaves the child running.",
+            ),
         ] {
             if let Some(property) = input_schema
                 .get_mut("properties")

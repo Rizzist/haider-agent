@@ -642,10 +642,8 @@ fn normalize_body(body: &[u8], workspace: &Path) -> String {
     normalize_identities(&text.replace(escaped.trim_matches('"'), "<CWD>"))
 }
 
-const POSIX_PROCESS_COMMAND_DESCRIPTION: &str =
-    "POSIX shell program";
-const WINDOWS_PROCESS_COMMAND_DESCRIPTION: &str =
-    "Windows PowerShell program";
+const POSIX_PROCESS_COMMAND_DESCRIPTION: &str = "POSIX shell program";
+const WINDOWS_PROCESS_COMMAND_DESCRIPTION: &str = "Windows PowerShell program";
 
 /// The request golden is shared across platforms. Only this schema field is
 /// platform-specific: compact POSIX versus Windows PowerShell syntax. Validate
