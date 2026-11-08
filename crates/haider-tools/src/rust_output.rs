@@ -1106,16 +1106,19 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
     let mut quoted_value = CargoValueQuoteState::default();
     for line in detail.lines().filter(|line| !line.trim().is_empty()) {
         let trimmed = line.trim_start();
-        let starts_value = trimmed.starts_with("left:") || trimmed.starts_with("right:");
+        let starts_value = quoted_value.value_label(line).is_some();
         in_cause = trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
         let panic_message = in_panic_message;
         in_panic_message = line.contains("panicked at ");
+        // An empty label or open container owns continuation value rows.
+        let pending_value = quoted_value.has_pending_value();
         let was_quoted = quoted_value.quoted;
         cargo_value_quote_state(line, &mut quoted_value);
         let opens_quote = !was_quoted && quoted_value.quoted;
         if was_quoted
             || opens_quote
             || starts_value
+            || pending_value
             || (!value.is_empty() && line.starts_with(char::is_whitespace))
         {
             if starts_value && !was_quoted {
