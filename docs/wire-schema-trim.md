@@ -14,9 +14,10 @@ bounds, required fields, enums, patterns and object structure remain advertised.
 
 `list_tools` returns rich descriptions and full schemas for currently authorized
 registry tools. Process teardown and containment details live there. Promotion
-continues to advertise compact schemas, and discovery never adds authority. The initial `spawn_subagent` shape keeps
-`background` and `wait_ms`; it waits by default. Rich discovery explains durable
-handles, bounded observation and later wait/list/message/cancel operations.
+continues to advertise compact schemas and descriptions, and discovery never adds
+authority. The initial `spawn_subagent` shape keeps `background` and `wait_ms`; it
+waits by default. Rich discovery explains durable handles, bounded observation
+and later wait/list/message/cancel operations.
 `tool_script` discovery keeps its turn-scoped compact wrapper catalog; its runtime
 validator keeps the full contracts. Injected factories retain their declared
 documentation unless they explicitly supply a rich discovery catalog.

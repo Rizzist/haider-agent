@@ -16635,6 +16635,7 @@ fn discovery_description(manifest: &ToolManifest) -> String {
 
 fn provider_definition(manifest: &ToolManifest) -> ToolDefinition {
     let description = match manifest.name.as_str() {
+        "spawn_subagent" => HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION.into(),
         "process_exec" if crate::android_policy::enabled() => {
             "Run an Android system-shell command as the app UID; Ask by default, 60 s / 1 MiB. Foreground only. Call list_tools for containment details.".into()
         }

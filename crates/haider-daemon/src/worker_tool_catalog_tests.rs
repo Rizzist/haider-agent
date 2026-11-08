@@ -381,6 +381,35 @@ fn wire_schema_trim_covers_the_whole_registered_and_scoped_catalog() {
     for definition in registered_provider_definitions().iter() {
         check(&definition.input_schema);
     }
+    for promoted in [Vec::new(), vec!["spawn_subagent".into()]] {
+        let mut config = HarnessConfig::for_session(
+            SessionId::new("compact-spawn"),
+            DeviceId::new("compact-spawn"),
+            0,
+            1,
+        );
+        config.tools = registered_provider_definitions().to_vec();
+        let is_promoted = !promoted.is_empty();
+        config.enable_tool_discovery(promoted);
+        let spawn = config
+            .tool_definitions()
+            .iter()
+            .find(|tool| tool.name == "spawn_subagent")
+            .expect("initial and promoted spawn");
+        assert_eq!(spawn.description, HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION);
+        assert!(spawn.description.len() <= 125);
+        for field in ["background", "wait_ms"] {
+            assert!(spawn.input_schema["properties"].get(field).is_some());
+        }
+        for field in ["model", "provider"] {
+            assert_eq!(
+                spawn.input_schema["properties"].get(field).is_some(),
+                is_promoted,
+                "only promotion exposes selector {field}"
+            );
+        }
+        check(&spawn.input_schema);
+    }
     let definitions = registered_provider_definitions();
     let digest = canonical_tool_definitions_digest(&definitions);
     let packs = SharedToolPacks {

@@ -110,7 +110,7 @@ fn default_delegation_definition(tool: &ToolDefinition) -> Option<ToolDefinition
         return None;
     }
     let mut definition = tool.clone();
-    definition.description = "Delegate task; inherits model/provider. Waits by default; background/wait_ms override. list_tools(filter=\"spawn_subagent\").".into();
+    definition.description = HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION.into();
     let mut initial_properties = serde_json::json!({
         "task": task,
         "prompt": prompt,
@@ -134,6 +134,9 @@ pub(super) struct ToolExposure {
 }
 
 impl HarnessConfig {
+    /// Native delegation guidance shared by initial and promoted registry tools.
+    pub const SPAWN_SUBAGENT_DESCRIPTION: &str = "Delegate task; inherits model/provider. Waits by default; background/wait_ms override. list_tools(filter=\"spawn_subagent\").";
+
     /// Attach rich discovery documentation without changing advertisement,
     /// authorization, promotion, or the provider-cache identity.
     pub fn install_tool_discovery_details(&mut self, details: Arc<[ToolDefinition]>) {

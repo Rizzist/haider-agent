@@ -1524,7 +1524,7 @@ fn every_advertised_tool_has_native_semantics_without_a_duplicate_manual() {
     }
 }
 
-/// DOCSYNC: keep the promoted native descriptions and full manifests honest
+/// DOCSYNC: keep native/discovery descriptions and full manifests honest
 /// about landed monitor runners, boundary wake delivery, and authorization.
 /// Mutating the semantic-suffix projection must fail even if the source manual
 /// line still contains the right words.
@@ -1608,11 +1608,20 @@ fn monitor_and_spawn_descriptions_match_runtime_capabilities() {
     assert!(manual.contains("update/pause/resume/trigger/remove need monitor_id"));
     assert!(manual.contains("timeout needs timeout_ms"));
     let spawn = haider_tools::spawn_subagent_manifest();
-    for text in [
+    assert_eq!(
         tools
             .iter()
             .find(|tool| tool.name == "spawn_subagent")
             .expect("promoted spawn_subagent")
+            .description,
+        haider_core::HarnessConfig::SPAWN_SUBAGENT_DESCRIPTION
+    );
+    let details = factory.discovery_details().expect("registry discovery");
+    for text in [
+        details
+            .iter()
+            .find(|tool| tool.name == "spawn_subagent")
+            .expect("spawn_subagent discovery details")
             .description
             .as_str(),
         spawn.description.as_str(),
