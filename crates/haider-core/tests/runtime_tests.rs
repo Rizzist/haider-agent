@@ -1400,6 +1400,38 @@ async fn polling_a_changing_result_150_times_completes() {
     );
 }
 
+/// A transferred task with changing output keeps the existing productive
+/// polling allowance; the action steer is advisory and never kills the task.
+#[tokio::test]
+async fn autobackground_task_output_productive_polling_150_times_completes() {
+    let mut script = identical_inspect_calls(150);
+    for step in &mut script {
+        if let FakeStep::EmitToolCall { name, args, .. } = step {
+            *name = "task_output".into();
+            *args = serde_json::json!({"task_id": "task-running"});
+        }
+    }
+    script.extend([
+        FakeStep::ExpectToolResult {
+            call_id: "same-150".into(),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+    ]);
+    let (outcome, events, requests, calls) = toolrepair_run_with(config(), script, true).await;
+    assert_eq!(outcome.state, RunState::Done);
+    assert_eq!(requests.len(), 151);
+    assert_eq!(calls, 150);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| completed_extension(event, LOOP_SUSPECTED_EXTENSION_KIND))
+            .count(),
+        1
+    );
+}
+
 /// Explicit opt-out: an embedder that disables the repeated-call guard keeps
 /// the unbounded behavior for identical calls.
 #[tokio::test]

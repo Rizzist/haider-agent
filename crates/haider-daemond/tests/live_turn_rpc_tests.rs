@@ -8185,7 +8185,7 @@ async fn w4a2_exec_is_cas_gated_streams_output_and_grants_only_the_exact_shape()
     assert_eq!(approved_json["status"], "completed");
     assert_eq!(approved_json["exit_code"], 0);
     assert_eq!(approved_json["limits"]["max_output_bytes"], 1024 * 1024);
-    assert_eq!(approved_json["limits"]["wall_timeout_ms"], 60_000);
+    assert_eq!(approved_json["limits"]["wall_timeout_ms"], 0);
 
     drop(answerer);
     drop(submitter);

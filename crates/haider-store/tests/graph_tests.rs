@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use haider_protocol::effect::{
     AuthorizationVerdict, EffectClass, EffectIntent, EffectOutcome, EffectPhase, WorkspaceMutation,
 };
-use haider_protocol::envelope::{EventEnvelope, PromptRender, RenderTargets, SCHEMA_VERSION};
+use haider_protocol::envelope::{
+    EventEnvelope, PromptRender, RawEnvelope, RenderTargets, SCHEMA_VERSION,
+};
 use haider_protocol::error::ErrorCode;
 use haider_protocol::graph::{
     ChildContractRef, ChildGraphAttached, ChildTemplateCacheKey, ChildTemplateObserved,
@@ -466,6 +468,26 @@ fn process_signal_command_for_args(
     transcript: &str,
     command_args: &str,
 ) -> (ProcessSignalCommand, ProcessSignalRef, String) {
+    process_signal_command_for_args_and_outcome(
+        store,
+        session_id,
+        serial,
+        exit_code,
+        transcript,
+        command_args,
+        None,
+    )
+}
+
+fn process_signal_command_for_args_and_outcome(
+    store: &Store,
+    session_id: &SessionId,
+    serial: usize,
+    exit_code: i32,
+    transcript: &str,
+    command_args: &str,
+    terminal_override: Option<EffectOutcome>,
+) -> (ProcessSignalCommand, ProcessSignalRef, String) {
     let run_id = RunId::new(format!("run-{serial}"));
     let call_id = format!("process-{serial}");
     let effect_id = EffectId::new(format!("effect-{serial}"));
@@ -480,13 +502,15 @@ fn process_signal_command_for_args(
         args_digest: command_arg_digest.clone(),
         workspace_revision: None,
     };
-    let outcome = if exit_code == 0 {
-        EffectOutcome::Ok
-    } else {
-        EffectOutcome::Failed {
-            error: format!("exit {exit_code}"),
+    let outcome = terminal_override.unwrap_or_else(|| {
+        if exit_code == 0 {
+            EffectOutcome::Ok
+        } else {
+            EffectOutcome::Failed {
+                error: format!("exit {exit_code}"),
+            }
         }
-    };
+    });
     let mut provenance = vec![
         raw_envelope(
             store,
@@ -6518,4 +6542,707 @@ fn workflow_graph_projection_equals_full_recompute_and_watch_replays_cursors() {
     assert!(sparse_page.events.is_empty());
     assert_eq!(sparse_page.replay_through_cursor, session_head);
     assert_eq!(sparse_page.next_cursor, session_head);
+}
+
+/// The terminal task mutation and original process evidence have one commit point.
+#[test]
+fn autobackground_atomic_completion_signal_preserves_revision_provenance_and_replay() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = Store::open(root.path()).expect("store");
+    let session_id = create_session(&store, "auto-completion-transaction");
+    let (mut command, _, _) =
+        process_signal_command(&store, &session_id, 91000, 0, "before\nafter\n");
+    command.stamp_workspace_revision = true;
+    let task = haider_protocol::task::foreground_task_id(
+        &session_id,
+        &command.signal.run_id,
+        &command.signal.call_id,
+        &command.signal.effect_id,
+    );
+    let completed = TaskCompleted {
+        completion_consumer: None,
+        task: task.clone(),
+        name: "one original process".into(),
+        state: TaskTerminalState::Completed { exit_code: Some(0) },
+        elapsed_ms: 1,
+        output_bytes: 13,
+        output_sha256: None,
+        tail: "before\nafter\n".into(),
+        output_digest: None,
+        output_digest_complete: false,
+        artifact: None,
+        truncated: false,
+        full_output_unavailable: false,
+        delivery: TaskCompletionDelivery::DeliveredQueued,
+        workspace_mutation: Some(WorkspaceMutation {
+            effect_id: command.signal.effect_id.clone(),
+            mutation_digest: format!("blake3:{}", blake3::hash(b"actual changed bytes").to_hex()),
+            workspace_revision: None,
+            subject_digest: None,
+            redacted_content: false,
+        }),
+    };
+    let mut completion = raw_envelope(
+        &store,
+        &session_id,
+        &command.signal.run_id,
+        format!("task-completed-{}", task.as_str()),
+        EventPayload::RunState(RunState::Thinking),
+    );
+    completion.payload = completed
+        .to_payload_value()
+        .expect("completion payload")
+        .into();
+    let before = store.latest_seq(&session_id).expect("head");
+    for variant in 0..6 {
+        let mut mismatched = completion.clone();
+        let mut wrong_command = command.clone();
+        let mut wrong_fact = completed.clone();
+        match variant {
+            0 => wrong_fact.task = TaskId::new("another-execution"),
+            1 => {
+                wrong_fact
+                    .workspace_mutation
+                    .as_mut()
+                    .expect("mutation")
+                    .effect_id = EffectId::new("another-effect")
+            }
+            2 => mismatched.run_id = Some(RunId::new("another-run")),
+            3 => mismatched.branch_id = Some(haider_protocol::ids::BranchId::new("another-branch")),
+            4 => mismatched.worker_generation += 1,
+            5 => wrong_command.stamp_workspace_revision = false,
+            _ => unreachable!(),
+        }
+        mismatched.payload = wrong_fact.to_payload_value().expect("wrong payload").into();
+        let error = store
+            .record_task_process_completion(&wrong_command, &mismatched)
+            .expect_err("mismatched completion must roll back");
+        assert_eq!(error.code, ErrorCode::InvalidArgument, "variant {variant}");
+        assert_eq!(
+            store.latest_seq(&session_id).expect("unchanged head"),
+            before
+        );
+    }
+    // Fail the second insert after the completion mutation has been staged.
+    // A broken two-transaction implementation would leak a terminal task here.
+    let raw = rusqlite::Connection::open(store.database_path()).expect("fixture connection");
+    raw.execute_batch("CREATE TRIGGER reject_auto_signal BEFORE INSERT ON events WHEN NEW.payload_kind = 'process_signal_recorded' BEGIN SELECT RAISE(ABORT, 'forced signal insert failure'); END;")
+        .expect("inject second-insert failure");
+    store
+        .record_task_process_completion(&command, &completion)
+        .expect_err("signal insert failure must roll back completion too");
+    assert_eq!(
+        store.latest_seq(&session_id).expect("rolled back head"),
+        before
+    );
+    raw.execute_batch("DROP TRIGGER reject_auto_signal;")
+        .expect("remove fixture failure");
+    drop(raw);
+    let ProcessSignalOutcome::Committed {
+        recorded,
+        signal,
+        envelopes,
+    } = store
+        .record_task_process_completion(&command, &completion)
+        .expect("atomic completion")
+    else {
+        panic!("first completion commits");
+    };
+    assert_eq!(envelopes.len(), 2, "one completion and one original signal");
+    assert_eq!(envelopes[0].payload["type"], "task_completed");
+    assert_eq!(envelopes[1].payload["type"], "process_signal_recorded");
+    let Some(TaskEventPayload::TaskCompleted(durable)) =
+        TaskEventPayload::from_payload_value(&envelopes[0].payload)
+    else {
+        panic!("durable completion");
+    };
+    let mutation = durable.workspace_mutation.expect("stamped mutation");
+    assert_eq!(signal.workspace_revision, mutation.workspace_revision);
+    assert_eq!(
+        signal.workspace_revision,
+        Some(WorkspaceRevision::new(format!(
+            "workspace-revision:{}",
+            envelopes[0].seq
+        )))
+    );
+    assert_eq!(
+        signal.subject_digest,
+        process_signal_subject_digest(
+            &signal.command_arg_digest,
+            &signal.transcript_digest,
+            signal.workspace_revision.as_ref(),
+        )
+    );
+    assert_eq!(recorded.signal_seq, envelopes[0].seq + 1);
+    let after = store.latest_seq(&session_id).expect("atomic head");
+    drop(store);
+    let store = Store::open(root.path()).expect("restart after lost reply");
+    assert_eq!(
+        store
+            .record_task_process_completion(&command, &completion)
+            .expect("exact replay"),
+        ProcessSignalOutcome::IdempotentReplay { recorded, signal }
+    );
+    assert_eq!(store.latest_seq(&session_id).expect("replay head"), after);
+    let mut altered = completed;
+    altered.tail = "invented output".into();
+    completion.payload = altered.to_payload_value().expect("altered payload").into();
+    let error = store
+        .record_task_process_completion(&command, &completion)
+        .expect_err("replay cannot replace committed completion");
+    assert_eq!(error.code, ErrorCode::InvalidArgument);
+    assert_eq!(
+        store
+            .latest_seq(&session_id)
+            .expect("unchanged replay head"),
+        after
+    );
+}
+
+struct TaskNoticeFixture {
+    store: Store,
+    session: SessionId,
+    process: ProcessSignalCommand,
+    completion: RawEnvelope,
+    steer: TurnAcceptCommand,
+    // Store/SQLite must close before the temporary profile is removed.
+    profile: tempfile::TempDir,
+}
+
+fn task_notice_fixture(label: &str, state: RunState) -> TaskNoticeFixture {
+    let profile = tempfile::tempdir().expect("profile");
+    let store = Store::open(profile.path()).expect("store");
+    let session = create_session(&store, label);
+    let (mut process, _, _) = process_signal_command(&store, &session, 92000, 0, "completed");
+    process.stamp_workspace_revision = true;
+    let (task, completion) = transferred_completion_fixture(
+        &store,
+        &session,
+        &process,
+        TaskTerminalState::Completed { exit_code: Some(0) },
+    );
+    let consumer = RunId::new(format!("consumer-{label}"));
+    let mut steer = TurnAcceptCommand {
+        command_id: format!("accept-{label}"),
+        request_digest: format!("accept-digest-{label}"),
+        request_json: r#"{"text":"active consumer"}"#.into(),
+        session_id: session.clone(),
+        worker_generation: store.worker_generation(),
+        branch_id: None,
+        run_id: consumer.clone(),
+        agent_id: None,
+        text: "active consumer".into(),
+        attachments: Vec::new(),
+        mode: DeliveryMode::Queue,
+        queued_event_id: EventId::new(format!("accept-queued-{label}")),
+        user_event_id: EventId::new(format!("accept-user-{label}")),
+        active_event_id: EventId::new(format!("accept-active-{label}")),
+        device_id: DeviceId::new("graph-test"),
+    };
+    store.accept_turn(&steer).expect("accept consumer");
+    let mut states = [raw_envelope(
+        &store,
+        &session,
+        &consumer,
+        format!("state-{label}"),
+        EventPayload::RunState(state),
+    )];
+    store.append(&mut states).expect("consumer state");
+    steer.command_id = format!("task-steer-{task}-{consumer}");
+    steer.request_digest = format!("notice-digest-{label}");
+    steer.request_json = r#"{"text":"completion notice"}"#.into();
+    steer.text = "completion notice".into();
+    steer.mode = DeliveryMode::Steer;
+    steer.queued_event_id = EventId::new(format!("notice-queued-{label}"));
+    steer.user_event_id = EventId::new(format!("notice-user-{label}"));
+    steer.active_event_id = EventId::new(format!("notice-active-{label}"));
+    TaskNoticeFixture {
+        store,
+        session,
+        process,
+        completion,
+        steer,
+        profile,
+    }
+}
+
+#[test]
+fn autobackground_atomic_notice_rollback_order_and_replay() {
+    let TaskNoticeFixture {
+        store,
+        session,
+        process,
+        completion,
+        steer,
+        profile,
+    } = task_notice_fixture("atomic-notice", RunState::Streaming);
+    let before = store.latest_seq(&session).expect("initial head");
+    let raw = rusqlite::Connection::open(store.database_path()).expect("fixture connection");
+    raw.execute_batch("CREATE TRIGGER reject_task_notice BEFORE INSERT ON events WHEN NEW.payload_kind = 'user_message' BEGIN SELECT RAISE(ABORT, 'forced notice insert failure'); END;")
+        .expect("inject notice failure");
+    store
+        .record_task_completion(&completion, Some(&process), Some(&steer))
+        .expect_err("notice failure rolls back both original evidence facts");
+    assert_eq!(
+        store.latest_seq(&session).expect("rolled-back head"),
+        before
+    );
+    raw.execute_batch("DROP TRIGGER reject_task_notice;")
+        .expect("remove failure");
+    drop(raw);
+    let committed = store
+        .record_task_completion(&completion, Some(&process), Some(&steer))
+        .expect("one atomic completion and notice");
+    assert_eq!(
+        committed.completion.delivery,
+        TaskCompletionDelivery::DeliveredSteer
+    );
+    let consumer = committed
+        .completion
+        .completion_consumer
+        .as_ref()
+        .expect("actual consumer");
+    assert_eq!(consumer.run_id, steer.run_id);
+    assert_ne!(
+        consumer.run_id, process.signal.run_id,
+        "source and consumer runs stay distinct"
+    );
+    let task_fact = committed
+        .envelopes
+        .iter()
+        .find(|e| e.payload["type"] == "task_completed")
+        .expect("completion fact");
+    let signal = committed
+        .envelopes
+        .iter()
+        .find(|e| e.payload["type"] == "process_signal_recorded")
+        .expect("process evidence");
+    let notice = committed
+        .envelopes
+        .iter()
+        .find(|e| {
+            matches!(
+                e.payload.decode_event(),
+                Ok(EventPayload::UserMessage {
+                    mode: DeliveryMode::Steer,
+                    ..
+                })
+            )
+        })
+        .expect("durable notice");
+    assert!(task_fact.seq < signal.seq && signal.seq < notice.seq);
+    assert_eq!(task_fact.render.prompt, PromptRender::Omit);
+    assert_eq!(notice.render.prompt, PromptRender::Verbatim);
+    assert_eq!(
+        committed
+            .envelopes
+            .iter()
+            .filter(|e| e.payload["type"] == "task_completed")
+            .count(),
+        1
+    );
+    assert_eq!(
+        committed
+            .envelopes
+            .iter()
+            .filter(|e| e.payload["type"] == "process_signal_recorded")
+            .count(),
+        1
+    );
+    let wake = committed.wake.expect("post-commit wake coordinates");
+    assert!(signal.seq < wake.accepted_seq);
+    let mut done = [raw_envelope(
+        &store,
+        &session,
+        &steer.run_id,
+        "notice-consumer-done",
+        EventPayload::RunState(RunState::Done),
+    )];
+    store
+        .append(&mut done)
+        .expect("consumer ends before replay");
+    let after = store.latest_seq(&session).expect("post-completion head");
+    drop(store);
+    let store = Store::open(profile.path()).expect("same-schema restart");
+    let replay = store
+        .record_task_completion(&completion, Some(&process), Some(&steer))
+        .expect("immutable replay");
+    assert_eq!(replay.completion, committed.completion);
+    assert_eq!(replay.wake, Some(wake));
+    assert!(
+        replay.envelopes.is_empty(),
+        "replay publishes no duplicate facts or notice"
+    );
+    assert_eq!(store.latest_seq(&session).expect("replay head"), after);
+    let mut altered = completion;
+    let Some(TaskEventPayload::TaskCompleted(mut wrong)) =
+        TaskEventPayload::from_payload_value(&altered.payload)
+    else {
+        panic!("completion");
+    };
+    wrong.tail = "invented output".into();
+    altered.payload = wrong.to_payload_value().expect("wrong completion").into();
+    store
+        .record_task_completion(&altered, Some(&process), Some(&steer))
+        .expect_err("replay cannot replace output");
+    assert_eq!(store.latest_seq(&session).expect("unchanged head"), after);
+}
+
+#[test]
+fn autobackground_atomic_notice_ineligible_consumer_stays_queued_without_autostart() {
+    for variant in 0..4 {
+        let state = match variant {
+            0 => RunState::Queued,
+            1 => RunState::Cancelling,
+            2 => RunState::Done,
+            _ => RunState::Streaming,
+        };
+        let mut fixture = task_notice_fixture(&format!("notice-ineligible-{variant}"), state);
+        if variant == 3 {
+            fixture.steer.branch_id = Some(haider_protocol::ids::BranchId::new("different-branch"));
+        }
+        let committed = fixture
+            .store
+            .record_task_completion(
+                &fixture.completion,
+                Some(&fixture.process),
+                Some(&fixture.steer),
+            )
+            .expect("queued completion");
+        assert_eq!(
+            committed.completion.delivery,
+            TaskCompletionDelivery::DeliveredQueued
+        );
+        assert!(committed.completion.completion_consumer.is_none());
+        assert!(committed.wake.is_none());
+        assert_eq!(
+            committed.envelopes.len(),
+            2,
+            "only completion and original process evidence"
+        );
+        assert_eq!(committed.envelopes[0].render.prompt, PromptRender::Verbatim);
+        let replay = fixture
+            .store
+            .record_task_completion(
+                &fixture.completion,
+                Some(&fixture.process),
+                Some(&fixture.steer),
+            )
+            .expect("queued replay");
+        assert_eq!(replay.completion, committed.completion);
+        assert!(replay.wake.is_none() && replay.envelopes.is_empty());
+    }
+}
+
+#[test]
+fn autobackground_atomic_notice_explicit_background_keeps_one_prompt_copy() {
+    let fixture = task_notice_fixture("notice-background", RunState::Streaming);
+    let committed = fixture
+        .store
+        .record_task_completion(&fixture.completion, None, Some(&fixture.steer))
+        .expect("background completion");
+    assert_eq!(
+        committed.completion.delivery,
+        TaskCompletionDelivery::DeliveredSteer
+    );
+    assert!(committed.wake.is_some());
+    assert_eq!(
+        committed
+            .envelopes
+            .iter()
+            .filter(|e| e.payload["type"] == "task_completed")
+            .count(),
+        1
+    );
+    assert!(
+        !committed
+            .envelopes
+            .iter()
+            .any(|e| e.payload["type"] == "process_signal_recorded"),
+        "ordinary background completion does not invent process evidence"
+    );
+    assert_eq!(
+        committed
+            .envelopes
+            .iter()
+            .filter(|e| e.render.prompt == PromptRender::Verbatim)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn autobackground_atomic_notice_non_success_is_never_green_even_with_zero_exit() {
+    let states = [
+        TaskTerminalState::Killed,
+        TaskTerminalState::Failed {
+            reason: "explicit limit reached".into(),
+        },
+        TaskTerminalState::Completed { exit_code: None },
+        TaskTerminalState::Completed { exit_code: Some(0) },
+    ];
+    for (index, state) in states.into_iter().enumerate() {
+        let profile = tempfile::tempdir().expect("profile");
+        let store = Store::open(profile.path()).expect("store");
+        let session = create_session(&store, &format!("notice-zero-exit-{index}"));
+        pin(&store, &session, &format!("notice-zero-exit-{index}"));
+        advance_to_verify(&store, &session, 1);
+        let (mut process, _, _) = process_signal_command(&store, &session, 92000, 0, "completed");
+        process.stamp_workspace_revision = true;
+        let success = matches!(&state, TaskTerminalState::Completed { exit_code: Some(0) });
+        let (_, completion) = transferred_completion_fixture(&store, &session, &process, state);
+        let committed = store
+            .record_task_completion(&completion, Some(&process), None)
+            .expect("terminal process evidence");
+        let signal = committed
+            .envelopes
+            .iter()
+            .find_map(|envelope| match envelope.payload.decode_event() {
+                Ok(EventPayload::ProcessSignalRecorded(signal)) => Some(signal),
+                _ => None,
+            })
+            .expect("literal process signal");
+        assert_eq!(
+            signal.exit_code,
+            Some(0),
+            "preserve the actual handler exit code"
+        );
+        let mut evidence = evidence_command(
+            &store,
+            &session,
+            92000,
+            haider_protocol::graph::verify_node(),
+            EvidenceVerdict::Green,
+            "claim process succeeded",
+        );
+        evidence.slot = Some("tests".into());
+        evidence.subject_digest = Some(signal.subject_digest);
+        evidence.signal = Some(ProcessSignalRef {
+            run_id: signal.run_id,
+            call_id: signal.call_id,
+            effect_id: signal.effect_id,
+        });
+        let head = store.latest_seq(&session).expect("head");
+        let result = store.record_graph_evidence(&evidence);
+        if success {
+            result.expect("successful zero-exit task still supplies Green");
+        } else {
+            let error = result.expect_err("a canceled/failed task cannot prove Green from exit 0");
+            assert_eq!(error.code, ErrorCode::InvalidArgument);
+            assert_eq!(
+                error
+                    .details
+                    .as_ref()
+                    .and_then(|value| value["kind"].as_str()),
+                Some("unsuccessful_task_claimed_green")
+            );
+            assert_eq!(store.latest_seq(&session).expect("unchanged head"), head);
+            evidence.verdict = EvidenceVerdict::Red;
+            evidence.command_id.push_str("-red");
+            evidence.request_digest.push_str("-red");
+            evidence.request_json = r#"{"serial":92000,"red":true}"#.into();
+            store
+                .record_graph_evidence(&evidence)
+                .expect("non-success remains usable as Red evidence");
+        }
+    }
+}
+
+fn transferred_completion_fixture(
+    store: &Store,
+    session: &SessionId,
+    process: &ProcessSignalCommand,
+    state: TaskTerminalState,
+) -> (TaskId, RawEnvelope) {
+    let task = haider_protocol::task::foreground_task_id(
+        session,
+        &process.signal.run_id,
+        &process.signal.call_id,
+        &process.signal.effect_id,
+    );
+    let completed = TaskCompleted {
+        completion_consumer: None,
+        task: task.clone(),
+        name: "original process".into(),
+        state,
+        elapsed_ms: 1,
+        output_bytes: 9,
+        output_sha256: None,
+        tail: "completed".into(),
+        output_digest: None,
+        output_digest_complete: false,
+        artifact: None,
+        truncated: false,
+        full_output_unavailable: false,
+        delivery: TaskCompletionDelivery::DeliveredQueued,
+        workspace_mutation: None,
+    };
+    let mut completion = raw_envelope(
+        store,
+        session,
+        &process.signal.run_id,
+        format!("task-completed-{task}"),
+        EventPayload::RunState(RunState::Thinking),
+    );
+    completion.payload = completed.to_payload_value().expect("completion").into();
+    (task, completion)
+}
+
+#[test]
+fn autobackground_atomic_notice_foreground_non_success_is_never_green_even_with_zero_exit() {
+    let outcomes = [
+        EffectOutcome::Cancelled,
+        EffectOutcome::CancelledEscalated {
+            note: "termination could not be proven".into(),
+        },
+        EffectOutcome::Failed {
+            error: "explicit output/timeout limit reached".into(),
+        },
+        EffectOutcome::Ok,
+    ];
+    for (index, outcome) in outcomes.into_iter().enumerate() {
+        let profile = tempfile::tempdir().expect("profile");
+        let store = Store::open(profile.path()).expect("store");
+        let session = create_session(&store, &format!("foreground-zero-exit-{index}"));
+        pin(&store, &session, &format!("foreground-zero-exit-{index}"));
+        advance_to_verify(&store, &session, 1);
+        let success = outcome == EffectOutcome::Ok;
+        let (mut process, reference, _) = process_signal_command_for_args_and_outcome(
+            &store,
+            &session,
+            93000,
+            0,
+            "handler exited0",
+            "handler-command",
+            Some(outcome),
+        );
+        process.stamp_workspace_revision = true;
+        let ProcessSignalOutcome::Committed { signal, .. } = store
+            .record_process_signal(&process)
+            .expect("record literal terminal signal")
+        else {
+            panic!("new signal");
+        };
+        assert_eq!(
+            signal.exit_code,
+            Some(0),
+            "preserve the actual handler exit code"
+        );
+        let mut evidence = evidence_command(
+            &store,
+            &session,
+            93000,
+            haider_protocol::graph::verify_node(),
+            EvidenceVerdict::Green,
+            "claim process succeeded",
+        );
+        evidence.slot = Some("tests".into());
+        evidence.subject_digest = Some(signal.subject_digest);
+        evidence.signal = Some(reference);
+        let head = store.latest_seq(&session).expect("head");
+        let result = store.record_graph_evidence(&evidence);
+        if success {
+            result.expect("successful ordinary foreground command remains Green");
+        } else {
+            let error = result.expect_err("canceled/failed process cannot prove Green from exit0");
+            assert_eq!(error.code, ErrorCode::InvalidArgument);
+            assert_eq!(
+                error
+                    .details
+                    .as_ref()
+                    .and_then(|value| value["kind"].as_str()),
+                Some("unsuccessful_process_claimed_green")
+            );
+            assert_eq!(store.latest_seq(&session).expect("unchanged head"), head);
+            evidence.verdict = EvidenceVerdict::Red;
+            evidence.command_id.push_str("-red");
+            evidence.request_digest.push_str("-red");
+            evidence.request_json = r#"{"serial":93000,"red":true}"#.into();
+            store
+                .record_graph_evidence(&evidence)
+                .expect("non-success remains usable as Red evidence");
+        }
+    }
+}
+
+#[test]
+fn autobackground_atomic_notice_missing_completion_never_supplies_green() {
+    let profile = tempfile::tempdir().expect("profile");
+    let store = Store::open(profile.path()).expect("store");
+    let session = create_session(&store, "incomplete-task-evidence");
+    pin(&store, &session, "incomplete-task-evidence");
+    advance_to_verify(&store, &session, 1);
+    let (mut process, reference, _) = process_signal_command_for_args(
+        &store,
+        &session,
+        94000,
+        0,
+        "handler exited0",
+        "handler-command",
+    );
+    process.stamp_workspace_revision = true;
+    let task = haider_protocol::task::foreground_task_id(
+        &session,
+        &process.signal.run_id,
+        &process.signal.call_id,
+        &process.signal.effect_id,
+    );
+    let mut started = raw_envelope(
+        &store,
+        &session,
+        &process.signal.run_id,
+        format!("task-started-{task}"),
+        EventPayload::RunState(RunState::Thinking),
+    );
+    started.payload = haider_protocol::task::TaskStarted {
+        task,
+        name: "original process".into(),
+        command: "handler-command".into(),
+        pid: i32::MAX,
+        started_at_ms: 0,
+    }
+    .to_payload_value()
+    .expect("task start")
+    .into();
+    store
+        .append(&mut [started])
+        .expect("known transfer without completion");
+    let ProcessSignalOutcome::Committed { signal, .. } = store
+        .record_process_signal(&process)
+        .expect("record literal process result")
+    else {
+        panic!("new signal");
+    };
+    assert_eq!(signal.exit_code, Some(0));
+    let mut evidence = evidence_command(
+        &store,
+        &session,
+        94000,
+        haider_protocol::graph::verify_node(),
+        EvidenceVerdict::Green,
+        "claim incomplete task succeeded",
+    );
+    evidence.slot = Some("tests".into());
+    evidence.subject_digest = Some(signal.subject_digest);
+    evidence.signal = Some(reference);
+    let head = store.latest_seq(&session).expect("head");
+    let error = store
+        .record_graph_evidence(&evidence)
+        .expect_err("a started transfer needs its completion before Green");
+    assert_eq!(error.code, ErrorCode::InvalidArgument);
+    assert_eq!(
+        error
+            .details
+            .as_ref()
+            .and_then(|value| value["kind"].as_str()),
+        Some("incomplete_task_claimed_green")
+    );
+    assert_eq!(store.latest_seq(&session).expect("unchanged head"), head);
+    evidence.verdict = EvidenceVerdict::Red;
+    evidence.command_id.push_str("-red");
+    evidence.request_digest.push_str("-red");
+    evidence.request_json = r#"{"serial":94000,"red":true}"#.into();
+    store
+        .record_graph_evidence(&evidence)
+        .expect("literal process result remains usable as Red evidence");
 }

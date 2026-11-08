@@ -185,6 +185,19 @@ async fn task_dispatcher_with_grant(
     context_run: &RunId,
     grant: Option<haider_protocol::agent::Grant>,
 ) -> Arc<dyn ToolDispatcher> {
+    task_dispatcher_with_grant_and_deadline(hub, session_id, cwd, label, context_run, grant, None)
+        .await
+}
+
+async fn task_dispatcher_with_grant_and_deadline(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    cwd: &str,
+    label: &str,
+    context_run: &RunId,
+    grant: Option<haider_protocol::agent::Grant>,
+    run_deadline: Option<tokio::time::Instant>,
+) -> Arc<dyn ToolDispatcher> {
     let lease = hub
         .acquire_worker_lease(session_id.clone())
         .await
@@ -200,7 +213,7 @@ async fn task_dispatcher_with_grant(
             turn_ordinal: 1,
             provider_request_ordinals: haider_provider::ProviderRequestOrdinal::new(0),
             turn_trace: None,
-            run_deadline: None,
+            run_deadline,
             branch_id: None,
             device_id: DeviceId::new(format!("{label}-tool-device")),
             event_ids: Arc::new(EventIdGenerator::new(format!("{label}-tool-event"))),
@@ -2567,3 +2580,6 @@ async fn test_run_permission_parity_with_process_exec() {
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close store");
 }
+
+#[path = "exec_autobackground_tests.rs"]
+mod exec_autobackground_tests;

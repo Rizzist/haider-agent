@@ -883,6 +883,7 @@ fn e1a_worker_maps_denial_anchor_miss_and_nonzero_process_to_failure_status() {
         effect: EffectId::new("effect-exit-1"),
         command_arg_digest: "blake3:args".into(),
         workspace_revision: None,
+        workspace_mutation: None,
         status: ToolStatus::Failed,
         exit_code: Some(1),
         signal: None,
@@ -916,6 +917,7 @@ fn process_accounting_fixture(
         effect: haider_protocol::ids::EffectId::new(format!("effect-{name}")),
         command_arg_digest: format!("blake3:args-{name}"),
         workspace_revision: None,
+        workspace_mutation: None,
         status: if failed {
             haider_protocol::item::ToolStatus::Failed
         } else {

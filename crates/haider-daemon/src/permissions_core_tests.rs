@@ -1483,11 +1483,12 @@ fn every_advertised_tool_has_native_semantics_without_a_duplicate_manual() {
         .description;
     for required in [
         "60 s / 1 MiB",
-        "in either local mode, normal leader exit closes inherited output",
-        "descendants (including shell &) unmanaged",
-        "daemon shutdown will not reclaim them after ownership detaches",
-        "supervision failure while the leader is live",
-        "sweep only this invocation's group with TERM → 2 s grace → KILL",
+        "still_running + task_id",
+        "timeout_ms sets a hard wall",
+        "Leader exit closes pipes",
+        "descendants (shell & too) stay unmanaged through shutdown",
+        "cancel/limits/teardown/failure sweep the live leader's group",
+        "TERM, 2 s, KILL",
         "background=true",
         "task_output/task_kill",
     ] {
@@ -1646,8 +1647,8 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // Keep wave's stricter pre-diet comparator (before docsync's +304 bytes).
     // Provider-dialect JSON framing is measured separately by AHRB.
     const PRE_DIET_INSTRUCT_PIPE_BYTES: usize = 13_602;
-    // Prior wire pack plus explicit child-handle and bounded-wait schemas.
-    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 7_183;
+    // Child-handle and bounded-wait schemas plus foreground handoff and timeout_ms.
+    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 7_177;
     let factory: Arc<dyn TurnToolFactory> = Arc::new(BrokerToolFactory);
     let authorized =
         advertised_tool_definitions(&factory, None, "fake", WebCapabilityDegrade::default());

@@ -456,3 +456,93 @@ async fn background_spawn_respects_ask_policy() {
         "nothing dispatches before authorization: {recorded:?}"
     );
 }
+
+async fn background_owner_group_exits_within(pid: i32, duration: Duration) -> bool {
+    tokio::time::timeout(duration, async {
+        while probe_group_liveness(pid) != PidLiveness::Dead {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .is_ok()
+}
+
+async fn verify_abandoned_background_owner(supervised: bool) {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let (mut broker, _) = broker(workspace.path());
+    // The fixture also expires itself. Cleanup never re-signals a numeric
+    // PGID after dropping its Child could have relinquished that identity.
+    let spawn = broker.process_exec_background(
+        &background("background-owner", "trap '' TERM; printf 'owner-ready\\n'; (: > background-owner-ready; exec sleep 10) & wait"),
+        &exec_policy(),
+    ).await.expect("background spawn");
+    let pid = spawn.pid;
+    let ready = tokio::time::timeout(Duration::from_secs(3), async {
+        while !workspace.path().join("background-owner-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .is_ok();
+    let closed = broker.close().await;
+    let alive_before_release = probe_group_liveness(pid) == PidLiveness::Alive;
+    let (supervision_started, cancelled) = if supervised {
+        let (_keep_kill_sender, signal) = task_kill_channel();
+        let output = shared_task_output(1024, 128);
+        let mut task = tokio::spawn(supervise_background(
+            spawn,
+            signal,
+            Arc::clone(&output),
+            Duration::from_millis(200),
+        ));
+        let observed = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let bytes = haider_tools::lock_task_output(&output).captured_bytes();
+                if bytes > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .is_ok();
+        let was_pending = !task.is_finished();
+        task.abort();
+        let cancelled = (&mut task).await.is_err_and(|error| error.is_cancelled());
+        (observed && was_pending, cancelled)
+    } else {
+        drop(spawn);
+        (true, true)
+    };
+    let dead_before_cleanup =
+        background_owner_group_exits_within(pid, Duration::from_secs(3)).await;
+    let cleanup_done = background_owner_group_exits_within(pid, Duration::from_secs(20)).await;
+    assert!(
+        cleanup_done,
+        "self-expiring owned group must be gone before assertions"
+    );
+    let report = closed.expect("broker close");
+    assert!(report.leaked_processes.is_empty());
+    assert!(
+        ready && alive_before_release,
+        "turn close must preserve the live background owner"
+    );
+    assert!(
+        supervision_started && cancelled,
+        "exercise the selected owner-release boundary"
+    );
+    assert!(
+        dead_before_cleanup,
+        "abandoning background ownership leaked its original group (supervised={supervised})"
+    );
+}
+
+#[tokio::test]
+async fn autobackground_background_owner_drop_before_supervision_kills_group() {
+    verify_abandoned_background_owner(false).await;
+}
+
+#[tokio::test]
+async fn autobackground_background_owner_abort_before_reap_kills_group() {
+    verify_abandoned_background_owner(true).await;
+}

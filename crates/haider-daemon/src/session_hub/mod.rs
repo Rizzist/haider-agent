@@ -119,6 +119,7 @@ mod close;
 mod descendant_stream;
 mod replay;
 pub(crate) mod rpc;
+mod shutdown;
 #[cfg(test)]
 pub(crate) use rpc::pdf_delivery_for_provider;
 
@@ -1062,6 +1063,8 @@ struct HubInner {
     session_close_tasks: Mutex<Vec<JoinHandle<()>>>,
     idle_release_tasks: Mutex<HashMap<SessionId, IdleReleaseTask>>,
     close_admission_stopped: AtomicBool,
+    /// Only one full drain may move hub owners into local join guards.
+    shutdown_serial: tokio::sync::Mutex<()>,
     actor_tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Wakes the daemon-wide shell fan-out actor before shutdown joins the
     /// hub-owned task set. The registry sender itself lives in `HubInner`, so
@@ -1115,7 +1118,7 @@ struct HubInner {
     /// reservation.
     attachment_slots: Mutex<AttachmentSlots>,
     draining: AtomicBool,
-    /// Set ONLY when a cancelled (deadline-forced) shutdown drops its future.
+    /// Set when shutdown forces the task cohort or its future is cancelled.
     /// Actors check it after every command receive: a task abort cannot
     /// interrupt an actor resuming from a synchronous boundary, and without
     /// this fence it would start one more store append that nothing will
@@ -2014,6 +2017,13 @@ enum ActorCommand {
         command: GraphFinalizationCommand,
         completed: oneshot::Sender<Result<GraphFinalizationOutcome, HaiderError>>,
     },
+    RecordTaskCompletion {
+        completion: RawEnvelope,
+        process: Option<ProcessSignalCommand>,
+        steer: Option<TurnAcceptCommand>,
+        completed:
+            oneshot::Sender<Result<haider_protocol::task::TaskCompletionCommit, HaiderError>>,
+    },
     RecordProcessSignal {
         command: ProcessSignalCommand,
         completed: oneshot::Sender<Result<ProcessSignalOutcome, HaiderError>>,
@@ -2624,6 +2634,7 @@ impl SessionHub {
             session_close_tasks: Mutex::new(Vec::new()),
             idle_release_tasks: Mutex::new(HashMap::new()),
             close_admission_stopped: AtomicBool::new(false),
+            shutdown_serial: tokio::sync::Mutex::new(()),
             actor_tasks: Mutex::new(Vec::new()),
             shell_registry_events_cancel,
             typed_install_serial: Arc::new(tokio::sync::Mutex::new(())),
@@ -5945,6 +5956,48 @@ impl SessionHub {
             .map_err(Into::into)
     }
 
+    /// Publishes owned task evidence before its optional completion notice.
+    pub(crate) async fn record_task_completion(
+        &self,
+        completion: RawEnvelope,
+        process: Option<ProcessSignalCommand>,
+        steer: Option<TurnAcceptCommand>,
+    ) -> Result<haider_protocol::task::TaskCompletionCommit, SessionHubError> {
+        // Already-owned tasks keep their existing actor during drain, just
+        // like leased workers. Reopen idle actors only while admission is open.
+        let actor = match self.existing_actor(&completion.session_id)? {
+            Some(actor) if !actor.commands.is_closed() => actor,
+            _ => self.actor_for(completion.session_id.clone()).await?,
+        };
+        let (completed, result) = oneshot::channel();
+        actor
+            .commands
+            .send(ActorCommand::RecordTaskCompletion {
+                completion,
+                process,
+                steer,
+                completed,
+            })
+            .await
+            .map_err(|_| SessionHubError::Closed)?;
+        result
+            .await
+            .map_err(|_| SessionHubError::Closed)?
+            .map_err(Into::into)
+    }
+
+    pub(crate) async fn wake_task_completion(
+        &self,
+        session: &SessionId,
+        wake: haider_protocol::task::TaskCompletionWake,
+        notice: String,
+    ) -> Result<(), HaiderError> {
+        self.worker_manager()
+            .map_err(hub_error_as_store)?
+            .nudge(session.clone(), wake.run_id, wake.accepted_seq, notice)
+            .await
+    }
+
     /// Records a result from an already-leased worker, including its final
     /// capture during drain. Keep reaching that worker's existing actor while
     /// actor_for fences external admission and new leases.
@@ -6435,6 +6488,9 @@ impl SessionHub {
     /// The journal remains the authority: resident-worker count and volatile
     /// actor state are deliberately insufficient for a shutdown decision.
     pub(crate) async fn daemon_is_durably_quiescent(&self) -> Result<bool, SessionHubError> {
+        if self.has_live_background_tasks() {
+            return Ok(false);
+        }
         // The service is recovered before the listener starts; its outbox
         // tracks durable pending sends. Admission and recipient tasks
         // hold permits across journal commits, transport and terminal removal,
@@ -6451,6 +6507,10 @@ impl SessionHub {
             }
         }
         Ok(true)
+    }
+
+    pub(crate) fn has_live_background_tasks(&self) -> bool {
+        self.task_registry().has_owned_work()
     }
 
     /// Active durable monitors are background work just like non-terminal
@@ -8665,182 +8725,6 @@ impl SessionHub {
         let _ = self.inner.shell_registry_events_cancel.send(true);
         if let Ok(peer) = self.peer_service() {
             peer.begin_draining();
-        }
-    }
-
-    /// Begins drain with §6.6's bounded checkpoint grace: new work is
-    /// rejected, but commands that already reached their actor complete
-    /// their persist AND publish to still-registered attachments, and the
-    /// replay tasks stream those final committed envelopes into the
-    /// connection sinks before winding down. Only then is attachment
-    /// ownership swept. The enclosing barrier deadline bounds the whole
-    /// grace: cancelling this future aborts every owned task through the
-    /// abort-on-drop guards (the forced path).
-    ///
-    /// After this method returns, no hub-OWNED task retains the store. One
-    /// ledgered exception can outlive it: an already-started blocking store
-    /// operation — read, append, or menu CAS, which all share the
-    /// `spawn_blocking` adapter — cannot be cancelled and may finish on the
-    /// blocking pool afterwards (OPTIMIZATIONS, rider item 6).
-    ///
-    /// FORCED-PATH LAW: on the forced path an append/CAS may therefore
-    /// COMMIT WITHOUT PUBLICATION. That is safe by seq-resume (R9/R11): the
-    /// client's next attach replays from its applied cursor and receives the
-    /// committed-unpublished envelope then. The forced path is allowed to be
-    /// lossy on PUBLICATION, never on durability.
-    ///
-    /// DELIVERED-OR-FORCED LAW: replay tasks report terminal suffix status
-    /// into this join. Any failure to read the durable suffix or enqueue its
-    /// final marker is recorded and returns [`SessionHubShutdownOutcome::Forced`];
-    /// it can never be mistaken for a graceful join.
-    pub async fn shutdown(&self) -> Result<SessionHubShutdownOutcome, SessionHubError> {
-        // Serialize task registration with drain admission. Existing close
-        // barriers still need the actor and worker registries below.
-        let close_tasks = {
-            let mut tasks = lock(&self.inner.session_close_tasks)?;
-            self.inner
-                .close_admission_stopped
-                .store(true, Ordering::Release);
-            std::mem::take(&mut *tasks)
-        };
-        let mut close_tasks = OwnedTasks::new(close_tasks, Arc::clone(&self.inner.force_stop));
-        for outcome in close_tasks.join_all().await {
-            outcome.map_err(|error| {
-                SessionHubError::Task(format!("session close task failed: {error}"))
-            })?;
-        }
-        self.inner
-            .monitors
-            .shutdown()
-            .await
-            .map_err(|error| SessionHubError::Task(error.to_string()))?;
-        // W-A fence law: background tasks die with the daemon. The kill
-        // ladders run BEFORE the drain flag so completion facts can still
-        // journal; anything unsettled is reaped by next-start adoption.
-        self.shutdown_background_tasks().await;
-        self.begin_draining();
-        if let Ok(peer) = self.peer_service() {
-            peer.shutdown().await;
-        }
-        // Install the abort-on-drop guards (each raises the forced-stop
-        // fence before aborting — see OwnedTasks) plus the standalone fence
-        // backstop, all before the first await. If the global drain deadline
-        // cancels this future, no hub task is detached and no actor starts
-        // another store command.
-        let replay_tasks = std::mem::take(&mut *lock(&self.inner.replay_tasks)?)
-            .into_values()
-            .map(|replay| replay.task)
-            .collect();
-        let mut replay_tasks = OwnedTasks::new(replay_tasks, Arc::clone(&self.inner.force_stop));
-        let actors = {
-            let mut actors = lock(&self.inner.actors)?;
-            actors.drain().map(|(_, actor)| actor).collect::<Vec<_>>()
-        };
-        let session_actor_tasks = std::mem::take(&mut *lock(&self.inner.session_actor_tasks)?)
-            .into_values()
-            .collect::<Vec<_>>();
-        let mut session_actor_tasks =
-            OwnedTasks::new(session_actor_tasks, Arc::clone(&self.inner.force_stop));
-        let actor_tasks = std::mem::take(&mut *lock(&self.inner.actor_tasks)?);
-        let mut actor_tasks = OwnedTasks::new(actor_tasks, Arc::clone(&self.inner.force_stop));
-        let idle_release_tasks = std::mem::take(&mut *lock(&self.inner.idle_release_tasks)?);
-        let idle_handles = idle_release_tasks
-            .into_values()
-            .map(|idle| {
-                idle.head.send_replace(None);
-                idle.task
-            })
-            .collect();
-        let mut idle_release_tasks =
-            OwnedTasks::new(idle_handles, Arc::clone(&self.inner.force_stop));
-        let append_commit_task = lock(&self.inner.append_commit_task)?.take();
-        let mut append_commit_task = OwnedTasks::new(
-            append_commit_task.into_iter().collect(),
-            Arc::clone(&self.inner.force_stop),
-        );
-        // Backstop: dropped-without-disarm covers any cancellation window the
-        // task guards cannot see (declared LAST so it drops FIRST).
-        let mut forced = ForcedStopGuard {
-            fence: Arc::clone(&self.inner.force_stop),
-            armed: true,
-        };
-        self.inner.observer.observe(HubObservation::ShutdownGuarded);
-        // GRACE ORDER (P1-3): actors first, gracefully. `Stop` queues behind
-        // whatever already reached each actor, so an append or CAS inside its
-        // store await commits AND publishes to receivers that are still
-        // registered — never to orphaned senders. New commands were already
-        // rejected at every hub seam by the draining flag.
-        for actor in actors {
-            let _ = actor.commands.send(ActorCommand::Stop).await;
-        }
-        let _ = session_actor_tasks.join_all().await;
-        let _ = actor_tasks.join_all().await;
-        let _ = idle_release_tasks.join_all().await;
-        self.inner.append_committer.shutdown().await;
-        let append_outcomes = append_commit_task.join_all().await;
-        if append_outcomes.iter().any(Result::is_err) {
-            return Err(SessionHubError::Task(
-                "append group-commit task failed during shutdown".into(),
-            ));
-        }
-        self.inner
-            .observer
-            .observe(HubObservation::ShutdownActorsStopped);
-        // Actor death drops every catch-up sender; each replay task drains
-        // what was already buffered, streams it into its sink, and exits on
-        // the closed channel. Join WITHOUT aborting so those final committed
-        // envelopes reach the connection outboxes (§6.6's final-broadcast
-        // grace; the write side runs under the connection drain deadline).
-        let replay_outcomes = replay_tasks.join_all().await;
-        let mut outcome = SessionHubShutdownOutcome::Graceful;
-        let mut join_failure = None;
-        for replay_outcome in replay_outcomes {
-            match replay_outcome {
-                Ok(ReplayCompletion::Complete) => {}
-                Ok(ReplayCompletion::FinalSuffixFailed(failure)) => {
-                    tracing::error!(
-                        stage = failure.stage,
-                        error = %failure.message,
-                        "final attachment suffix was not delivered during shutdown; forcing outcome"
-                    );
-                    outcome = SessionHubShutdownOutcome::Forced;
-                }
-                Err(error) => {
-                    tracing::error!(
-                        error = ?error,
-                        "attachment replay task failed while shutdown was joining it"
-                    );
-                    join_failure.get_or_insert_with(|| {
-                        SessionHubError::Task(format!(
-                            "attachment replay task failed during shutdown: {error}"
-                        ))
-                    });
-                }
-            }
-        }
-        let owners = {
-            let mut owners = lock(&self.inner.attachments)?;
-            owners.drain().collect::<Vec<_>>()
-        };
-        let descendant_owners = {
-            let mut owners = lock(&self.inner.descendant_attachments)?;
-            owners.drain().collect::<Vec<_>>()
-        };
-        // The drained owners bypass `take_attachment`; clear their admission
-        // ledger wholesale (no new reservation is admitted while draining).
-        *lock(&self.inner.attachment_slots)? = AttachmentSlots::default();
-        for (_, owner) in &owners {
-            let _ = owner.cancel.send(true);
-        }
-        for (_, owner) in &descendant_owners {
-            let _ = owner.cancel.send(true);
-        }
-        // Every task joined in order, so the abort fence stays down even when
-        // a recorded suffix failure makes the reported outcome Forced.
-        forced.armed = false;
-        match join_failure {
-            Some(error) => Err(error),
-            None => Ok(outcome),
         }
     }
 }

@@ -2559,7 +2559,7 @@ pub struct SessionObserveDigest {
     pub pending_menus: Vec<ObserveMenuWire>,
     #[serde(default)]
     pub subagents: Vec<ObserveSubagentWire>,
-    /// Live supervised tasks (at most TASK_CONCURRENCY_CAP), sampled on this read.
+    /// Live supervised tasks, bounded by daemon admission and sampled on this read.
     /// This transient state is not journaled or fed into model context. Absent
     /// on older daemons and metadata-only reads; an empty list means none live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
