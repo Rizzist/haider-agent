@@ -1607,3 +1607,106 @@ fn url_query_keys_share_the_complete_url_digit_budget() {
         }
     }
 }
+
+#[test]
+fn url_query_metadata_and_fragment_boundaries_share_the_digit_budget() {
+    // Canonicalization handles escaped and compatibility-width markers too.
+    fn marker_forms(tail: &str) -> &'static [&'static str] {
+        if tail.contains('#') {
+            &["#", "%23", "%2523", "＃"]
+        } else {
+            &["#"]
+        }
+    }
+    const DATE: &str = "2026-10-06";
+    let queries = [
+        ("", "?api-version=2026-10-06&v12=3", true, 1),
+        ("", "?v12=3&api-version=2026-10-06", true, 1),
+        ("", "?api-version=2026-10-06&v12=3#", true, 1),
+        ("", "?v12=3&api-version=2026-10-06#", true, 1),
+        ("", "?api-version=2026-10-06&v12=3#alpha", true, 1),
+        ("", "?v12=3&api-version=2026-10-06#alpha", true, 1),
+        ("", "?api-version=2026-10-06&v12=3#12", true, 1),
+        ("", "?v12=3&api-version=2026-10-06#12", true, 1),
+        ("", "?api-version=2026-10-06&v12=3#123", false, 1),
+        ("", "?v12=3&api-version=2026-10-06#123", false, 1),
+        ("", "?v12=3#alpha&api-version=2026-10-06", false, 0),
+        ("", "?v12=3#alpha?api-version=2026-10-06", false, 0),
+        (
+            "",
+            "?api-version=2026-10-06&v12=3#alpha&api-version=2026-10-06",
+            false,
+            1,
+        ),
+        (
+            "",
+            "?v12=3&api-version=2026-10-06#alpha&api-version=2026-10-06",
+            false,
+            1,
+        ),
+        (":80", "?api-version=2026-10-06&v12=3#alpha", true, 1),
+        (":80", "?v12=3&api-version=2026-10-06#alpha", true, 1),
+        (":443", "?api-version=2026-10-06&v12=3#alpha", false, 1),
+        (":443", "?v12=3&api-version=2026-10-06#alpha", false, 1),
+        ("", "?v12=3#alpha#beta&api-version=2026-10-06", false, 0),
+    ];
+    let paths = [
+        ("", true),
+        ("#alpha&api-version=2026-10-06", false),
+        ("#alpha?api-version=2026-10-06", false),
+        ("#alpha?api-version=2026-10-06&download=3", false),
+        ("#alpha#beta?api-version=2026-10-06", false),
+    ];
+    let mut failures = Vec::new();
+    for prefix in ["https://", "HTTP://", "s3://", "gs://", ""] {
+        for (index, (port, tail, keep, dates)) in queries.iter().enumerate() {
+            for marker in marker_forms(tail) {
+                let tail = tail.replace('#', marker);
+                let input = format!(
+                    "Read {prefix}synthetic.openai.azure.com{port}/openai/deployments/gpt-4o/chat/completions{tail} failed"
+                );
+                for (family, classify) in CLASSIFIERS.into_iter().enumerate() {
+                    let output = local(classify, &input);
+                    let passed = output.contains("v12=") == *keep
+                        && output.matches(DATE).count() == *dates
+                        && output.starts_with("Read ")
+                        && output.ends_with(" failed");
+                    println!(
+                        "{}",
+                        serde_json::json!({"kind":"query-boundary", "index":index, "prefix":prefix, "fragment_marker":marker, "family":family, "input":input.as_str(), "output":output.as_str(), "keep_key":keep, "public_dates":dates, "passed":passed})
+                    );
+                    if !passed {
+                        failures.push(format!(
+                            "query/{index}/{prefix}/{marker}/{family}: {input}: {output}"
+                        ));
+                    }
+                }
+            }
+        }
+        for (index, (tail, keep)) in paths.iter().enumerate() {
+            for marker in marker_forms(tail) {
+                let tail = tail.replace('#', marker);
+                let input = format!(
+                    "Read {prefix}synthetic.openai.azure.com/openai/deployments/v12/chat/completions{tail} failed"
+                );
+                for (family, classify) in CLASSIFIERS.into_iter().enumerate() {
+                    let output = local(classify, &input);
+                    let passed = output.contains("/v12/") == *keep
+                        && !output.contains(DATE)
+                        && output.starts_with("Read ")
+                        && output.ends_with(" failed");
+                    println!(
+                        "{}",
+                        serde_json::json!({"kind":"path-boundary", "index":index, "prefix":prefix, "fragment_marker":marker, "family":family, "input":input.as_str(), "output":output.as_str(), "keep_path":keep, "passed":passed})
+                    );
+                    if !passed {
+                        failures.push(format!(
+                            "path/{index}/{prefix}/{marker}/{family}: {input}: {output}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

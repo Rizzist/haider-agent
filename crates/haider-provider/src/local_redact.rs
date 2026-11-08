@@ -1090,20 +1090,24 @@ fn sanitize_url(url: &str) -> String {
     }
     let path_end = suffix.find(['?', '#']).unwrap_or(suffix.len());
     let path = &suffix[..path_end];
-    let budget_suffix = suffix
-        .split_once('?')
-        .map_or(suffix.to_owned(), |(path, query)| {
-            let query = query
-                .split('&')
-                .filter(|pair| {
-                    !pair.split_once('=').is_some_and(|(key, value)| {
-                        public_query_value(&host_lower, path, key, value)
+    // Only actual query pairs can receive the public metadata exemption.
+    let (before_fragment, fragment) = suffix.split_at(suffix.find('#').unwrap_or(suffix.len()));
+    let mut budget_suffix =
+        before_fragment
+            .split_once('?')
+            .map_or(before_fragment.to_owned(), |(path, query)| {
+                let query = query
+                    .split('&')
+                    .filter(|pair| {
+                        !pair.split_once('=').is_some_and(|(key, value)| {
+                            public_query_value(&host_lower, path, key, value)
+                        })
                     })
-                })
-                .collect::<Vec<_>>()
-                .join("&");
-            format!("{path}?{query}")
-        });
+                    .collect::<Vec<_>>()
+                    .join("&");
+                format!("{path}?{query}")
+            });
+    budget_suffix.push_str(fragment);
     let budget = format!("{}{budget_suffix}", port.unwrap_or_default());
     let excessive_digits = url_digit_budget_exceeded(&budget);
     let api_version = known_api_version_index(path);
