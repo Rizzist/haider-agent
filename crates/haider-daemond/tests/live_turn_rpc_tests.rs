@@ -558,6 +558,7 @@ async fn create_dated_and_attach(
             command_id: CommandId::new(format!("{request_stem}-command")),
             cwd: allocation.leaf.clone(),
             provider: "fake".into(),
+            expected_catalog_key: None,
             model: "fake-v1".into(),
             max_tokens: 4096,
             permission_overrides: Some(SessionPermissionOverridesV1 {
@@ -7351,6 +7352,8 @@ async fn scenario_2_real_uds_creates_attaches_and_replays_typed_session() {
     assert_eq!(
         summary,
         SessionSummary {
+            owner_agent_id: None,
+            launch_origin: None,
             latest_context_footprint: None,
             session_id: session_id.clone(),
             head_seq: 1,
@@ -7562,6 +7565,7 @@ async fn session_create_permission_overrides_are_digest_bound_and_persisted() {
         command_id: CommandId::new("override-command"),
         cwd: workspace.to_string_lossy().into_owned(),
         provider: "fake".into(),
+        expected_catalog_key: None,
         model: "fake-v1".into(),
         max_tokens: 4096,
         permission_overrides: overrides,

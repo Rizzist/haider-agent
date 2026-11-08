@@ -865,6 +865,46 @@ async fn sidecar_at_coverage(path: &std::path::Path, expected_coverage: u64) -> 
     })
 }
 
+#[tokio::test]
+async fn sidecar_wait_requires_committed_coverage_before_returning() {
+    let root = tempfile::tempdir().expect("sidecar fixture directory");
+    let settled = "{\"role\":\"user\",\"seq\":1}\n{\"coverage\":3,\"generation\":1}\n";
+    for (name, predecessor) in [
+        ("old-row", Some("{\"role\":\"user\",\"seq\":1}\n")),
+        (
+            "unsettled-current-row",
+            Some("{\"role\":\"user\",\"seq\":3}\n"),
+        ),
+        ("old-coverage", Some("{\"coverage\":1,\"generation\":1}\n")),
+        ("partial", Some("{\"coverage\":")),
+        ("empty", Some("")),
+        ("missing", None),
+    ] {
+        let path = root.path().join(format!("{name}.pipe"));
+        if let Some(predecessor) = predecessor {
+            std::fs::write(&path, predecessor).expect("predecessor writes");
+        }
+        let wait = sidecar_at_coverage(&path, 3);
+        tokio::pin!(wait);
+        // The producer is deliberately held. Biased polling observes an early
+        // return before the control timer even when both wake under load.
+        tokio::select! {
+            biased;
+            body = &mut wait => panic!("{name} returned before coverage committed: {body}"),
+            () = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+        std::fs::write(&path, settled).expect("committed coverage writes");
+        assert_eq!(wait.await, settled, "{name} observes the committed body");
+    }
+    let path = root.path().join("already-current.pipe");
+    std::fs::write(&path, settled).expect("current sidecar writes");
+    assert_eq!(
+        sidecar_at_coverage(&path, 3).await,
+        settled,
+        "an unchanged current file is a valid positive control"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn sidecar_coverage_waits_for_delayed_writer_from_unsettled_tails() {
     let root = tempfile::tempdir().expect("sidecar fixture");
@@ -1347,6 +1387,7 @@ async fn create_and_attach_typed_session(
 async fn create_typed_session(store: &SqliteStoreHandle, session_id: &SessionId, provider: &str) {
     store
         .create_session(SessionCreateCommand {
+            resolved_model: None,
             command_id: format!("create-{session_id}"),
             request_digest: format!("create-digest-{session_id}"),
             request_json: format!(
@@ -1355,6 +1396,7 @@ async fn create_typed_session(store: &SqliteStoreHandle, session_id: &SessionId,
             session_id: session_id.clone(),
             cwd: "/tmp".into(),
             provider: provider.into(),
+            model_catalog_key: None,
             model: "test-model".into(),
             max_tokens: 4096,
             max_tokens_source: None,
@@ -4805,6 +4847,7 @@ fn model_selected_envelope(
     *envelope.payload = ModelSelected {
         selection_epoch: None,
         provider: provider.into(),
+        model_catalog_key: None,
         model: model.into(),
         route_only: false,
         cleared_account_pin: None,
@@ -8559,32 +8602,45 @@ async fn catch_up_byte_budget_trips_long_before_the_frame_count_and_resumes_from
     store.close().await.expect("store closes");
 }
 
-/// A sink that admits the initial replay and caught-up marker, then answers
-/// `Busy` to every further event with a drain signal that never advances —
-/// the genuinely stuck client shape.
-struct StalledAfterCaughtUpSink {
-    collected: CollectSink,
-    saw_caught_up: AtomicBool,
-    /// Admission tickets that deliberately never fire — the stuck shape.
-    parked: Mutex<Vec<AdmissionTicket>>,
-    confirmed_parked: AtomicBool,
-    parked_changed: Notify,
+const STALLED_OUTBOX_BYTE_BUDGET: usize = 1_800;
+
+#[derive(Default)]
+struct ReplayParking {
+    confirmed: AtomicBool,
+    changed: Notify,
 }
 
-impl StalledAfterCaughtUpSink {
-    async fn wait_until_parked(&self) {
+impl ReplayParking {
+    fn confirm(&self) {
+        self.confirmed.store(true, Ordering::Release);
+        self.changed.notify_waiters();
+    }
+
+    async fn wait(&self) {
         tokio::time::timeout(DEADLINE, async {
             loop {
-                let changed = self.parked_changed.notified();
-                if self.confirmed_parked.load(Ordering::Acquire) {
+                let changed = self.changed.notified();
+                if self.confirmed.load(Ordering::Acquire) {
                     return;
                 }
                 changed.await;
             }
         })
         .await
-        .expect("stalled sink confirms busy admission before commit pressure");
+        .expect("replay parking deadline");
     }
+}
+
+/// A sink that admits the initial replay and caught-up marker, then answers
+/// `Busy` to every further event with a drain signal that never advances —
+/// the genuinely stuck client shape.
+#[derive(Default)]
+struct StalledAfterCaughtUpSink {
+    collected: CollectSink,
+    saw_caught_up: AtomicBool,
+    parking: ReplayParking,
+    /// Admission tickets that deliberately never fire — the stuck shape.
+    parked: Mutex<Vec<AdmissionTicket>>,
 }
 
 impl FrameSink for StalledAfterCaughtUpSink {
@@ -8617,8 +8673,7 @@ impl FrameSink for StalledAfterCaughtUpSink {
     ) -> SendAdmission {
         let admission = self.offer(attachment_id, frame);
         if matches!(admission, SendAdmission::Busy) {
-            self.confirmed_parked.store(true, Ordering::Release);
-            self.parked_changed.notify_waiters();
+            self.parking.confirm();
         }
         admission
     }
@@ -8641,20 +8696,14 @@ impl FrameSink for StalledAfterCaughtUpSink {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn commit_pressure_behind_a_stalled_outbox_laggs_and_detaches() {
     let config = SessionHubConfig {
-        catch_up_byte_budget: 1_800,
+        catch_up_byte_budget: STALLED_OUTBOX_BYTE_BUDGET,
         ..SessionHubConfig::default()
     };
     let (_root, store, hub) = open_hub_with_config(None, config).await;
     let session_id = SessionId::new("stalled-outbox");
     let generation = store.worker_generation();
     append_one(&hub, &session_id, generation, "initial").await;
-    let sink = Arc::new(StalledAfterCaughtUpSink {
-        collected: CollectSink::default(),
-        saw_caught_up: AtomicBool::new(false),
-        parked: Mutex::new(Vec::new()),
-        confirmed_parked: AtomicBool::new(false),
-        parked_changed: Notify::new(),
-    });
+    let sink = Arc::new(StalledAfterCaughtUpSink::default());
     let connection = hub
         .open_connection(
             capabilities(),
@@ -8687,26 +8736,33 @@ async fn commit_pressure_behind_a_stalled_outbox_laggs_and_detaches() {
         }
     ));
 
-    // The first live event establishes the genuinely stuck sink. Later
-    // commits must overflow its catch-up ledger while admission is busy;
-    // reaching caught-up alone does not establish that replay has parked.
-    for index in 0..8 {
-        let mut event = vec![envelope(
-            &session_id,
-            format!("pressure-{index}"),
-            generation,
-        )];
-        *event[0].payload = serde_json::json!({
-            "type": "future_test_event",
-            "blob": "x".repeat(400),
-        });
-        hub.append(&mut event)
-            .await
-            .expect("pressure append commits");
-        if index == 0 {
-            sink.wait_until_parked().await;
-        }
-    }
+    // A fitting live event must reach a confirmed Busy admission before
+    // pressure is published. AttachCaughtUp alone does not prove parking:
+    // an early oversized commit can instead trigger store re-registration.
+    let mut first = vec![envelope(&session_id, "park-replay", generation)];
+    let first_weight = haider_protocol::envelope::envelope_weight_bytes(&first[0]);
+    assert!(
+        first_weight <= STALLED_OUTBOX_BYTE_BUDGET,
+        "the parking event must fit the catch-up budget: {first_weight}"
+    );
+    hub.append(&mut first).await.expect("parking event commits");
+    sink.parking.wait().await;
+
+    // One explicitly oversized commit now exercises lag while the replay
+    // is parked on a real admission ticket that deliberately never fires.
+    let mut pressure = vec![envelope(&session_id, "pressure", generation)];
+    *pressure[0].payload = serde_json::json!({
+        "type": "future_test_event",
+        "blob": "x".repeat(700),
+    });
+    let pressure_weight = haider_protocol::envelope::envelope_weight_bytes(&pressure[0]);
+    assert!(
+        pressure_weight > STALLED_OUTBOX_BYTE_BUDGET,
+        "the pressure event must exceed the catch-up budget: {pressure_weight}"
+    );
+    hub.append(&mut pressure)
+        .await
+        .expect("pressure append commits");
     assert!(matches!(
         sink.collected.next().await,
         WireFrame::Lagged {
@@ -8894,23 +8950,12 @@ struct UndeliveredResponseSink {
     collected: CollectSink,
     pending: Mutex<Option<RequestId>>,
     parked: Mutex<Vec<AdmissionTicket>>,
-    confirmed_parked: AtomicBool,
-    parked_changed: Notify,
+    parking: ReplayParking,
 }
 
 impl UndeliveredResponseSink {
     async fn wait_until_parked(&self) {
-        tokio::time::timeout(DEADLINE, async {
-            loop {
-                let changed = self.parked_changed.notified();
-                if self.confirmed_parked.load(Ordering::Acquire) {
-                    return;
-                }
-                changed.await;
-            }
-        })
-        .await
-        .expect("replay parking deadline");
+        self.parking.wait().await;
     }
 }
 
@@ -8950,8 +8995,7 @@ impl FrameSink for UndeliveredResponseSink {
     ) -> SendAdmission {
         let admission = self.offer(attachment_id, frame);
         if matches!(admission, SendAdmission::Busy) {
-            self.confirmed_parked.store(true, Ordering::Release);
-            self.parked_changed.notify_waiters();
+            self.parking.confirm();
         }
         admission
     }
@@ -8979,7 +9023,7 @@ impl FrameSink for UndeliveredResponseSink {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn undelivered_attach_response_is_answered_with_a_correlated_error_not_lagged() {
     let config = SessionHubConfig {
-        catch_up_byte_budget: 1_800,
+        catch_up_byte_budget: STALLED_OUTBOX_BYTE_BUDGET,
         ..SessionHubConfig::default()
     };
     let (_root, store, hub) = open_hub_with_config(None, config).await;
@@ -9018,6 +9062,11 @@ async fn undelivered_attach_response_is_answered_with_a_correlated_error_not_lag
         "type": "future_test_event",
         "blob": "x".repeat(700),
     });
+    let pressure_weight = haider_protocol::envelope::envelope_weight_bytes(&event[0]);
+    assert!(
+        pressure_weight > STALLED_OUTBOX_BYTE_BUDGET,
+        "the pressure event must exceed the catch-up budget: {pressure_weight}"
+    );
     hub.append(&mut event).await.expect("pressure commits");
 
     match sink.collected.next().await {
@@ -11613,4 +11662,207 @@ async fn closed_session_read_and_attach_return_explicit_error_without_recreation
         0
     );
     hub.shutdown().await.expect("hub stops");
+}
+
+/// F1: the cold list snapshot used by TUI/CLI/launcher agrees with attach,
+/// including typed recovery and origin-only legacy rows. Real CAS still wins.
+#[tokio::test]
+async fn recovered_origin_list_snapshot_matches_fresh_attach_cas() {
+    for projection in ["missing", "foreign", "legacy"] {
+        let (root, store, hub) = open_hub(None, 8).await;
+        let session = SessionId::new(format!("recovered-list-{projection}"));
+        create_typed_session(&store, &session, "fake").await;
+        let sink = Arc::new(CollectSink::default());
+        let connection = hub
+            .open_connection_with_client_kind(
+                capabilities(),
+                sink.clone(),
+                ClientKind::Tui,
+                ConnectionTransport::LocalSameUid,
+            )
+            .expect("local TUI connection");
+        let generation = store.worker_generation();
+        for revision in 0..4 {
+            let response = attach_with_origin_response(
+                &connection,
+                &sink,
+                &format!("open-{revision}"),
+                &session,
+                0,
+                launch_origin_registration(
+                    &format!("origin-{revision}"),
+                    &format!("open-{revision}"),
+                    generation,
+                    revision,
+                    "~/own",
+                ),
+            )
+            .await;
+            assert!(matches!(response, ResponseBody::SessionAttach { .. }));
+        }
+        let origin = store
+            .latest_launch_origin(&session)
+            .await
+            .expect("lookup")
+            .expect("own origin");
+        let db = rusqlite::Connection::open(root.path().join("store.sqlite")).expect("fixture DB");
+        let sql = match projection {
+            "foreign" => {
+                "UPDATE sessions SET meta_json=json_set(meta_json,'$.launch_origin.subject_session_id','foreign-parent') WHERE id=?1"
+            }
+            "legacy" => "UPDATE sessions SET meta_json='{}' WHERE id=?1",
+            _ => {
+                "UPDATE sessions SET meta_json=json_remove(meta_json,'$.launch_origin') WHERE id=?1"
+            }
+        };
+        db.execute(sql, [session.as_str()])
+            .expect("replace projection only");
+        drop(db);
+        connection
+            .request(
+                RequestId::new("cold-list"),
+                RequestBody::SessionList {
+                    limit: 10,
+                    cursor: None,
+                    order: Default::default(),
+                },
+            )
+            .await
+            .expect("list routes");
+        let row = loop {
+            if let WireFrame::Response {
+                request_id,
+                body: ResponseBody::SessionList { sessions, .. },
+            } = sink.next().await
+                && request_id.as_str() == "cold-list"
+            {
+                break sessions
+                    .into_iter()
+                    .find(|row| row.session_id == session)
+                    .expect("listed session");
+            }
+        };
+        // Serialize to keep the pre-fix reproduction compilable: the old
+        // summary has no recovered-origin field, so this assertion fails.
+        let wire = serde_json::to_value(&row).expect("summary wire");
+        assert_eq!(
+            wire.get("launch_origin"),
+            Some(&serde_json::to_value(&origin).expect("origin wire")),
+            "{projection}"
+        );
+        if let Some(metadata) = &row.metadata {
+            assert_eq!(metadata.launch_origin.as_ref(), Some(&origin));
+        }
+        let stale = attach_with_origin_response(
+            &connection,
+            &sink,
+            "stale-open",
+            &session,
+            0,
+            launch_origin_registration("stale-origin", "stale-open", generation, 0, "~/stale"),
+        )
+        .await;
+        assert!(
+            matches!(stale, ResponseBody::Error { ref code, .. } if code == haider_rpc::ERROR_CODE_INVALID_ARGUMENT)
+        );
+        let fresh = attach_with_origin_response(
+            &connection,
+            &sink,
+            "fresh-open",
+            &session,
+            0,
+            launch_origin_registration(
+                "fresh-origin",
+                "fresh-open",
+                generation,
+                origin.revision,
+                "~/fresh",
+            ),
+        )
+        .await;
+        assert!(
+            matches!(fresh, ResponseBody::SessionAttach { launch_origin: Some(ref current), .. } if current.revision == 5)
+        );
+        connection.close().await.expect("connection closes");
+        hub.shutdown().await.expect("hub stops");
+        store.close().await.expect("store closes");
+    }
+}
+
+#[tokio::test]
+async fn prompt_owners_are_listed_before_delegated_and_nested_turns_exist() {
+    let (_root, store, hub) = open_hub(None, 8).await;
+    let root = SessionId::new("prompt-owner-root");
+    let child = SessionId::new("prompt-owner-child");
+    let nested = SessionId::new("prompt-owner-nested");
+    for session in [&root, &child, &nested] {
+        create_typed_session(&store, session, "fake").await;
+    }
+    let child_record = fleet_delegation(&root, &root, &child, "prompt-owner-child", None, 1);
+    let nested_record = fleet_delegation(
+        &root,
+        &child,
+        &nested,
+        "prompt-owner-nested",
+        Some(child_record.agent_id.clone()),
+        2,
+    );
+    store
+        .create_delegation(child_record.clone())
+        .await
+        .expect("child delegation");
+    store
+        .create_delegation(nested_record.clone())
+        .await
+        .expect("nested delegation");
+    let sink = Arc::new(CollectSink::default());
+    let connection = hub
+        .open_connection_with_client_kind(
+            capabilities(),
+            sink.clone(),
+            ClientKind::Tui,
+            ConnectionTransport::LocalSameUid,
+        )
+        .expect("local TUI connection");
+    connection
+        .request(
+            RequestId::new("owner-list"),
+            RequestBody::SessionList {
+                limit: 10,
+                cursor: None,
+                order: Default::default(),
+            },
+        )
+        .await
+        .expect("list routes");
+    let WireFrame::Response {
+        body: ResponseBody::SessionList { sessions, .. },
+        ..
+    } = sink.next().await
+    else {
+        panic!("session list response");
+    };
+    for (session, owner) in [
+        (&root, None),
+        (&child, Some(&child_record.agent_id)),
+        (&nested, Some(&nested_record.agent_id)),
+    ] {
+        let row = sessions
+            .iter()
+            .find(|row| &row.session_id == session)
+            .expect("listed session");
+        assert!(
+            row.agent_metrics.is_none(),
+            "fixture has no agent turns yet"
+        );
+        let wire = serde_json::to_value(row).expect("summary wire");
+        assert_eq!(
+            wire.get("owner_agent_id")
+                .and_then(serde_json::Value::as_str),
+            owner.map(AgentId::as_str)
+        );
+    }
+    connection.close().await.expect("connection closes");
+    hub.shutdown().await.expect("hub stops");
+    store.close().await.expect("store closes");
 }
