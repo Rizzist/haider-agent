@@ -7719,7 +7719,7 @@ impl SessionHub {
                                     .validate_selection_with_status(
                                         &pair.provider,
                                         Some(&pair.provider),
-                                        &pair.model,
+                                        pair.model_coordinate(),
                                     )
                                     .map_err(|refusal| {
                                         HaiderError::new(

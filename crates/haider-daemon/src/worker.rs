@@ -22982,11 +22982,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
                             "child parent has no run boundary",
                         )
                     })?;
-                active.restore_route(&mut active_parent)?;
-                active_parent.provider = active.provider;
-                active_parent.model = active.model;
-                active_parent.max_tokens = active.max_tokens;
-                active_parent.max_tokens_source = active.source;
+                active.restore_metadata(&mut active_parent)?;
             }
             let child_metadata = match self
                 .delegation

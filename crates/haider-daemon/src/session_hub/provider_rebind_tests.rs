@@ -74,7 +74,9 @@ async fn assert_active_budget_from_origin(origin: &str) {
     let mut branch_id = None;
     let run_id = RunId::new("active-budget-run");
     let quota = origin.starts_with("quota");
-    let derived = origin == "quota-derived";
+    let derived = matches!(origin, "quota-derived" | "quota-derived-coordinate");
+    let coordinate_case = matches!(origin, "quota-coordinate" | "quota-derived-coordinate");
+    let adopted_model = if coordinate_case { "W_I.D-E" } else { "wide" };
     let original_budget = if derived { 4096 } else { 20_000 };
     let expected_budget = if derived {
         4096
@@ -400,9 +402,12 @@ async fn assert_active_budget_from_origin(origin: &str) {
         )
         .expect("route");
         route["provider"] = serde_json::json!("mock-a");
-        route["model"] = serde_json::json!("wide");
+        route["model"] = serde_json::json!(adopted_model);
         route["quota_selection"] =
             serde_json::json!({"source_rebind_seq":0,"max_tokens":original_budget,"source":source});
+        if coordinate_case {
+            route["quota_selection"]["resolved_model"] = serde_json::json!("wide");
+        }
         crate::worker::append_payloads(
             &lease,
             &DeviceId::new("quota"),
@@ -433,8 +438,20 @@ async fn assert_active_budget_from_origin(origin: &str) {
             {"name":"wide","max_output_tokens":30000,"max_output_tokens_source":"declared","context_window":1048576}
         ]
     })).expect("profile");
+        if coordinate_case && provider == "mock-a" {
+            assert_eq!(row.canonical_model_selector(adopted_model), "wide");
+        }
         if quota && provider == "mock-b" {
             row.models.retain(|model| model == "wide");
+            if coordinate_case {
+                row.models.push("w_i_d_e".into());
+                assert!(row.model_is_selectable("wide"));
+                assert_eq!(row.canonical_model_selector(adopted_model), adopted_model);
+                assert_eq!(
+                    row.model_inventory_status(adopted_model),
+                    haider_rpc::ModelInventoryStatusWire::Unlisted
+                );
+            }
             row.model_details.retain(|model| model.name == "wide");
             if derived {
                 for model in &mut row.model_details {
@@ -534,7 +551,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
         .expect("rebind");
     let active = haider_protocol::session::ActiveRunOutputBudgetV1 {
         run_id,
-        model: if quota { "wide" } else { "small" }.into(),
+        model: if quota { adopted_model } else { "small" }.into(),
         budget: SessionOutputBudgetV1 {
             max_tokens: expected_budget,
             source,
@@ -1471,5 +1488,12 @@ async fn pair_and_budget_writers_serialize_all_seven_snapshot_variants() {
         );
         hub.shutdown().await.expect("shutdown");
         store.close().await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn coordinate_consumer_rebind_uses_the_admitted_model_coordinate() {
+    for origin in ["quota-coordinate", "quota-derived-coordinate"] {
+        assert_active_budget_from_origin(origin).await;
     }
 }
