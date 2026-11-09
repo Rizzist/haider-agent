@@ -63,10 +63,26 @@ async fn quota_refresh_uses_the_admitted_model_coordinate_and_retains_the_public
         );
         assert!(
             resolver
+                .refresh("claude-sonnet-4", "{}")
+                .await
+                .expect("unchanged alias refresh")
+                .is_none(),
+            "an unchanged public alias must not replace the active adapter: {public_model}"
+        );
+        assert!(
+            !resolver.parked_selection_pending.load(Ordering::Acquire),
+            "an unchanged public alias must not queue quota selection: {public_model}"
+        );
+        assert!(
+            resolver
                 .parked_selection_changed("claude-opus-4", None, "weekly_opus")
                 .await
                 .expect("outside limited model family"),
             "the admitted Sonnet coordinate is outside an Opus window: {public_model}"
+        );
+        assert!(
+            resolver.parked_selection_pending.load(Ordering::Acquire),
+            "a real model change outside the limit window must queue selection: {public_model}"
         );
         assert!(
             !resolver
@@ -74,6 +90,10 @@ async fn quota_refresh_uses_the_admitted_model_coordinate_and_retains_the_public
                 .await
                 .expect("inside limited model family"),
             "the admitted Sonnet coordinate retains its own window: {public_model}"
+        );
+        assert!(
+            resolver.parked_selection_pending.load(Ordering::Acquire),
+            "a real model change inside the limit window must remain queued: {public_model}"
         );
         resolver
             .parked_selection_pending
