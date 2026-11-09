@@ -84,7 +84,7 @@ fn dot_separator() -> String {
 #[allow(clippy::expect_used)]
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let dot = dot_separator();
-    let at = format!(r"(?:@|＠|﹫|(?i:%40|&#(?:0*64|x0*40);|&commat;)|{OPEN}\s*(?i:at)\s*{CLOSE})");
+    let at = format!(r"(?:@|﹫|(?i:%40|&#(?:0*64|x0*40);|&commat;)|{OPEN}\s*(?i:at)\s*{CLOSE})");
     let local = format!(r#"(?:{ATOM}(?:{dot}{ATOM})*|"(?:\\.|[^"\\\r\n]){{1,64}}")"#);
     let pattern = format!(r"(?P<local>{local})\s*{at}\s*(?:{LABEL}{dot})+{TLD}");
     Regex::new(&pattern).expect("static email pattern")
@@ -2023,7 +2023,8 @@ fn replace_spoken_matches(text: &str) -> String {
 }
 
 /// Replaces every email address (including the common obfuscations) with
-/// [`EMAIL_REDACTED`]. See the module documentation for the pattern.
+/// [`EMAIL_REDACTED`]. Production callers scan the canonical view; NFKC
+/// has already converted fullwidth at-signs to ASCII. See the module docs.
 pub(crate) fn redact_email_addresses(text: &str) -> String {
     let symbolic = replace_matches(text, &EMAIL);
     replace_spoken_matches(&symbolic)

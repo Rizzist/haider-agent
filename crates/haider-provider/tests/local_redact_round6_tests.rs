@@ -1710,3 +1710,39 @@ fn url_query_metadata_and_fragment_boundaries_share_the_digit_budget() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn fullwidth_at_addresses_are_masked_through_every_provider_classifier() {
+    for at in [
+        "＠",
+        r"\uFF20",
+        "&#65312;",
+        "&#xFF20;",
+        "%EF%BC%A0",
+        "%25EF%25BC%25A0",
+    ] {
+        for domain in ["synthetic.example", "synthetic．example"] {
+            let address = format!("robin.quill{at}{domain}");
+            for (input, expected) in [
+                (
+                    format!("Denied for {address}; retry."),
+                    "Denied for [email redacted]; retry.",
+                ),
+                (format!("email={address}"), "email=[email redacted]"),
+            ] {
+                for classify in CLASSIFIERS {
+                    assert_eq!(local(classify, &input), expected, "{input}");
+                }
+            }
+        }
+    }
+    for input in [
+        "Retry ＠ noon",
+        "Retry @ noon",
+        "Contact support at help.openai.com",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input, "{input}");
+        }
+    }
+}
