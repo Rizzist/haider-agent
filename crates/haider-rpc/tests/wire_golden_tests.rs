@@ -2401,6 +2401,7 @@ fn legacy_session_create_defaults_permission_overrides_to_none() {
                 command_id: haider_rpc::CommandId::new("legacy-command"),
                 cwd: "/tmp".into(),
                 provider: "fake".into(),
+                expected_catalog_key: None,
                 model: "fake-model".into(),
                 max_tokens: 4096,
                 permission_overrides: None,
@@ -2806,6 +2807,8 @@ fn session_summary_roster_truth_fields_are_additive_and_tolerated() {
 #[test]
 fn session_summary_workspace_is_additive_and_old_decoder_tolerant() {
     let current = haider_rpc::SessionSummary {
+        owner_agent_id: None,
+        launch_origin: None,
         latest_context_footprint: None,
         session_id: haider_protocol::ids::SessionId::new("session-workspace"),
         head_seq: 17,
@@ -4305,6 +4308,7 @@ fn session_select_model_absent_provider_keeps_legacy_bytes() {
             command_id: haider_rpc::CommandId::new("command-select-legacy"),
             session_id: haider_rpc::haider_protocol::ids::SessionId::new("session-1"),
             worker_generation: 7,
+            expected_catalog_key: None,
             model: "model-next".into(),
             provider: None,
             confirm_new_epoch: false,
@@ -4334,6 +4338,7 @@ fn session_select_model_output_budget_fields_are_golden() {
             command_id: haider_rpc::CommandId::new("command-select-budget"),
             session_id: haider_rpc::haider_protocol::ids::SessionId::new("session-1"),
             worker_generation: 7,
+            expected_catalog_key: None,
             model: "gpt-4o".into(),
             provider: Some("openai".into()),
             confirm_new_epoch: false,
@@ -4354,6 +4359,7 @@ fn session_select_model_output_budget_fields_are_golden() {
         body: ResponseBody::SessionSelectModel {
             session_id: haider_rpc::haider_protocol::ids::SessionId::new("session-1"),
             provider: "openai".into(),
+            model_catalog_key: None,
             model: "gpt-4o".into(),
             selected_seq: 43,
             worker_generation: 7,
@@ -4447,6 +4453,7 @@ fn session_select_model_pair_request_and_response_are_golden() {
             command_id: haider_rpc::CommandId::new("command-select-pair"),
             session_id: haider_rpc::haider_protocol::ids::SessionId::new("session-1"),
             worker_generation: 7,
+            expected_catalog_key: None,
             model: "fable-5".into(),
             provider: Some("anthropic-oauth".into()),
             confirm_new_epoch: false,
@@ -4468,6 +4475,7 @@ fn session_select_model_pair_request_and_response_are_golden() {
         body: ResponseBody::SessionSelectModel {
             session_id: haider_rpc::haider_protocol::ids::SessionId::new("session-1"),
             provider: "anthropic-oauth".into(),
+            model_catalog_key: None,
             model: "fable-5".into(),
             selected_seq: 42,
             worker_generation: 7,
@@ -4669,6 +4677,8 @@ fn session_rename_frames_are_additive_and_golden() {
     // SessionSummary.title is additive: absent stays OFF the wire, and a
     // summary WITH a title round-trips.
     let bare = serde_json::to_value(SessionSummary {
+        owner_agent_id: None,
+        launch_origin: None,
         latest_context_footprint: None,
         session_id: haider_rpc::haider_protocol::ids::SessionId::new("session-1"),
         head_seq: 9,
@@ -5538,6 +5548,8 @@ fn session_descendant_stream_is_additive_tagged_and_golden() {
 #[test]
 fn session_summary_lineage_is_additive_and_old_decoder_tolerant() {
     let child = haider_rpc::SessionSummary {
+        owner_agent_id: None,
+        launch_origin: None,
         latest_context_footprint: None,
         session_id: haider_protocol::ids::SessionId::new("session-lineage-child"),
         head_seq: 4,
@@ -5574,6 +5586,8 @@ fn session_summary_lineage_is_additive_and_old_decoder_tolerant() {
     assert_eq!(value["parent_session_id"], "session-lineage-parent");
 
     let root = haider_rpc::SessionSummary {
+        owner_agent_id: None,
+        launch_origin: None,
         latest_context_footprint: None,
         parent_session_id: None,
         kind: Some(haider_rpc::SessionKindWire::Root),

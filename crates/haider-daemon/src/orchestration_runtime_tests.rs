@@ -1208,7 +1208,14 @@ fn chained_tool_script(
     let entry = registered_tool_by_name(tool).expect("registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     let mut nodes = Vec::new();
