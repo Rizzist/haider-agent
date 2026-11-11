@@ -1,0 +1,1 @@
+Real rustc 1.95.0 stderr from Astra round 1. Source and command receipts are preserved in 7-astra-r1/gates/class-r2/probes and copied into 8-sol-r3/probes. Human and JSON captures use the same source. The unsupported on_unimplemented(help) case is excluded; note-controls uses the supported note attribute. No captures are edited.

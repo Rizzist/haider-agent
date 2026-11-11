@@ -1,0 +1,260 @@
+#![allow(clippy::expect_used)]
+
+use haider_tools::{reduce_tool_output, task_completion_digest};
+
+fn views(raw: &str) -> Vec<String> {
+    let mut views = Vec::new();
+    for ending in ["\n", "\r\n"] {
+        let raw = raw.replace('\n', ending);
+        for tool in ["process_exec", "shell", "user_command"] {
+            views.push(reduce_tool_output(tool, &raw, true).text);
+        }
+        views.push(
+            task_completion_digest(raw.as_bytes(), true)
+                .expect("compiler digest")
+                .0,
+        );
+        let mixed = format!(
+            "{raw}\n     Running unittests src/lib.rs (target/debug/deps/example)\nrunning 1 test\ntest example ... FAILED\n\nfailures:\n\n---- example stdout ----\nthread 'example' panicked at src/lib.rs:1:1:\nassertion failed: condition\n\nfailures:\n    example\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
+        );
+        views.push(reduce_tool_output("process_exec", &mixed, true).text);
+    }
+    views
+}
+
+fn literal_details(human: &str, json: &str) {
+    for raw in [human, json] {
+        for view in views(raw) {
+            assert!(
+                view.contains("first-detail") && view.contains("second-detail"),
+                "{view}"
+            );
+            assert!(
+                !view.contains("identical duplicate blocks removed"),
+                "distinct messages: {view}"
+            );
+        }
+    }
+}
+
+macro_rules! captured_details {
+    ($test:ident, $name:literal) => {
+        #[test]
+        fn $test() {
+            literal_details(
+                include_str!(concat!(
+                    "fixtures/rust_message_ownership/",
+                    $name,
+                    "-human.log"
+                )),
+                include_str!(concat!(
+                    "fixtures/rust_message_ownership/",
+                    $name,
+                    "-json.log"
+                )),
+            );
+        }
+    };
+}
+
+captured_details!(compiling_inside_message, "message-prefix-0");
+captured_details!(checking_inside_message, "message-prefix-1");
+captured_details!(fresh_inside_message, "message-prefix-2");
+captured_details!(running_inside_message, "message-prefix-3");
+captured_details!(finished_inside_message, "message-prefix-4");
+captured_details!(downloading_inside_message, "message-prefix-5");
+captured_details!(downloaded_inside_message, "message-prefix-6");
+captured_details!(updating_inside_message, "message-prefix-7");
+captured_details!(locking_inside_message, "message-prefix-8");
+captured_details!(blocking_inside_message, "message-prefix-9");
+captured_details!(detailed_explanations_inside_message, "message-prefix-10");
+captured_details!(this_error_trailer_inside_message, "message-prefix-11");
+captured_details!(an_error_trailer_inside_message, "message-prefix-12");
+captured_details!(ordinary_continuation_0, "message-negative-0");
+captured_details!(ordinary_continuation_1, "message-negative-1");
+captured_details!(ordinary_continuation_2, "message-negative-2");
+captured_details!(ordinary_continuation_3, "message-negative-3");
+captured_details!(ordinary_continuation_4, "message-negative-4");
+captured_details!(message_controls, "message-controls");
+captured_details!(warning_controls, "warning-controls");
+captured_details!(note_controls, "note-controls");
+
+#[test]
+fn nested_headlines_keep_their_parent_and_excerpt() {
+    for raw in [
+        include_str!("fixtures/rust_message_ownership/continuation-header-0-human.log"),
+        include_str!("fixtures/rust_message_ownership/continuation-header-0-json.log"),
+    ] {
+        for view in views(raw) {
+            assert!(!view.contains("same cause:"), "{view}");
+            assert!(
+                view.contains("outer first") && view.contains("outer second"),
+                "{view}"
+            );
+        }
+    }
+    for raw in [
+        include_str!("fixtures/rust_message_ownership/continuation-header-1-human.log"),
+        include_str!("fixtures/rust_message_ownership/continuation-header-1-json.log"),
+    ] {
+        for view in views(raw) {
+            assert!(!view.contains("same cause:"), "{view}");
+            assert!(
+                view.contains("outer first") && view.contains("outer second"),
+                "{view}"
+            );
+        }
+    }
+    for raw in [
+        include_str!("fixtures/rust_message_ownership/continuation-header-2-human.log"),
+        include_str!("fixtures/rust_message_ownership/continuation-header-2-json.log"),
+    ] {
+        for view in views(raw) {
+            assert!(!view.contains("same cause:"), "{view}");
+            assert!(
+                view.contains("outer first") && view.contains("outer second"),
+                "{view}"
+            );
+        }
+    }
+    for raw in [
+        include_str!("fixtures/rust_message_ownership/continuation-header-3-human.log"),
+        include_str!("fixtures/rust_message_ownership/continuation-header-3-json.log"),
+    ] {
+        for view in views(raw) {
+            assert!(!view.contains("same cause:"), "{view}");
+            assert!(
+                view.contains("outer first") && view.contains("outer second"),
+                "{view}"
+            );
+        }
+    }
+}
+
+#[test]
+fn diagnostic_json_inside_message_stays_literal() {
+    for raw in [
+        include_str!("fixtures/rust_message_ownership/continuation-json-human.log"),
+        include_str!("fixtures/rust_message_ownership/continuation-json-json.log"),
+    ] {
+        for view in views(raw) {
+            assert!(
+                view.contains("\"$message_type\":\"diagnostic\"")
+                    || view.contains("\\\"$message_type\\\":\\\"diagnostic\\\""),
+                "{view}"
+            );
+            assert!(
+                !view.contains("same cause:")
+                    && !view.contains("identical duplicate blocks removed"),
+                "{view}"
+            );
+        }
+    }
+}
+
+fn site(file: &str, header: &str, detail: &str) -> String {
+    let column = header.find(": ").expect("message separator") + 2;
+    format!(
+        "error: proc macro panicked\n --> {file}:1:1\n  |\n1 | invoke!();\n  | ^^^ actual label\n{header}\n{:column$}{detail}\n\n",
+        ""
+    )
+}
+
+#[test]
+fn every_child_message_owns_control_shaped_continuations() {
+    for header in [
+        "  = note: context",
+        "help: context",
+        "suggestion: context",
+        "  = help: context",
+        "  = suggestion: context",
+    ] {
+        for control in [
+            "Compiling literal",
+            "Running literal",
+            "Some errors have detailed explanations: literal",
+            "error: aborting due to 2 previous errors",
+            "error: could not compile `literal`",
+            "warning: 2 warnings emitted",
+            "warning: `literal` generated 2 warnings",
+            "error[E0308]: literal",
+            "warning[custom]: literal",
+            r#"{"$message_type":"diagnostic","level":"error","message":"aborting due to 2 previous errors","spans":[],"children":[]}"#,
+            r#"{"reason":"compiler-artifact","detail":"literal"}"#,
+            r#"{"reason":"build-script-executed","detail":"literal"}"#,
+        ] {
+            let detail = |marker: &str| {
+                if control.starts_with('{') {
+                    let mut value: serde_json::Value =
+                        serde_json::from_str(control).expect("literal JSON");
+                    value["detail"] = serde_json::json!(marker);
+                    value.to_string()
+                } else {
+                    format!("{control} {marker}")
+                }
+            };
+            let raw = site("src/a.rs", header, &detail("first-detail"))
+                + &site("src/b.rs", header, &detail("second-detail"))
+                + &site("src/c.rs", "help: common", "repeat")
+                + &site("src/d.rs", "help: common", "repeat");
+            for view in views(&raw) {
+                assert!(
+                    view.contains("first-detail") && view.contains("second-detail"),
+                    "{header} {control}: {view}"
+                );
+                assert!(
+                    !view.contains("identical duplicate blocks removed"),
+                    "{view}"
+                );
+                assert!(
+                    view.contains("src/a.rs:1:1") && view.contains("src/b.rs:1:1"),
+                    "{view}"
+                );
+                assert_eq!(
+                    view.matches("same cause: 2 diagnostics").count(),
+                    1,
+                    "only the unrelated repeat groups: {view}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_controls_outside_messages_still_frame_diagnostics() {
+    let raw = "    Checking external-progress\n".to_owned()
+        + &site("src/a.rs", "help: common", "repeat")
+        + "    Compiling external-progress\n"
+        + &site("src/b.rs", "help: common", "repeat")
+        + "{\"reason\":\"compiler-artifact\",\"detail\":\"outside-artifact\"}\n"
+        + "{\"reason\":\"build-script-executed\",\"detail\":\"outside-script\"}\n"
+        + "error: aborting due to 2 previous errors\nFor more information about this error, try `rustc --explain E0308`.\n";
+    let view = reduce_tool_output("process_exec", &raw, true).text;
+    assert!(view.contains("same cause: 2 diagnostics"), "{view}");
+    assert!(
+        !view.contains("external-progress")
+            && !view.contains("outside-artifact")
+            && !view.contains("outside-script"),
+        "{view}"
+    );
+    assert!(view.contains("2 errors"), "{view}");
+}
+
+#[test]
+fn warning_notes_survive_unrelated_warning_compaction() {
+    let raw = (site("src/a.rs", "  = note: context", "Checking first-detail")
+        + &site("src/b.rs", "  = note: context", "Checking second-detail")
+        + &site("src/c.rs", "help: unrelated", "repeat")
+        + &site("src/d.rs", "help: unrelated", "repeat"))
+        .replace("error: proc macro panicked", "warning: macro warning");
+    for view in views(&raw) {
+        assert!(
+            view.contains("Checking first-detail") && view.contains("Checking second-detail"),
+            "{view}"
+        );
+        assert!(
+            !view.contains("identical duplicate blocks removed"),
+            "{view}"
+        );
+    }
+}

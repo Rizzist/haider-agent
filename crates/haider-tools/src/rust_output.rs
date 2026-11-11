@@ -493,8 +493,17 @@ fn reduce_compiler_with_budget(
     let mut in_cause = false;
     let mut structured_json = false;
     let mut json_diagnostics = 0;
-    let mut lines = input.split('\n').peekable();
-    while let Some(line) = lines.next() {
+    let source_lines: Vec<_> = input.split('\n').collect();
+    let message_rows = rust_diagnostic_group::human_message_rows(&source_lines);
+    let mut lines = source_lines.iter().copied().enumerate().peekable();
+    while let Some((row, line)) = lines.next() {
+        // Message ownership precedes every framing decision. Literal JSON,
+        // headlines and Cargo controls are still part of the complete cause.
+        if level.is_some() && message_rows[row] {
+            block.push(line);
+            last_was_blank = false;
+            continue;
+        }
         let trimmed = line.trim_start();
         if let Some(diagnostic) = rust_diagnostic_group::cargo_diagnostic(line) {
             structured_json = true;
@@ -507,7 +516,7 @@ fn reduce_compiler_with_budget(
         }
         // `compile_error!` and macro diagnostics can contain the exact text
         // of a Cargo control banner. Its following span identifies the block.
-        let source_location_next = lines.peek().is_some_and(|next| {
+        let source_location_next = lines.peek().is_some_and(|(_, next)| {
             next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
         });
         if let Some(next) = headline(line, source_location_next) {
@@ -1355,6 +1364,8 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         return None;
     }
     let parsed = parse_cargo(input)?;
+    let source_rows: Vec<_> = input.lines().collect();
+    let message_rows = rust_diagnostic_group::human_message_rows(&source_rows);
     let counts = parsed.counts;
     let mut failed_lines = Vec::new();
     let mut important = Vec::new();
@@ -1369,14 +1380,15 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
     let mut in_panic_message = false;
     let mut cause_lines = Vec::new();
     let mut in_cause = false;
-    for ((line, in_detail), in_failure_name) in input
+    for (row, ((line, in_detail), in_failure_name)) in input
         .lines()
         .zip(&parsed.detail_lines)
         .zip(&parsed.failure_name_lines)
+        .enumerate()
     {
         // Failure stdout is data, even when it quotes Cargo control lines.
         // Its owned detail is rendered below with its actual suite context.
-        if *in_detail {
+        if *in_detail || message_rows[row] {
             continue;
         }
         if *in_failure_name {
@@ -1462,8 +1474,13 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         .zip(&parsed.detail_lines)
         .zip(&parsed.failure_name_lines)
         .map(|((line, detail), name)| (line, *detail || *name))
+        .enumerate()
         .peekable();
-    while let Some((line, in_failure_detail)) = source_lines.next() {
+    while let Some((row, (line, in_failure_detail))) = source_lines.next() {
+        if !in_failure_detail && message_rows[row] {
+            compiler_lines.push(line);
+            continue;
+        }
         if !in_failure_detail
             && (line.trim_start().starts_with("Running ")
                 || line.trim_start().starts_with("Doc-tests ")
@@ -1471,7 +1488,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         {
             in_tests = true;
         }
-        let span_next = source_lines.peek().is_some_and(|(next, _)| {
+        let span_next = source_lines.peek().is_some_and(|(_, (next, _))| {
             next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
         });
         let diagnostic = !in_failure_detail
