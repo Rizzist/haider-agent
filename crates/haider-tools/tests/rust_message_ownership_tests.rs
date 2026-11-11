@@ -324,3 +324,103 @@ fn quoted_running_rows_do_not_make_real_test_totals_unknown() {
         }
     }
 }
+
+#[test]
+fn real_proc_macro_messages_keep_distinct_control_text() {
+    let workspace = tempfile::tempdir().expect("compiler workspace");
+    let macro_source = r#"extern crate proc_macro;
+use proc_macro::TokenStream;
+#[proc_macro]
+pub fn fail(input: TokenStream) -> TokenStream {
+    panic!("same message\nChecking {}", input);
+}
+"#;
+    let client_source = r#"use literal_message::fail;
+fail!("first-detail");
+fail!("second-detail");
+fail!("common");
+fail!("common");
+fn main() {}
+"#;
+    std::fs::write(workspace.path().join("literal_message.rs"), macro_source)
+        .expect("macro source");
+    std::fs::write(workspace.path().join("message_client.rs"), client_source)
+        .expect("client source");
+    let library = workspace.path().join(format!(
+        "{}literal_message{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ));
+    let mut build = std::process::Command::new("rustc");
+    build.current_dir(workspace.path()).args([
+        "--edition=2021",
+        "--crate-type=proc-macro",
+        "--crate-name=literal_message",
+        "literal_message.rs",
+        "-o",
+    ]);
+    build.arg(&library);
+    let build_command = format!("{build:?}");
+    let built = build.output().expect("compile proc macro");
+    assert!(
+        built.status.success(),
+        "{build_command}: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    // Optional text evidence for local class gates; the temporary library is
+    // never copied out of this test's workspace.
+    let capture = std::env::var_os("HAIDER_RUST_MESSAGE_CAPTURE_DIR").map(std::path::PathBuf::from);
+    if let Some(capture) = &capture {
+        std::fs::create_dir_all(capture).expect("capture directory");
+        for (name, text) in [
+            ("literal_message.rs", macro_source),
+            ("message_client.rs", client_source),
+            ("build-command.txt", &build_command),
+        ] {
+            std::fs::write(capture.join(name), text).expect("capture source");
+        }
+    }
+    for format in ["human", "json"] {
+        let mut compile = std::process::Command::new("rustc");
+        compile.current_dir(workspace.path()).args([
+            "--edition=2021",
+            "--emit=metadata",
+            "--extern",
+            &format!("literal_message={}", library.display()),
+            &format!("--error-format={format}"),
+            "message_client.rs",
+        ]);
+        let command = format!("{compile:?}");
+        let output = compile.output().expect("capture proc-macro errors");
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        let raw = String::from_utf8(output.stderr).expect("UTF-8 diagnostic");
+        if let Some(capture) = &capture {
+            std::fs::write(capture.join(format!("{format}-command.txt")), command)
+                .expect("capture command");
+            std::fs::write(capture.join(format!("{format}-raw.log")), &raw)
+                .expect("capture diagnostic");
+        }
+        for view in views(&raw) {
+            for detail in ["first-detail", "second-detail"] {
+                assert!(
+                    view.lines()
+                        .any(|line| line.contains("Checking") && line.contains(detail)),
+                    "{format}: {view}"
+                );
+            }
+            assert!(
+                view.contains("message_client.rs:2:1") && view.contains("message_client.rs:3:1"),
+                "{view}"
+            );
+            assert!(
+                !view.contains("identical duplicate blocks removed"),
+                "{view}"
+            );
+            assert_eq!(
+                view.matches("same cause: 2 diagnostics").count(),
+                1,
+                "{view}"
+            );
+        }
+    }
+}
