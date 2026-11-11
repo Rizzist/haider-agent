@@ -1402,6 +1402,7 @@ async fn assert_session_mode_compaction(discover_before_compaction: bool) {
         let device_id = DeviceId::new(format!("{label}-device"));
         hub.create_internal_session_with_interaction_mode(
             haider_core::SessionCreateCommand {
+                resolved_model: None,
                 command_id: format!("create-{label}"),
                 request_digest: format!("create-{label}-digest"),
                 request_json: format!(r#"{{"session":"{label}"}}"#),
@@ -1411,6 +1412,7 @@ async fn assert_session_mode_compaction(discover_before_compaction: bool) {
                     .to_string_lossy()
                     .into_owned(),
                 provider: "fake".into(),
+                model_catalog_key: None,
                 model: "fake-model".into(),
                 max_tokens: 4096,
                 max_tokens_source: None,
