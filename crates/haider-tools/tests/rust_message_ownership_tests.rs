@@ -258,3 +258,40 @@ fn warning_notes_survive_unrelated_warning_compaction() {
         );
     }
 }
+
+#[test]
+fn summary_shaped_parent_messages_keep_continuations_before_the_span() {
+    for header in [
+        "error: aborting due to 2 previous errors",
+        "error: could not compile `literal`",
+        "warning: 2 warnings emitted",
+        "warning: `literal` generated 2 warnings",
+    ] {
+        let parent = |file: &str, marker: &str| {
+            let column = header.find(": ").expect("message separator") + 2;
+            format!(
+                "{header}\n{:column$}Checking {marker}\n --> {file}:1:1\n  |\n1 | invoke!();\n  | ^^^ actual label\n\n",
+                ""
+            )
+        };
+        let raw = parent("src/a.rs", "first-detail")
+            + &parent("src/b.rs", "second-detail")
+            + &site("src/c.rs", "help: unrelated", "repeat")
+            + &site("src/d.rs", "help: unrelated", "repeat");
+        for view in views(&raw) {
+            assert!(
+                view.contains("Checking first-detail") && view.contains("Checking second-detail"),
+                "{header}: {view}"
+            );
+            assert!(
+                view.contains("src/a.rs:1:1") && view.contains("src/b.rs:1:1"),
+                "{view}"
+            );
+            assert_eq!(
+                view.matches("same cause: 2 diagnostics").count(),
+                1,
+                "{view}"
+            );
+        }
+    }
+}

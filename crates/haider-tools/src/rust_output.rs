@@ -515,10 +515,14 @@ fn reduce_compiler_with_budget(
             continue;
         }
         // `compile_error!` and macro diagnostics can contain the exact text
-        // of a Cargo control banner. Its following span identifies the block.
-        let source_location_next = lines.peek().is_some_and(|(_, next)| {
-            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-        });
+        // of a Cargo control banner. Its span follows the complete message,
+        // including any continuation rows, and identifies the block.
+        let source_location_next = lines
+            .clone()
+            .find(|(row, _)| !message_rows[*row])
+            .is_some_and(|(_, next)| {
+                next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+            });
         if let Some(next) = headline(line, source_location_next) {
             finish_block(&mut block, &mut blocks, level);
             level = Some(next);
