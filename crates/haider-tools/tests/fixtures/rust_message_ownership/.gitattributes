@@ -1,0 +1,2 @@
+# Preserve rustc's blank and padded rows exactly for framing regression tests.
+*.log -whitespace
