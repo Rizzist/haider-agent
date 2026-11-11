@@ -404,6 +404,7 @@ async fn astra_r7_quota_adoption_ignores_delayed_automatic_confirmations() {
                     original,
                     WebCapabilityDegrade::default(),
                 );
+                super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
                 select_rotation_test_model(
                     &hub,
                     &session,
@@ -626,6 +627,7 @@ async fn astra_r7_quota_pair_matches_the_installed_route() {
                 original.clone(),
                 WebCapabilityDegrade::default(),
             );
+            super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
             select_rotation_test_model(
                 &hub,
                 &session,
@@ -851,6 +853,7 @@ async fn astra_r7_repeated_quota_choice_and_later_rebind_keep_active_budget() {
             } else {
                 "selected-while-parked"
             };
+            super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
             select_rotation_test_model(
                 &hub,
                 &session,
@@ -899,6 +902,9 @@ async fn astra_r7_repeated_quota_choice_and_later_rebind_keep_active_budget() {
             } else {
                 first_model
             };
+            if variant != "rebind-then-next-choice" {
+                super::quota_wait_choice_tests::park(&lease, first_model, "weekly", 2).await;
+            }
             select_rotation_test_model(
                 &hub,
                 &session,
@@ -1025,6 +1031,7 @@ async fn astra_r7_admitted_provider_transitions_survive_restart() {
                     original,
                     WebCapabilityDegrade::default(),
                 );
+                super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
                 select_rotation_test_model(
                     &hub,
                     &sid,
@@ -1571,6 +1578,7 @@ async fn live_quota_model_choice_keeps_the_active_run_budget_with_declared_ceili
                     WebCapabilityDegrade::default(),
                 );
                 let next = 8192u64.min(cap);
+                super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
                 select_rotation_test_model(
                     &hub,
                     &session,
@@ -1757,6 +1765,7 @@ async fn astra_r7_quota_clamp_restores_only_the_original_user_budget() {
                 if user_set { 6000 } else { 4096 },
             ),
         ] {
+            super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
             select_rotation_test_model(
                 &hub,
                 &session,
@@ -1842,6 +1851,7 @@ async fn astra_r7_delayed_quota_adoption_keeps_selection_and_rebind_ownership() 
             original,
             WebCapabilityDegrade::default(),
         ));
+        super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
         select_rotation_test_model(
             &hub,
             &session,
@@ -2198,6 +2208,7 @@ async fn astra_r7_quota_budget_survives_a_legacy_current_model_mismatch() {
             metadata,
             WebCapabilityDegrade::default(),
         );
+        super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
         select_rotation_test_model(
             &hub,
             &session,

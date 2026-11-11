@@ -506,6 +506,7 @@ async fn parked_resume_rechecks_frozen_provider_lockdown() {
         .expect("hub");
     let session_id = SessionId::new("parked-lockdown-recheck");
     create_rebind_test_session(&hub, &session_id).await;
+    start_legacy_rebind_test_run(&hub, &session_id, store.worker_generation()).await;
     let lease = hub
         .acquire_worker_lease(session_id.clone())
         .await
@@ -2054,6 +2055,7 @@ async fn parked_model_selection_inside_same_window_waits_but_outside_window_resu
             .expect("hub");
         let session = SessionId::new("parked-model-selection");
         create_rebind_test_session(&hub, &session).await;
+        start_legacy_rebind_test_run(&hub, &session, store.worker_generation()).await;
         let lease = hub
             .acquire_worker_lease(session.clone())
             .await
@@ -2070,6 +2072,7 @@ async fn parked_model_selection_inside_same_window_waits_but_outside_window_resu
             initial,
             WebCapabilityDegrade::default(),
         );
+        super::quota_wait_choice_tests::park(&lease, "initial-model", window, 1).await;
         hub.select_session_model(haider_store::SessionSelectModelCommand {
             model_catalog_key: None,
             automatic_run: None,
@@ -2112,6 +2115,7 @@ async fn account_change_does_not_rotate_the_saved_account_using_an_older_request
             .expect("hub");
         let session = SessionId::new("saved-account-resume-choice");
         create_rebind_test_session(&hub, &session).await;
+        start_legacy_rebind_test_run(&hub, &session, store.worker_generation()).await;
         let lease = hub.acquire_worker_lease(session).await.expect("lease");
         let metadata = lease
             .session_metadata()
@@ -3424,6 +3428,7 @@ async fn live_quota_model_choice_keeps_the_active_run_budget() {
             metadata,
             WebCapabilityDegrade::default(),
         );
+        super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
         select_rotation_test_model(
             &hub,
             &session,

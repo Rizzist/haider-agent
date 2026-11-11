@@ -2240,3 +2240,25 @@ pub(crate) async fn assert_saved_alternate_route_publication(
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
 }
+
+/// Exercise the same restart admission used by the session supervisor.
+pub(crate) async fn resume_quota_choice_test(
+    store: &HubStoreHandle,
+    run: &RunId,
+    selection: &(String, String, Option<String>, String, bool),
+) -> bool {
+    wait_for_recovered_limit_reset(
+        RecoveredLimitWaitContext {
+            store,
+            factory: &LimitFactory(Arc::new(FakeProvider::new(Vec::new())), false),
+            device_id: &DeviceId::new("quota-choice"),
+            event_ids: &EventIdGenerator::new("quota-reset"),
+            run_id: run,
+            branch_id: None,
+        },
+        Some(0),
+        Some(selection),
+    )
+    .await
+    .expect("quota reset admission")
+}

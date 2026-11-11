@@ -118,6 +118,7 @@ mod android_shell;
 mod close;
 mod descendant_stream;
 mod limit_wait;
+mod quota_wait_choice;
 mod replay;
 pub(crate) mod rpc;
 #[cfg(test)]

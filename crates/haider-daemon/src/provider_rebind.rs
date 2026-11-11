@@ -27,6 +27,21 @@ mod automatic_switch_rebind_order_tests;
 #[path = "automatic_switch_rebind_recovery_tests.rs"]
 mod automatic_switch_rebind_recovery_tests;
 
+pub(super) async fn restore_quota_wait_choice(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+    metadata: &mut SessionMetadataV1,
+) -> Result<(), HaiderError> {
+    store
+        .hub()
+        .restore_quota_wait_choice(store.session_id(), run_id, metadata)
+        .await
+}
+
+#[cfg(test)]
+#[path = "quota_wait_choice_tests.rs"]
+mod quota_wait_choice_tests;
+
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -157,9 +172,7 @@ pub(super) async fn budget_recovered_quota_selection(
                 "quota recovery has no active pair",
             )
         })?;
-    if pair.quota_resume_pending {
-        pair.restore_metadata(metadata)?;
-    }
+    restore_quota_wait_choice(store, run_id, metadata).await?;
     metadata.max_tokens = pair.max_tokens;
     let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
         pair.source,
@@ -199,6 +212,12 @@ struct ParkedUsageAccount {
     health_at_park: Option<haider_protocol::credential::CredentialStatus>,
 }
 
+struct CheckedQuotaRoute {
+    metadata: SessionMetadataV1,
+    resolved: ResolvedTurnProvider,
+    rebind_seq: u64,
+}
+
 pub(crate) struct DaemonProviderRebindResolver {
     store: HubStoreHandle,
     run_id: RunId,
@@ -211,7 +230,7 @@ pub(crate) struct DaemonProviderRebindResolver {
     parked_selection_pending: AtomicBool,
     parked_alternate_pending: AtomicBool,
     parked_limit: std::sync::Mutex<Option<ParkedUsageAccount>>,
-    parked_resolution: tokio::sync::Mutex<Option<(SessionMetadataV1, ResolvedTurnProvider)>>,
+    parked_resolution: tokio::sync::Mutex<Option<CheckedQuotaRoute>>,
     initialized: AtomicBool,
 }
 
@@ -289,7 +308,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         current_account: Option<&haider_protocol::ids::CredentialAlias>,
         limited_window: &str,
     ) -> Result<bool, HaiderError> {
-        let fresh = fresh_turn_metadata(&self.store).await?;
+        let mut fresh = self.active_metadata().await?;
+        restore_quota_wait_choice(&self.store, &self.run_id, &mut fresh).await?;
         let previous = self.active_metadata().await?;
         let selected_account = if let Some(alias) = fresh.account_alias.as_deref() {
             Some(alias.to_owned())
@@ -365,7 +385,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         if self.active_no_auth.load(Ordering::Acquire) {
             return Ok(None);
         }
-        let fresh = fresh_turn_metadata(&self.store).await?;
+        let mut fresh = self.active_metadata().await?;
+        restore_quota_wait_choice(&self.store, &self.run_id, &mut fresh).await?;
         // Same-alias replacement and receipt reconciliation are route changes
         // even when the session's selection revision is unchanged.
         let current_quota = self.factory.quota_account(&fresh).await?;
@@ -414,7 +435,14 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
 
     async fn revalidate_resume(&self) -> Result<(), HaiderError> {
         if self.parked_selection_pending.load(Ordering::Acquire) {
-            let fresh = fresh_turn_metadata(&self.store).await?;
+            let _selection = self
+                .store
+                .hub()
+                .lock_workflow_selection(self.store.session_id())
+                .await;
+            let mut fresh = self.active_metadata().await?;
+            let (rebind_seq, ceiling) =
+                budget_recovered_quota_selection(&self.store, &self.run_id, &mut fresh).await?;
             let parked = self
                 .parked_limit
                 .lock()
@@ -476,7 +504,26 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     false,
                 ));
             }
-            *self.parked_resolution.lock().await = Some((fresh, resolved));
+            let epoch = self
+                .store
+                .commit_quota_resolved_route(
+                    &self.run_id,
+                    &fresh,
+                    resolved.account_alias.as_deref(),
+                    rebind_seq,
+                    ceiling,
+                )
+                .await?;
+            fresh.selection_epoch = Some(epoch);
+            fresh
+                .resolved_route_alias
+                .clone_from(&resolved.account_alias);
+            fresh.resolved_route_seen = true;
+            *self.parked_resolution.lock().await = Some(CheckedQuotaRoute {
+                metadata: fresh,
+                resolved,
+                rebind_seq,
+            });
             return Ok(());
         }
         let provider = self.active_metadata().await?.provider;
@@ -524,12 +571,31 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 .hub()
                 .lock_workflow_selection(self.store.session_id())
                 .await;
-            let metadata = fresh_turn_metadata(&self.store).await?;
             let pair = self
                 .store
                 .hub()
                 .run_output_pair(self.store.session_id(), &self.run_id)
                 .await?;
+            let metadata = if parked_selection {
+                match self
+                    .parked_resolution
+                    .lock()
+                    .await
+                    .as_ref()
+                    .filter(|checked| {
+                        pair.as_ref()
+                            .is_none_or(|pair| checked.rebind_seq == pair.latest_rebind_seq)
+                    }) {
+                    Some(checked) => checked.metadata.clone(),
+                    None => {
+                        let mut metadata = self.active_metadata().await?;
+                        restore_quota_wait_choice(&self.store, &self.run_id, &mut metadata).await?;
+                        metadata
+                    }
+                }
+            } else {
+                fresh_turn_metadata(&self.store).await?
+            };
             (metadata, pair)
         };
         let previous = self.active_metadata().await?;
@@ -652,12 +718,17 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         // Revalidation may rotate the account actor's active alias. Reuse its
         // resolved target so that the rotation fact is not lost to a second
         // resolution of the now-active alternate.
-        let cached = self.parked_resolution.lock().await.take();
+        let cached = self
+            .parked_resolution
+            .lock()
+            .await
+            .take()
+            .filter(|checked| checked.rebind_seq == rebind_seq);
         let prior_rotation = cached
             .as_ref()
-            .and_then(|(_, resolved)| resolved.initial_rotation.clone());
+            .and_then(|checked| checked.resolved.initial_rotation.clone());
         let resolved = match cached {
-            Some((checked, resolved)) if checked == metadata => resolved,
+            Some(checked) => checked.resolved,
             _ => {
                 self.factory
                     .resolve_for_turn_with_web(&metadata, self.web_degrade)

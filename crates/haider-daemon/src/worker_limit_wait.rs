@@ -141,7 +141,8 @@ pub(super) async fn wait_for_recovered_limit_reset(
             if let Some((expected_provider, expected_account, expected_model, _window, _)) =
                 parked_selection
             {
-                let fresh = fresh_turn_metadata(store).await?;
+                let mut fresh = fresh_turn_metadata(store).await?;
+                provider_rebind::restore_quota_wait_choice(store, run_id, &mut fresh).await?;
                 let selected_account = if let Some(alias) = fresh.account_alias.as_deref() {
                     Some(alias.to_owned())
                 } else {
@@ -163,10 +164,10 @@ pub(super) async fn wait_for_recovered_limit_reset(
                 let provider_changed = fresh.provider.as_str() != expected_provider.as_str();
                 let model_changed = expected_model
                     .as_ref()
-                    .is_some_and(|model| fresh.model.as_str() != model.as_str());
+                    .is_some_and(|model| fresh.model_coordinate() != model.as_str());
                 let outside_window = !haider_accounts::limited_window_covers_model(
                     Some(&window),
-                    Some(&fresh.model),
+                    Some(fresh.model_coordinate()),
                 );
                 if account_changed || provider_changed || (model_changed && outside_window) {
                     resume_cause = haider_protocol::state::RunResumeCauseV1::Switch;
@@ -179,7 +180,8 @@ pub(super) async fn wait_for_recovered_limit_reset(
             {
                 break;
             }
-            let fresh = fresh_turn_metadata(store).await?;
+            let mut fresh = fresh_turn_metadata(store).await?;
+            provider_rebind::restore_quota_wait_choice(store, run_id, &mut fresh).await?;
             let quota_account = factory.quota_account(&fresh).await?;
             if let Some(meter) = store.hub().usage_report_service().map_err(hub_error)?
                 && haider_core::UsageLimitMeter::overage_funded_for_request(
@@ -193,7 +195,8 @@ pub(super) async fn wait_for_recovered_limit_reset(
                 resume_cause = haider_protocol::state::RunResumeCauseV1::Reset;
                 break;
             }
-            let fresh = fresh_turn_metadata(store).await?;
+            let mut fresh = fresh_turn_metadata(store).await?;
+            provider_rebind::restore_quota_wait_choice(store, run_id, &mut fresh).await?;
             if let Some(cause) = factory
                 .parked_account_resume_cause(
                     &fresh,

@@ -50,3 +50,12 @@ it accepts only a numeric loopback HTTP origin and synthetic lw-a/lw-b/lw-c
 OAuth descriptors. It mints test bundles in MemoryVault and uses the normal
 account actor, credential broker, rotation policy, worker and recovery paths.
 It never loads credential or signing material from disk.
+
+A next-turn choice made before a quota wait keeps its next-turn meaning, including
+when the wait follows an automatic fallback or a previous wait. Only a choice
+committed while this run is parked, an explicit provider switch, or an eligible
+account rotation may change the active run. The journal order proves which wait
+owns the choice. Restart uses that same proof, including the selected catalog
+and served account. The checked quota route is saved before resume; a later
+next-turn choice cannot replace it between resume and the next request. A newer
+explicit provider switch still takes priority.
