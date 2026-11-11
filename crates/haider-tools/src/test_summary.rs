@@ -926,6 +926,7 @@ fn cargo_detail_lines(
 
 pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let lines: Vec<_> = output.lines().collect();
+    let message_rows = crate::rust_diagnostic_group::human_message_rows(&lines);
     // First frame with the legacy last-prefix rule. Only names accepted by
     // that framing can disambiguate a native path containing the delimiter;
     // quoted data must not corroborate its own invented status prefix.
@@ -944,7 +945,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut unreported_failures = false;
     let mut structured_compiler_in_suite = false;
     for (n, (line, in_detail)) in lines.iter().copied().zip(&detail_lines).enumerate() {
-        if *in_detail || failure_name_lines[n] {
+        if *in_detail || failure_name_lines[n] || message_rows[n] {
             continue;
         }
         let trimmed = line.trim_start();
@@ -1014,6 +1015,11 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let mut current: Option<(String, Vec<&str>)> = None;
     for (line_number, line) in lines.iter().copied().enumerate() {
         let in_detail = detail_lines[line_number];
+        // A compiler message between suites can quote a runner launch.
+        // Failure stdout keeps its existing owner and its complete text.
+        if !in_detail && message_rows[line_number] {
+            continue;
+        }
         if !in_detail && let Some((name, block)) = current.take() {
             detail_names.push((suite, name.clone()));
             let text = details.entry((suite, name)).or_default();

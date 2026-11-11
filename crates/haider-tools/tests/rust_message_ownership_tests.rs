@@ -295,3 +295,25 @@ fn summary_shaped_parent_messages_keep_continuations_before_the_span() {
         }
     }
 }
+
+#[test]
+fn quoted_running_rows_do_not_make_real_test_totals_unknown() {
+    for raw in [
+        include_str!("fixtures/rust_message_ownership/message-prefix-3-human.log"),
+        include_str!("fixtures/rust_message_ownership/message-prefix-3-json.log"),
+    ] {
+        for view in views(raw)
+            .into_iter()
+            .filter(|view| view.starts_with("cargo test:"))
+        {
+            assert!(
+                view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                "{view}"
+            );
+            assert!(
+                view.contains("first-detail") && view.contains("second-detail"),
+                "{view}"
+            );
+        }
+    }
+}
