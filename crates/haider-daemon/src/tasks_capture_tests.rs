@@ -31,7 +31,8 @@ impl haider_tools::CommandOutputSink for DelayedForegroundSink {
 }
 
 #[tokio::test]
-async fn autobackground_inflight_foreground_delivery_failure_respects_transferred_ownership() {
+async fn autobackground_inflight_foreground_delivery_failure_respects_transferred_ownership()
+-> Result<(), String> {
     use base64::Engine as _;
     use haider_tools::CommandOutputSink as _;
     for finish in [false, true] {
@@ -63,15 +64,17 @@ async fn autobackground_inflight_foreground_delivery_failure_respects_transferre
             });
             timeout(haider_platform::TEST_WAIT_TIMEOUT, started.notified())
                 .await
-                .expect("foreground sink is already awaiting delivery");
+                .map_err(|error| {
+                    format!("foreground sink is already awaiting delivery: {error}")
+                })?;
             if transfer {
                 capture.detached.detach();
             }
             release.notify_one();
             let result = timeout(haider_platform::TEST_WAIT_TIMEOUT, delivery)
                 .await
-                .expect("delivery settles")
-                .expect("delivery task");
+                .map_err(|error| format!("delivery settles: {error}"))?
+                .map_err(|error| format!("delivery task: {error}"))?;
             assert_eq!(
                 result.is_ok(),
                 transfer,
@@ -88,6 +91,7 @@ async fn autobackground_inflight_foreground_delivery_failure_respects_transferre
             }
         }
     }
+    Ok(())
 }
 
 /// Poll directly so this regression has no timer or scheduling tolerance.
