@@ -495,8 +495,18 @@ fn reduce_compiler_with_budget(
     let mut json_diagnostics = 0;
     let source_lines: Vec<_> = input.split('\n').collect();
     let message_rows = rust_diagnostic_group::human_message_rows(&source_lines);
-    let mut lines = source_lines.iter().copied().enumerate().peekable();
-    while let Some((row, line)) = lines.next() {
+    // Find the next framing row once, including when a spanless total has
+    // many indented rows. Rescanning that run per row would be quadratic.
+    let mut source_location_after = vec![false; source_lines.len()];
+    let mut next_is_source = false;
+    for (row, line) in source_lines.iter().enumerate().rev() {
+        source_location_after[row] = next_is_source;
+        if !message_rows[row] {
+            let trimmed = line.trim_start();
+            next_is_source = trimmed.starts_with("-->") || trimmed.starts_with(":::");
+        }
+    }
+    for (row, line) in source_lines.iter().copied().enumerate() {
         // Message ownership precedes every framing decision. Literal JSON,
         // headlines and Cargo controls are still part of the complete cause.
         if level.is_some() && message_rows[row] {
@@ -517,13 +527,7 @@ fn reduce_compiler_with_budget(
         // `compile_error!` and macro diagnostics can contain the exact text
         // of a Cargo control banner. Its span follows the complete message,
         // including any continuation rows, and identifies the block.
-        let source_location_next = lines
-            .clone()
-            .find(|(row, _)| !message_rows[*row])
-            .is_some_and(|(_, next)| {
-                next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-            });
-        if let Some(next) = headline(line, source_location_next) {
+        if let Some(next) = headline(line, source_location_after[row]) {
             finish_block(&mut block, &mut blocks, level);
             level = Some(next);
             block.push(line);
