@@ -274,10 +274,17 @@ fn summary_shaped_parent_messages_keep_continuations_before_the_span() {
                 ""
             )
         };
-        let raw = parent("src/a.rs", "first-detail")
-            + &parent("src/b.rs", "second-detail")
-            + &site("src/c.rs", "help: unrelated", "repeat")
+        let unrelated = site("src/c.rs", "help: unrelated", "repeat")
             + &site("src/d.rs", "help: unrelated", "repeat");
+        // Keep this a warning-only capture for warning headlines: mixed
+        // errors intentionally show warnings by location rather than body.
+        let unrelated = if header.starts_with("warning:") {
+            unrelated.replace("error: proc macro panicked", "warning: macro warning")
+        } else {
+            unrelated
+        };
+        let raw =
+            parent("src/a.rs", "first-detail") + &parent("src/b.rs", "second-detail") + &unrelated;
         for view in views(&raw) {
             assert!(
                 view.contains("Checking first-detail") && view.contains("Checking second-detail"),
