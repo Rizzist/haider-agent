@@ -38,6 +38,8 @@ struct FakeNotifications {
     stop_on_close: Arc<AtomicBool>,
     delay_close: Arc<AtomicBool>,
     reject_close: Arc<AtomicBool>,
+    reject_notify: Arc<AtomicBool>,
+    zero_notification_id: Arc<AtomicBool>,
     closed: Arc<Mutex<Vec<u32>>>,
 }
 
@@ -58,14 +60,26 @@ impl FakeNotifications {
         actions: Vec<String>,
         _hints: std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
         _expire_timeout: i32,
-    ) -> u32 {
+    ) -> zbus::fdo::Result<u32> {
         assert!(actions.iter().any(|action| action == "stop"));
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         self.posted
             .lock()
             .unwrap()
             .push((id, summary.into(), body.into()));
-        id
+        // Deliberately record the post before the bad reply: a failed RPC
+        // outcome does not prove the server left the screen unchanged.
+        if self.reject_notify.load(Ordering::SeqCst) {
+            Err(zbus::fdo::Error::Failed(
+                "synthetic Notify reply failure".into(),
+            ))
+        } else {
+            Ok(if self.zero_notification_id.load(Ordering::SeqCst) {
+                0
+            } else {
+                id
+            })
+        }
     }
 
     async fn close_notification(
@@ -209,13 +223,15 @@ async fn spawn_helper(address: &str) -> (ChildGuard, tokio::sync::mpsc::Unbounde
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires dbus-daemon; run explicitly in the Linux validation container"]
 async fn linux_helper_eof_confirms_cleanup_and_refuses_a_failed_notification_close() {
-    for reject in [false, true] {
+    for (reject_close, bad_notify) in [(false, 0), (true, 0), (false, 1), (false, 2)] {
         let posted = Arc::new(Mutex::new(Vec::new()));
         let closed = Arc::new(Mutex::new(Vec::new()));
         let server = FakeNotifications {
             posted: Arc::clone(&posted),
             closed: Arc::clone(&closed),
-            reject_close: Arc::new(AtomicBool::new(reject)),
+            reject_close: Arc::new(AtomicBool::new(reject_close)),
+            reject_notify: Arc::new(AtomicBool::new(bad_notify == 1)),
+            zero_notification_id: Arc::new(AtomicBool::new(bad_notify == 2)),
             ..Default::default()
         };
         let (_bus, _connection, address) = notification_bus(server).await;
@@ -228,6 +244,34 @@ async fn linux_helper_eof_confirms_cleanup_and_refuses_a_failed_notification_clo
             },
         );
         until(|| posted.lock().unwrap().len() == 1).await;
+        if bad_notify != 0 {
+            command(
+                &mut helper,
+                &PresenceCommand::Conceal {
+                    surface: super::super::PresenceSurface::Screen,
+                    seq: 9876,
+                },
+            );
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let line = rx
+                        .recv()
+                        .await
+                        .expect("unknown notification must refuse Conceal");
+                    let event = serde_json::from_str::<PresenceEvent>(&line).ok();
+                    assert_ne!(
+                        event,
+                        Some(PresenceEvent::Ack { seq: 9876 }),
+                        "an untrackable notification must never authorize capture"
+                    );
+                    if matches!(event, Some(PresenceEvent::ConcealFailed { seq: 9876, .. })) {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("untrackable notification refusal");
+        }
         let started = Instant::now();
         drop(helper.stdin.take());
         let status = tokio::time::timeout(Duration::from_secs(10), async {
@@ -240,9 +284,10 @@ async fn linux_helper_eof_confirms_cleanup_and_refuses_a_failed_notification_clo
         })
         .await
         .expect("helper must finish bounded EOF cleanup");
+        let cleanup_failed = reject_close || bad_notify != 0;
         assert_eq!(
             status.code(),
-            Some(if reject { 70 } else { 0 }),
+            Some(if cleanup_failed { 70 } else { 0 }),
             "successful process exit must certify notification cleanup"
         );
         let events = tokio::time::timeout(Duration::from_secs(5), async {
@@ -256,10 +301,15 @@ async fn linux_helper_eof_confirms_cleanup_and_refuses_a_failed_notification_clo
         })
         .await
         .unwrap();
-        if reject {
+        if cleanup_failed {
             assert!(closed.lock().unwrap().is_empty());
+            let expected = if reject_close {
+                "synthetic close refusal"
+            } else {
+                "notification outcome could not be verified"
+            };
             assert!(events.iter().any(|event| matches!(event,
-                PresenceEvent::Error { message } if message.contains("synthetic close refusal"))));
+                PresenceEvent::Error { message } if message.contains(expected))));
         } else {
             assert_eq!(*closed.lock().unwrap(), vec![posted.lock().unwrap()[0].0]);
             assert!(

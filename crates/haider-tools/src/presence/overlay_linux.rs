@@ -65,6 +65,8 @@ struct Notifier {
     label: String,
     last_update: Option<Instant>,
     plan: LinuxNotificationPlan,
+    /// Notify may have posted before its reply failed or returned no usable id.
+    unknown_notification: bool,
 }
 
 impl Notifier {
@@ -98,15 +100,19 @@ impl Notifier {
             )
             .await;
         match reply.and_then(|reply| reply.body().deserialize::<u32>()) {
-            Ok(id) => {
+            Ok(id) if id != 0 => {
                 self.id = id;
                 router.posted(id);
             }
-            Err(error) => emit(&PresenceEvent::Error {
-                message: format!("desktop notification failed: {error}"),
-            }),
+            Ok(_) => self.notify_failed("desktop notification returned an untrackable id".into()),
+            Err(error) => self.notify_failed(format!("desktop notification failed: {error}")),
         }
         self.last_update = Some(Instant::now());
+    }
+
+    fn notify_failed(&mut self, message: String) {
+        self.unknown_notification = true;
+        emit(&PresenceEvent::Error { message });
     }
 
     /// Closes the current notification. Its id stays live in the router
@@ -132,7 +138,12 @@ impl Notifier {
     /// Every popup closure, including shutdown, owes the compositor settle.
     async fn conceal(&mut self) -> Result<(), String> {
         let had_popup = self.id != 0;
-        conceal_popup(had_popup, self.close()).await
+        conceal_popup(had_popup, self.close()).await?;
+        if self.unknown_notification {
+            Err("desktop notification outcome could not be verified".into())
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -207,6 +218,7 @@ async fn run_async() -> i32 {
         label: "Haider is controlling this screen".into(),
         last_update: None,
         plan,
+        unknown_notification: false,
     };
     let mut router = LinuxStopRouter::default();
     let mut popup = LinuxPopupState::default();

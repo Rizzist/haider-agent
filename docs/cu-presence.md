@@ -223,7 +223,9 @@ Native helper retirement is confirmed after the child is reaped. Linux
 notifications belong to the notification server, so the helper exits
 successfully only after closing and settling its notification. A forced or
 failed Linux cleanup cannot certify absence; the running daemon continues to
-refuse captures. This does not add physical Linux compositor verification.
+refuse captures. A failed or untrackable Notify reply also leaves cleanup
+unconfirmed, because the server may already have posted a notification.
+This does not add physical Linux compositor verification.
 
 The overlay is click-through everywhere except the badge (`ignoresMouseEvents`
 / `WS_EX_TRANSPARENT`).
