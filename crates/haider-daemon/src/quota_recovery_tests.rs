@@ -1051,6 +1051,14 @@ async fn astra_r7_admitted_provider_transitions_survive_restart() {
                     .await
                     .expect("quota refresh")
                     .expect("target");
+                super::quota_wait_choice_tests::resume(&lease).await;
+                assert!(
+                    matches!(
+                        durable_run_state(&lease, &run).await,
+                        Some(RunState::Thinking)
+                    ),
+                    "the ordinary restart control must leave its quota wait"
+                );
             } else if matches!(journey, "checkpoint" | "partial-stream") {
                 append_payloads(
                     &lease,
