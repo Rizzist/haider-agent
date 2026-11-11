@@ -32,3 +32,21 @@ fn presence_surface_wire_bytes_and_labels_are_unchanged() {
         assert_eq!(surface.badge_label(), badge);
     }
 }
+
+#[test]
+fn shared_surface_preserves_named_actor_labels_with_and_without_emoji() {
+    for (surface, emoji, object) in [
+        (PresenceSurface::Screen, "🖥️", "your screen"),
+        (PresenceSurface::Phone, "📱", "your phone"),
+        (PresenceSurface::Browser, "🌐", "this browser"),
+    ] {
+        assert_eq!(
+            surface.actor_label("Ammar", true),
+            format!("{emoji} Ammar is using {object}")
+        );
+        assert_eq!(
+            surface.actor_label("Ammar", false),
+            format!("Ammar is using {object}")
+        );
+    }
+}

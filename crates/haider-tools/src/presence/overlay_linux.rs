@@ -128,6 +128,12 @@ impl Notifier {
         self.id = 0;
         Ok(())
     }
+
+    /// Every popup closure, including shutdown, owes the compositor settle.
+    async fn conceal(&mut self) -> Result<(), String> {
+        let had_popup = self.id != 0;
+        conceal_popup(had_popup, self.close()).await
+    }
 }
 
 /// Blocking stdin lines forwarded into the async loop (`None` = EOF).
@@ -235,14 +241,15 @@ async fn run_async() -> i32 {
                         PresenceCommand::Hide { .. } => {
                             router.hide();
                             popup.hide();
-                            let _ = notifier.close().await;
+                            if let Err(message) = notifier.conceal().await {
+                                emit(&PresenceEvent::Error { message });
+                            }
                         }
                         // Only a popup actually closed needs a compositor
                         // settle. Capture-only Reveal never re-posts it.
                         PresenceCommand::Conceal { seq, .. } => {
                             popup.conceal();
-                            let had_popup = notifier.id != 0;
-                            if let Err(message) = conceal_popup(had_popup, notifier.close()).await {
+                            if let Err(message) = notifier.conceal().await {
                                 emit(&PresenceEvent::ConcealFailed { seq, message });
                                 continue;
                             }
@@ -280,8 +287,13 @@ async fn run_async() -> i32 {
             }
         }
     }
-    let _ = notifier.close().await;
-    0
+    match notifier.conceal().await {
+        Ok(()) => 0,
+        Err(message) => {
+            emit(&PresenceEvent::Error { message });
+            70
+        }
+    }
 }
 
 #[cfg(test)]

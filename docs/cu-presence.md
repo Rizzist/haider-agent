@@ -57,7 +57,10 @@ human clicks Stop (desktop badge | phone chip/notification | Chrome infobar Canc
       3. the run's stop hook submits TurnCancelCommand
          {command_id:"cu-presence-stop-<run>", reason:"cu-presence-stop"}
          via SessionHub::cancel_internal_turn — the same receipt-backed
-         cancellation authority as the TUI's ESC (`turn.cancel`)
+         cancellation authority as the TUI's ESC (`turn.cancel`); it
+         cancels only the run that holds the lease (the main thread's run
+         or one subagent's run), and that run's own subagents keep running
+         (owner decision 2026-09-25)
       4. the surface shows "…" then hides
   → core cancels the turn → dispatcher close_effects(cancelled=true)
       → emergency_stop releases held buttons, broker journals EffectOutcome::Cancelled
@@ -142,7 +145,10 @@ transcript, Esc returns to the parent without cancelling either run; use the
 fleet's confirmed Destroy action (`agent.cancel`) to cancel one child. The
 desktop badge Stop applies to every live run
 that used that desktop surface, including subagents, regardless of which
-transcript the TUI is viewing.
+transcript the TUI is viewing. A child can also be stopped with
+`haider agent cancel <parent-session> <agent>` (or `--all` for all children).
+For configured headless runs, `haider run --stop <run-id>` stops that run and
+its subagents.
 
 **The agent cannot press its own Stop.** Every mouse event Haider synthesises
 carries `SYNTHETIC_INPUT_TAG` (macOS `kCGEventSourceUserData`, Windows
@@ -206,6 +212,19 @@ badge with red live dot and red **Stop** button) is rasterised once in
 | Linux | no pointer overlay; the notification popup is concealed (closed) around each model-facing capture (below) | no — best effort, see below |
 | any helper reporting `capture_excluded:false` | the daemon sends `conceal` before each `screenshot`/`inspect` and allows ≤ 2 s for a cold helper to report Ready, then waits ≤ 600 ms for conceal verification; missing or failed verification refuses capture | fail closed on verification failure |
 
+Capture admission also waits for every earlier renderer of that surface to
+finish retiring. A new helper's Ack, an excluded replacement, or the absence of
+a current helper cannot certify that an older helper has disappeared. Cleanup
+runs outside the presence lock; its receipt time must fall within that caller's
+bounded capture window. A late or missing receipt refuses that capture, and
+cancelling the wait releases its hold without failing a newer holder.
+
+Native helper retirement is confirmed after the child is reaped. Linux
+notifications belong to the notification server, so the helper exits
+successfully only after closing and settling its notification. A forced or
+failed Linux cleanup cannot certify absence; the running daemon continues to
+refuse captures. This does not add physical Linux compositor verification.
+
 The overlay is click-through everywhere except the badge (`ignoresMouseEvents`
 / `WS_EX_TRANSPARENT`).
 
@@ -235,11 +254,16 @@ Failure is reported as `conceal_failed`; production keeps sharing-none.
   * The helper calls `GetCapabilities` first. Actions are optional in the
     freedesktop spec: only when the server advertises `actions` does the
     notification carry a **Stop** button (wired to the same Stop path). When
-    it does not, the notification body says how to stop instead ("press Esc
-    in the Haider TUI session, or for a headless run use `haider run --stop
-    <run-id>`"), the helper reports `ready.platform =
+    it does not, the notification body says how to stop instead: for a configured
+    headless run, `haider run --stop <run-id>` stops it and all
+    its subagents; in the TUI, press Esc if its main thread controls the
+    screen; for a subagent, use `haider agent cancel <parent-session> <agent>`.
+    The headless stop API requires a configured headless run: an interactive,
+    messaged or monitor-woken run id does not necessarily have that record.
+    Named agent cancellation covers its later runs too. The helper reports `ready.platform =
     "linux-notification-no-actions"` and logs the degraded state. The TUI
-    header's `esc stop` chip is always there.
+    header's `esc stop` chip is shown while the main thread drives the
+    screen; Esc does not stop a subagent.
   * Screenshots: the popup is an ordinary window. The helper reports
     `capture_excluded:false`, so the daemon asks it to `conceal` before every
     model-facing `screenshot`/`inspect`: it closes the notification, waits
@@ -260,9 +284,11 @@ Failure is reported as `conceal_failed`; production keeps sharing-none.
     later one (`LinuxStopRouter`).
 * **What Linux guarantees**: a visible "Haider is controlling this screen"
   notification (on a desktop with a notification server), a Stop that reaches
-  the run from the notification when the server supports actions and from
-  the TUI (Esc) or CLI otherwise, and best-effort absence from model
-  screenshots. There is **no agent pointer** on Linux. The real helper is
+  the run from the notification when the server supports actions. Otherwise
+  use the CLI (`haider agent cancel <parent-session> <agent>` or `--all` for
+  subagents; `haider run --stop <run-id>` for a headless run), or Esc while
+  viewing the parent session's turn. Absence from model screenshots is
+  best-effort. There is **no agent pointer** on Linux. The real helper is
   exercised against a fake D-Bus notification server; no
   compositor or physical Linux desktop exclusion is proven by that test.
 
@@ -378,8 +404,9 @@ when delivery is delayed or history is replayed. Older events cannot replace
 a newer surface. Esc cancels the parent session's turn; from a subagent
 transcript it first
 returns to the parent without cancelling. Use the fleet's confirmed Destroy
-action to cancel one child, or the desktop badge Stop for the whole surface.
-The pre-existing transient "◉ controlling
+action or `haider agent cancel <parent-session> <agent>` to cancel one child,
+or the desktop badge Stop for the whole surface. A headless run can be stopped
+with `haider run --stop <run-id>`. The pre-existing transient "◉ controlling
 your screen — esc to stop" banner (in-flight control actions only) is
 unchanged.
 

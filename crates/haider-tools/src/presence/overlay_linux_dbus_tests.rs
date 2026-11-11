@@ -37,6 +37,8 @@ struct FakeNotifications {
     posted: Arc<Mutex<Vec<(u32, String, String)>>>,
     stop_on_close: Arc<AtomicBool>,
     delay_close: Arc<AtomicBool>,
+    reject_close: Arc<AtomicBool>,
+    closed: Arc<Mutex<Vec<u32>>>,
 }
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
@@ -70,7 +72,10 @@ impl FakeNotifications {
         &self,
         id: u32,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) {
+    ) -> zbus::fdo::Result<()> {
+        if self.reject_close.load(Ordering::SeqCst) {
+            return Err(zbus::fdo::Error::Failed("synthetic close refusal".into()));
+        }
         if self.delay_close.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
@@ -79,6 +84,8 @@ impl FakeNotifications {
             // exact queued-click interleaving the helper must preserve.
             Self::action_invoked(&emitter, id, "stop").await.unwrap();
         }
+        self.closed.lock().unwrap().push(id);
+        Ok(())
     }
 
     #[zbus(signal)]
@@ -96,7 +103,8 @@ fn command(child: &mut Child, value: &PresenceCommand) {
 }
 
 async fn until<F: Fn() -> bool>(condition: F) {
-    for _ in 0..200 {
+    let deadline = std::time::Instant::now() + haider_platform::TEST_WAIT_TIMEOUT;
+    while std::time::Instant::now() < deadline {
         if condition() {
             return;
         }
@@ -126,18 +134,7 @@ async fn ack_time(
     .expect("production helper Ack")
 }
 
-/// Runs only in the child process spawned by the real-loop test.
-#[test]
-#[ignore = "launched by linux_real_helper_queues_stop_before_close_reply"]
-fn linux_helper_child_entry() {
-    if std::env::var_os("HAIDER_LINUX_HELPER_TEST_CHILD").is_some() {
-        std::process::exit(run());
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires dbus-daemon; run explicitly in the Linux validation container"]
-async fn linux_real_helper_queues_stop_before_close_reply() {
+async fn notification_bus(server: FakeNotifications) -> (ChildGuard, zbus::Connection, String) {
     let mut bus = ChildGuard(
         Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--print-address=1"])
@@ -152,15 +149,6 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
         .unwrap();
     let address = address.trim().to_owned();
     assert!(!address.is_empty());
-    let posted = Arc::new(Mutex::new(Vec::new()));
-    let stop_on_close = Arc::new(AtomicBool::new(false));
-    let delay_close = Arc::new(AtomicBool::new(false));
-    let server = FakeNotifications {
-        next: AtomicU32::new(0),
-        posted: Arc::clone(&posted),
-        stop_on_close: Arc::clone(&stop_on_close),
-        delay_close: Arc::clone(&delay_close),
-    };
     let connection = zbus::connection::Builder::address(address.as_str())
         .unwrap()
         .name(DESTINATION)
@@ -170,6 +158,10 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
         .build()
         .await
         .unwrap();
+    (bus, connection, address)
+}
+
+async fn spawn_helper(address: &str) -> (ChildGuard, tokio::sync::mpsc::UnboundedReceiver<String>) {
     let exe = std::env::current_exe().unwrap();
     let mut helper = ChildGuard(
         Command::new(exe)
@@ -180,7 +172,7 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
                 "--nocapture",
                 "--test-threads=1",
             ])
-            .env("DBUS_SESSION_BUS_ADDRESS", &address)
+            .env("DBUS_SESSION_BUS_ADDRESS", address)
             .env("HAIDER_LINUX_HELPER_TEST_CHILD", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -211,6 +203,97 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
     })
     .await
     .expect("helper ready");
+    (helper, rx)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires dbus-daemon; run explicitly in the Linux validation container"]
+async fn linux_helper_eof_confirms_cleanup_and_refuses_a_failed_notification_close() {
+    for reject in [false, true] {
+        let posted = Arc::new(Mutex::new(Vec::new()));
+        let closed = Arc::new(Mutex::new(Vec::new()));
+        let server = FakeNotifications {
+            posted: Arc::clone(&posted),
+            closed: Arc::clone(&closed),
+            reject_close: Arc::new(AtomicBool::new(reject)),
+            ..Default::default()
+        };
+        let (_bus, _connection, address) = notification_bus(server).await;
+        let (mut helper, mut rx) = spawn_helper(&address).await;
+        command(
+            &mut helper,
+            &PresenceCommand::Show {
+                surface: super::super::PresenceSurface::Screen,
+                label: "private cleanup fixture".into(),
+            },
+        );
+        until(|| posted.lock().unwrap().len() == 1).await;
+        let started = Instant::now();
+        drop(helper.stdin.take());
+        let status = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(status) = helper.try_wait().unwrap() {
+                    break status;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("helper must finish bounded EOF cleanup");
+        assert_eq!(
+            status.code(),
+            Some(if reject { 70 } else { 0 }),
+            "successful process exit must certify notification cleanup"
+        );
+        let events = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut events = Vec::new();
+            while let Some(line) = rx.recv().await {
+                if let Ok(event) = serde_json::from_str::<PresenceEvent>(&line) {
+                    events.push(event);
+                }
+            }
+            events
+        })
+        .await
+        .unwrap();
+        if reject {
+            assert!(closed.lock().unwrap().is_empty());
+            assert!(events.iter().any(|event| matches!(event,
+                PresenceEvent::Error { message } if message.contains("synthetic close refusal"))));
+        } else {
+            assert_eq!(*closed.lock().unwrap(), vec![posted.lock().unwrap()[0].0]);
+            assert!(
+                started.elapsed() >= Duration::from_millis(180),
+                "shutdown of a real popup owes the compositor settle"
+            );
+        }
+    }
+}
+
+/// Runs only in the child process spawned by the real-loop test.
+#[test]
+#[ignore = "launched by linux_real_helper_queues_stop_before_close_reply"]
+fn linux_helper_child_entry() {
+    if std::env::var_os("HAIDER_LINUX_HELPER_TEST_CHILD").is_some() {
+        std::process::exit(run());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires dbus-daemon; run explicitly in the Linux validation container"]
+async fn linux_real_helper_queues_stop_before_close_reply() {
+    let posted = Arc::new(Mutex::new(Vec::new()));
+    let stop_on_close = Arc::new(AtomicBool::new(false));
+    let delay_close = Arc::new(AtomicBool::new(false));
+    let server = FakeNotifications {
+        next: AtomicU32::new(0),
+        posted: Arc::clone(&posted),
+        stop_on_close: Arc::clone(&stop_on_close),
+        delay_close: Arc::clone(&delay_close),
+        ..Default::default()
+    };
+    let (_bus, connection, address) = notification_bus(server).await;
+    let (mut helper, mut rx) = spawn_helper(&address).await;
     let screen = super::super::PresenceSurface::Screen;
     let show = |label: &str| PresenceCommand::Show {
         surface: screen,

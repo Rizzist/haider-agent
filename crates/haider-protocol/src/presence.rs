@@ -1,5 +1,6 @@
 //! Shared identity and human-facing labels for computer-use presence.
 
+use crate::activity::ActivityKind;
 use serde::{Deserialize, Serialize};
 
 /// What is being controlled. Each surface owns its indicator and acknowledgements.
@@ -18,6 +19,21 @@ impl PresenceSurface {
             Self::Screen => "Haider is controlling this screen",
             Self::Phone => "Haider is controlling your phone",
             Self::Browser => "Haider is controlling this browser",
+        }
+    }
+
+    /// The activity badge when a named subagent drives this surface.
+    #[must_use]
+    pub fn actor_label(self, actor: &str, emoji: bool) -> String {
+        let (kind, object) = match self {
+            Self::Screen => (ActivityKind::Computer, "your screen"),
+            Self::Phone => (ActivityKind::Mobile, "your phone"),
+            Self::Browser => (ActivityKind::Web, "this browser"),
+        };
+        if emoji {
+            format!("{} {actor} is using {object}", kind.emoji())
+        } else {
+            format!("{actor} is using {object}")
         }
     }
 

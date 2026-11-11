@@ -38,6 +38,37 @@ pub(crate) type EventSink = Arc<dyn Fn(PresenceEvent) + Send + Sync>;
 /// render here (no helper, headless, disconnected APK).
 pub(crate) type RendererFactory =
     Arc<dyn Fn(EventSink) -> Option<Box<dyn PresenceRenderer>> + Send + Sync>;
+/// Receipt time of confirmed UI retirement; a closed None is not proof.
+pub(crate) type Retirement = tokio::sync::watch::Receiver<Option<Instant>>;
+
+#[derive(Default)]
+struct RetiringSurface {
+    pending: Vec<Retirement>,
+    completed_at: Option<Instant>,
+}
+
+impl RetiringSurface {
+    fn refresh(&mut self) {
+        let mut completed_at = self.completed_at;
+        self.pending.retain(|retired| {
+            if let Some(at) = *retired.borrow() {
+                completed_at = Some(completed_at.map_or(at, |previous| previous.max(at)));
+                false
+            } else {
+                true
+            }
+        });
+        self.completed_at = completed_at;
+    }
+
+    fn confirmed_before(&self, limit: Instant) -> bool {
+        self.completed_at.is_none_or(|at| at <= limit)
+            && self
+                .pending
+                .iter()
+                .all(|retired| retired.borrow().is_some_and(|at| at <= limit))
+    }
+}
 
 /// One live rendering of a surface.
 pub(crate) trait PresenceRenderer: Send {
@@ -62,6 +93,11 @@ pub(crate) trait PresenceRenderer: Send {
     }
     /// Retires the renderer after its final `Hide`.
     fn close(&mut self) {}
+    /// Asynchronous retirement completes only once this renderer can no
+    /// longer enter a capture. None means close retired it synchronously.
+    fn retirement(&self) -> Option<Retirement> {
+        None
+    }
 }
 
 struct LeaseHooks {
@@ -108,6 +144,8 @@ struct CaptureWait {
     request: Option<(u64, Instant)>,
     changes: tokio::sync::watch::Receiver<bool>,
     ready: Option<tokio::sync::watch::Receiver<Option<Instant>>>,
+    retiring: Vec<Retirement>,
+    retired_at: Option<Instant>,
     failed: bool,
 }
 
@@ -119,6 +157,8 @@ struct State {
     captures: BTreeMap<PresenceSurface, CaptureConceal>,
     /// Outstanding Conceal sequence numbers and their surface.
     conceal_acks: HashMap<u64, PresenceSurface>,
+    /// Removed renderers may still own visible UI while their cleanup runs.
+    retiring: BTreeMap<PresenceSurface, RetiringSurface>,
 }
 
 /// Process-wide presence controller.
@@ -133,6 +173,12 @@ pub(crate) struct CuPresence {
     /// cancellation (zero in production). Models a slow cancel commit so the
     /// Stop-refusal path is observable before the cancellation lands.
     stop_cancel_delay: StdMutex<Duration>,
+    #[cfg(test)]
+    fixture_pointer_ack_timeout: StdMutex<Option<Duration>>,
+    #[cfg(test)]
+    fixture_conceal_ack_timeout: StdMutex<Option<Duration>>,
+    #[cfg(test)]
+    fixture_idle_clock: StdMutex<Option<(Instant, tokio::time::Instant)>>,
     me: Weak<CuPresence>,
 }
 
@@ -146,14 +192,35 @@ impl CuPresence {
                 acks: HashMap::new(),
                 captures: BTreeMap::new(),
                 conceal_acks: HashMap::new(),
+                retiring: BTreeMap::new(),
             }),
             factories: StdMutex::new(BTreeMap::new()),
             ticker_running: AtomicBool::new(false),
             tick_interval,
             next_conceal_seq: std::sync::atomic::AtomicU64::new(CONCEAL_ACK_SEQ_START),
             stop_cancel_delay: StdMutex::new(Duration::ZERO),
+            #[cfg(test)]
+            fixture_pointer_ack_timeout: StdMutex::new(None),
+            #[cfg(test)]
+            fixture_conceal_ack_timeout: StdMutex::new(None),
+            #[cfg(test)]
+            fixture_idle_clock: StdMutex::new(None),
             me: me.clone(),
         })
+    }
+
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some((wall, monotonic)) = *lock(&self.fixture_idle_clock) {
+            return wall + tokio::time::Instant::now().saturating_duration_since(monotonic);
+        }
+        Instant::now()
+    }
+
+    /// Pair the presence machine's standard clock with paused Tokio timers.
+    #[cfg(test)]
+    pub(crate) fn set_idle_clock_for_test(&self) {
+        *lock(&self.fixture_idle_clock) = Some((Instant::now(), tokio::time::Instant::now()));
     }
 
     /// Delays every Stop hook's turn cancellation (tests only).
@@ -170,6 +237,18 @@ impl CuPresence {
         lock(&self.factories).insert(surface, factory);
     }
 
+    /// Real-store fixtures that press Stop must own the parked-ack window.
+    /// Production and the virtual-clock policy probes retain the 250 ms bound.
+    #[cfg(test)]
+    pub(crate) fn set_pointer_ack_timeout_for_test(&self, timeout: Duration) {
+        *lock(&self.fixture_pointer_ack_timeout) = Some(timeout);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_conceal_ack_timeout_for_test(&self, timeout: Duration) {
+        *lock(&self.fixture_conceal_ack_timeout) = Some(timeout);
+    }
+
     fn event_sink(&self, surface: PresenceSurface) -> EventSink {
         let me = self.me.clone();
         Arc::new(move |event| {
@@ -181,6 +260,7 @@ impl CuPresence {
 
     /// Starts one CU action. On success returns an optional acknowledgement
     /// the caller should await (bounded) before posting pointer input.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin(
         &self,
         key: &str,
@@ -189,12 +269,17 @@ impl CuPresence {
         point: Option<PresencePoint>,
         stop: StopHook,
         in_flight: StopHook,
+        actor: Option<haider_tools::presence::PresenceActor>,
     ) -> Result<Option<oneshot::Receiver<()>>, PresenceRefusal> {
         let mut state = lock(&self.state);
-        let (seq, commands) =
-            state
-                .machine
-                .begin_action(key.to_owned(), surface, mark, point, Instant::now())?;
+        let (seq, commands) = state.machine.begin_action_as(
+            key.to_owned(),
+            surface,
+            mark,
+            point,
+            self.now(),
+            actor,
+        )?;
         state.hooks.insert(
             key.to_owned(),
             LeaseHooks {
@@ -223,7 +308,7 @@ impl CuPresence {
     /// The action begun for `key` finished; its idle window starts now.
     pub(crate) fn finish(&self, key: &str) {
         let mut state = lock(&self.state);
-        state.machine.finish_action(&key.to_owned(), Instant::now());
+        state.machine.finish_action(&key.to_owned(), self.now());
         if let Some(hooks) = state.hooks.get_mut(key) {
             hooks.in_flight = None;
         }
@@ -338,7 +423,7 @@ impl CuPresence {
             // A renderer that cannot accept Conceal must not remain on
             // screen while the capture proceeds without an ack.
             if let Some(mut renderer) = state.renderers.remove(&surface) {
-                renderer.close();
+                retire_renderer(&mut state.retiring, surface, renderer.as_mut());
             }
             state.conceal_acks.retain(|_, pending| *pending != surface);
             let capture = state.captures.entry(surface).or_default();
@@ -368,7 +453,10 @@ impl CuPresence {
     }
 
     fn capture_wait(&self, surface: PresenceSurface) -> Option<CaptureWait> {
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
+        for retiring in state.retiring.values_mut() {
+            retiring.refresh();
+        }
         let capture = state.captures.get(&surface)?;
         Some(CaptureWait {
             request: capture.request,
@@ -377,20 +465,35 @@ impl CuPresence {
                 .renderers
                 .get(&surface)
                 .and_then(|renderer| renderer.readiness()),
+            retiring: state
+                .retiring
+                .get(&surface)
+                .map(|retiring| retiring.pending.clone())
+                .unwrap_or_default(),
+            retired_at: state
+                .retiring
+                .get(&surface)
+                .and_then(|retiring| retiring.completed_at),
             failed: capture.failed,
         })
     }
 
-    /// None means the renderer changed while its readiness was awaited.
+    /// None means the renderer or its pending retirements changed while waiting.
     fn capture_verified(
         &self,
         surface: PresenceSurface,
         request: Option<(u64, Instant)>,
         deadline: Instant,
+        limit: Instant,
     ) -> Option<bool> {
         let state = lock(&self.state);
         let capture = state.captures.get(&surface)?;
-        if capture.request != request {
+        if capture.request != request
+            || state
+                .retiring
+                .get(&surface)
+                .is_some_and(|retiring| !retiring.confirmed_before(limit))
+        {
             return None;
         }
         Some(
@@ -499,7 +602,7 @@ impl CuPresence {
 
     fn tick(&self) -> bool {
         let mut state = lock(&self.state);
-        let commands = state.machine.tick(Instant::now());
+        let commands = state.machine.tick(self.now());
         self.dispatch(&mut state, commands);
         let live = state.machine.has_leases();
         if !live {
@@ -565,6 +668,7 @@ impl CuPresence {
                         label: surface.badge_label().to_owned(),
                     })
                 {
+                    retire_renderer(&mut state.retiring, surface, renderer.as_mut());
                     continue;
                 }
                 slot.insert(renderer);
@@ -590,7 +694,7 @@ impl CuPresence {
                     .is_some_and(|renderer| renderer.send(&command));
             if !alive || matches!(command, PresenceCommand::Hide { .. }) {
                 if let Some(mut renderer) = state.renderers.remove(&surface) {
-                    renderer.close();
+                    retire_renderer(&mut state.retiring, surface, renderer.as_mut());
                 }
                 // Pending acknowledgements can no longer arrive; release any
                 // capture waiting on this renderer's Conceal ack.
@@ -605,6 +709,19 @@ impl CuPresence {
             }
         }
     }
+}
+
+fn retire_renderer(
+    retiring: &mut BTreeMap<PresenceSurface, RetiringSurface>,
+    surface: PresenceSurface,
+    renderer: &mut dyn PresenceRenderer,
+) {
+    renderer.close();
+    let retiring = retiring.entry(surface).or_default();
+    if let Some(retired) = renderer.retirement() {
+        retiring.pending.push(retired);
+    }
+    retiring.refresh();
 }
 
 fn lock<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -649,6 +766,10 @@ pub(crate) struct PresenceLease {
     presence: Arc<CuPresence>,
     stop: StopHook,
     ended: AtomicBool,
+    /// 973-activity-icons: the subagent driving this run, named on the
+    /// overlay badge (`🖥️ Ammar is using your screen`). `None` for the main
+    /// thread, which keeps the generic badge.
+    actor: Option<haider_tools::presence::PresenceActor>,
 }
 
 /// Finishes the action when dropped, including on cancellation.
@@ -662,6 +783,13 @@ impl Drop for ActionGuard<'_> {
     }
 }
 
+/// Whether an overlay badge leads with the activity emoji (see
+/// [`PresenceLease::with_actor`]).
+pub(crate) fn overlay_emoji(override_value: Option<&str>, no_color: bool) -> bool {
+    haider_protocol::activity::ActivityDisplay::resolve(override_value, None, no_color, None)
+        == haider_protocol::activity::ActivityDisplay::Emoji
+}
+
 impl PresenceLease {
     pub(crate) fn new(presence: Arc<CuPresence>, key: String, stop: StopHook) -> Self {
         Self {
@@ -669,7 +797,28 @@ impl PresenceLease {
             presence,
             stop,
             ended: AtomicBool::new(false),
+            actor: None,
         }
+    }
+
+    /// Name the subagent driving this run on any badge it raises.
+    ///
+    /// Emoji rule (973-activity-icons, F4 — documented choice): the overlay
+    /// is a DAEMON surface shared by every client, so it cannot follow one
+    /// TUI's `/icons` preference. It uses the daemon's own environment with
+    /// the client resolution order minus the terminal heuristics:
+    /// `HAIDER_ACTIVITY_ICONS` (`emoji`/`text`/`off`) wins, else `NO_COLOR`
+    /// selects the plain label, else emoji. An auto-spawned daemon inherits
+    /// both from the client that launched it.
+    #[must_use]
+    pub(crate) fn with_actor(mut self, name: Option<String>) -> Self {
+        let override_value = std::env::var(haider_client::fleet::ACTIVITY_ICONS_ENV).ok();
+        let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
+        let emoji = overlay_emoji(override_value.as_deref(), no_color);
+        self.actor = name
+            .filter(|name| !name.trim().is_empty())
+            .map(|name| haider_tools::presence::PresenceActor { name, emoji });
+        self
     }
 
     /// Lease on `presence` (the daemon-wide [`global`] in production) whose Stop cancels `run_id`
@@ -700,11 +849,15 @@ impl PresenceLease {
             point,
             Arc::clone(&self.stop),
             in_flight,
+            self.actor.clone(),
         )?;
         let guard = ActionGuard { lease: self };
         if let Some(ack) = ack {
             // Bounded: a slow or dead overlay never blocks control.
-            let _ = tokio::time::timeout(POINTER_ACK_TIMEOUT, ack).await;
+            let timeout = POINTER_ACK_TIMEOUT;
+            #[cfg(test)]
+            let timeout = lock(&self.presence.fixture_pointer_ack_timeout).unwrap_or(timeout);
+            let _ = tokio::time::timeout(timeout, ack).await;
             // Stop may have landed while we waited (it also releases the
             // ack): re-check so a stopped run's click is never posted.
             if self.presence.is_stopped(&self.key) {
@@ -763,19 +916,35 @@ impl PresenceLease {
     /// still holds the surface).
     pub(crate) async fn conceal_for_capture(&self) -> Result<RevealGuard, String> {
         let started_at = Instant::now();
+        let ack_timeout = CONCEAL_ACK_TIMEOUT;
+        #[cfg(test)]
+        let ack_timeout = lock(&self.presence.fixture_conceal_ack_timeout).unwrap_or(ack_timeout);
         // Recreation can rebind readiness, but cannot extend this call forever.
-        let limit = started_at + PRESENCE_STARTUP_TIMEOUT + CONCEAL_ACK_TIMEOUT;
+        let limit = started_at + PRESENCE_STARTUP_TIMEOUT + ack_timeout;
         let _ = self.presence.begin_capture(PresenceSurface::Screen);
         let guard = RevealGuard {
             presence: Arc::clone(&self.presence),
             surface: PresenceSurface::Screen,
         };
-        loop {
+        'capture: loop {
             let Some(mut wait) = self.presence.capture_wait(PresenceSurface::Screen) else {
                 break;
             };
-            if wait.failed {
+            if wait.failed || wait.retired_at.is_some_and(|at| at > limit) {
                 break;
+            }
+            // A replacement's Ack says nothing about an old helper that is
+            // still exiting. Wait outside the state lock, including when
+            // the replacement is excluded or there is no current renderer.
+            for retired in &mut wait.retiring {
+                tokio::select! {
+                    _ = wait.changes.changed() => continue 'capture,
+                    result = tokio::time::timeout_at(
+                        limit.into(), retired.wait_for(|retired| retired.is_some()),
+                    ) => if !matches!(result, Ok(Ok(at)) if at.is_some_and(|at| at <= limit)) {
+                        break 'capture;
+                    },
+                }
             }
             let sent_at = wait.request.map_or(started_at, |(_, sent_at)| sent_at);
             let startup_deadline = (sent_at + PRESENCE_STARTUP_TIMEOUT).min(limit);
@@ -806,12 +975,14 @@ impl PresenceLease {
                 None => None,
             };
             let deadline = (ready_at.map_or(sent_at, |ready_at| ready_at.max(sent_at))
-                + CONCEAL_ACK_TIMEOUT)
+                + ack_timeout)
                 .min(limit);
-            match self
-                .presence
-                .capture_verified(PresenceSurface::Screen, wait.request, deadline)
-            {
+            match self.presence.capture_verified(
+                PresenceSurface::Screen,
+                wait.request,
+                deadline,
+                limit,
+            ) {
                 Some(true) => return Ok(guard),
                 None if Instant::now() >= limit => break,
                 None => continue,
@@ -1000,6 +1171,7 @@ mod overlay {
         child: Option<Child>,
         stdin: Option<std::sync::mpsc::Sender<PresenceCommand>>,
         ready: Arc<ReadyState>,
+        retired: Option<super::Retirement>,
     }
 
     #[cfg(test)]
@@ -1009,6 +1181,7 @@ mod overlay {
                 child: None,
                 stdin: Some(sender),
                 ready: Arc::new(ReadyState::default()),
+                retired: None,
             }
         }
     }
@@ -1078,6 +1251,7 @@ mod overlay {
             child: Some(child),
             stdin: Some(stdin),
             ready,
+            retired: None,
         })
     }
 
@@ -1129,23 +1303,72 @@ mod overlay {
             self.ready.capturable()
         }
 
+        fn retirement(&self) -> Option<super::Retirement> {
+            self.retired.clone()
+        }
+
         fn close(&mut self) {
             // EOF on stdin is the helper's exit signal.
             self.stdin.take();
-            if let Some(mut child) = self.child.take() {
-                let _ = std::thread::Builder::new()
+            if let Some(child) = self.child.take() {
+                let (retired, receipt) = tokio::sync::watch::channel(None);
+                self.retired = Some(receipt);
+                // Keep ownership recoverable if the OS cannot start a reaper.
+                let child = Arc::new(super::StdMutex::new(Some(child)));
+                let reaper_child = Arc::clone(&child);
+                let reaper_receipt = retired.clone();
+                if let Err(error) = std::thread::Builder::new()
                     .name("cu-presence-reap".into())
                     .spawn(move || {
-                        for _ in 0..40 {
-                            if matches!(child.try_wait(), Ok(Some(_))) {
+                        let Some(mut child) = super::lock(&reaper_child).take() else {
+                            return;
+                        };
+                        let deadline = Instant::now() + Duration::from_secs(2);
+                        loop {
+                            if let Ok(Some(status)) = child.try_wait() {
+                                confirm_retirement(&reaper_receipt, status);
                                 return;
                             }
-                            std::thread::sleep(Duration::from_millis(50));
+                            let remaining = deadline.saturating_duration_since(Instant::now());
+                            if remaining.is_zero() {
+                                break;
+                            }
+                            std::thread::sleep(remaining.min(Duration::from_millis(50)));
                         }
                         let _ = child.kill();
-                        let _ = child.wait();
-                    });
+                        if let Ok(status) = child.wait() {
+                            confirm_retirement(&reaper_receipt, status);
+                        }
+                    })
+                {
+                    tracing::warn!(?error, "presence helper reaper could not start");
+                    if let Some(mut child) = super::lock(&child).take() {
+                        let _ = child.kill();
+                        // Never wait for process I/O under the presence lock.
+                        // An unconfirmed/closed None receipt refuses captures.
+                        if let Ok(Some(status)) = child.try_wait() {
+                            confirm_retirement(&retired, status);
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    fn confirm_retirement(
+        retired: &tokio::sync::watch::Sender<Option<Instant>>,
+        status: std::process::ExitStatus,
+    ) {
+        // Native windows die with their process. Linux notifications belong
+        // to the notification server: only the helper's successful, verified
+        // cleanup exit proves their retirement; killing it does not.
+        if !cfg!(target_os = "linux") || status.success() {
+            retired.send_replace(Some(Instant::now()));
+        } else {
+            tracing::warn!(
+                ?status,
+                "presence helper exit did not confirm notification cleanup"
+            );
         }
     }
 
@@ -1159,3 +1382,7 @@ mod overlay {
 #[cfg(test)]
 #[path = "cu_presence_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cu_presence_retirement_tests.rs"]
+mod retirement_tests;
