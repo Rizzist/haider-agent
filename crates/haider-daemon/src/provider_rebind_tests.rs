@@ -150,6 +150,26 @@ pub(super) async fn create_rebind_test_session_with_model(
     resolved_model: Option<&str>,
     catalog_key: Option<&str>,
 ) {
+    create_unbound_rebind_test_session(hub, session_id, model, resolved_model, catalog_key).await;
+    let run_id = RunId::new(format!("active-{session_id}"));
+    hub.bind_lockdown_turn(
+        session_id,
+        &run_id,
+        "fake",
+        crate::auto_hermetic::ProviderLockdownPolicy::Full,
+    )
+    .expect("bind active Full policy");
+    hub.activate_lockdown_turn(session_id, &run_id)
+        .expect("activate frozen policy");
+}
+
+pub(super) async fn create_unbound_rebind_test_session(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    model: &str,
+    resolved_model: Option<&str>,
+    catalog_key: Option<&str>,
+) {
     hub.create_internal_session(haider_core::SessionCreateCommand {
         resolved_model: resolved_model.map(str::to_owned),
         command_id: format!("create-{session_id}"),
@@ -172,16 +192,6 @@ pub(super) async fn create_rebind_test_session_with_model(
     })
     .await
     .expect("create session");
-    let run_id = RunId::new(format!("active-{session_id}"));
-    hub.bind_lockdown_turn(
-        session_id,
-        &run_id,
-        "fake",
-        crate::auto_hermetic::ProviderLockdownPolicy::Full,
-    )
-    .expect("bind active Full policy");
-    hub.activate_lockdown_turn(session_id, &run_id)
-        .expect("activate frozen policy");
 }
 
 // These resolver fixtures model legacy running turns without a durable pin.

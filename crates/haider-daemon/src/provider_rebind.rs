@@ -42,8 +42,26 @@ pub(super) async fn restore_quota_wait_choice(
 #[path = "quota_wait_choice_tests.rs"]
 mod quota_wait_choice_tests;
 
+#[cfg(test)]
+#[path = "quota_wait_admission_tests.rs"]
+mod quota_wait_admission_tests;
+
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+pub(super) fn validate_resolved_provider(
+    metadata: &SessionMetadataV1,
+    resolved: &ResolvedTurnProvider,
+) -> Result<(), HaiderError> {
+    if resolved.provider_name != metadata.provider {
+        return Err(HaiderError::new(
+            ErrorCode::ProviderError,
+            "provider rebind resolved a different provider",
+            false,
+        ));
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 pub(crate) fn limited_window_covers_model(window: &str, model: &str) -> bool {
@@ -482,6 +500,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     .resolve_for_turn_with_web(&fresh, self.web_degrade)
                     .await?
             };
+            validate_resolved_provider(&fresh, &resolved)?;
             let policy = self
                 .store
                 .hub()
@@ -490,14 +509,19 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     resolved.active_no_auth,
                 )
                 .map_err(hub_error)?;
-            if limit_resume_lockdown_changed(
-                self.store
-                    .hub()
-                    .bound_session_lockdown(self.store.session_id())
-                    .map_err(hub_error)?,
-                &resolved.provider_name,
-                policy,
-            ) {
+            let frozen = self
+                .store
+                .hub()
+                .bound_session_lockdown(self.store.session_id())
+                .map_err(hub_error)?;
+            if frozen.is_none() {
+                return Err(HaiderError::new(
+                    ErrorCode::Busy,
+                    "provider rebind would change the active run's frozen provider trust",
+                    true,
+                ));
+            }
+            if limit_resume_lockdown_changed(frozen, &resolved.provider_name, policy) {
                 return Err(HaiderError::new(
                     ErrorCode::PermissionDenied,
                     "selected provider changes frozen trust while waiting for usage reset",
@@ -735,13 +759,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     .await?
             }
         };
-        if resolved.provider_name != metadata.provider {
-            return Err(HaiderError::new(
-                ErrorCode::ProviderError,
-                "provider rebind resolved a different provider",
-                false,
-            ));
-        }
+        validate_resolved_provider(&metadata, &resolved)?;
         // Account/registry state can change after the RPC validated it.
         // Recheck the ACTUAL resolved adapter against the active run ceiling
         // before returning any replacement to core.

@@ -2247,10 +2247,26 @@ pub(crate) async fn resume_quota_choice_test(
     run: &RunId,
     selection: &(String, String, Option<String>, String, bool),
 ) -> bool {
+    resume_quota_choice_with_factory(
+        store,
+        run,
+        selection,
+        &LimitFactory(Arc::new(FakeProvider::new(Vec::new())), false),
+    )
+    .await
+    .expect("quota reset admission")
+}
+
+pub(crate) async fn resume_quota_choice_with_factory(
+    store: &HubStoreHandle,
+    run: &RunId,
+    selection: &(String, String, Option<String>, String, bool),
+    factory: &dyn ProviderFactory,
+) -> Result<bool, HaiderError> {
     wait_for_recovered_limit_reset(
         RecoveredLimitWaitContext {
             store,
-            factory: &LimitFactory(Arc::new(FakeProvider::new(Vec::new())), false),
+            factory,
             device_id: &DeviceId::new("quota-choice"),
             event_ids: &EventIdGenerator::new("quota-reset"),
             run_id: run,
@@ -2260,5 +2276,4 @@ pub(crate) async fn resume_quota_choice_test(
         Some(selection),
     )
     .await
-    .expect("quota reset admission")
 }
