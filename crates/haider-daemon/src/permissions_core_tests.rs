@@ -1691,16 +1691,18 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // default instruct-pipe pack is unchanged: the large orchestration schema
     // remains discovery-only until explicitly promoted. Both stop scopes and
     // the optional request-budget description are included in this pin.
+    // Foreground handoff metadata and optional timeout_ms schemas add 1,338
+    // platform-invariant bytes; platform-specific shell deltas stay intact.
     #[cfg(target_os = "linux")]
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 44_180;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_518;
     #[cfg(target_os = "macos")]
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 44_131;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_469;
     #[cfg(target_os = "windows")]
     // `tool_script` nests the platform-specific `process_exec` schema, so
     // Windows carries the historical 3-byte command-description delta twice.
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 44_127;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_465;
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 44_125;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_463;
     config.tools = authorized;
     config.enable_tool_discovery(Vec::new());
     let tools = config.tool_definitions();
