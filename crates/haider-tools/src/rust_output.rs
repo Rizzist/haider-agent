@@ -457,6 +457,22 @@ fn rust_lint_note(note: &str) -> bool {
     })
 }
 
+// Find the next framing row after a complete message once. Both compiler
+// framing and mixed-test selection need the real span after all continuations.
+// A reverse pass also keeps long indented messages without a span linear.
+fn source_locations_after_messages(lines: &[&str], message_rows: &[bool]) -> Vec<bool> {
+    let mut locations = vec![false; lines.len()];
+    let mut next_is_source = false;
+    for (row, line) in lines.iter().enumerate().rev() {
+        locations[row] = next_is_source;
+        if !message_rows[row] {
+            let trimmed = line.trim_start();
+            next_is_source = trimmed.starts_with("-->") || trimmed.starts_with(":::");
+        }
+    }
+    locations
+}
+
 /// Returns `None` when no Rust diagnostic was parsed, so content detection can
 /// fall back to the previous generic or non-Rust route without losing output.
 pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
@@ -495,17 +511,7 @@ fn reduce_compiler_with_budget(
     let mut json_diagnostics = 0;
     let source_lines: Vec<_> = input.split('\n').collect();
     let message_rows = rust_diagnostic_group::human_message_rows(&source_lines);
-    // Find the next framing row once, including when a spanless total has
-    // many indented rows. Rescanning that run per row would be quadratic.
-    let mut source_location_after = vec![false; source_lines.len()];
-    let mut next_is_source = false;
-    for (row, line) in source_lines.iter().enumerate().rev() {
-        source_location_after[row] = next_is_source;
-        if !message_rows[row] {
-            let trimmed = line.trim_start();
-            next_is_source = trimmed.starts_with("-->") || trimmed.starts_with(":::");
-        }
-    }
+    let source_location_after = source_locations_after_messages(&source_lines, &message_rows);
     for (row, line) in source_lines.iter().copied().enumerate() {
         // Message ownership precedes every framing decision. Literal JSON,
         // headlines and Cargo controls are still part of the complete cause.
@@ -1374,6 +1380,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
     let parsed = parse_cargo(input)?;
     let source_rows: Vec<_> = input.lines().collect();
     let message_rows = rust_diagnostic_group::human_message_rows(&source_rows);
+    let source_location_after = source_locations_after_messages(&source_rows, &message_rows);
     let counts = parsed.counts;
     let mut failed_lines = Vec::new();
     let mut important = Vec::new();
@@ -1477,14 +1484,13 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
     // Cargo is building another target. Failure stdout remains libtest-owned.
     let mut in_tests = false;
     let mut compiler_lines = Vec::new();
-    let mut source_lines = input
+    let source_lines = input
         .lines()
         .zip(&parsed.detail_lines)
         .zip(&parsed.failure_name_lines)
         .map(|((line, detail), name)| (line, *detail || *name))
-        .enumerate()
-        .peekable();
-    while let Some((row, (line, in_failure_detail))) = source_lines.next() {
+        .enumerate();
+    for (row, (line, in_failure_detail)) in source_lines {
         if !in_failure_detail && message_rows[row] {
             compiler_lines.push(line);
             continue;
@@ -1496,9 +1502,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         {
             in_tests = true;
         }
-        let span_next = source_lines.peek().is_some_and(|(_, (next, _))| {
-            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-        });
+        let span_next = source_location_after[row];
         let diagnostic = !in_failure_detail
             && (headline(line, span_next).is_some()
                 || rust_diagnostic_group::cargo_diagnostic(line).is_some()

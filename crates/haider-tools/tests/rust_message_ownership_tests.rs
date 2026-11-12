@@ -424,3 +424,42 @@ fn main() {}
         }
     }
 }
+
+#[test]
+fn summary_shaped_warning_between_running_and_test_result() {
+    let warning = |file: &str, header: &str, detail: &str| {
+        let column = header.find(": ").unwrap() + 2;
+        format!(
+            "{header}\n{:column$}{detail}\n --> {file}:1:1\n  |\n1 | invoke!();\n  | ^^^ actual label\n\n",
+            ""
+        )
+    };
+    let raw = "     Running unittests src/lib.rs (target/debug/deps/example)\nrunning 1 test\n"
+        .to_owned()
+        + &warning(
+            "src/a.rs",
+            "warning: 2 warnings emitted",
+            "Checking first-detail",
+        )
+        + &warning(
+            "src/b.rs",
+            "warning: 2 warnings emitted",
+            "Checking second-detail",
+        )
+        + &warning("src/c.rs", "warning: common", "repeat")
+        + &warning("src/d.rs", "warning: common", "repeat")
+        + "test example ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
+    for failed in [false, true] {
+        for input in [raw.clone(), raw.replace('\n', "\r\n")] {
+            let view = reduce_tool_output("process_exec", &input, failed).text;
+            assert!(
+                view.contains("first-detail") && view.contains("second-detail"),
+                "{view}"
+            );
+            assert!(
+                view.contains("src/a.rs:1:1") && view.contains("src/b.rs:1:1"),
+                "{view}"
+            );
+        }
+    }
+}
