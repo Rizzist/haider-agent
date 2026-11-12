@@ -20646,7 +20646,7 @@ impl AppModel {
                 self.branch_state.apply_aggregate_to_parked(payload);
                 // Type-first: straight to the session reducer — an
                 // aggregate never lands in a chip transcript.
-                self.handle_envelope_at(payload, Some(at_ms));
+                self.handle_envelope_at(payload, Some(envelope.committed_at_ms));
             }
             BranchScope::Active => self.absorb_scoped(payload, envelope),
             BranchScope::ParkedMain => {

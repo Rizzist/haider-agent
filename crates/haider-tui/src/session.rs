@@ -632,7 +632,7 @@ impl SessionState {
         match self.branch_state.scope_of(payload, branch) {
             BranchScope::Aggregate => {
                 self.branch_state.apply_aggregate_to_parked(payload);
-                self.absorb_envelope_at(payload, Some(at_ms));
+                self.absorb_envelope_at(payload, Some(envelope.committed_at_ms));
             }
             BranchScope::Active => self.absorb_scoped(payload, envelope),
             BranchScope::ParkedMain => {
@@ -914,7 +914,7 @@ pub fn chip_apply(chip: &mut ChipModel, payload: &EventPayload, envelope: &RawEn
         chip.transcript
             .push_user_from_main(text.clone(), attachments.len());
     } else {
-        chip.transcript.apply_at(payload, at_ms);
+        chip.transcript.apply_at(payload, envelope.committed_at_ms);
     }
 }
 
