@@ -1,0 +1,678 @@
+#![allow(clippy::expect_used)]
+use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
+use super::quota_wait_choice_tests::{park, resume};
+use super::tests::RecordingRebindFactory;
+use super::*;
+use haider_protocol::session::QuotaWaitChoiceV1;
+
+fn command(
+    sid: &SessionId,
+    generation: u64,
+    owner: Option<QuotaWaitChoiceV1>,
+    provider: &str,
+    model: &str,
+    ceiling: u64,
+) -> haider_store::SessionSelectModelCommand {
+    haider_store::SessionSelectModelCommand {
+        quota_wait: owner,
+        command_id: "delayed-choice".into(),
+        request_digest: "delayed-choice".into(),
+        request_json: "{}".into(),
+        session_id: sid.clone(),
+        worker_generation: generation,
+        provider: provider.into(),
+        model: model.into(),
+        model_catalog_key: Some("next-catalog".into()),
+        expected_pair: None,
+        automatic_run: None,
+        account_alias: Some("next-served".into()),
+        output_budget: Some(
+            haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet {
+                requested: ceiling,
+            }
+            .apply(ceiling, ceiling),
+        ),
+        event_id: EventId::new("delayed-choice"),
+        device_id: DeviceId::new("choice-admission"),
+    }
+}
+
+fn install_models(hub: &SessionHub) {
+    let profiles = ["fake", "fake-next", "fallback-provider"].into_iter().map(|provider| {
+        serde_json::from_value(serde_json::json!({
+            "provider": provider, "api_family":"openai_chat_completions",
+            "availability":"available", "enabled":true, "trust":"full",
+            "inventory":{"state":"static"},
+            "models":["initial-model", "PUBLIC_ALIAS", "next-model", "claude-opus-4", "claude-sonnet-4", "small-model", "fallback-model"],
+            "default_model":"initial-model",
+            "model_details":[{"name":"small-model","max_output_tokens":2000,"max_output_tokens_source":"declared"}]
+        })).expect("catalog")
+    }).collect();
+    hub.install_accounts(crate::accounts::AccountsFacade {
+        login: None,
+        oauth: None,
+        snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
+        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), profiles),
+        vault_supported: false,
+        discovery_disabled: true,
+        device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
+        sources: Arc::new(std::sync::Mutex::new(Vec::new())),
+        vault: None,
+    })
+    .expect("accounts");
+    hub.install_creatable_providers(
+        ["fake", "fake-next", "fallback-provider"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    )
+    .expect("providers");
+}
+
+#[tokio::test]
+async fn quota_choice_admission_survives_every_completion_order_and_restart() {
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            for timing in [
+                "before-wait",
+                "between-waits",
+                "earlier-wait",
+                "fallback",
+                "unbound",
+                "this-wait",
+            ] {
+                for (provider, model, window, ceiling) in [
+                    ("fake-next", "next-model", "weekly", 24000),
+                    ("fake", "claude-opus-4", "weekly_opus", 24000),
+                    ("fake", "claude-sonnet-4", "weekly_opus", 24000),
+                    ("fake", "small-model", "weekly", 2000),
+                ] {
+                    let root = tempfile::tempdir().expect("profile");
+                    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                        .await
+                        .expect("hub");
+                    install_models(&hub);
+                    let sid = SessionId::new("delayed-choice");
+                    let run = RunId::new("rebind-test-run");
+                    create_choice_session(&hub, &sid, root.path()).await;
+                    start_alias_run(&hub, &sid, store.worker_generation(), mode).await;
+                    let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+                    let initial = lease
+                        .session_metadata()
+                        .await
+                        .expect("metadata")
+                        .expect("typed");
+                    lease
+                        .commit_turn_resolved_route(&run, &initial, Some("active-served"))
+                        .await
+                        .expect("served alias");
+                    if matches!(timing, "between-waits" | "earlier-wait") {
+                        park(&lease, "initial-model", window, 1).await;
+                        if timing == "between-waits" {
+                            resume(&lease).await;
+                        }
+                    }
+                    if matches!(timing, "unbound" | "this-wait") {
+                        park(&lease, "initial-model", window, 2).await;
+                    }
+                    // This snapshot is taken before any asynchronous work. The
+                    // command carries it unchanged through an actual task await.
+                    let owner = if timing == "unbound" {
+                        None
+                    } else {
+                        hub.capture_quota_wait_choice(&sid).await.expect("admit")
+                    };
+                    assert_eq!(
+                        owner.is_some(),
+                        matches!(timing, "earlier-wait" | "this-wait")
+                    );
+                    let pending = command(
+                        &sid,
+                        store.worker_generation(),
+                        owner.clone(),
+                        provider,
+                        model,
+                        ceiling,
+                    );
+                    let (release, ready) = tokio::sync::oneshot::channel();
+                    let delayed_hub = hub.clone();
+                    let delayed = tokio::spawn(async move {
+                        ready.await.expect("complete asynchronous validation");
+                        delayed_hub.select_session_model(pending).await
+                    });
+                    if timing == "earlier-wait" {
+                        resume(&lease).await;
+                    }
+                    if timing == "fallback" {
+                        let metadata = lease
+                            .session_metadata()
+                            .await
+                            .expect("metadata")
+                            .expect("typed");
+                        let committer = DaemonProviderPairSwitchCommitter {
+                            store: lease.clone(),
+                            branch_id: None,
+                            device_id: DeviceId::new("fallback"),
+                            event_ids: Arc::new(EventIdGenerator::new("fallback")),
+                            turn_selection: Arc::new(tokio::sync::Mutex::new(metadata)),
+                        };
+                        haider_core::ProviderPairSwitchCommitter::commit(
+                            &committer,
+                            &haider_core::ProviderPairSwitch {
+                                run_id: run.clone(),
+                                switch_ordinal: 0,
+                                source_rebind_seq: 0,
+                                target_account: "fallback-served".into(),
+                                from_provider: "fake".into(),
+                                from_model: "initial-model".into(),
+                                to_provider: "fallback-provider".into(),
+                                to_model: "fallback-model".into(),
+                                model_catalog_key: None,
+                                output_budget: None,
+                                cause: haider_core::ProviderPairSwitchCause::FallbackChain,
+                            },
+                        )
+                        .await
+                        .expect("automatic fallback");
+                    }
+                    if !matches!(timing, "unbound" | "this-wait") {
+                        park(&lease, "initial-model", window, 3).await;
+                    }
+                    release.send(()).expect("release completion");
+                    let outcome = delayed.await.expect("task").expect("commit");
+                    let haider_store::SessionSelectModelOutcome::Committed { envelope, .. } =
+                        outcome
+                    else {
+                        panic!("new choice");
+                    };
+                    assert_eq!(
+                        envelope.payload.get("quota_wait"),
+                        Some(&serde_json::json!(owner)),
+                        "admission tag persisted"
+                    );
+                    drop(lease);
+                    let (store, hub) = if restart {
+                        hub.shutdown().await.expect("shutdown");
+                        store.close().await.expect("close");
+                        crate::session_hub::open_retention_test_hub(root.path())
+                            .await
+                            .expect("restart")
+                    } else {
+                        (store, hub)
+                    };
+                    if restart {
+                        install_models(&hub);
+                        bind_active_choice(&hub, &sid);
+                    }
+                    let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+                    let mut metadata = lease
+                        .session_metadata()
+                        .await
+                        .expect("metadata")
+                        .expect("typed");
+                    budget_recovered_quota_selection(&lease, &run, &mut metadata)
+                        .await
+                        .expect("restore choice");
+                    let expected = if timing == "this-wait" {
+                        (
+                            provider,
+                            model,
+                            Some("next-catalog"),
+                            "next-served",
+                            ceiling.min(4096),
+                        )
+                    } else if timing == "fallback" {
+                        (
+                            "fallback-provider",
+                            "fallback-model",
+                            None,
+                            "fallback-served",
+                            4096,
+                        )
+                    } else {
+                        (
+                            "fake",
+                            "PUBLIC_ALIAS",
+                            Some("active-catalog"),
+                            "active-served",
+                            4096,
+                        )
+                    };
+                    assert_eq!(
+                        (
+                            metadata.provider.as_str(),
+                            metadata.model.as_str(),
+                            metadata.model_catalog_key.as_deref(),
+                            metadata.max_tokens
+                        ),
+                        (expected.0, expected.1, expected.2, expected.4),
+                        "{mode:?}/{restart}/{timing}/{provider}/{model}"
+                    );
+                    if timing != "this-wait" && timing != "fallback" {
+                        assert_eq!(
+                            metadata.model_coordinate(),
+                            "initial-model",
+                            "public alias keeps its served model"
+                        );
+                    }
+                    {
+                        let selection = (
+                            expected.0.into(),
+                            expected.3.into(),
+                            Some(metadata.model_coordinate().into()),
+                            window.into(),
+                            false,
+                        );
+                        let factory = RecordingRebindFactory {
+                            alternate: Some(expected.3.into()),
+                            ..Default::default()
+                        };
+                        crate::worker::worker_limit_wait_tests::resume_quota_choice_with_factory(
+                            &lease, &run, &selection, &factory,
+                        )
+                        .await
+                        .expect("actual quota admission");
+                        let pair = hub
+                            .run_output_pair(&sid, &run)
+                            .await
+                            .expect("pair")
+                            .expect("active");
+                        let mut actual = lease
+                            .session_metadata()
+                            .await
+                            .expect("metadata")
+                            .expect("typed");
+                        pair.restore_metadata(&mut actual).expect("durable route");
+                        assert_eq!(
+                            actual.resolved_route_alias.as_deref(),
+                            Some(expected.3),
+                            "durable served alias"
+                        );
+                        assert_eq!(
+                            actual.max_tokens, expected.4,
+                            "smaller next model cannot clamp this run"
+                        );
+                    }
+                    if timing == "before-wait" && provider == "fake-next" {
+                        assert_implicit_child(&hub, &store, &lease, &run).await;
+                    }
+                    let next = lease
+                        .session_metadata()
+                        .await
+                        .expect("metadata")
+                        .expect("typed");
+                    assert_eq!(
+                        (next.provider.as_str(), next.model.as_str(), next.max_tokens),
+                        (provider, model, ceiling)
+                    );
+                    rows += 1;
+                    drop(lease);
+                    hub.shutdown().await.expect("shutdown");
+                    store.close().await.expect("close");
+                }
+            }
+        }
+    }
+    assert_eq!(rows, 144);
+    println!("QUOTA-CHOICE-ADMISSION rows={rows}");
+}
+
+#[tokio::test]
+async fn quota_choice_pending_admission_is_immutable_after_restart_or_a_later_wait() {
+    for admitted_while_parked in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        let sid = SessionId::new("pending-choice");
+        let run = RunId::new("rebind-test-run");
+        create_choice_session(&hub, &sid, root.path()).await;
+        start_alias_run(&hub, &sid, store.worker_generation(), BoundaryMode::Native).await;
+        let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+        if admitted_while_parked {
+            park(&lease, "initial-model", "weekly", 1).await;
+        }
+        let owner = hub
+            .capture_quota_wait_choice(&sid)
+            .await
+            .expect("admission");
+        let owner = store
+            .admit_session_model_choice(
+                "pending-choice".into(),
+                "pending-choice".into(),
+                "{}".into(),
+                sid.clone(),
+                store.worker_generation(),
+                owner,
+            )
+            .await
+            .expect("persist first admission");
+        if admitted_while_parked {
+            resume(&lease).await;
+        }
+        park(&lease, "initial-model", "weekly", 2).await;
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("restart");
+        let later = hub
+            .capture_quota_wait_choice(&sid)
+            .await
+            .expect("later wait");
+        assert_ne!(owner, later, "a later park has its own identity");
+        let restored = store
+            .admit_session_model_choice(
+                "pending-choice".into(),
+                "pending-choice".into(),
+                "{}".into(),
+                sid.clone(),
+                store.worker_generation(),
+                later,
+            )
+            .await
+            .expect("retry pending admission");
+        assert_eq!(restored, owner, "restart must retain the first admission");
+        let mut selected = command(
+            &sid,
+            store.worker_generation(),
+            restored,
+            "fake-next",
+            "next-model",
+            24000,
+        );
+        selected.command_id = "pending-choice".into();
+        selected.request_digest = "pending-choice".into();
+        hub.select_session_model(selected)
+            .await
+            .expect("finish pending choice");
+        let mut active = hub
+            .session_metadata(&sid)
+            .await
+            .expect("metadata")
+            .expect("typed");
+        hub.restore_quota_wait_choice(&sid, &run, &mut active)
+            .await
+            .expect("restore quota wait");
+        assert_eq!(
+            (
+                active.provider.as_str(),
+                active.model_coordinate(),
+                active.max_tokens
+            ),
+            ("fake", "initial-model", 4096),
+            "earlier completion cannot belong to the new wait"
+        );
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
+}
+
+async fn assert_implicit_child(
+    hub: &SessionHub,
+    store: &haider_core::SqliteStoreHandle,
+    lease: &HubStoreHandle,
+    run: &RunId,
+) {
+    let metadata = lease
+        .session_metadata()
+        .await
+        .expect("metadata")
+        .expect("typed");
+    assert_eq!(
+        metadata.provider, "fake-next",
+        "dispatcher starts with next-turn metadata"
+    );
+    let manager = WorkerManager::start(
+        hub.clone(),
+        WorkerDependencies {
+            diagnostics: None,
+            provider_factory: Arc::new(RecordingRebindFactory {
+                provider: Some(Arc::new(haider_provider::FakeProvider::new(vec![
+                    haider_provider::FakeStep::Finish {
+                        reason: haider_protocol::provider::FinishReason::EndTurn,
+                    },
+                ]))),
+                ..Default::default()
+            }),
+            tool_factory: Arc::new(BrokerToolFactory),
+            delegation: None,
+            web_search: None,
+        },
+        false,
+    );
+    hub.install_worker_manager(manager.handle())
+        .expect("manager");
+    let dispatcher = TurnToolFactory::create(
+        &BrokerToolFactory,
+        WorkerToolContext {
+            lockdown: None,
+            diagnostics: None,
+            metadata,
+            store: lease.clone(),
+            run_id: run.clone(),
+            turn_ordinal: 1,
+            provider_request_ordinals: haider_provider::ProviderRequestOrdinal::new(0),
+            turn_trace: None,
+            run_deadline: None,
+            branch_id: None,
+            device_id: DeviceId::new("delayed-choice-child"),
+            event_ids: Arc::new(EventIdGenerator::new("delayed-choice-child")),
+            delegation: crate::delegation::DelegationHandle::new(hub.clone()),
+            tasks: crate::tasks::TaskFacade::new(hub.clone()),
+            agent_id: None,
+            session_context_tail: String::new(),
+            grant: None,
+            mobile_use_active: false,
+            cli_scope: None,
+            typed_workflow_execution: None,
+            loom_provider_fenced: false,
+            orchestration_child_tools: Vec::new(),
+            web_search: None,
+        },
+    )
+    .await
+    .expect("production dispatcher")
+    .expect("dispatcher");
+    let result = dispatcher
+        .execute(
+            run,
+            &haider_protocol::ids::ItemId::new("delayed-choice-child"),
+            "delayed-choice-child",
+            "spawn_subagent",
+            serde_json::json!({"task":"ownership check","prompt":"finish","background":true}),
+            &haider_core::CancelToken::new(),
+        )
+        .await
+        .expect("production child dispatch");
+    let haider_core::ToolDispatchResult::Deferred(ticket) = result else {
+        panic!("child ticket");
+    };
+    let record = hub
+        .delegation(ticket.manifest.agent)
+        .await
+        .expect("child row")
+        .expect("child");
+    let child = store
+        .session_metadata(&record.child_session_id)
+        .await
+        .expect("child metadata")
+        .expect("typed");
+    assert_eq!(
+        (
+            child.provider.as_str(),
+            child.model.as_str(),
+            child.model_coordinate(),
+            child.model_catalog_key.as_deref(),
+            child.max_tokens
+        ),
+        (
+            "fake",
+            "PUBLIC_ALIAS",
+            "initial-model",
+            Some("active-catalog"),
+            4096
+        ),
+        "implicit child inherits this run, including after delayed selection and restart"
+    );
+    drop(dispatcher);
+    manager.shutdown().await.expect("manager shutdown");
+}
+
+async fn create_choice_session(hub: &SessionHub, sid: &SessionId, root: &std::path::Path) {
+    let root = std::fs::canonicalize(root).expect("canonical workspace");
+    hub.create_internal_session(haider_core::SessionCreateCommand {
+        resolved_model: Some("initial-model".into()),
+        model_catalog_key: Some("active-catalog".into()),
+        command_id: "create-choice".into(),
+        request_digest: "create-choice".into(),
+        request_json: "{}".into(),
+        session_id: sid.clone(),
+        cwd: root.to_str().expect("workspace").into(),
+        provider: "fake".into(),
+        model: "PUBLIC_ALIAS".into(),
+        max_tokens: 4096,
+        max_tokens_source: None,
+        permission_overrides: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        system_prompt_version: "test".into(),
+        event_id: EventId::new("create-choice"),
+        device_id: DeviceId::new("choice"),
+    })
+    .await
+    .expect("session");
+    bind_active_choice(hub, sid);
+}
+
+fn bind_active_choice(hub: &SessionHub, sid: &SessionId) {
+    let run = RunId::new("rebind-test-run");
+    hub.bind_lockdown_turn(
+        sid,
+        &run,
+        "fake",
+        crate::auto_hermetic::ProviderLockdownPolicy::Full,
+    )
+    .expect("frozen policy");
+    hub.activate_lockdown_turn(sid, &run)
+        .expect("active policy");
+}
+
+async fn start_alias_run(hub: &SessionHub, sid: &SessionId, generation: u64, mode: BoundaryMode) {
+    if !matches!(mode, BoundaryMode::Headless) {
+        start_ordering_run(hub, sid, generation, mode).await;
+        return;
+    }
+    let spec = serde_json::json!({"provider":"fake", "model":"PUBLIC_ALIAS", "resolved_model":"initial-model", "model_catalog_key":"active-catalog", "max_output_tokens":4096, "permission_overrides":{}, "budget":{}});
+    hub.accept_internal_turn(haider_core::TurnAcceptCommand {
+        command_id: "accept-choice".into(),
+        request_digest: "accept-choice".into(),
+        request_json: serde_json::json!({"headless":spec}).to_string(),
+        session_id: sid.clone(),
+        worker_generation: generation,
+        run_id: RunId::new("rebind-test-run"),
+        agent_id: None,
+        branch_id: None,
+        text: "choice ownership".into(),
+        attachments: Vec::new(),
+        mode: haider_protocol::DeliveryMode::Queue,
+        queued_event_id: EventId::new("queued-choice"),
+        user_event_id: EventId::new("user-choice"),
+        active_event_id: EventId::new("active-choice"),
+        device_id: DeviceId::new("choice"),
+    })
+    .await
+    .expect("headless admission");
+    let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+    append_payloads(
+        &lease,
+        &DeviceId::new("choice"),
+        &RunId::new("rebind-test-run"),
+        None,
+        &EventIdGenerator::new("thinking-choice"),
+        vec![EventPayload::RunState(RunState::Thinking)],
+    )
+    .await
+    .expect("headless start");
+}
+
+#[tokio::test]
+async fn quota_choice_admission_does_not_bind_an_older_runs_wait() {
+    let root = tempfile::tempdir().expect("profile");
+    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+        .await
+        .expect("hub");
+    let sid = SessionId::new("active-choice");
+    create_choice_session(&hub, &sid, root.path()).await;
+    start_alias_run(&hub, &sid, store.worker_generation(), BoundaryMode::Native).await;
+    let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+    park(&lease, "initial-model", "weekly", 1).await;
+    let original = hub
+        .capture_quota_wait_choice(&sid)
+        .await
+        .expect("parked admission");
+    assert!(original.is_some());
+    let newer = RunId::new("newer-thinking-run");
+    let events = EventIdGenerator::new("newer-run");
+    hub.accept_internal_turn(haider_core::TurnAcceptCommand {
+        command_id: "accept-newer".into(),
+        request_digest: "accept-newer".into(),
+        request_json: "{}".into(),
+        session_id: sid.clone(),
+        worker_generation: store.worker_generation(),
+        run_id: newer.clone(),
+        agent_id: None,
+        branch_id: None,
+        text: "newer active run".into(),
+        attachments: Vec::new(),
+        mode: haider_protocol::DeliveryMode::Queue,
+        queued_event_id: EventId::new("queued-newer"),
+        user_event_id: EventId::new("user-newer"),
+        active_event_id: EventId::new("active-newer"),
+        device_id: DeviceId::new("choice"),
+    })
+    .await
+    .expect("accept newer run");
+    append_payloads(
+        &lease,
+        &DeviceId::new("choice"),
+        &newer,
+        None,
+        &events,
+        vec![EventPayload::RunState(RunState::Thinking)],
+    )
+    .await
+    .expect("newer active run");
+    assert!(
+        hub.capture_quota_wait_choice(&sid)
+            .await
+            .expect("thinking admission")
+            .is_none()
+    );
+    append_payloads(
+        &lease,
+        &DeviceId::new("choice"),
+        &newer,
+        None,
+        &events,
+        vec![EventPayload::RunState(RunState::Done)],
+    )
+    .await
+    .expect("newer run ended");
+    assert_eq!(
+        hub.capture_quota_wait_choice(&sid)
+            .await
+            .expect("older wait active again"),
+        original
+    );
+    drop(lease);
+    hub.shutdown().await.expect("shutdown");
+    store.close().await.expect("close");
+}

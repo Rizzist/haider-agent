@@ -705,6 +705,7 @@ impl ProviderPairSwitchCommitter for DaemonProviderPairSwitchCommitter {
             // Preserve a later next-turn choice while fencing this active
             // run against concurrent explicit rebinds.
             expected_pair: Some((switch.from_provider.clone(), switch.from_model.clone())),
+            quota_wait: None,
             automatic_run: Some(haider_store::AutomaticRunSelection {
                 run_id: switch.run_id.clone(),
                 branch_id: self.branch_id.clone(),

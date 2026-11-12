@@ -718,7 +718,7 @@ async fn pre_wait_choice_keeps_the_active_public_alias_catalog_and_served_accoun
 
 #[tokio::test]
 async fn older_quota_choices_use_their_historical_route_witness() {
-    for parked_choice in [false, true] {
+    for (parked_choice, tagged) in [(false, false), (true, false), (true, true)] {
         let root = tempfile::tempdir().expect("profile");
         let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
             .await
@@ -780,6 +780,12 @@ async fn older_quota_choices_use_their_historical_route_witness() {
                 .remove("route_snapshot")
                 .is_some()
         );
+        if !tagged {
+            event["payload"]
+                .as_object_mut()
+                .expect("choice")
+                .remove("quota_wait");
+        }
         connection
             .execute(
                 "UPDATE events SET envelope_json=?1 WHERE session_id=?2 AND seq=?3",
@@ -809,7 +815,7 @@ async fn older_quota_choices_use_their_historical_route_witness() {
                 metadata.model.as_str(),
                 metadata.max_tokens
             ),
-            if parked_choice {
+            if parked_choice && tagged {
                 ("quota-provider", "quota-model", 4096)
             } else {
                 ("fake", "initial-model", 4096)

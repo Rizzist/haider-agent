@@ -557,6 +557,10 @@ async fn recovered_headless_park_keeps_model_selected_before_restart() {
         first.shutdown().await.expect("shutdown");
         hub.select_session_model(haider_store::SessionSelectModelCommand {
             model_catalog_key: None,
+            quota_wait: hub
+                .capture_quota_wait_choice(&session)
+                .await
+                .expect("choice admission"),
             automatic_run: None,
             command_id: "parked-selection".into(),
             request_digest: "parked-selection-digest".into(),

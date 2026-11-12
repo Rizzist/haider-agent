@@ -337,6 +337,7 @@ async fn provider_rebind_after_automatic_model_change_builds_current_live_reques
             model_catalog_key: None,
             model: model.into(),
             expected_pair,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,
@@ -686,6 +687,7 @@ async fn provider_rebind_cross_provider_active_recovery_preserves_route_run_mode
                 provider: "fake".into(),
                 model: model.into(),
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 output_budget: Some(haider_protocol::output_budget::SessionOutputBudgetV1 {
                     max_tokens: budget,
@@ -854,6 +856,7 @@ async fn provider_rebind_cross_provider_active_recovery_preserves_route_run_mode
                 model: "pending-next-turn-model".into(),
                 output_budget: None,
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 event_id: EventId::new("pending-model-selected"),
                 device_id: device_id.clone(),
@@ -1252,6 +1255,7 @@ async fn astra_divergent_headless_recovery_reapplies_active_limit() {
                 model: "pending-next-turn-model".into(),
                 output_budget: None,
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 account_alias: None,
                 event_id: EventId::new("pending-model-selected"),
@@ -1549,6 +1553,7 @@ async fn pinned_route_provenance_is_run_scoped_across_restart_and_next_turn() {
             provider: "fake-next".into(),
             model: metadata.model.clone(),
             expected_pair: None,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,
@@ -1966,6 +1971,7 @@ async fn pinned_route_resolution_keeps_the_active_run_branch() {
         provider: "fake-next".into(),
         model: metadata.model.clone(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: None,
@@ -2085,6 +2091,7 @@ async fn parked_model_selection_inside_same_window_waits_but_outside_window_resu
         super::quota_wait_choice_tests::park(&lease, "initial-model", window, 1).await;
         hub.select_session_model(haider_store::SessionSelectModelCommand {
             model_catalog_key: None,
+            quota_wait: None,
             automatic_run: None,
             command_id: "parked-select".into(),
             request_digest: "parked-select-digest".into(),
@@ -2547,6 +2554,10 @@ pub(super) async fn select_rotation_test_model(
         provider: provider.into(),
         model: model.into(),
         expected_pair: None,
+        quota_wait: hub
+            .capture_quota_wait_choice(session)
+            .await
+            .expect("choice admission"),
         automatic_run: None,
         account_alias: account.map(str::to_owned),
         output_budget: budget.map(|max_tokens| {
@@ -3612,6 +3623,7 @@ async fn c5_prepared_automatic_target_retains_owner_and_budget_before_completion
         model: model.into(),
         model_catalog_key: Some(owner.into()),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         account_alias: None,
         output_budget: None,

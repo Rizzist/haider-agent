@@ -223,6 +223,7 @@ async fn quota_adoption_restores_its_catalog_owner_and_model_coordinate_after_re
                     model: "next-model".into(),
                     model_catalog_key: Some("next-owner".into()),
                     expected_pair: None,
+                    quota_wait: None,
                     automatic_run: None,
                     account_alias: None,
                     output_budget: Some(

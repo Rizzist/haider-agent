@@ -631,6 +631,7 @@ async fn automatic_target_transaction_fences_rebind_after_route_read() {
             provider: "fake".into(),
             model: "switched-model".into(),
             expected_pair: Some(("fake".into(), "initial-model".into())),
+            quota_wait: None,
             automatic_run: Some(haider_store::AutomaticRunSelection {
                 run_id: run,
                 branch_id: None,

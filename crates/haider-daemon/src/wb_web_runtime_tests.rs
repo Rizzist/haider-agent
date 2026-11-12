@@ -309,6 +309,7 @@ impl WebWorld {
                 model_catalog_key: None,
                 model: model.to_owned(),
                 expected_pair: None,
+                quota_wait: None,
                 automatic_run: None,
                 account_alias: None,
                 output_budget: None,

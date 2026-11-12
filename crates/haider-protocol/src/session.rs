@@ -537,6 +537,15 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// The quota wait present when a model-choice command was admitted.
+/// Journal sequence identifies this particular park across daemon restarts.
+/// An absent binding is next-turn intent, including older untagged facts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaWaitChoiceV1 {
+    pub run_id: crate::ids::RunId,
+    pub parked_seq: u64,
+}
+
 /// Additive replay fact emitted atomically with a committed live-session
 /// model selection and its command receipt.
 ///

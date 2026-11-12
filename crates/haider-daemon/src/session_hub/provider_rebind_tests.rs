@@ -352,6 +352,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
         provider: "mock-a".into(),
         model: "wide".into(),
         expected_pair: None,
+        quota_wait: None,
         automatic_run: None,
         output_budget: Some(SessionOutputBudgetV1 {
             max_tokens: 6_000,
@@ -658,6 +659,11 @@ async fn assert_active_budget_from_origin(origin: &str) {
 /// Model refresh, endpoint validation and compaction provider resolution
 /// may wait on the network. Admission and rebind remain available meanwhile.
 #[tokio::test]
+async fn quota_choice_catalog_refresh_and_metadata_retry_keep_admission_ownership() {
+    assert_slow_inventory_fetch_is_unfenced("quota-model").await;
+}
+
+#[tokio::test]
 async fn slow_inventory_refresh_does_not_hold_session_selection_lock() {
     for operation in ["model", "endpoint", "compaction"] {
         assert_slow_inventory_fetch_is_unfenced(operation).await;
@@ -708,7 +714,7 @@ async fn assert_slow_inventory_fetch_is_unfenced(operation: &str) {
         serde_json::json!({"state":"stale","fetched_at_ms":0,"reason":"test"}),
     );
     let mut target_profile = profile("mock-b", serde_json::json!({"state":"static"}));
-    if operation == "model" {
+    if matches!(operation, "model" | "quota-model") {
         // C1 serves eligible cached stale rows without waiting for discovery.
         // A real inventory miss is required to exercise the network fence.
         source_profile.models.retain(|model| model == "small");
@@ -881,7 +887,7 @@ async fn assert_slow_inventory_fetch_is_unfenced(operation: &str) {
             if request_id.as_str() == "slow-rebind")),
         "rebind committed during refresh"
     );
-    if operation == "model" {
+    if matches!(operation, "model" | "quota-model") {
         // The provider moved during the fetch, and its newly published model
         // was absent from the speculative inventory. Only a fresh retry can
         // select it successfully against the new current provider.
@@ -917,6 +923,33 @@ async fn assert_slow_inventory_fetch_is_unfenced(operation: &str) {
     })
     .await
     .expect("turn admission during refresh");
+    if operation == "quota-model" {
+        let lease = hub
+            .acquire_worker_lease(session_id.clone())
+            .await
+            .expect("lease");
+        crate::worker::append_payloads(
+            &lease,
+            &DeviceId::new("slow-device"),
+            &RunId::new("slow-admitted-run"),
+            None,
+            &haider_core::EventIdGenerator::new("slow-park"),
+            vec![
+                EventPayload::RunState(RunState::Thinking),
+                EventPayload::RunParked(haider_protocol::state::RunParkedV1 {
+                    until_ms: Some(0),
+                    window: "weekly".into(),
+                    provider: "mock-b".into(),
+                    account: "mock-account".into(),
+                    model: Some("small".into()),
+                    source: haider_protocol::state::LimitResetSource::BodyTyped,
+                    credit_offer: false,
+                }),
+            ],
+        )
+        .await
+        .expect("quota wait starts during refresh");
+    }
     hub.inner
         .selection_network_pauses
         .lock()
@@ -927,11 +960,27 @@ async fn assert_slow_inventory_fetch_is_unfenced(operation: &str) {
         .await
         .expect("selection task")
         .expect("selection request");
-    if operation == "model" {
+    if matches!(operation, "model" | "quota-model") {
         assert!(sink.0.lock().expect("frames").iter().any(|frame| matches!(frame,
             WireFrame::Response { request_id, body: ResponseBody::SessionSelectModel { provider, model, .. } }
                 if request_id.as_str() == "slow-select" && provider == "mock-b" && model == "wide")),
             "selection retries after the provider and inventory move during fetch");
+    }
+    if operation == "quota-model" {
+        let mut active = hub
+            .session_metadata(&session_id)
+            .await
+            .expect("metadata")
+            .expect("typed");
+        assert_eq!(active.model, "wide", "next turn selection committed");
+        hub.restore_quota_wait_choice(&session_id, &RunId::new("slow-admitted-run"), &mut active)
+            .await
+            .expect("restore active wait");
+        assert_eq!(
+            (active.provider.as_str(), active.model.as_str()),
+            ("mock-b", "small"),
+            "catalog completion remains next-turn intent"
+        );
     }
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
@@ -1039,6 +1088,7 @@ async fn provider_rebind_guard_uses_frozen_binding_after_nonterminal_model_selec
             model_catalog_key: None,
             model: "test-model".into(),
             expected_pair: None,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,

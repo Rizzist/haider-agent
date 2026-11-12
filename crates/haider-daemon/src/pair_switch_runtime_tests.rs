@@ -733,6 +733,7 @@ impl PairSwitchWorld {
             model_catalog_key: None,
             model: "model-b".into(),
             expected_pair: None,
+            quota_wait: None,
             automatic_run: None,
             account_alias: None,
             output_budget: None,

@@ -999,6 +999,32 @@ impl SqliteStoreHandle {
         .await
     }
 
+    /// Persists the first admission before asynchronous model validation.
+    pub async fn admit_session_model_choice(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+        session_id: SessionId,
+        worker_generation: u64,
+        quota_wait: Option<haider_protocol::session::QuotaWaitChoiceV1>,
+    ) -> Result<Option<haider_protocol::session::QuotaWaitChoiceV1>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.admit_session_model_choice(
+                    &command_id,
+                    &request_digest,
+                    &request_json,
+                    &session_id,
+                    worker_generation,
+                    quota_wait,
+                )
+            })
+        })
+        .await
+    }
+
     /// Atomically applies one resolved live-session model selection.
     pub async fn select_session_model(
         &self,

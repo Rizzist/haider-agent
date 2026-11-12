@@ -94,6 +94,7 @@ async fn coordinate_consumer_child_uses_the_adopted_catalog_fields() {
                     model: "next-model".into(),
                     model_catalog_key: Some("next-owner".into()),
                     expected_pair: None,
+                    quota_wait: None,
                     automatic_run: None,
                     account_alias: None,
                     output_budget: Some(
@@ -332,6 +333,7 @@ async fn coordinate_consumer_legacy_rebind_replays_the_admitted_model_coordinate
                     model: "next-model".into(),
                     model_catalog_key: Some("next-owner".into()),
                     expected_pair: None,
+                    quota_wait: None,
                     automatic_run: None,
                     account_alias: None,
                     output_budget: Some(

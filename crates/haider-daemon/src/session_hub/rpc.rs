@@ -12293,6 +12293,10 @@ impl HubConnection {
                 None,
             );
         }
+        // Admission freezes ownership before receipt lookup, catalog I/O,
+        // selection-lock waits, validation and durable commit. Retrying the
+        // speculative metadata loop below must not capture a different wait.
+        let quota_wait = self.hub.capture_quota_wait_choice(&session_id).await?;
         let mut request_coordinates = serde_json::json!({
             "session_id": &session_id,
             "worker_generation": worker_generation,
@@ -12328,6 +12332,24 @@ impl HubConnection {
             }
             Err(error) => return Err(error),
         }
+
+        let quota_wait = match self
+            .hub
+            .inner
+            .store
+            .admit_session_model_choice(
+                command_id.0.clone(),
+                request_digest.clone(),
+                request_json.clone(),
+                session_id.clone(),
+                worker_generation,
+                quota_wait,
+            )
+            .await
+        {
+            Ok(owner) => owner,
+            Err(error) => return self.respond_turn_error(request_id, error),
+        };
 
         // Inventory refresh can perform network I/O. Read a speculative pair,
         // fetch outside the per-session lock, then validate the same pair
@@ -12564,6 +12586,7 @@ impl HubConnection {
             model_catalog_key,
             model: resolved_model,
             expected_pair: None,
+            quota_wait,
             automatic_run: None,
             // A model or output-budget choice never selects an account. The
             // descriptor above is only for cache preflight; passing it to the

@@ -1092,6 +1092,9 @@ struct ResolvedSessionForkCut {
 /// current model selection (and its provider attribute), never its identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSelectModelCommand {
+    /// Captured before any model refresh, lock or validation await. Never infer
+    /// this from the eventual commit position; None is next-turn intent.
+    pub quota_wait: Option<haider_protocol::session::QuotaWaitChoiceV1>,
     pub command_id: String,
     pub request_digest: String,
     pub request_json: String,
@@ -10439,6 +10442,69 @@ impl Store {
         )
     }
 
+    /// Retains the first command admission through retries and a restart while
+    /// validation is still in flight. Existing same-schema readers ignore the
+    /// recovery JSON, and committed response receipts keep their old shape.
+    pub fn admit_session_model_choice(
+        &self,
+        command_id: &str,
+        request_digest: &str,
+        request_json: &str,
+        session_id: &SessionId,
+        worker_generation: u64,
+        quota_wait: Option<haider_protocol::session::QuotaWaitChoiceV1>,
+    ) -> StoreResult<Option<haider_protocol::session::QuotaWaitChoiceV1>> {
+        validate_command_identity(command_id, request_digest, request_json)?;
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let _: Option<SelectedModel> = lookup_command_response(
+            &transaction,
+            command_id,
+            "session.select_model",
+            request_digest,
+            request_json,
+            "session-select-model",
+        )?;
+        let pending: Option<Option<String>> = transaction
+            .query_row(
+                "SELECT recovery_json FROM command_receipts WHERE command_id = ?1",
+                [command_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(map_sqlite_error)?;
+        if let Some(pending) = pending {
+            // A pre-tag pending command cannot prove a quota-wait binding.
+            let owner = pending
+                .map(|value| serde_json::from_str(&value))
+                .transpose()
+                .map_err(|error| corrupt(format!("invalid model-choice admission: {error}")))?
+                .flatten();
+            transaction.commit().map_err(map_sqlite_error)?;
+            return Ok(owner);
+        }
+        if worker_generation != self.worker_generation {
+            return Err(stale_generation(worker_generation, self.worker_generation));
+        }
+        require_typed_session(&transaction, session_id)?;
+        claim_pending_receipt(
+            &transaction,
+            command_id,
+            "session.select_model",
+            request_digest,
+            request_json,
+            now_ms()?,
+        )?;
+        transaction.execute(
+            "UPDATE command_receipts SET recovery_json = ?2, session_id = ?3 WHERE command_id = ?1",
+            params![command_id, serde_json::to_string(&quota_wait).map_err(|error| corrupt(format!("cannot encode model-choice admission: {error}")))?, session_id.as_str()],
+        ).map_err(map_sqlite_error)?;
+        transaction.commit().map_err(map_sqlite_error)?;
+        Ok(quota_wait)
+    }
+
     /// Atomically applies one RESOLVED model selection: updates the session's
     /// typed metadata (provider + model, every other field preserved),
     /// appends the `model_selected` fact, and finalizes the command receipt.
@@ -10680,6 +10746,22 @@ impl Store {
                 false,
             )
         })?;
+        // Additive raw field: previous same-schema daemons ignore it. Persist
+        // null as well, so unbound admission is explicit in the durable fact.
+        let admitted_owner: Option<String> = transaction
+            .query_row(
+                "SELECT recovery_json FROM command_receipts WHERE command_id = ?1",
+                [&command.command_id],
+                |row| row.get(0),
+            )
+            .map_err(map_sqlite_error)?;
+        let quota_wait = if let Some(owner) = admitted_owner {
+            serde_json::from_str::<Option<haider_protocol::session::QuotaWaitChoiceV1>>(&owner)
+                .map_err(|error| corrupt(format!("invalid model-choice admission: {error}")))?
+        } else {
+            command.quota_wait.clone()
+        };
+        selected_payload["quota_wait"] = serde_json::json!(quota_wait);
         if let Some(automatic) = &command.automatic_run {
             selected_payload["automatic_rebind_seq"] = automatic.rebind_seq.into();
             selected_payload["automatic_resolved_alias"] = automatic.resolved_alias.clone().into();

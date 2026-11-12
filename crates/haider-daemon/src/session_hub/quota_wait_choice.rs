@@ -1,11 +1,89 @@
 //! Select the route owned by this quota wait, never today's next-turn intent.
 use super::*;
 
-/// A model choice belongs to a wait only when committed while that run was
-/// parked. Reconstruct its captured route, rather than combining its pair with
-/// a newer session route. Explicit rebinds and completed quota admissions are
-/// already represented by the active pair.
+/// Only admission bound to this particular quota wait may change its route.
+/// Reconstruct the captured route, rather than combining its pair with a newer
+/// session route. Explicit rebinds and completed quota admissions are already
+/// represented by the active pair.
 impl SessionHub {
+    /// Bind a choice to the park visible at admission, before asynchronous
+    /// work. Freeze the journal head first so pagination cannot pick up a wait
+    /// that starts while reading. Untagged older facts remain next-turn intent:
+    /// their commit order cannot prove that they were issued for a quota wait.
+    pub(crate) async fn capture_quota_wait_choice(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<haider_protocol::session::QuotaWaitChoiceV1>, HaiderError> {
+        let through = self.inner.store.latest_seq(session_id).await?;
+        let mut cursor = 0;
+        let mut parked = HashMap::<RunId, u64>::new();
+        let mut started = HashMap::<RunId, u64>::new();
+        let mut terminal = HashSet::<RunId>::new();
+        while cursor < through {
+            let page = self
+                .inner
+                .store
+                .read_for(
+                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                    session_id,
+                    cursor,
+                    256,
+                )
+                .await?;
+            if page.is_empty() {
+                break;
+            }
+            for event in page {
+                cursor = event.seq;
+                if cursor > through {
+                    break;
+                }
+                let Some(run_id) = event.run_id else {
+                    continue;
+                };
+                match event.payload.decode_event() {
+                    Ok(EventPayload::RunParked(_)) => {
+                        started.entry(run_id.clone()).or_insert(event.seq);
+                        parked.insert(run_id, event.seq);
+                    }
+                    Ok(EventPayload::RunState(state)) => {
+                        if !matches!(state, RunState::Queued) {
+                            started.entry(run_id.clone()).or_insert(event.seq);
+                        }
+                        if state.is_terminal() {
+                            terminal.insert(run_id.clone());
+                        }
+                        if matches!(
+                            state,
+                            RunState::Waiting {
+                                reason: haider_protocol::state::WaitReason::UsageLimit { .. },
+                            }
+                        ) {
+                            parked.entry(run_id).or_insert(event.seq);
+                        } else {
+                            parked.remove(&run_id);
+                        }
+                    }
+                    Ok(EventPayload::RunResumed(_)) => {
+                        parked.remove(&run_id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Match the active-run rule used by run_output_pair. An older parked
+        // run cannot claim a choice admitted for a newer, thinking run.
+        Ok(started
+            .into_iter()
+            .filter(|(run_id, _)| !terminal.contains(run_id))
+            .max_by_key(|(_, seq)| *seq)
+            .and_then(|(run_id, _)| {
+                parked.remove(&run_id).map(|parked_seq| {
+                    haider_protocol::session::QuotaWaitChoiceV1 { run_id, parked_seq }
+                })
+            }))
+    }
+
     pub(crate) async fn restore_quota_wait_choice(
         &self,
         session_id: &SessionId,
@@ -25,7 +103,7 @@ impl SessionHub {
             .automatic_run_switches(session_id.clone())
             .await?;
         let mut cursor = 0;
-        let mut waiting = false;
+        let mut waiting = None;
         let mut choice = None;
         loop {
             let page = self
@@ -44,27 +122,35 @@ impl SessionHub {
                 if event.run_id.as_ref() == Some(run_id) {
                     match event.payload.decode_event() {
                         Ok(EventPayload::RunParked(_)) => {
-                            waiting = true;
+                            waiting = Some(event.seq);
                             choice = None;
                         }
                         Ok(EventPayload::RunState(RunState::Waiting {
                             reason: haider_protocol::state::WaitReason::UsageLimit { .. },
-                        })) if !waiting => {
-                            waiting = true;
+                        })) if waiting.is_none() => {
+                            waiting = Some(event.seq);
                             choice = None;
                         }
                         Ok(EventPayload::RunResumed(_)) => {
-                            waiting = false;
+                            waiting = None;
                             choice = None;
                         }
                         Ok(EventPayload::RunState(state)) if state.is_terminal() => {
-                            waiting = false;
+                            waiting = None;
                             choice = None;
                         }
                         _ => {}
                     }
                 }
-                if waiting
+                if let Some(parked_seq) = waiting
+                    && event.payload.get("quota_wait").is_some_and(|owner| {
+                        serde_json::from_value::<haider_protocol::session::QuotaWaitChoiceV1>(
+                            owner.clone(),
+                        )
+                        .is_ok_and(|owner| {
+                            owner.run_id == *run_id && owner.parked_seq == parked_seq
+                        })
+                    })
                     && event.run_id.is_none()
                     && !automatic_runs.contains_key(&event.seq)
                     && pair

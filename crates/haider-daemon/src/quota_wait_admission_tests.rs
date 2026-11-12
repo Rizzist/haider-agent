@@ -35,7 +35,7 @@ async fn quota_admission_refuses_wrong_provider_or_missing_binding_before_durabl
         BoundaryMode::Headless,
         BoundaryMode::Legacy,
     ] {
-        for refusal in ["wrong-provider", "missing-binding"] {
+        for refusal in ["wrong-provider", "missing-binding", "frozen-policy"] {
             for restart in [false, true] {
                 // Recovery already owns a durable authority restoration path.
                 // The new live admission must retain refresh's stricter guard.
@@ -86,6 +86,40 @@ async fn quota_admission_refuses_wrong_provider_or_missing_binding_before_durabl
                     } else {
                         (store, hub)
                     };
+                    if refusal == "frozen-policy" {
+                        hub.bind_lockdown_turn(
+                            &sid,
+                            &run,
+                            "fake",
+                            crate::auto_hermetic::ProviderLockdownPolicy::Full,
+                        )
+                        .expect("frozen policy");
+                        hub.activate_lockdown_turn(&sid, &run)
+                            .expect("active policy");
+                        let profiles = ["fake", "fake-next"].into_iter().map(|provider| {
+                            serde_json::from_value(serde_json::json!({
+                                "provider": provider, "api_family":"openai_chat_completions",
+                                "availability":"available", "enabled":true, "trust":"lockdown",
+                                "models":["initial-model", "quota-model"], "default_model":"initial-model"
+                            })).expect("changed policy")
+                        }).collect();
+                        hub.install_accounts(crate::accounts::AccountsFacade {
+                            login: None,
+                            oauth: None,
+                            snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
+                            management: crate::accounts::ManagementSnapshot::new(
+                                1,
+                                Vec::new(),
+                                profiles,
+                            ),
+                            vault_supported: false,
+                            discovery_disabled: true,
+                            device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
+                            sources: Arc::new(std::sync::Mutex::new(Vec::new())),
+                            vault: None,
+                        })
+                        .expect("registry trust changed while parked");
+                    }
                     let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
                     let before = lease
                         .session_metadata()
@@ -101,14 +135,43 @@ async fn quota_admission_refuses_wrong_provider_or_missing_binding_before_durabl
                             "weekly".into(),
                             false,
                         );
-                        crate::worker::worker_limit_wait_tests::resume_quota_choice_with_factory(
+                        let resumed = crate::worker::worker_limit_wait_tests::resume_quota_choice_with_factory(
                             &lease,
                             &run,
                             &selection,
                             factory.as_ref(),
                         )
-                        .await
-                        .map(|_| ())
+                        .await;
+                        match resumed {
+                            Ok(false) if refusal == "frozen-policy" => {
+                                // Recovery refuses this transition durably,
+                                // then returns false so no request is sent.
+                                let events = haider_core::StoreHandle::read(&lease, &sid, 0, 256)
+                                    .await
+                                    .expect("refusal journal");
+                                assert!(events.iter().any(|event| event.run_id.as_ref()
+                                    == Some(&run)
+                                    && matches!(
+                                        event.payload.decode_event(),
+                                        Ok(EventPayload::RunState(RunState::Errored))
+                                    )));
+                                let error = events
+                                    .iter()
+                                    .filter(|event| event.run_id.as_ref() == Some(&run))
+                                    .find_map(|event| match event.payload.decode_event() {
+                                        Ok(EventPayload::RunFailed {
+                                            code,
+                                            message,
+                                            retryable,
+                                            ..
+                                        }) => Some(HaiderError::new(code, message, retryable)),
+                                        _ => None,
+                                    })
+                                    .expect("persisted refusal reason");
+                                Err(error)
+                            }
+                            other => other.map(|_| ()),
+                        }
                     } else {
                         let resolver = DaemonProviderRebindResolver::new(
                             lease.clone(),
@@ -147,11 +210,23 @@ async fn quota_admission_refuses_wrong_provider_or_missing_binding_before_durabl
                         }
                         resolver.revalidate_resume().await
                     };
-                    let error = result.expect_err("refuse before quota admission");
+                    assert!(
+                        result.is_err(),
+                        "refuse before quota admission mode={mode:?} refusal={refusal} restart={restart} choice={choice} policy={:?} frozen={:?}",
+                        hub.provider_lockdown_policy_for_active(
+                            if choice { "fake-next" } else { "fake" },
+                            false
+                        )
+                        .expect("policy"),
+                        hub.bound_session_lockdown(&sid).expect("frozen")
+                    );
+                    let error = result.expect_err("refused admission");
                     assert_eq!(
                         error.code,
                         if refusal == "wrong-provider" {
                             ErrorCode::ProviderError
+                        } else if refusal == "frozen-policy" {
+                            ErrorCode::PermissionDenied
                         } else {
                             ErrorCode::Busy
                         }
@@ -186,6 +261,6 @@ async fn quota_admission_refuses_wrong_provider_or_missing_binding_before_durabl
             }
         }
     }
-    assert_eq!(count, 18);
+    assert_eq!(count, 30);
     println!("QUOTA-ADMISSION-REFUSAL rows={count}");
 }

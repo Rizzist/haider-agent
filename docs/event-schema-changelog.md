@@ -23,6 +23,13 @@ them and because the changelog pin needs a complete current kind set.
 
 ### v0.0.973 — provider usage-window parking
 
+`model_selected` may carry `quota_wait: {run_id, parked_seq}`. The daemon
+captures this binding when it admits the command, before catalog refresh or
+other asynchronous work. A null or absent binding remains next-turn intent;
+a binding for an earlier park cannot select the route for a later quota wait.
+Previous same-schema readers ignore this additive field. Older choices without
+it remain valid next-turn settings, but commit order supplies no wait ownership.
+
 Additive `payload:run_parked` and `payload:run_resumed` kinds describe a live run
 waiting for a provider quota reset. `RunState::Waiting` gains the
 `usage_limit` reason with `until_ms`, `window`, `provider`, local `account`

@@ -39,6 +39,10 @@ pub(super) async fn restore_quota_wait_choice(
 }
 
 #[cfg(test)]
+#[path = "quota_choice_admission_tests.rs"]
+mod quota_choice_admission_tests;
+
+#[cfg(test)]
 #[path = "quota_wait_choice_tests.rs"]
 mod quota_wait_choice_tests;
 
