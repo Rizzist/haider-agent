@@ -2091,7 +2091,10 @@ async fn parked_model_selection_inside_same_window_waits_but_outside_window_resu
         super::quota_wait_choice_tests::park(&lease, "initial-model", window, 1).await;
         hub.select_session_model(haider_store::SessionSelectModelCommand {
             model_catalog_key: None,
-            quota_wait: None,
+            quota_wait: hub
+                .capture_quota_wait_choice(&session)
+                .await
+                .expect("choice admission"),
             automatic_run: None,
             command_id: "parked-select".into(),
             request_digest: "parked-select-digest".into(),
