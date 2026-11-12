@@ -525,7 +525,11 @@ async fn assert_implicit_child(
     manager.shutdown().await.expect("manager shutdown");
 }
 
-async fn create_choice_session(hub: &SessionHub, sid: &SessionId, root: &std::path::Path) {
+pub(crate) async fn create_choice_session(
+    hub: &SessionHub,
+    sid: &SessionId,
+    root: &std::path::Path,
+) {
     let root = std::fs::canonicalize(root).expect("canonical workspace");
     hub.create_internal_session(haider_core::SessionCreateCommand {
         resolved_model: Some("initial-model".into()),
@@ -565,7 +569,12 @@ fn bind_active_choice(hub: &SessionHub, sid: &SessionId) {
         .expect("active policy");
 }
 
-async fn start_alias_run(hub: &SessionHub, sid: &SessionId, generation: u64, mode: BoundaryMode) {
+pub(crate) async fn start_alias_run(
+    hub: &SessionHub,
+    sid: &SessionId,
+    generation: u64,
+    mode: BoundaryMode,
+) {
     if !matches!(mode, BoundaryMode::Headless) {
         start_ordering_run(hub, sid, generation, mode).await;
         return;
@@ -601,6 +610,110 @@ async fn start_alias_run(hub: &SessionHub, sid: &SessionId, generation: u64, mod
     )
     .await
     .expect("headless start");
+}
+
+pub(crate) async fn fallback_pending_choice(lease: &HubStoreHandle, run: &RunId) {
+    let metadata = lease
+        .session_metadata()
+        .await
+        .expect("metadata")
+        .expect("typed");
+    let committer = DaemonProviderPairSwitchCommitter {
+        store: lease.clone(),
+        branch_id: None,
+        device_id: DeviceId::new("pending-fallback"),
+        event_ids: Arc::new(EventIdGenerator::new("pending-fallback")),
+        turn_selection: Arc::new(tokio::sync::Mutex::new(metadata)),
+    };
+    haider_core::ProviderPairSwitchCommitter::commit(
+        &committer,
+        &haider_core::ProviderPairSwitch {
+            run_id: run.clone(),
+            switch_ordinal: 0,
+            source_rebind_seq: 0,
+            target_account: "fallback-served".into(),
+            from_provider: "fake".into(),
+            from_model: "initial-model".into(),
+            to_provider: "fallback-provider".into(),
+            to_model: "initial-model".into(),
+            model_catalog_key: None,
+            output_budget: None,
+            cause: haider_core::ProviderPairSwitchCause::FallbackChain,
+        },
+    )
+    .await
+    .expect("fallback while pending");
+}
+
+pub(crate) async fn recover_pending_choice_budget(
+    lease: &HubStoreHandle,
+    run: &RunId,
+    metadata: &mut haider_protocol::session::SessionMetadataV1,
+) {
+    budget_recovered_quota_selection(lease, run, metadata)
+        .await
+        .expect("recover pending choice budget");
+}
+
+pub(crate) async fn park_newer_pending_run(
+    hub: &SessionHub,
+    sid: &SessionId,
+    generation: u64,
+) -> RunId {
+    let run = RunId::new("newer-pending-run");
+    hub.accept_internal_turn(haider_core::TurnAcceptCommand {
+        command_id: "accept-newer-pending".into(),
+        request_digest: "accept-newer-pending".into(),
+        request_json: "{}".into(),
+        session_id: sid.clone(),
+        worker_generation: generation,
+        run_id: run.clone(),
+        agent_id: None,
+        branch_id: None,
+        text: "newer task".into(),
+        attachments: Vec::new(),
+        mode: haider_protocol::DeliveryMode::Queue,
+        queued_event_id: EventId::new("queued-newer-pending"),
+        user_event_id: EventId::new("user-newer-pending"),
+        active_event_id: EventId::new("active-newer-pending"),
+        device_id: DeviceId::new("pending-choice"),
+    })
+    .await
+    .expect("newer run");
+    let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+    let parked = haider_protocol::state::RunParkedV1 {
+        until_ms: Some(0),
+        window: "weekly".into(),
+        provider: "fake".into(),
+        account: "active-account".into(),
+        model: Some("initial-model".into()),
+        source: haider_protocol::state::LimitResetSource::BodyTyped,
+        credit_offer: false,
+    };
+    append_payloads(
+        &lease,
+        &DeviceId::new("pending-choice"),
+        &run,
+        None,
+        &EventIdGenerator::new("newer-pending"),
+        vec![
+            EventPayload::RunState(RunState::Thinking),
+            EventPayload::RunParked(parked.clone()),
+            EventPayload::RunState(RunState::Waiting {
+                reason: haider_protocol::state::WaitReason::UsageLimit {
+                    until_ms: parked.until_ms,
+                    window: parked.window,
+                    provider: parked.provider,
+                    account: parked.account,
+                    source: parked.source,
+                    credit_offer: false,
+                },
+            }),
+        ],
+    )
+    .await
+    .expect("newer run quota wait");
+    run
 }
 
 #[tokio::test]

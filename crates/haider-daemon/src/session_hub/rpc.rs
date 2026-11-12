@@ -27,6 +27,10 @@ mod activity_wire_tests;
 #[path = "inventory_refresh_tests.rs"]
 mod inventory_refresh_tests;
 
+#[cfg(test)]
+#[path = "pending_choice_tests.rs"]
+mod pending_choice_tests;
+
 use super::*;
 use crate::delegation::{DelegationHandle, MessageCoordinates};
 use base64::Engine as _;
@@ -12350,6 +12354,10 @@ impl HubConnection {
             Ok(owner) => owner,
             Err(error) => return self.respond_turn_error(request_id, error),
         };
+        // Admission rejects a new stale request, but a matching pending choice
+        // belongs to its original admission even after a restart. Execute it
+        // with this worker while retaining the saved request and ownership.
+        let worker_generation = self.hub.worker_generation();
 
         // Inventory refresh can perform network I/O. Read a speculative pair,
         // fetch outside the per-session lock, then validate the same pair

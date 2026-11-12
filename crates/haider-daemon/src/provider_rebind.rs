@@ -17,7 +17,7 @@ mod run_route_recovery_tests;
 
 #[cfg(test)]
 #[path = "automatic_switch_rebind_tests.rs"]
-mod automatic_switch_rebind_tests;
+pub(crate) mod automatic_switch_rebind_tests;
 
 #[cfg(test)]
 #[path = "automatic_switch_rebind_order_tests.rs"]
@@ -40,11 +40,11 @@ pub(super) async fn restore_quota_wait_choice(
 
 #[cfg(test)]
 #[path = "quota_choice_admission_tests.rs"]
-mod quota_choice_admission_tests;
+pub(crate) mod quota_choice_admission_tests;
 
 #[cfg(test)]
 #[path = "quota_wait_choice_tests.rs"]
-mod quota_wait_choice_tests;
+pub(crate) mod quota_wait_choice_tests;
 
 #[cfg(test)]
 #[path = "quota_wait_admission_tests.rs"]

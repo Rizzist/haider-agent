@@ -53,9 +53,12 @@ It never loads credential or signing material from disk.
 
 A next-turn choice made before a quota wait keeps its next-turn meaning, including
 when the wait follows an automatic fallback or a previous wait. Only a choice
-committed while this run is parked, an explicit provider switch, or an eligible
-account rotation may change the active run. The journal order proves which wait
-owns the choice. Restart uses that same proof, including the selected catalog
-and served account. The checked quota route is saved before resume; a later
+admitted for this run's current quota wait, an explicit provider switch, or an
+eligible account rotation may change the active run. Admission saves the run,
+wait and provider switch that own the choice before catalog refresh or other
+validation. A pending choice keeps that ownership across a restart and can
+finish with the same command ID, including when the worker generation changes.
+Restart uses the saved ownership, selected catalog and served account. The
+checked quota route is saved before resume; a later
 next-turn choice cannot replace it between resume and the next request. A newer
 explicit provider switch still takes priority.

@@ -18,7 +18,7 @@ fn fixture_events(prefix: &str) -> EventIdGenerator {
     ))
 }
 
-pub(super) async fn park(lease: &HubStoreHandle, model: &str, window: &str, ordinal: u64) {
+pub(crate) async fn park(lease: &HubStoreHandle, model: &str, window: &str, ordinal: u64) {
     let parked = RunParkedV1 {
         until_ms: Some(0),
         window: window.into(),
@@ -52,7 +52,7 @@ pub(super) async fn park(lease: &HubStoreHandle, model: &str, window: &str, ordi
     .expect("park run");
 }
 
-pub(super) async fn resume(lease: &HubStoreHandle) {
+pub(crate) async fn resume(lease: &HubStoreHandle) {
     append_payloads(
         lease,
         &DeviceId::new("quota-choice"),

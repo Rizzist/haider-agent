@@ -7,7 +7,7 @@ use super::*;
 use haider_core::ProviderRebindResolver as _;
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum BoundaryMode {
+pub(crate) enum BoundaryMode {
     Native,
     Headless,
     Legacy,
@@ -88,7 +88,7 @@ pub(super) async fn start_ordering_run(
     }
 }
 
-pub(super) async fn ordering_rebind(
+pub(crate) async fn ordering_rebind(
     hub: &SessionHub,
     sid: &SessionId,
     generation: u64,

@@ -16445,7 +16445,10 @@ where
     let Some((method, stored_digest, stored_json, state, response_json)) = row else {
         return Ok(None);
     };
-    if method != expected_method || stored_digest != request_digest || stored_json != request_json {
+    let same_request = (stored_digest == request_digest && stored_json == request_json)
+        || (expected_method == "session.select_model"
+            && same_model_choice_across_workers(&stored_json, request_json));
+    if method != expected_method || !same_request {
         return Err(store_error(
             ErrorCode::InvalidArgument,
             "command id was already used with a different method or semantic request body",
@@ -16472,6 +16475,27 @@ where
         other => Err(corrupt(format!(
             "{description} receipt has unknown state {other}"
         ))),
+    }
+}
+
+/// A worker generation fences new work, but is not a user's model choice.
+/// Keep the original receipt bytes for older readers and compare only this
+/// command's semantic coordinates when an admitted choice crosses a restart.
+/// Automatic run switches retain their generation-dependent identity.
+fn same_model_choice_across_workers(stored: &str, incoming: &str) -> bool {
+    let parse = |json: &str| {
+        let serde_json::Value::Object(mut request) = serde_json::from_str(json).ok()? else {
+            return None;
+        };
+        if request.contains_key("automatic") {
+            return None;
+        }
+        request.remove("worker_generation")?.as_u64()?;
+        Some(request)
+    };
+    match (parse(stored), parse(incoming)) {
+        (Some(stored), Some(incoming)) => stored == incoming,
+        _ => false,
     }
 }
 
