@@ -428,7 +428,7 @@ fn main() {}
 #[test]
 fn summary_shaped_warning_between_running_and_test_result() {
     let warning = |file: &str, header: &str, detail: &str| {
-        let column = header.find(": ").unwrap() + 2;
+        let column = header.find(": ").expect("message separator") + 2;
         format!(
             "{header}\n{:column$}{detail}\n --> {file}:1:1\n  |\n1 | invoke!();\n  | ^^^ actual label\n\n",
             ""
