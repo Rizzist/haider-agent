@@ -676,3 +676,165 @@ async fn quota_choice_admission_does_not_bind_an_older_runs_wait() {
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
 }
+
+#[tokio::test]
+async fn quota_choice_delayed_completion_cannot_replace_a_newer_explicit_provider_switch() {
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            for timing in [
+                "before-switch",
+                "after-switch",
+                "new-wait",
+                "unbound-after-switch",
+            ] {
+                let root = tempfile::tempdir().expect("profile");
+                let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                    .await
+                    .expect("hub");
+                install_models(&hub);
+                let sid = SessionId::new("delayed-explicit-switch");
+                let run = RunId::new("rebind-test-run");
+                create_choice_session(&hub, &sid, root.path()).await;
+                start_alias_run(&hub, &sid, store.worker_generation(), mode).await;
+                let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+                park(&lease, "initial-model", "weekly", 1).await;
+                let before = hub
+                    .capture_quota_wait_choice(&sid)
+                    .await
+                    .expect("admit for first wait");
+                assert!(before.is_some());
+                // This real asynchronous route change finishes while the
+                // earlier model choice is still awaiting its completion.
+                super::automatic_switch_rebind_tests::ordering_rebind(
+                    &hub,
+                    &sid,
+                    store.worker_generation(),
+                    1,
+                    "fallback-provider",
+                    "endpoint",
+                )
+                .await;
+                let switched = hub
+                    .run_output_pair(&sid, &run)
+                    .await
+                    .expect("switched pair")
+                    .expect("active");
+                assert_eq!(switched.provider, "fallback-provider");
+                let switched_budget = switched.max_tokens;
+                if timing == "new-wait" {
+                    resume(&lease).await;
+                    let parked = haider_protocol::state::RunParkedV1 {
+                        until_ms: Some(0),
+                        window: "weekly".into(),
+                        provider: "fallback-provider".into(),
+                        account: "explicit-route".into(),
+                        model: Some("initial-model".into()),
+                        source: haider_protocol::state::LimitResetSource::BodyTyped,
+                        credit_offer: false,
+                    };
+                    append_payloads(
+                        &lease,
+                        &DeviceId::new("choice"),
+                        &run,
+                        None,
+                        &EventIdGenerator::new("park-after-switch"),
+                        vec![
+                            EventPayload::RunParked(parked.clone()),
+                            EventPayload::RunState(RunState::Waiting {
+                                reason: haider_protocol::state::WaitReason::UsageLimit {
+                                    until_ms: parked.until_ms,
+                                    window: parked.window,
+                                    provider: parked.provider,
+                                    account: parked.account,
+                                    source: parked.source,
+                                    credit_offer: false,
+                                },
+                            }),
+                        ],
+                    )
+                    .await
+                    .expect("new wait after explicit switch");
+                }
+                let owner = if timing == "before-switch" {
+                    before
+                } else if timing == "unbound-after-switch" {
+                    None
+                } else {
+                    hub.capture_quota_wait_choice(&sid)
+                        .await
+                        .expect("admission after switch")
+                };
+                assert_eq!(
+                    owner.is_some(),
+                    timing != "unbound-after-switch",
+                    "newly bound choices remain eligible after a switch"
+                );
+                hub.select_session_model(command(
+                    &sid,
+                    store.worker_generation(),
+                    owner,
+                    "fake-next",
+                    "next-model",
+                    24000,
+                ))
+                .await
+                .expect("complete delayed choice");
+                drop(lease);
+                let (store, hub) = if restart {
+                    hub.shutdown().await.expect("shutdown");
+                    store.close().await.expect("close");
+                    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                        .await
+                        .expect("restart");
+                    install_models(&hub);
+                    (store, hub)
+                } else {
+                    (store, hub)
+                };
+                let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+                let mut active = lease
+                    .session_metadata()
+                    .await
+                    .expect("metadata")
+                    .expect("typed");
+                budget_recovered_quota_selection(&lease, &run, &mut active)
+                    .await
+                    .expect("restore current wait");
+                let expected = if matches!(timing, "new-wait" | "after-switch") {
+                    ("fake-next", "next-model")
+                } else {
+                    ("fallback-provider", "initial-model")
+                };
+                assert_eq!(
+                    (
+                        active.provider.as_str(),
+                        active.model_coordinate(),
+                        active.max_tokens
+                    ),
+                    (expected.0, expected.1, switched_budget),
+                    "{mode:?}/{restart}/{timing}: choice must respect the admitted provider-switch generation"
+                );
+                let next = lease
+                    .session_metadata()
+                    .await
+                    .expect("metadata")
+                    .expect("typed");
+                assert_eq!(
+                    (next.provider.as_str(), next.model.as_str(), next.max_tokens),
+                    ("fake-next", "next-model", 24000)
+                );
+                rows += 1;
+                drop(lease);
+                hub.shutdown().await.expect("shutdown");
+                store.close().await.expect("close");
+            }
+        }
+    }
+    assert_eq!(rows, 24);
+    println!("QUOTA-EXPLICIT-SWITCH rows={rows}");
+}

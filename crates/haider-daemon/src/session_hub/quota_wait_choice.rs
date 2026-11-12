@@ -16,6 +16,7 @@ impl SessionHub {
     ) -> Result<Option<haider_protocol::session::QuotaWaitChoiceV1>, HaiderError> {
         let through = self.inner.store.latest_seq(session_id).await?;
         let mut cursor = 0;
+        let mut source_rebind_seq = 0;
         let mut parked = HashMap::<RunId, u64>::new();
         let mut started = HashMap::<RunId, u64>::new();
         let mut terminal = HashSet::<RunId>::new();
@@ -37,6 +38,13 @@ impl SessionHub {
                 cursor = event.seq;
                 if cursor > through {
                     break;
+                }
+                if haider_protocol::session::SessionProviderRebound::from_payload_value(
+                    &event.payload,
+                )
+                .is_some()
+                {
+                    source_rebind_seq = event.seq;
                 }
                 let Some(run_id) = event.run_id else {
                     continue;
@@ -79,7 +87,11 @@ impl SessionHub {
             .max_by_key(|(_, seq)| *seq)
             .and_then(|(run_id, _)| {
                 parked.remove(&run_id).map(|parked_seq| {
-                    haider_protocol::session::QuotaWaitChoiceV1 { run_id, parked_seq }
+                    haider_protocol::session::QuotaWaitChoiceV1 {
+                        run_id,
+                        parked_seq,
+                        source_rebind_seq,
+                    }
                 })
             }))
     }
@@ -148,7 +160,11 @@ impl SessionHub {
                             owner.clone(),
                         )
                         .is_ok_and(|owner| {
-                            owner.run_id == *run_id && owner.parked_seq == parked_seq
+                            owner.run_id == *run_id
+                                && owner.parked_seq == parked_seq
+                                && pair.as_ref().is_some_and(|pair| {
+                                    owner.source_rebind_seq == pair.latest_rebind_seq
+                                })
                         })
                     })
                     && event.run_id.is_none()

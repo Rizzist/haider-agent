@@ -23,10 +23,13 @@ them and because the changelog pin needs a complete current kind set.
 
 ### v0.0.973 — provider usage-window parking
 
-`model_selected` may carry `quota_wait: {run_id, parked_seq}`. The daemon
+`model_selected` may carry `quota_wait: {run_id, parked_seq, source_rebind_seq}`. The daemon
 captures this binding when it admits the command, before catalog refresh or
 other asynchronous work. A null or absent binding remains next-turn intent;
 a binding for an earlier park cannot select the route for a later quota wait.
+The captured provider-switch generation also prevents a delayed choice from
+overriding a newer explicit provider switch. A choice newly bound after that
+switch remains eligible for the current wait.
 Previous same-schema readers ignore this additive field. Older choices without
 it remain valid next-turn settings, but commit order supplies no wait ownership.
 

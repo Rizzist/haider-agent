@@ -544,6 +544,10 @@ fn is_false(value: &bool) -> bool {
 pub struct QuotaWaitChoiceV1 {
     pub run_id: crate::ids::RunId,
     pub parked_seq: u64,
+    /// Explicit provider-switch generation visible at command admission.
+    /// A newer switch wins even when this choice commits after that switch.
+    #[serde(default)]
+    pub source_rebind_seq: u64,
 }
 
 /// Additive replay fact emitted atomically with a committed live-session
