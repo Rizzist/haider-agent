@@ -119,11 +119,11 @@ fn parked_session_and_branch_use_the_committed_clock() {
     session.absorb_raw(&raw(1, now_ms() - 60_000, &action("parked", "computer")));
     assert_eq!(session.projection.cu_presence(), None);
     let mut branch = haider_tui::branch::BranchSurfaces::default();
+    let payload = action("branch", "mobile");
     haider_tui::branch::absorb_into_view(
         &mut branch,
-        &action("branch", "mobile"),
-        None,
-        now_ms() - 60_000,
+        &payload,
+        &raw(1, now_ms() - 60_000, &payload),
     );
     assert_eq!(branch.projection.cu_presence(), None);
 }
