@@ -983,6 +983,28 @@ impl SqliteStoreHandle {
         .await
     }
 
+    /// Recover an admitted provider command without deriving a new default.
+    pub async fn provider_command_selection(
+        &self,
+        command_id: String,
+        session_id: SessionId,
+        provider: String,
+        confirm_new_epoch: bool,
+    ) -> Result<Option<haider_store::AdmittedModelChoice>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.provider_command_selection(
+                    &command_id,
+                    &session_id,
+                    &provider,
+                    confirm_new_epoch,
+                )
+            })
+        })
+        .await
+    }
+
     /// Preflights a durable `session.select_model` receipt (R2 replay).
     pub async fn session_select_model_receipt(
         &self,

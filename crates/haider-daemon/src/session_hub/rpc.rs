@@ -8562,6 +8562,44 @@ impl HubConnection {
                     .await?;
             }
             ParkedCommandContinuation::Provider(provider) => {
+                // A retry belongs to its original admission, even if the
+                // provider default or first model changed in the meantime.
+                let admitted = self
+                    .hub
+                    .inner
+                    .store
+                    .provider_command_selection(
+                        command_id.0.clone(),
+                        session_id.clone(),
+                        provider.clone(),
+                        confirm_new_epoch,
+                    )
+                    .await;
+                let admitted = match admitted {
+                    Ok(choice) => choice,
+                    Err(error) => {
+                        connection.respond_turn_error(request_id.clone(), error)?;
+                        return Self::take_command_response(&capture, &request_id);
+                    }
+                };
+                if let Some(choice) = admitted {
+                    connection
+                        .session_select_model(
+                            request_id.clone(),
+                            SessionSelectModelInput {
+                                command_id,
+                                session_id: choice.session_id,
+                                worker_generation: choice.worker_generation,
+                                model: choice.model,
+                                provider: choice.provider,
+                                confirm_new_epoch: choice.confirm_new_epoch,
+                                expected_catalog_key: choice.expected_catalog_key,
+                                max_tokens: choice.max_tokens,
+                            },
+                        )
+                        .await?;
+                    return Self::take_command_response(&capture, &request_id);
+                }
                 let (model, expected_catalog_key) = match self
                     .provider_default_model(&session_id, &provider)
                     .await

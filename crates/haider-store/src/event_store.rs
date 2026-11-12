@@ -1084,6 +1084,20 @@ struct ResolvedSessionForkCut {
     draft: Option<SessionForkDraft>,
 }
 
+/// Canonical user selection coordinates recovered for a provider continuation.
+/// This reads existing receipt JSON; it does not introduce a persisted format.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdmittedModelChoice {
+    pub session_id: SessionId,
+    pub worker_generation: u64,
+    pub model: String,
+    pub provider: Option<String>,
+    pub confirm_new_epoch: bool,
+    pub expected_catalog_key: Option<String>,
+    pub max_tokens: Option<u64>,
+}
+
 /// Secret-free coordinates for one atomic live-session model selection.
 ///
 /// `provider` and `model` are the RESOLVED pair — the daemon resolves and
@@ -10387,6 +10401,71 @@ impl Store {
         command_id: &str,
         expected_method: &str,
     ) -> StoreResult<Option<u64>> {
+        let Some(request_json) = self.command_receipt_request(command_id, expected_method)? else {
+            return Ok(None);
+        };
+        let request: serde_json::Value = serde_json::from_str(&request_json).map_err(|error| {
+            corrupt(format!(
+                "{expected_method} receipt request JSON is invalid: {error}"
+            ))
+        })?;
+        request
+            .get("worker_generation")
+            .and_then(serde_json::Value::as_u64)
+            .map(Some)
+            .ok_or_else(|| {
+                corrupt(format!(
+                    "{expected_method} receipt request has no worker generation"
+                ))
+            })
+    }
+
+    /// Recover the canonical selection of an already admitted provider command.
+    /// Only matching user continuations may reuse it; automatic switches and
+    /// changed provider/session/confirmation coordinates keep strict identity.
+    pub fn provider_command_selection(
+        &self,
+        command_id: &str,
+        session_id: &SessionId,
+        provider: &str,
+        confirm_new_epoch: bool,
+    ) -> StoreResult<Option<AdmittedModelChoice>> {
+        let Some(json) = self.command_receipt_request(command_id, "session.select_model")? else {
+            return Ok(None);
+        };
+        let request: serde_json::Value = serde_json::from_str(&json).map_err(|error| {
+            corrupt(format!("model choice receipt request is invalid: {error}"))
+        })?;
+        if request.get("automatic").is_some() {
+            return Err(store_error(
+                ErrorCode::InvalidArgument,
+                "provider command id was already used by an automatic switch",
+                false,
+            ));
+        }
+        let choice: AdmittedModelChoice = serde_json::from_value(request).map_err(|error| {
+            corrupt(format!(
+                "model choice receipt coordinates are invalid: {error}"
+            ))
+        })?;
+        if choice.session_id != *session_id
+            || choice.provider.as_deref() != Some(provider)
+            || choice.confirm_new_epoch != confirm_new_epoch
+        {
+            return Err(store_error(
+                ErrorCode::InvalidArgument,
+                "provider command id was already used with different selection coordinates",
+                false,
+            ));
+        }
+        Ok(Some(choice))
+    }
+
+    fn command_receipt_request(
+        &self,
+        command_id: &str,
+        expected_method: &str,
+    ) -> StoreResult<Option<String>> {
         let connection = self.connection()?;
         let row = connection
             .query_row(
@@ -10406,20 +10485,7 @@ impl Store {
                 false,
             ));
         }
-        let request: serde_json::Value = serde_json::from_str(&request_json).map_err(|error| {
-            corrupt(format!(
-                "{expected_method} receipt request JSON is invalid: {error}"
-            ))
-        })?;
-        request
-            .get("worker_generation")
-            .and_then(serde_json::Value::as_u64)
-            .map(Some)
-            .ok_or_else(|| {
-                corrupt(format!(
-                    "{expected_method} receipt request has no worker generation"
-                ))
-            })
+        Ok(Some(request_json))
     }
 
     /// Looks up a committed `session.select_model` response before session,

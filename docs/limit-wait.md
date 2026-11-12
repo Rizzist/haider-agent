@@ -62,3 +62,9 @@ Restart uses the saved ownership, selected catalog and served account. The
 checked quota route is saved before resume; a later
 next-turn choice cannot replace it between resume and the next request. A newer
 explicit provider switch still takes priority.
+
+A pending provider command or provider-menu choice keeps the model, catalog,
+budget and confirmation from its original admission, even if the provider
+default changes or is removed before the retry. The same command ID completes
+that choice after a restart. A retired catalog still refuses the choice and
+keeps its pending admission; a different selection needs a new command ID.

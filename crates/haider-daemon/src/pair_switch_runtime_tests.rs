@@ -2307,6 +2307,17 @@ async fn fallback_chain_switch_is_durable_visible_and_finishes_the_same_turn() {
         "automatic-pair-switch-{}",
         request_digest.get(..24).expect("digest prefix")
     );
+    let refusal = world
+        .store
+        .provider_command_selection(
+            command_id.clone(),
+            world.session_id.clone(),
+            "fake-b".into(),
+            false,
+        )
+        .await
+        .expect_err("automatic switch cannot become a provider command");
+    assert_eq!(refusal.code, ErrorCode::InvalidArgument);
     let receipt = world
         .store
         .session_select_model_receipt(command_id, request_digest, request_json)
