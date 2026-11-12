@@ -21,6 +21,7 @@ fn action(id: &str, name: &str) -> EventPayload {
             name: name.into(),
             args: serde_json::json!({"action":"screenshot"}),
             status: ToolStatus::InProgress,
+            activity: None,
         },
     })
 }
