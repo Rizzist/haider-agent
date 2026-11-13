@@ -160,3 +160,108 @@ fn intake_meter_rejected_login_retains_previous_incarnation() {
         Some(revision)
     );
 }
+
+#[test]
+fn intake_meter_fences_saved_oauth_target_across_restart_and_replay() {
+    for completed_before in [false, true] {
+        for retarget in [false, true] {
+            let root = tempfile::tempdir().expect("profile");
+            let mut store = Store::open(root.path()).expect("store");
+            let requested = descriptor();
+            let mut target = requested.clone();
+            if retarget {
+                target.alias = CredentialAlias::new("saved-target");
+            }
+            let mut previous = None;
+            if completed_before {
+                let request = serde_json::json!({"physical_alias": target.alias}).to_string();
+                store
+                    .login_claim_receipt("previous", "previous", &request)
+                    .expect("claim previous");
+                previous = Some(
+                    store
+                        .finalize_login_receipt(
+                            "previous",
+                            &LoginReceiptResponse {
+                                descriptor: target.clone(),
+                            },
+                        )
+                        .expect("complete previous"),
+                );
+            }
+            let request = serde_json::json!({"physical_alias": requested.alias, "provider": requested.provider}).to_string();
+            store
+                .account_add_claim_receipt("saved-choice", "saved-choice", &request)
+                .expect("claim choice");
+            assert!(
+                store
+                    .account_meter_incarnation(&requested.alias)
+                    .expect("requested before selection")
+                    .is_none()
+            );
+            store
+                .prepare_account_add_target("saved-choice", target.alias.as_str())
+                .expect("save target");
+            for after_restart in [false, true] {
+                if after_restart {
+                    drop(store);
+                    store = Store::open(root.path()).expect("reopen");
+                }
+                let current = &store;
+                assert!(
+                    current
+                        .account_meter_incarnation(&target.alias)
+                        .expect("pending target")
+                        .is_none(),
+                    "pending saved target must retain its meter boundary: completed={completed_before}, retarget={retarget}, restart={after_restart}"
+                );
+                assert!(
+                    current
+                        .account_meter_incarnation(&CredentialAlias::new("unrelated"))
+                        .expect("unrelated")
+                        .is_some()
+                );
+                if retarget {
+                    assert!(
+                        current
+                            .account_meter_incarnation(&requested.alias)
+                            .expect("unmodified requested alias")
+                            .is_some()
+                    );
+                }
+                assert_eq!(
+                    current
+                        .account_add_claim_receipt("saved-choice", "saved-choice", &request)
+                        .expect("pending replay"),
+                    haider_store::AccountAddClaim::ResumePending
+                );
+            }
+            let revision = store
+                .finalize_account_add_receipt(
+                    "saved-choice",
+                    &AccountAddReceiptResponse {
+                        descriptor: target.clone(),
+                    },
+                )
+                .expect("complete target");
+            assert_ne!(Some(revision), previous);
+            drop(store);
+            let store = Store::open(root.path()).expect("completed restart");
+            assert_eq!(
+                store
+                    .account_meter_incarnation(&target.alias)
+                    .expect("completed")
+                    .expect("stable")
+                    .revision,
+                Some(revision)
+            );
+            let haider_store::AccountAddClaim::Committed(response) = store
+                .account_add_claim_receipt("saved-choice", "saved-choice", &request)
+                .expect("completed replay")
+            else {
+                panic!("completed choice must replay");
+            };
+            assert_eq!(response.descriptor.alias, target.alias);
+        }
+    }
+}
