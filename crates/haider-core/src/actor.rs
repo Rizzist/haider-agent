@@ -234,31 +234,22 @@ fn enforce_process_model_cap(projection: &mut ModelToolResultProjection, call_id
     {
         return false;
     }
-    // Keep an existing tail hint intact, or add the conversation-local capture
-    // alias for old complete envelopes that first become clipped on replay.
-    let mut paging = projection.preview.lines().rfind(|line| {
-        line.starts_with("[Shown above is a reduced view;") && line.contains("task_output(")
-    }).map_or_else(|| {
-        format!(
-            "[Full output: call list_tools({{\"filter\":\"task_output\"}}), then task_output({}); follow next_cursor until exhausted.]",
-            serde_json::json!({"task_id": format!("cap:{call_id}"), "cursor": 0}),
-        )
-    }, str::to_owned);
+    // Printed paging instructions are data. The actual hint always names
+    // this tool call, even when the retained output prints a different hint.
+    let mut paging = format!(
+        "[Retained output: call list_tools({{\"filter\":\"task_output\"}}), then task_output({}); follow next_cursor until exhausted.]",
+        serde_json::json!({"task_id": format!("cap:{call_id}"), "cursor": 0}),
+    );
     if haider_tools::provider_request_text_projection_bytes(&paging)
         > haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES / 4
     {
-        paging = "[Full output: call list_tools({\"filter\":\"task_output\"}); page this call's capture with task_output.]".into();
+        paging = "[Retained output: call list_tools({\"filter\":\"task_output\"}); page this call's capture with task_output.]".into();
     }
-    let content = projection
-        .preview
-        .strip_suffix(&paging)
-        .and_then(|text| text.strip_suffix('\n'))
-        .unwrap_or(&projection.preview);
     let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES.saturating_sub(
         haider_tools::provider_request_text_projection_bytes(&paging),
     );
     let elided = haider_tools::mark_text_elision_with_provider_budget(
-        content,
+        &projection.preview,
         budget,
         "process_provider_projection_byte_cap",
         0,

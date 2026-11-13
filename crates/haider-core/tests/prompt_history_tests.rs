@@ -7791,7 +7791,7 @@ async fn clipped_legacy_process_envelopes_replay_with_their_capture_paging_hint(
                 assert!(!preview.contains("task_output("));
             }
             if label == "existing" {
-                assert!(preview.ends_with(&hint));
+                assert!(preview.contains(&hint));
             }
             let stored = StoreHandle::read(&store, &session, 0, 64)
                 .await
