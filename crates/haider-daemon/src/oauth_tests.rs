@@ -4236,34 +4236,46 @@ pub(crate) async fn non_live_issued_broker_for_sendpoint(
     let actor_snapshot = snapshot.clone();
     tokio::spawn(async move {
         while let Some(command) = receiver.recv().await {
-            if let crate::accounts::AccountCommand::ResolveCredential {
-                provider,
-                completed,
-                ..
-            } = command
-            {
-                let selected = actor_snapshot
-                    .lock()
-                    .ok()
-                    .and_then(|rows| rows.iter().find(|row| row.provider == provider).cloned());
-                let result = selected.map_or_else(
-                    || {
-                        Err(HaiderError::new(
-                            ErrorCode::CredentialMissing,
-                            "synthetic account is missing",
-                            false,
-                        ))
-                    },
-                    |descriptor| {
-                        Ok(crate::accounts::ResolvedAccount {
-                            descriptor,
-                            rotation: None,
-                            quota_account: None,
-                        })
-                    },
-                );
-                let _ = completed.send(result);
-            }
+            let (provider, selected_alias, completed) = match command {
+                crate::accounts::AccountCommand::ResolveCredential {
+                    provider,
+                    completed,
+                    ..
+                } => (provider, None, completed),
+                crate::accounts::AccountCommand::ResolveSelectedCredential {
+                    provider,
+                    alias,
+                    completed,
+                } => (provider, Some(alias), completed),
+                _ => continue,
+            };
+            let selected = actor_snapshot.lock().ok().and_then(|rows| {
+                rows.iter()
+                    .find(|row| {
+                        row.provider == provider
+                            && selected_alias
+                                .as_ref()
+                                .is_none_or(|alias| row.alias == *alias)
+                    })
+                    .cloned()
+            });
+            let result = selected.map_or_else(
+                || {
+                    Err(HaiderError::new(
+                        ErrorCode::CredentialMissing,
+                        "synthetic account is missing",
+                        false,
+                    ))
+                },
+                |descriptor| {
+                    Ok(crate::accounts::ResolvedAccount {
+                        descriptor,
+                        rotation: None,
+                        quota_account: None,
+                    })
+                },
+            );
+            let _ = completed.send(result);
         }
     });
     let broker = CredentialBroker::new(

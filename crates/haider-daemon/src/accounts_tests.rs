@@ -212,13 +212,16 @@ struct IntakeMeterWriterVault {
 impl Vault for IntakeMeterWriterVault {
     fn put(&self, alias: &CredentialAlias, secret: &[u8]) -> haider_accounts::AccountsResult<()> {
         self.memory.put(alias, secret)?;
-        if self.fail_receipt {
-            let connection =
-                rusqlite::Connection::open(&self.database).expect("owned SQLite writer");
-            connection
-                .execute_batch("BEGIN IMMEDIATE")
-                .expect("receipt contention");
-            *self.writer.lock().expect("writer") = Some(connection);
+        if self.fail_receipt && !secret.starts_with(OAUTH_STAGE_MARKER) {
+            let mut writer = self.writer.lock().expect("writer");
+            if writer.is_none() {
+                let connection =
+                    rusqlite::Connection::open(&self.database).expect("owned SQLite writer");
+                connection
+                    .execute_batch("BEGIN IMMEDIATE")
+                    .expect("receipt contention");
+                *writer = Some(connection);
+            }
         }
         Ok(())
     }
