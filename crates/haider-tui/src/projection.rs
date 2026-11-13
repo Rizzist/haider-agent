@@ -75,8 +75,14 @@ pub enum TranscriptEntry {
     /// A turn item and its streaming accumulation state.
     Item(ItemBlock),
     /// A display-only UI note (sim `NoteRow`): auto-title, interrupt, and
-    /// mid-turn echoes. The ONLY non-envelope entry source besides Shell.
-    Note { text: String },
+    /// mid-turn echoes. Workspace receipts remain structured until rendering.
+    Note {
+        text: String,
+        /// Stable identity for a selection warning echoed by reply and journal.
+        selection_notice_epoch: Option<u64>,
+    },
+    /// Keep workspace facts structured until the renderer has session homes.
+    Workspace { event: WorkspaceEventPayload },
     /// A daemon-enforced provider capability refusal. This is deliberately
     /// neither a failed run nor a generic note: the model can adapt and the
     /// turn remains healthy.
@@ -657,6 +663,9 @@ pub struct SessionProjection {
     /// the same failure.
     pending_effect_failures: Vec<PendingEffectFailure>,
     menu: Option<Menu>,
+    pending_menus: std::collections::HashSet<haider_protocol::ids::MenuId>,
+    menu_instance: u64,
+    permission_instance: u64,
     /// Menu-id → opening scope (report R11 cut 2). Stream-scoped: hydration
     /// starts it empty, and a menu with no recorded opening falls back to
     /// the pre-W3c3 broadcast.
@@ -696,6 +705,9 @@ pub struct SessionProjection {
     /// journal's `context_footprint_v1` extension items — never a
     /// transcript row (one arrives per provider round).
     latest_footprint: Option<haider_protocol::context::ContextFootprint>,
+    /// Current selection's resolved denominator supplied by the owning
+    /// session before an event is reduced. `None` yields a count-free note.
+    compaction_note_window: Option<u64>,
     /// B2b-m3: the durable node → display-entry association, in commit
     /// order — `(entry index, node id)`. Recorded when a `NodeCommitted`
     /// applies (see [`Self::record_node_anchor`]); the `/tree` rows and the
@@ -858,6 +870,7 @@ impl SessionProjection {
             user_entries,
             screen_control_items,
             has_tool_entries,
+            pending_menus: menu.iter().map(|menu| menu.id.clone()).collect(),
             menu,
             todos,
             usage,
@@ -985,18 +998,15 @@ impl SessionProjection {
         match payload {
             WorkspaceEventPayload::WorkspaceUnavailable(unavailable) => {
                 self.workspace_unavailable = Some(unavailable.clone());
-                self.push_note(format!(
-                    "⚠ workspace unavailable — {} · {} ({})",
-                    unavailable.path,
-                    unavailable.reason.as_str(),
-                    unavailable.detail
-                ));
             }
-            WorkspaceEventPayload::WorkspaceSelected(selected) => {
+            WorkspaceEventPayload::WorkspaceSelected(_) => {
                 self.workspace_unavailable = None;
-                self.push_note(format!("⇄ workspace → {}", selected.path));
             }
         }
+        self.render_revision = self.render_revision.wrapping_add(1);
+        self.entries.push(TranscriptEntry::Workspace {
+            event: payload.clone(),
+        });
     }
 
     #[must_use]
@@ -1104,8 +1114,13 @@ impl SessionProjection {
                 self.run = Some(run.clone());
             }
             EventPayload::IdleDecayed => self.interrupted = false,
-            EventPayload::MenuOpened(menu) => self.menu = Some(menu.clone()),
+            EventPayload::MenuOpened(menu) => {
+                self.pending_menus.insert(menu.id.clone());
+                self.menu_instance = self.menu_instance.wrapping_add(1);
+                self.menu = Some(menu.clone());
+            }
             EventPayload::MenuAnswered(answer) => {
+                self.pending_menus.remove(&answer.menu);
                 if self.menu.as_ref().is_some_and(|m| m.id == answer.menu) {
                     if let Some(menu) = self.menu.as_ref()
                         && matches!(
@@ -1133,6 +1148,7 @@ impl SessionProjection {
                             };
                             self.entries.push(TranscriptEntry::Note {
                                 text: format!("permission {result} · {}", menu.title),
+                                selection_notice_epoch: None,
                             });
                         }
                     }
@@ -1140,6 +1156,7 @@ impl SessionProjection {
                 }
             }
             EventPayload::MenuClosed { menu, .. } => {
+                self.pending_menus.remove(menu);
                 if self.menu.as_ref().is_some_and(|open| open.id == *menu) {
                     self.menu = None;
                 }
@@ -1339,10 +1356,9 @@ impl SessionProjection {
                     self.graph_epoch = opened.attempt;
                     if opened.attempt > 1 {
                         self.push_note(format!(
-                            "{} attempt {}/{} — earlier greens are stale",
+                            "{} attempt {} — earlier greens are stale",
                             opened.node.label(),
                             opened.attempt,
-                            haider_protocol::graph::GRAPH_MAX_ATTEMPTS
                         ));
                     }
                 }
@@ -2154,7 +2170,24 @@ impl SessionProjection {
     /// interrupt, mid-turn input echoes. Never sourced from envelopes.
     pub fn push_note(&mut self, text: String) {
         self.render_revision = self.render_revision.wrapping_add(1);
-        self.entries.push(TranscriptEntry::Note { text });
+        self.entries.push(TranscriptEntry::Note {
+            text,
+            selection_notice_epoch: None,
+        });
+    }
+
+    /// Store a selection warning in the transcript itself. The journal and
+    /// RPC reply can arrive in either order without creating duplicate notes.
+    pub fn push_selection_notice(&mut self, epoch: Option<u64>, text: String) {
+        if epoch.is_some() && self.entries.iter().any(|entry| matches!(entry,
+            TranscriptEntry::Note { selection_notice_epoch, .. } if *selection_notice_epoch == epoch)) {
+            return;
+        }
+        self.render_revision = self.render_revision.wrapping_add(1);
+        self.entries.push(TranscriptEntry::Note {
+            text,
+            selection_notice_epoch: epoch,
+        });
     }
 
     /// Append one peer-message block from daemon event truth.
@@ -2272,6 +2305,7 @@ impl SessionProjection {
                         name: (*name).to_owned(),
                         args: serde_json::json!({ "desc": desc, "meta": meta }),
                         status: haider_protocol::item::ToolStatus::Completed,
+                        activity: None,
                     },
                 }));
             }
@@ -2516,12 +2550,9 @@ impl SessionProjection {
         // Pre-announce (research §Q2: the sim's `· context at 85% —
         // compacting` line): percent from the latest snapshot when the
         // window is known; the honest count-free line otherwise.
-        let note = self
-            .latest_footprint
-            .as_ref()
+        let note = self.latest_footprint.as_ref()
             .and_then(|footprint| {
-                let window = footprint.context_window?;
-                (window > 0).then(|| {
+                self.compaction_note_window.map(|window| {
                     format!(
                         "· context at {}% — compacting · planned cache epoch transition; next turn history cold (summary retained · originals stay in /tree)",
                         crate::context_meter::percent_of(footprint.used_tokens, window)
@@ -2533,6 +2564,10 @@ impl SessionProjection {
             });
         self.push_note(note);
         true
+    }
+
+    pub fn set_compaction_note_window(&mut self, window: Option<u64>) {
+        self.compaction_note_window = window.filter(|window| *window > 0);
     }
 
     /// Latest context-occupancy snapshot (W7b) — the meter and /tokens
@@ -2619,6 +2654,40 @@ impl SessionProjection {
         self.menu.as_ref()
     }
 
+    /// Incarnations are minted at ingestion, so input identity does not
+    /// format or copy the card body (which can contain a large file diff).
+    #[must_use]
+    pub(crate) fn menu_instance(&self) -> u64 {
+        self.menu_instance
+    }
+
+    #[must_use]
+    pub(crate) fn permission_instance(&self) -> u64 {
+        self.permission_instance
+    }
+
+    /// Stable pending identities for snapshot persistence.
+    pub(crate) fn pending_menu_ids(&self) -> Vec<haider_protocol::ids::MenuId> {
+        let mut ids: Vec<_> = self.pending_menus.iter().cloned().collect();
+        ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        ids
+    }
+
+    pub(crate) fn restore_pending_menu_ids(&mut self, ids: Vec<haider_protocol::ids::MenuId>) {
+        self.pending_menus.extend(ids);
+    }
+
+    /// Unresolved decisions, including cards covered by a later question.
+    #[must_use]
+    pub fn pending_menu_count(&self) -> usize {
+        self.pending_menus.len()
+            + usize::from(
+                self.permission_card
+                    .as_ref()
+                    .is_some_and(|card| !self.pending_menus.contains(&card.menu_id)),
+            )
+    }
+
     /// The active computer OS-permission grant card, if any.
     #[must_use]
     pub fn permission_card(&self) -> Option<&haider_protocol::permission::PermissionGrantNeeded> {
@@ -2631,6 +2700,7 @@ impl SessionProjection {
         &mut self,
         card: haider_protocol::permission::PermissionGrantNeeded,
     ) {
+        self.permission_instance = self.permission_instance.wrapping_add(1);
         self.permission_card = Some(card);
     }
 
@@ -2925,29 +2995,62 @@ pub(crate) fn retry_marker_label(kind: &str, data: &serde_json::Value) -> Option
     }
 }
 
-/// Decode and format the durable image-created fact shared by styled and
-/// plain transcript renderers. Keeping this at the projection boundary makes
-/// the extension payload, rather than a renderer-specific side channel, the
-/// complete UI contract.
+/// Decode the durable image fact without projecting its action path.
 #[must_use]
-pub(crate) fn image_created_fact(
+pub(crate) fn image_created(
     kind: &str,
     data: &serde_json::Value,
-) -> Option<(haider_protocol::image::ImageCreatedV1, String)> {
+) -> Option<haider_protocol::image::ImageCreatedV1> {
     if kind != haider_protocol::image::IMAGE_CREATED_EXTENSION_KIND {
         return None;
     }
-    let image =
-        serde_json::from_value::<haider_protocol::image::ImageCreatedV1>(data.clone()).ok()?;
+    serde_json::from_value(data.clone()).ok()
+}
+
+/// Styled and plain image rows share the session's path projection.
+pub(crate) fn image_created_fact_with_context(
+    kind: &str,
+    data: &serde_json::Value,
+    paths: &crate::toolview::PathContext,
+) -> Option<(haider_protocol::image::ImageCreatedV1, String)> {
+    let image = image_created(kind, data)?;
+    let homes = paths
+        .homes
+        .iter()
+        .map(std::path::PathBuf::as_path)
+        .collect::<Vec<_>>();
+    let protected = haider_client::launch_origin::sanitize_origin_path_with_homes(
+        Some(std::path::Path::new(&image.path)),
+        &homes,
+    )
+    .map(|projection| {
+        matches!(
+            projection.kind,
+            haider_client::launch_origin::OriginPathKind::Redacted
+                | haider_client::launch_origin::OriginPathKind::HomeRelative
+        )
+    })
+    .unwrap_or(true);
+    let in_workspace = paths.workspace.as_deref().is_some_and(|root| {
+        haider_client::launch_origin::workspace_relative_display(
+            std::path::Path::new(&image.path),
+            std::path::Path::new(root),
+        )
+        .is_some()
+    });
+    // A wire-relative label is useful when the client lacks workspace
+    // metadata, but it cannot erase an account mask from a broad root.
+    let display = if protected || in_workspace {
+        paths.shorten(&image.path)
+    } else {
+        paths.shorten(&image.display_path)
+    };
     let dimensions = match (image.width, image.height) {
         (Some(width), Some(height)) => format!(" · {width}×{height}"),
         _ => String::new(),
     };
     let kilobytes = image.byte_len.div_ceil(1024);
-    let label = format!(
-        "🖼 image · {}{dimensions} · {kilobytes} KB",
-        image.display_path
-    );
+    let label = format!("🖼 image · {}{dimensions} · {kilobytes} KB", display);
     Some((image, label))
 }
 
