@@ -168,9 +168,18 @@ struct ModelToolResultProjection {
     savings: Option<OutputSavings>,
 }
 
+#[cfg(test)]
 fn model_tool_result_projection(
     tool_name: &str,
     result: &BoundedResult,
+) -> ModelToolResultProjection {
+    model_tool_result_projection_for_call(tool_name, result, "projection-call")
+}
+
+fn model_tool_result_projection_for_call(
+    tool_name: &str,
+    result: &BoundedResult,
+    call_id: &str,
 ) -> ModelToolResultProjection {
     // Old journals and explicitly configured catalogs still dispatch `exec`.
     let tool_name = if tool_name == "exec" {
@@ -205,19 +214,19 @@ fn model_tool_result_projection(
             projection.truncated = true;
         }
         if tool_name == "process_exec" {
-            enforce_process_model_cap(&mut projection);
+            enforce_process_model_cap(&mut projection, call_id);
         }
         refresh_model_projection_savings(&mut projection);
         return projection;
     }
     let mut projection = model_tool_payload_projection(tool_name, result);
-    if tool_name == "process_exec" && enforce_process_model_cap(&mut projection) {
+    if tool_name == "process_exec" && enforce_process_model_cap(&mut projection, call_id) {
         refresh_model_projection_savings(&mut projection);
     }
     projection
 }
 
-fn enforce_process_model_cap(projection: &mut ModelToolResultProjection) -> bool {
+fn enforce_process_model_cap(projection: &mut ModelToolResultProjection, call_id: &str) -> bool {
     // Old journal envelopes can predate the worker's hard ceiling. Terminal
     // diagnoses and typed footers are part of the complete provider view.
     if haider_tools::provider_request_text_projection_bytes(&projection.preview)
@@ -225,14 +234,37 @@ fn enforce_process_model_cap(projection: &mut ModelToolResultProjection) -> bool
     {
         return false;
     }
+    // Keep an existing tail hint intact, or add the conversation-local capture
+    // alias for old complete envelopes that first become clipped on replay.
+    let mut paging = projection.preview.lines().rfind(|line| {
+        line.starts_with("[Shown above is a reduced view;") && line.contains("task_output(")
+    }).map_or_else(|| {
+        format!(
+            "[Full output: call list_tools({{\"filter\":\"task_output\"}}), then task_output({}); follow next_cursor until exhausted.]",
+            serde_json::json!({"task_id": format!("cap:{call_id}"), "cursor": 0}),
+        )
+    }, str::to_owned);
+    if haider_tools::provider_request_text_projection_bytes(&paging)
+        > haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES / 4
+    {
+        paging = "[Full output: call list_tools({\"filter\":\"task_output\"}); page this call's capture with task_output.]".into();
+    }
+    let content = projection
+        .preview
+        .strip_suffix(&paging)
+        .and_then(|text| text.strip_suffix('\n'))
+        .unwrap_or(&projection.preview);
+    let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES.saturating_sub(
+        haider_tools::provider_request_text_projection_bytes(&paging),
+    );
     let elided = haider_tools::mark_text_elision_with_provider_budget(
-        &projection.preview,
-        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        content,
+        budget,
         "process_provider_projection_byte_cap",
         0,
         false,
     );
-    projection.preview = elided.text;
+    projection.preview = format!("{}\n{paging}", elided.text);
     projection.truncated = true;
     if let Some(savings) = projection.savings.as_mut() {
         savings.omitted_bytes_exact = false;
@@ -644,8 +676,17 @@ fn trusted_process_output_savings(preview: &str) -> Option<OutputSavings> {
     .then_some(savings)
 }
 
+#[cfg(test)]
 pub(crate) fn model_tool_result_preview(tool_name: &str, result: &BoundedResult) -> (String, bool) {
-    let projection = model_tool_result_projection(tool_name, result);
+    model_tool_result_preview_for_call(tool_name, result, "projection-call")
+}
+
+pub(crate) fn model_tool_result_preview_for_call(
+    tool_name: &str,
+    result: &BoundedResult,
+    call_id: &str,
+) -> (String, bool) {
+    let projection = model_tool_result_projection_for_call(tool_name, result, call_id);
     (projection.preview, projection.truncated)
 }
 use haider_tools::{Plan, RequestInput, TodoWrite};
@@ -5837,7 +5878,11 @@ impl HarnessActor {
                                 },
                             });
                             if let Some(result) = tool.result.as_ref() {
-                                let projection = model_tool_result_projection(&tool.name, result);
+                                let projection = model_tool_result_projection_for_call(
+                                    &tool.name,
+                                    result,
+                                    &tool.call_id,
+                                );
                                 tool_results.push(Message::tool_result_with_receipt(
                                     tool.call_id.clone(),
                                     projection.preview,
@@ -11348,7 +11393,11 @@ impl HarnessActor {
                 .note_committed_tool_result(&result)
                 .await
                 .map_err(DriveError::Store)?;
-            let projection = model_tool_result_projection(&tools[index].name, &result);
+            let projection = model_tool_result_projection_for_call(
+                &tools[index].name,
+                &result,
+                &tools[index].call_id,
+            );
             tools.remove(index);
             return Ok(CompletedTool::Continue(Some(
                 Message::tool_result_with_receipt(
@@ -12299,7 +12348,11 @@ impl HarnessActor {
         let call_id = tools[index].call_id.clone();
         self.commit_tool_settlement_and_streaming(run_id, &tools[index], &result)
             .await?;
-        let projection = model_tool_result_projection(&tools[index].name, &result);
+        let projection = model_tool_result_projection_for_call(
+            &tools[index].name,
+            &result,
+            &tools[index].call_id,
+        );
         tools.remove(index);
         Ok(Message::tool_result_with_receipt(
             call_id,
@@ -12899,7 +12952,11 @@ impl HarnessActor {
                 .await?;
                 pending.item_completed = true;
             }
-            let projection = model_tool_result_projection(&tools[tool_index].name, &result);
+            let projection = model_tool_result_projection_for_call(
+                &tools[tool_index].name,
+                &result,
+                &tools[tool_index].call_id,
+            );
             tools.remove(tool_index);
             if child_still_running {
                 dispatcher
@@ -13208,7 +13265,9 @@ impl HarnessActor {
             },
         };
         let economy_update = savings_source
-            .and_then(|result| model_tool_result_projection(&tool.name, result).savings)
+            .and_then(|result| {
+                model_tool_result_projection_for_call(&tool.name, result, &tool.call_id).savings
+            })
             .map(|mut output| {
                 output.source_item_id = Some(tool.item_id.to_string());
                 self.config.context_economy.record_tool_output(output)

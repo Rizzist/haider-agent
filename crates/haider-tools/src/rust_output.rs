@@ -640,6 +640,15 @@ fn important_test_line(line: &str) -> bool {
         || line.contains("panic did not contain expected string")
         || line.contains("has been running for over ")
         || line == "Couldn't compile the test."
+        || headline(line, true).is_some()
+        || line.trim_start().starts_with("-->")
+        || line.trim_start().starts_with(":::")
+        || line.trim_start().starts_with('|')
+        || line.trim_start().starts_with("help:")
+        || line.trim_start().starts_with("note:")
+        || line.split_once('|').is_some_and(|(number, _)| {
+            !number.trim().is_empty() && number.trim().bytes().all(|ch| ch.is_ascii_digit())
+        })
 }
 
 /// Bytes one character adds to the provider's JSON string projection.
@@ -1165,13 +1174,8 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
             in_tests = false;
         }
     }
-    let mut compiler_output = compiler_lines.join("\n");
-    for failure in &parsed.failures {
-        if has_compiler_output(&failure.detail) {
-            compiler_output.push('\n');
-            compiler_output.push_str(&failure.detail);
-        }
-    }
+    // Owned test output is data, even when it contains a complete rustc example.
+    let compiler_output = compiler_lines.join("\n");
     let compiler_budget = if parsed.failures.is_empty() {
         budget.saturating_sub(512)
     } else {

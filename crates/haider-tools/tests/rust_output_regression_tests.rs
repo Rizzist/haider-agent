@@ -247,10 +247,10 @@ fn v5_should_panic_details_remain_attached_and_in_order() {
 fn v6_cargo_failed_target_verdict_is_not_a_compiler_error() {
     let raw = fixture("61-gen-tests-mixed.log");
     let reduced = reduce_tool_output("process_exec", &raw, true);
-    // This real capture also contains one genuine doctest compile error.
-    // Cargo's aggregate verdict must not increase that compiler count.
-    assert!(reduced.text.contains("rust: 1 error, 0 warnings"));
-    assert!(!reduced.text.contains("rust: 2 errors"));
+    // Rustdoc's compiler example belongs to the failing doctest. Keep the
+    // diagnostic as test output without promoting it to a rustc total.
+    assert!(reduced.text.contains("error[E0308]: mismatched types"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert_eq!(reduced.text.matches("error: 3 targets failed:").count(), 1);
     assert!(reduced.text.contains("`--lib`"));
     assert!(reduced.text.contains("`--doc`"));
