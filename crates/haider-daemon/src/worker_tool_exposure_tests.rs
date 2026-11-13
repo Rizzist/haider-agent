@@ -1300,6 +1300,8 @@ impl ProviderFactory for ModeProfileProviderFactory {
     }
 }
 
+const TRACKING_TOOL_NAMES: [&str; 2] = ["todo_write", "task_outcome"];
+
 /// Production profile selection follows the durable session mode at every
 /// site that builds a pack: the live turn setup and the manual-compaction
 /// summarizer (whose pack must equal the turn pack for cache-prefix parity).
@@ -1310,26 +1312,37 @@ impl ProviderFactory for ModeProfileProviderFactory {
 /// Expected failure: the summarizer request's pack differs from the turn's.
 #[tokio::test]
 async fn session_mode_selects_the_pack_for_turns_and_manual_compaction() {
-    assert_session_mode_compaction(false).await;
+    assert_session_mode_compaction(false, &TRACKING_TOOL_NAMES).await;
 }
 
 #[tokio::test]
 async fn durable_tracking_promotions_survive_manual_compaction_without_rediscovery() {
-    assert_session_mode_compaction(true).await;
+    assert_session_mode_compaction(true, &TRACKING_TOOL_NAMES).await;
 }
 
-async fn assert_session_mode_compaction(discover_before_compaction: bool) {
+#[tokio::test]
+async fn mode_selected_orchestration_catalog_survives_turns_and_manual_compaction() {
+    for discover_before_compaction in [false, true] {
+        assert_session_mode_compaction(discover_before_compaction, &["tool_script"]).await;
+    }
+}
+
+async fn assert_session_mode_compaction(
+    discover_before_compaction: bool,
+    discovered_tools: &[&str],
+) {
     use haider_provider::{FakeProvider, FakeStep};
-    const TRACKING: [&str; 2] = ["todo_write", "task_outcome"];
     const HINT: &str = "filter=\"todo_write,task_outcome\"";
+    let discovers_tracking = discovered_tools == TRACKING_TOOL_NAMES.as_slice();
     for mode in [
         SessionInteractionModeV1::Interactive,
         SessionInteractionModeV1::Autonomous,
     ] {
-        let label = if mode.is_interactive() {
-            "mode-tui"
-        } else {
-            "mode-headless"
+        let label = match (mode.is_interactive(), discovers_tracking) {
+            (true, true) => "mode-tui-tracking",
+            (true, false) => "mode-tui-orchestration",
+            (false, true) => "mode-headless-tracking",
+            (false, false) => "mode-headless-orchestration",
         };
         let root = tempfile::tempdir().expect("test profile");
         let store = haider_core::SqliteStoreHandle::open(root.path())
@@ -1347,7 +1360,7 @@ async fn assert_session_mode_compaction(discover_before_compaction: bool) {
             FakeStep::EmitToolCall {
                 call_id: format!("{label}-discover"),
                 name: "list_tools".into(),
-                args: serde_json::json!({"filter": "todo_write,task_outcome"}),
+                args: serde_json::json!({"filter": discovered_tools.join(",")}),
             },
             FakeStep::Finish {
                 reason: FinishReason::ToolUse,
@@ -1487,7 +1500,7 @@ async fn assert_session_mode_compaction(discover_before_compaction: bool) {
             let durable = durable_session_tool_state(&store, &session_id)
                 .await
                 .expect("durable tools");
-            for name in TRACKING {
+            for &name in discovered_tools {
                 assert!(
                     durable.promoted_tools.iter().any(|tool| tool == name),
                     "committed discovery: {name}"
@@ -1535,7 +1548,7 @@ async fn assert_session_mode_compaction(discover_before_compaction: bool) {
                 .collect::<Vec<_>>()
         };
         let tracking = |index: usize| {
-            TRACKING
+            TRACKING_TOOL_NAMES
                 .iter()
                 .filter(|name| names(index).iter().any(|tool| tool == *name))
                 .count()
@@ -1568,8 +1581,17 @@ async fn assert_session_mode_compaction(discover_before_compaction: bool) {
             !mode.is_interactive(),
             "{label}: hint only headless"
         );
+        let expected_tracking = if mode.is_interactive() || discovers_tracking {
+            2
+        } else {
+            0
+        };
         if discover_before_compaction {
-            assert_eq!(tracking(1), 2, "one discovery enables both tools");
+            assert_eq!(
+                tracking(1),
+                expected_tracking,
+                "discovery exposes only the requested tracking schemas"
+            );
             assert_eq!(names(2), names(1), "summarizer retains the promoted pack");
             assert_eq!(
                 names(3),
@@ -1593,13 +1615,63 @@ async fn assert_session_mode_compaction(discover_before_compaction: bool) {
         }
         if mode.is_interactive() {
             assert_eq!(tracking(0), 2, "TUI pack keeps both tracking tools");
-            assert_eq!(names(3), names(0), "TUI pack is unchanged by discovery");
+            if discovers_tracking {
+                assert_eq!(names(3), names(0), "TUI pack is unchanged by discovery");
+            }
         } else {
             assert_eq!(tracking(0), 0, "headless pack defers both tracking tools");
             if !discover_before_compaction {
                 assert_eq!(tracking(1), 0, "headless summarizer defers both");
             }
-            assert_eq!(tracking(3), 2, "one list_tools call enables both");
+            assert_eq!(
+                tracking(3),
+                expected_tracking,
+                "one list_tools call exposes only the requested schemas"
+            );
+        }
+        let mut expected_after_discovery = expected_names.clone();
+        expected_after_discovery.extend(discovered_tools.iter().map(|name| (*name).to_owned()));
+        expected_after_discovery.sort();
+        expected_after_discovery.dedup();
+        let promoted_requests: &[usize] = if discover_before_compaction {
+            &[1, 2, 3]
+        } else {
+            &[3]
+        };
+        for &index in promoted_requests {
+            let mut actual = names(index);
+            actual.sort();
+            assert_eq!(actual, expected_after_discovery, "{label}: request {index}");
+            if !discovers_tracking {
+                // Observe the schema delivered by the real turn/compaction
+                // callers, not only the helper's selected-profile argument.
+                let script = requests[index]
+                    .tools
+                    .iter()
+                    .find(|tool| tool.name == "tool_script")
+                    .expect("discovered orchestration schema");
+                let children = script.input_schema["x-haider-orchestration"]["wrappers"]
+                    .as_array()
+                    .expect("orchestration wrappers")
+                    .iter()
+                    .map(|wrapper| wrapper["tool"].as_str().expect("child name").to_owned())
+                    .collect::<BTreeSet<_>>();
+                let expected_children = expected_profile
+                    .initial_tools()
+                    .iter()
+                    .filter(|name| {
+                        registered_tool_by_name(name)
+                            .is_some_and(|entry| orchestration_bindable(entry.route))
+                    })
+                    .map(|name| (*name).to_owned())
+                    .collect::<BTreeSet<_>>();
+                assert_eq!(
+                    children, expected_children,
+                    "{label}: request {index} child catalog follows durable mode"
+                );
+                assert_eq!(children.contains("todo_write"), mode.is_interactive());
+                assert!(!children.contains("task_outcome"));
+            }
         }
         let events = store.read(&session_id, 0, 4096).await.expect("events");
         let discoveries = events.iter().filter(|event| {
