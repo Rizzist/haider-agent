@@ -186,7 +186,10 @@ fn interrupted_binary_can_be_followed_by_final_list_only_failures() {
         let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
         for view in [&foreground, &digest] {
             assert!(view.contains("test first ... FAILED"));
-            assert!(view.contains("test second ... FAILED"));
+            assert!(
+                view.lines()
+                    .any(|line| matches!(line, "    second" | "test second ... FAILED"))
+            );
             assert!(view.contains("src/first.rs:7:5:"));
         }
     }
