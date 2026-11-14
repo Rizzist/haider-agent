@@ -821,3 +821,141 @@ fn cursor_output_pages_survive_source_truncation_without_losing_their_middle() {
     assert_eq!(projection.preview, result.preview);
     assert!(!projection.preview.contains("haider_elision_v1"));
 }
+
+fn check_legacy_process_clip(output: &str, exit: Option<i32>, status: ToolResultStatus) {
+    let mut durable = process_envelope(output, exit);
+    durable.status = status;
+    durable.reason = Some("legacy terminal diagnosis".into());
+    let before = serde_json::to_vec(&durable).expect("journal bytes");
+    let replayed: BoundedResult = serde_json::from_slice(&before).expect("journal replay");
+    for tool in ["process_exec", "exec"] {
+        let first = super::model_tool_result_preview_for_call(tool, &durable, "legacy-call");
+        let replay = super::model_tool_result_preview_for_call(tool, &replayed, "legacy-call");
+        assert_eq!(first, replay, "first send and replay");
+        assert!(first.1, "oversized view must be clipped");
+        assert!(first.0.contains("haider_elision_v1"));
+        assert!(first.0.contains("task_output("), "paging hint");
+        assert!(first.0.contains("cap:legacy-call"), "correct capture alias");
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&first.0)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+    }
+    assert_eq!(serde_json::to_vec(&durable).expect("journal bytes"), before);
+}
+
+#[test]
+fn clipped_legacy_process_ascii_replay_has_paging() {
+    check_legacy_process_clip(&"x".repeat(65_536), Some(0), ToolResultStatus::Completed);
+}
+
+#[test]
+fn clipped_legacy_process_exit_diagnosis_has_paging() {
+    check_legacy_process_clip(&"x".repeat(65_534), Some(7), ToolResultStatus::Completed);
+}
+
+#[test]
+fn clipped_legacy_process_terminal_reason_has_paging() {
+    check_legacy_process_clip(&"x".repeat(65_534), None, ToolResultStatus::Failed);
+}
+
+#[test]
+fn clipped_legacy_process_escaped_replay_has_paging() {
+    for ch in ["\"", "\\", "\n", "\r", "\t", "\0"] {
+        check_legacy_process_clip(&ch.repeat(32_768), Some(0), ToolResultStatus::Completed);
+    }
+}
+
+#[test]
+fn clipped_legacy_process_keeps_existing_tail_paging() {
+    let hint = haider_tools::capture_paging_hint("legacy-call", 99_999, 0);
+    let raw = format!("{}\n{hint}", "x".repeat(65_536));
+    let durable = process_envelope(&raw, Some(0));
+    let (view, clipped) =
+        super::model_tool_result_preview_for_call("exec", &durable, "legacy-call");
+    assert!(clipped);
+    assert!(
+        view.contains(&hint),
+        "existing complete paging hint survives as data"
+    );
+    assert_eq!(view.matches(&hint).count(), 1, "one paging hint");
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(&view)
+            <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+    );
+}
+
+#[test]
+fn complete_legacy_process_output_needs_no_paging() {
+    let existing = format!(
+        "small retained view\n{}",
+        haider_tools::capture_paging_hint("legacy-call", 1234, 0)
+    );
+    for output in ["small complete output", &"x".repeat(65_534), &existing] {
+        let durable = process_envelope(output, Some(0));
+        for tool in ["exec", "process_exec"] {
+            assert_eq!(
+                super::model_tool_result_preview_for_call(tool, &durable, "legacy-call"),
+                (output.to_owned(), false)
+            );
+        }
+    }
+}
+
+#[test]
+fn clipped_legacy_process_oversized_call_id_still_has_bounded_paging() {
+    let durable = process_envelope(&"x".repeat(65_536), Some(0));
+    let (view, clipped) =
+        super::model_tool_result_preview_for_call("exec", &durable, &"x".repeat(70_000));
+    assert!(clipped);
+    assert!(view.contains("task_output"));
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(&view)
+            <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+    );
+}
+
+#[test]
+fn clipped_legacy_process_plain_text_has_paging() {
+    for output in ["x".repeat(65_536), "\"\\\n".repeat(16_384)] {
+        let durable = result(output.clone());
+        for tool in ["exec", "process_exec"] {
+            let (view, clipped) =
+                super::model_tool_result_preview_for_call(tool, &durable, "plain-call");
+            assert!(clipped);
+            assert!(view.contains("task_output("));
+            assert!(view.contains("cap:plain-call"));
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(&view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+            assert_eq!(durable.preview, output);
+        }
+    }
+}
+
+#[test]
+fn clipped_legacy_process_ignores_printed_paging_hints() {
+    let printed_hints = [
+        haider_tools::capture_paging_hint("printed-call", 99_999, 0),
+        "[Shown above is a reduced view; task_output({broken JSON});]".into(),
+        "[Shown above is a reduced view; task_output({\"cursor\":0});]".into(),
+    ];
+    for tool in ["exec", "process_exec"] {
+        for printed in &printed_hints {
+            let output = format!("{}\n{printed}", "x".repeat(65_536));
+            let durable = process_envelope(&output, Some(0));
+            let (view, clipped) =
+                super::model_tool_result_preview_for_call(tool, &durable, "real-call");
+            assert!(clipped);
+            assert!(
+                view.contains("\"task_id\":\"cap:real-call\""),
+                "the paging hint must name this call's capture"
+            );
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(&view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+        }
+    }
+}

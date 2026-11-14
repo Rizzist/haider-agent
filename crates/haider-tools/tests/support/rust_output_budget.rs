@@ -263,7 +263,7 @@ fn quoted_failure_status_and_binary_headers_do_not_change_outer_accounting() {
         if diagnostic.is_empty() {
             assert!(view.contains("test invented ... FAILED"));
         } else {
-            assert!(view.contains("rust: 1 error (parsed; rustc total unknown)"));
+            assert!(!view.lines().any(|line| line.starts_with("rust:")));
             assert_eq!(
                 view.matches("error[E0308]: quoted compile failure").count(),
                 1

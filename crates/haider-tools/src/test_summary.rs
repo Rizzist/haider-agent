@@ -562,8 +562,9 @@ impl CargoAbortTrailer {
 /// Libtest stdout is unescaped data. A delimiter alone is not a boundary:
 /// a closing list must be followed by a summary, next suite, or capture's end and
 /// corroborate the outer failures. Other detail headers must belong to that
-/// inventory. Cargo's complete abort trailer also ends a binary before the next
-/// Cargo suite header. Assertion strings can contain even corroborated delimiters.
+/// inventory. An abort trailer can end a binary only when its owner does not
+/// resume before the next detail header. Printed Cargo banners are still data.
+/// Assertion strings can contain even corroborated delimiters.
 fn cargo_detail_lines(
     lines: &[&str],
     status_names: &CargoStatusNames<'_>,
@@ -649,6 +650,8 @@ fn cargo_detail_lines(
             preceding_diagnostic = true;
         }
     }
+    let mut following_detail = vec![lines.len(); lines.len()];
+    let mut next_detail = lines.len();
     let mut following_panic = vec![None; lines.len()];
     let mut following_header = vec![None; lines.len()];
     let mut following_boundary = vec![lines.len(); lines.len()];
@@ -659,6 +662,10 @@ fn cargo_detail_lines(
     let mut next_boundary = lines.len();
     let mut next_cargo_boundary = lines.len();
     for (n, line) in lines.iter().enumerate().rev() {
+        following_detail[n] = next_detail;
+        if cargo_detail_name(line).is_some() {
+            next_detail = n;
+        }
         following_panic[n] = next_panic;
         following_header[n] = next_header;
         following_boundary[n] = next_boundary;
@@ -753,6 +760,7 @@ fn cargo_detail_lines(
     let mut headers = vec![false; lines.len()];
     let mut expected = HashSet::new();
     let mut owner = None;
+    let mut owner_diagnostic = false;
     let mut closing = None;
     let mut quoted_value = CargoValueQuoteState::default();
     let mut abort_trailer = CargoAbortTrailer::default();
@@ -827,6 +835,33 @@ fn cargo_detail_lines(
         if owner.is_some()
             && !quoted_value.quoted
             && matches!(abort_trailer, CargoAbortTrailer::Exited)
+            && (following_detail[n] < closing.unwrap_or(lines.len())
+                || owner_diagnostic && closing.is_none())
+            && owner.is_none_or(|name| {
+                let Some(next_detail) = lines.get(following_detail[n]) else {
+                    return true;
+                };
+                let end = if cargo_detail_name(next_detail)
+                    .is_some_and(|next| failure_key(next) == name)
+                {
+                    // A printed repeated header cannot complete an owner
+                    // whose own failure has not appeared yet.
+                    if !owner_diagnostic {
+                        return false;
+                    }
+                    following_detail[n]
+                } else {
+                    let introduced = introduced_positions
+                        .get(name)
+                        .and_then(|positions| {
+                            positions.get(positions.partition_point(|position| *position <= n))
+                        })
+                        .copied()
+                        .unwrap_or(lines.len());
+                    closing.unwrap_or(lines.len()).min(introduced)
+                };
+                !has_later_panic(name, n, end)
+            })
             && !possible_names[n]
             && (line.trim_start().starts_with("Running ")
                 || line.trim_start().starts_with("Doc-tests "))
@@ -895,6 +930,7 @@ fn cargo_detail_lines(
                     closing = closing_list(n, &expected);
                 }
                 owner = Some(key);
+                owner_diagnostic = false;
                 headers[n] = true;
                 quoted_value = CargoValueQuoteState::default();
                 abort_trailer = CargoAbortTrailer::default();
@@ -903,6 +939,9 @@ fn cargo_detail_lines(
         owned[n] = owner.is_some();
         if owned[n] {
             if !quoted_value.quoted {
+                owner_diagnostic |= owner.is_some_and(|name| cargo_panic_matches(line, name))
+                    || line.trim_start().starts_with("Error:")
+                    || line.contains("test did not panic as expected");
                 abort_trailer.observe(line);
             }
             // Track quotes only in libtest's multiline assertion values;

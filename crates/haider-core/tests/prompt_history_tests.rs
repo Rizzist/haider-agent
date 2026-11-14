@@ -7634,3 +7634,183 @@ async fn newly_clipped_complete_task_facts_replay_with_paging() {
         }
     }
 }
+
+#[tokio::test]
+async fn clipped_legacy_process_envelopes_replay_with_their_capture_paging_hint() {
+    use haider_protocol::tool::ToolResultStatus;
+    let cap = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES;
+    let hint = haider_tools::capture_paging_hint("legacy-call", 99_999, 0);
+    for tool in ["process_exec", "exec"] {
+        for (label, output, exit, status, clipped) in [
+            (
+                "ascii",
+                "x".repeat(cap),
+                Some(0),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "exit",
+                "x".repeat(cap - 2),
+                Some(7),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "reason",
+                "x".repeat(cap - 2),
+                None,
+                ToolResultStatus::Failed,
+                true,
+            ),
+            (
+                "escaped",
+                "\"".repeat(cap / 2),
+                Some(0),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "existing",
+                format!("{}\n{hint}", "x".repeat(cap)),
+                Some(0),
+                ToolResultStatus::Completed,
+                true,
+            ),
+            (
+                "complete",
+                "small complete output".into(),
+                Some(0),
+                ToolResultStatus::Completed,
+                false,
+            ),
+        ] {
+            let store = MemoryStore::new();
+            let session = SessionId::new("legacy-process-session");
+            let prior = RunId::new("legacy-prior");
+            let current = RunId::new("legacy-current");
+            let raw = serde_json::json!({
+                "status": "completed", "effect_id": "effect-legacy",
+                "command_arg_digest": "blake3:args", "transcript_digest": "blake3:transcript",
+                "output_adapter": "generic", "output": output, "exit_code": exit,
+                "capture": "capture:effect-legacy",
+            })
+            .to_string();
+            let durable = BoundedResult {
+                preview: raw.clone(),
+                status,
+                reason: Some("terminal diagnosis".into()),
+                truncated: false,
+                truncation: None,
+                effects: Vec::new(),
+                data: None,
+                artifact: None,
+                images: Vec::new(),
+                cursor: None,
+                presentation: None,
+                orchestration: None,
+            };
+            let mut events = vec![
+                envelope(
+                    &session,
+                    &prior,
+                    "legacy-result",
+                    EventPayload::ToolResult {
+                        call_id: "legacy-call".into(),
+                        result: durable,
+                    },
+                    PromptRender::Verbatim,
+                ),
+                envelope(
+                    &session,
+                    &prior,
+                    "legacy-call",
+                    EventPayload::Item(ItemEvent::Completed {
+                        item_id: ItemId::new("legacy-item"),
+                        item: TurnItem::ToolCall {
+                            call_id: "legacy-call".into(),
+                            name: tool.into(),
+                            args: serde_json::json!({}),
+                            status: ToolStatus::Completed,
+                            activity: None,
+                        },
+                    }),
+                    PromptRender::Verbatim,
+                ),
+                envelope(
+                    &session,
+                    &prior,
+                    "legacy-done",
+                    EventPayload::RunState(RunState::Done),
+                    PromptRender::Omit,
+                ),
+                envelope(
+                    &session,
+                    &current,
+                    "legacy-next",
+                    EventPayload::UserMessage {
+                        text: "continue".into(),
+                        attachments: Vec::new(),
+                        mode: DeliveryMode::Queue,
+                    },
+                    PromptRender::Verbatim,
+                ),
+            ];
+            StoreHandle::append(&store, &mut events)
+                .await
+                .expect("append legacy journal");
+            let messages = PromptHistoryCompiler::compile(&store, &session, None, None, &current)
+                .await
+                .expect("replay legacy process");
+            let Block::ToolResult {
+                preview, truncated, ..
+            } = messages
+                .iter()
+                .find_map(|message| message.tool_result_for("legacy-call"))
+                .expect("legacy result")
+            else {
+                panic!("tool result")
+            };
+            assert_eq!(*truncated, clipped, "{tool} {label}");
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(preview) <= cap,
+                "{tool} {label}"
+            );
+            if clipped {
+                assert!(preview.contains("task_output("), "{tool} {label}");
+                assert!(
+                    preview.contains("cap:legacy-call"),
+                    "{tool} {label}: correct alias"
+                );
+                assert!(
+                    !preview.contains("capture:effect-legacy"),
+                    "volatile handle stays in journal"
+                );
+            } else {
+                assert_eq!(preview, &output);
+                assert!(!preview.contains("task_output("));
+            }
+            if label == "existing" {
+                assert!(preview.contains(&hint));
+            }
+            let stored = StoreHandle::read(&store, &session, 0, 64)
+                .await
+                .expect("read journal");
+            let stored = stored
+                .into_iter()
+                .filter_map(|event| {
+                    serde_json::from_value::<EventPayload>(event.payload.into()).ok()
+                })
+                .find_map(|payload| match payload {
+                    EventPayload::ToolResult { result, .. } => Some(result.preview),
+                    _ => None,
+                })
+                .expect("durable legacy envelope");
+            assert_eq!(stored, raw, "journal stays complete");
+            let replay = PromptHistoryCompiler::compile(&store, &session, None, None, &current)
+                .await
+                .expect("second replay");
+            assert_eq!(messages, replay, "deterministic replay");
+        }
+    }
+}

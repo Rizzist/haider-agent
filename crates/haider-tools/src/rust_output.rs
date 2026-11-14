@@ -987,6 +987,33 @@ fn important_test_line(line: &str) -> bool {
         || line == "Couldn't compile the test."
 }
 
+// Diagnostic-shaped text inside a failure is still test output. Keep its
+// continuation rows with the example without sending it to compiler accounting.
+fn failure_diagnostic_line(line: &str, in_diagnostic: &mut bool) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.is_empty()
+        || line.contains("panicked at ")
+        || trimmed.starts_with("Error:")
+        || line.contains("test did not panic as expected")
+    {
+        *in_diagnostic = false;
+    }
+    if headline(line, true).is_some()
+        || trimmed.starts_with("-->")
+        || trimmed.starts_with(":::")
+        || trimmed.starts_with('|')
+        || ["help:", "note:", "= help:", "= note:"]
+            .iter()
+            .any(|prefix| trimmed.starts_with(prefix))
+        || line.split_once('|').is_some_and(|(number, _)| {
+            !number.trim().is_empty() && number.trim().bytes().all(|ch| ch.is_ascii_digit())
+        })
+    {
+        *in_diagnostic = true;
+    }
+    *in_diagnostic
+}
+
 /// Bytes one character adds to the provider's JSON string projection.
 fn json_char_cost(c: char) -> usize {
     match c {
@@ -1127,7 +1154,12 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
     let mut in_cause = false;
     let mut in_panic_message = false;
     let mut quoted_value = CargoValueQuoteState::default();
-    for line in detail.lines().filter(|line| !line.trim().is_empty()) {
+    let mut in_diagnostic = false;
+    for line in detail.lines() {
+        let diagnostic = failure_diagnostic_line(line, &mut in_diagnostic);
+        if line.trim().is_empty() {
+            continue;
+        }
         let trimmed = line.trim_start();
         let starts_value = quoted_value.value_label(line).is_some();
         in_cause = trimmed == "Caused by:" || (in_cause && line.starts_with(char::is_whitespace));
@@ -1162,7 +1194,7 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
         units.push(FailureUnit {
             text: failure_line_excerpt(line, VALUE_BLOCK_BYTES),
             required,
-            important: important_test_line(line),
+            important: important_test_line(line) || diagnostic,
             location,
             owner_location: cargo_panic_matches(line, owner),
         });
@@ -1528,13 +1560,8 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
             in_tests = false;
         }
     }
-    let mut compiler_output = compiler_lines.join("\n");
-    for failure in &parsed.failures {
-        if has_compiler_output(&failure.detail) {
-            compiler_output.push('\n');
-            compiler_output.push_str(&failure.detail);
-        }
-    }
+    // Owned test output is data, even when it contains a complete rustc example.
+    let compiler_output = compiler_lines.join("\n");
     let compiler_budget = if parsed.failures.is_empty() {
         budget.saturating_sub(512)
     } else {
@@ -1583,6 +1610,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         let mut body_budget = FAILURE_BODY_BYTES;
         let mut in_panic_message = false;
         let mut in_cause = false;
+        let mut in_diagnostic = false;
         if let Some(binary) = parsed
             .failure_binaries
             .get(failure_number)
@@ -1592,6 +1620,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
         }
         lines.push(format!("---- {} stdout ----", failure.name));
         for line in failure.detail.lines() {
+            let diagnostic = failure_diagnostic_line(line, &mut in_diagnostic);
             if line.trim().is_empty() {
                 in_panic_message = false;
                 continue;
@@ -1601,6 +1630,7 @@ pub(crate) fn reduce_libtest_view(input: &str, budget: usize) -> Option<RustView
             in_cause = line.trim_start() == "Caused by:"
                 || (in_cause && line.starts_with(char::is_whitespace));
             if important_test_line(line)
+                || diagnostic
                 || in_cause
                 || panic_message
                 || (!compiler_body && line.len() <= body_budget)

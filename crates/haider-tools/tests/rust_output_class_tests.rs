@@ -593,3 +593,30 @@ fn cargo_summary_text_in_failure_stdout_is_data_not_a_reported_total() {
     assert!(reduced.text.contains(printed));
     assert!(reduced.text.contains("repair it"));
 }
+
+#[test]
+fn doctest_diagnostic_continuations_remain_owned_failure_text() {
+    let diagnostic = concat!(
+        "error[E0308]: mismatched types\n  --> src/lib.rs:17:7\n",
+        "   |\n17 | let value: u32 = false;\n   |                  ^^^^^\n",
+        "help: change the expression\n    WRAPPED_REPAIR_MARKER belongs to that help\n",
+        "   = note: required by this example\n             continuation of the note\n",
+    );
+    for newline in ["\n", "\r\n"] {
+        for padding in [1000, 4000] {
+            let raw = format!(
+                "   Doc-tests fixture\nrunning 1 test\ntest src/lib.rs - example (line 12) ... FAILED\n\nfailures:\n\n---- src/lib.rs - example (line 12) stdout ----\n{}{diagnostic}Couldn't compile the test.\n\nfailures:\n    src/lib.rs - example (line 12)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: doctest failed, to rerun pass `--doc`\n",
+                "ordinary unrelated context\n".repeat(padding),
+            ).replace('\n', newline);
+            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+            let (digest, _) =
+                haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
+            for view in [&foreground, &digest] {
+                let normalized = view.replace("\r\n", "\n");
+                assert!(normalized.contains(diagnostic.trim_end()), "{normalized}");
+                assert!(!view.lines().any(|line| line.starts_with("rust:")));
+                assert!(view.contains("Couldn't compile the test."));
+            }
+        }
+    }
+}
