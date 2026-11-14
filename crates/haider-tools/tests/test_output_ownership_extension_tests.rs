@@ -1,0 +1,245 @@
+#![allow(clippy::expect_used)]
+use haider_tools::{
+    TestCounts, TestRunRenderContext, reduce_tool_output, render_test_run_output,
+    summarize_test_output, task_completion_digest,
+};
+
+fn check(raw: &str, label: &str) {
+    let location = raw
+        .lines()
+        .find_map(|line| {
+            line.split_once("panicked at src/lib.rs:")
+                .map(|(_, rest)| format!("src/lib.rs:{rest}"))
+        })
+        .expect("real Cargo panic location");
+    let summary = summarize_test_output(raw);
+    assert_eq!(
+        summary.counts,
+        Some(TestCounts {
+            passed: 0,
+            failed: 1,
+            ignored: 0
+        }),
+        "{label}"
+    );
+    assert_eq!(summary.failures.len(), 1, "{label}");
+    assert_eq!(summary.failures[0].name, "actual", "{label}");
+    for marker in [&location, "REAL_REPAIR_MARKER"] {
+        assert!(
+            summary.failures[0].detail.contains(marker),
+            "{label}: summary {marker}"
+        );
+    }
+    let rendered = render_test_run_output(
+        &summary,
+        raw,
+        &TestRunRenderContext {
+            call_id: "extension-owner",
+            exit_code: Some(101),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        },
+    );
+    let foreground = reduce_tool_output("process_exec", raw, true).text;
+    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+    for (surface, view) in [
+        ("test_run", rendered),
+        ("foreground", foreground),
+        ("background", digest),
+    ] {
+        assert!(view.contains(&location), "{label} {surface}: real location");
+        assert!(
+            view.contains("REAL_REPAIR_MARKER"),
+            "{label} {surface}: repair text"
+        );
+        assert!(
+            !view.lines().any(|line| line.starts_with("rust:")),
+            "{label} {surface}: compiler count"
+        );
+        assert!(
+            !view.contains("parsed 2 failing names"),
+            "{label} {surface}: extra identity"
+        );
+    }
+}
+
+macro_rules! capture {
+    ($test:ident, $mode:literal) => {
+        #[test]
+        fn $test() {
+            check(
+                include_str!(concat!(
+                    "fixtures/test_output_ownership_extensions/",
+                    $mode,
+                    ".raw"
+                )),
+                $mode,
+            );
+            check(
+                include_str!(concat!(
+                    "fixtures/test_output_ownership_extensions/",
+                    $mode,
+                    ".crlf.raw"
+                )),
+                concat!($mode, " CRLF"),
+            );
+        }
+    };
+}
+capture!(
+    extension_early_error_compiler_large,
+    "extension-early-error-compiler-large"
+);
+capture!(
+    extension_early_error_container,
+    "extension-early-error-container"
+);
+capture!(extension_early_error_doc, "extension-early-error-doc");
+capture!(
+    extension_early_error_incomplete,
+    "extension-early-error-incomplete"
+);
+capture!(extension_early_error_large, "extension-early-error-large");
+capture!(extension_early_error_quoted, "extension-early-error-quoted");
+capture!(
+    extension_early_error_sibling,
+    "extension-early-error-sibling"
+);
+capture!(extension_early_error_stderr, "extension-early-error-stderr");
+capture!(extension_early_error, "extension-early-error");
+capture!(extension_early_panic, "extension-early-panic");
+capture!(extension_early_should, "extension-early-should");
+capture!(extension_ordinary_large, "extension-ordinary-large");
+capture!(extension_ordinary, "extension-ordinary");
+capture!(
+    extension_panic_body_banner_only,
+    "extension-panic-body-banner-only"
+);
+capture!(
+    extension_panic_body_compiler_large,
+    "extension-panic-body-compiler-large"
+);
+capture!(extension_panic_body_doc, "extension-panic-body-doc");
+capture!(extension_panic_body_large, "extension-panic-body-large");
+capture!(extension_panic_body_quoted, "extension-panic-body-quoted");
+capture!(extension_panic_body_sibling, "extension-panic-body-sibling");
+capture!(extension_panic_body, "extension-panic-body");
+
+#[test]
+fn returning_inventory_keeps_printed_exits_for_the_same_binary_owned() {
+    for raw in [
+        include_str!("fixtures/test_output_ownership_extensions/extension-early-error.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/extension-early-panic.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/extension-panic-body.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/extension-panic-body-doc.raw"),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/extension-early-error-container.raw"
+        ),
+    ] {
+        let executable = raw
+            .lines()
+            .find_map(|line| {
+                line.trim_start()
+                    .strip_prefix("Running ")?
+                    .rsplit_once(" (")?
+                    .1
+                    .strip_suffix(')')
+            })
+            .expect("real executable");
+        let raw = raw.replace("target/debug/deps/printed", executable);
+        let raw = if raw.contains("  left: Some(\n") {
+            raw.replace("Running tests/printed.rs", "Running unittests printed.rs")
+        } else {
+            raw
+        };
+        for (source, rerun) in [
+            ("src/lib.rs", "--lib"),
+            ("unusual/custom.rs", "--lib"),
+            ("unusual/custom.rs", "-p framing_fixture --lib"),
+            ("src/bin/framing_fixture.rs", "--bin astra-reducer-fixture"),
+        ] {
+            let raw = raw
+                .replace("unittests src/lib.rs", &format!("unittests {source}"))
+                .replace("to rerun pass `--lib`", &format!("to rerun pass `{rerun}`"));
+            check(&raw, "same-binary printed exit");
+            check(&raw.replace('\n', "\r\n"), "same-binary printed exit CRLF");
+        }
+    }
+}
+
+#[test]
+fn interrupted_libraries_with_shared_rerun_options_keep_separate_owners() {
+    for newline in ["\n", "\r\n"] {
+        let raw = concat!(
+            "     Running unittests src/lib.rs (target/debug/deps/first)\n",
+            "running 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n",
+            "thread 'actual' panicked at src/first.rs:7:5:\nrepair first\n",
+            "error: test failed, to rerun pass `--lib`\n\nCaused by:\n",
+            "  process didn't exit successfully: `target/debug/deps/first` (signal: 9, SIGKILL: kill)\n",
+            "     Running unittests src/lib.rs (target/debug/deps/second)\n",
+            "running 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n",
+            "thread 'actual' panicked at src/second.rs:9:3:\nrepair second\n",
+            "failures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+            "error: test failed, to rerun pass `--lib`\n",
+        ).replace('\n', newline);
+        for command in [
+            "target/debug/deps/first",
+            "target/debug/deps/first --test-threads=1",
+            "'target/debug/deps/first' --nocapture",
+            "\"target/debug/deps/first\" --nocapture",
+        ] {
+            let raw = raw.replace("`target/debug/deps/first`", &format!("`{command}`"));
+            let summary = summarize_test_output(&raw);
+            assert!(summary.counts.is_none(), "the first binary has no tally");
+            assert_eq!(summary.failures.len(), 2);
+            assert!(summary.failures[0].detail.contains("src/first.rs:7:5:"));
+            assert!(!summary.failures[0].detail.contains("src/second.rs:9:3:"));
+            assert!(summary.failures[1].detail.contains("src/second.rs:9:3:"));
+            assert!(!summary.failures[1].detail.contains("src/first.rs:7:5:"));
+        }
+    }
+}
+
+#[test]
+fn headerless_suites_cannot_borrow_a_completed_binary_for_printed_exits() {
+    let raw = concat!(
+        "     Running tests/previous.rs (target/debug/deps/previous)\n",
+        "running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored;\n",
+        "running 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n",
+        "Error: printed example\nerror: test failed, to rerun pass `--test previous`\n\nCaused by:\n",
+        "  process didn't exit successfully: `target/debug/deps/previous` (exit status: 101)\n",
+        "     Running tests/printed.rs\nrunning 1 test\ntest actual ... FAILED\n",
+        "failures:\n\n---- actual stdout ----\nprinted nested details\n",
+        "thread 'actual' panicked at src/lib.rs:7:5:\nREAL_REPAIR_MARKER\n",
+        "failures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+        "error: test failed, to rerun pass `--test actual`\n",
+    );
+    check(raw, "headerless owner");
+    check(&raw.replace('\n', "\r\n"), "headerless owner CRLF");
+}
+
+capture!(
+    sibling_early_error_doctest_trailer,
+    "sibling-early-error-doctest-trailer"
+);
+
+capture!(
+    sibling_early_error_exit_status,
+    "sibling-early-error-exit-status"
+);
+
+capture!(
+    sibling_early_error_stderr_header,
+    "sibling-early-error-stderr-header"
+);
+
+capture!(sibling_embedded_should, "sibling-embedded-should");
+
+capture!(sibling_indented_error, "sibling-indented-error");
+
+capture!(
+    sibling_panic_body_plain_compiler_large,
+    "sibling-panic-body-plain-compiler-large"
+);

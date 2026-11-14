@@ -513,16 +513,16 @@ fn cargo_summary_counts(line: &str) -> Option<TestCounts> {
 }
 
 #[derive(Clone, Copy, Default)]
-enum CargoAbortTrailer {
+enum CargoAbortTrailer<'a> {
     #[default]
     None,
     Rerun,
     Cause,
-    Exited,
+    Exited(&'a str),
 }
 
-impl CargoAbortTrailer {
-    fn observe(&mut self, line: &str) {
+impl<'a> CargoAbortTrailer<'a> {
+    fn observe(&mut self, line: &'a str) {
         *self = match (*self, line) {
             (_, line)
                 if line.starts_with("error: test failed, ")
@@ -536,19 +536,115 @@ impl CargoAbortTrailer {
                     .trim_start()
                     .starts_with("process didn't exit successfully: ") =>
             {
-                Self::Exited
+                line.trim_start()
+                    .strip_prefix("process didn't exit successfully: `")
+                    .and_then(|rest| rest.split_once('`'))
+                    .map_or(Self::None, |(command, _)| Self::Exited(command))
             }
             (state, line) if line.trim().is_empty() => state,
             _ => Self::None,
         };
     }
+
+    fn belongs_to(self, binary: Option<&str>) -> bool {
+        let (Self::Exited(command), Some(binary)) = (self, binary) else {
+            return false;
+        };
+        let command = command.trim_start_matches("./");
+        let binary = binary.trim_start_matches("./");
+        for quote in [None, Some('\''), Some('"')] {
+            let command = match quote {
+                Some(quote) => command.strip_prefix(quote),
+                None => Some(command),
+            };
+            let Some(rest) = command.and_then(|command| command.strip_prefix(binary)) else {
+                continue;
+            };
+            let rest = match quote {
+                Some(quote) => rest.strip_prefix(quote),
+                None => Some(rest),
+            };
+            if rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+                return true;
+            }
+        }
+        // Captures can omit the executable in a Running banner. Its target
+        // name still has to agree with the process Cargo lost. Arguments are
+        // part of Cargo's command display, not part of the executable name.
+        !binary.contains(['/', '\\'])
+            && command
+                .split_ascii_whitespace()
+                .next()
+                .and_then(|executable| executable.rsplit(['/', '\\']).next())
+                == Some(binary)
+    }
+}
+
+fn cargo_binary_identity(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    if let Some(target) = line.strip_prefix("Running ") {
+        if let Some((_, executable)) = target.rsplit_once(" (") {
+            return executable.strip_suffix(')');
+        }
+        return target.rsplit('/').next()?.strip_suffix(".rs");
+    }
+    line.strip_prefix("Doc-tests ")
+}
+
+fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
+    let Some(options) = line
+        .strip_prefix("error: test failed, to rerun pass `")
+        .or_else(|| line.strip_prefix("error: doctest failed, to rerun pass `"))
+        .and_then(|rest| rest.strip_suffix('`'))
+    else {
+        return false;
+    };
+    let banner = banner.trim_start();
+    let target = banner.strip_prefix("Running ");
+    let unit = target.is_some_and(|target| target.starts_with("unittests "));
+    let mut options = options.split_ascii_whitespace();
+    while let Some(option) = options.next() {
+        match option {
+            "-p" | "--package" => {
+                if options.next().is_none() {
+                    return false;
+                }
+            }
+            "--doc" => return banner.starts_with("Doc-tests "),
+            "--lib" => return unit,
+            "--bin" | "--example" | "--test" | "--bench" => {
+                let Some(name) = options.next() else {
+                    return false;
+                };
+                if target.is_none() {
+                    return false;
+                }
+                let Some(binary) = cargo_binary_identity(banner)
+                    .and_then(|binary| binary.rsplit(['/', '\\']).next())
+                else {
+                    return false;
+                };
+                let binary = binary.strip_suffix(".exe").unwrap_or(binary);
+                let normalized = name.replace('-', "_");
+                let matches_name = |binary: &str| binary == name || binary == normalized;
+                return matches_name(binary)
+                    || binary.rsplit_once('-').is_some_and(|(binary, hash)| {
+                        matches_name(binary)
+                            && hash.len() == 16
+                            && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    });
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// Libtest stdout is unescaped data. A delimiter alone is not a boundary:
 /// a closing list must be followed by a summary, next suite, or capture's end and
 /// corroborate the outer failures. Other detail headers must belong to that
-/// inventory. An abort trailer can end a binary only when its owner does not
-/// resume before the next detail header. Printed Cargo banners are still data.
+/// inventory. An abort trailer must identify the current binary before a next
+/// suite can end an interrupted owner. Printed Cargo banners are still data.
 /// Assertion strings can contain even corroborated delimiters.
 fn cargo_detail_lines(
     lines: &[&str],
@@ -698,6 +794,7 @@ fn cargo_detail_lines(
         })
     };
     let mut lists = Vec::new();
+    let mut list_reruns = HashMap::new();
     for (start, line) in lines.iter().enumerate() {
         if *line != "failures:" {
             continue;
@@ -739,13 +836,23 @@ fn cargo_detail_lines(
             && following_header[start].is_none_or(|header| !names.contains(header))
         {
             lists.push((start, names));
+            if matching_summary {
+                let mut rerun = end + 1;
+                while rerun < lines.len() && lines[rerun].is_empty() {
+                    rerun += 1;
+                }
+                if let Some(line) = lines.get(rerun) {
+                    list_reruns.insert(start, *line);
+                }
+            }
         }
     }
     let mut owned = vec![false; lines.len()];
     let mut headers = vec![false; lines.len()];
     let mut expected = HashSet::new();
     let mut owner = None;
-    let mut owner_diagnostic = false;
+    let mut binary = None;
+    let mut binary_banner = None;
     let mut closing = None;
     let mut quoted_value = CargoValueQuoteState::default();
     let mut abort_trailer = CargoAbortTrailer::default();
@@ -817,11 +924,22 @@ fn cargo_detail_lines(
         )
     };
     for (n, line) in lines.iter().enumerate() {
+        // The process must be this binary's, and a matching final inventory,
+        // tally and Cargo rerun must not return to the still-open binary.
+        // Diagnostic phrases and repeated detail headers provide no proof.
+        let interrupted_binary = abort_trailer.belongs_to(binary)
+            && !closing.is_some_and(|end| {
+                list_reruns.get(&end).is_some_and(|rerun| {
+                    binary_banner.is_some_and(|banner| cargo_rerun_matches_binary(rerun, banner))
+                        && !cargo_rerun_matches_binary(rerun, line)
+                })
+            });
         if owner.is_some()
             && !quoted_value.quoted
-            && matches!(abort_trailer, CargoAbortTrailer::Exited)
-            && (following_detail[n] < closing.unwrap_or(lines.len())
-                || owner_diagnostic && closing.is_none())
+            && !quoted_value.has_pending_value()
+            && matches!(abort_trailer, CargoAbortTrailer::Exited(_))
+            && interrupted_binary
+            && (following_detail[n] < closing.unwrap_or(lines.len()) || closing.is_none())
             && owner.is_none_or(|name| {
                 let Some(next_detail) = lines.get(following_detail[n]) else {
                     return true;
@@ -829,11 +947,8 @@ fn cargo_detail_lines(
                 let end = if cargo_detail_name(next_detail)
                     .is_some_and(|next| failure_key(next) == name)
                 {
-                    // A printed repeated header cannot complete an owner
-                    // whose own failure has not appeared yet.
-                    if !owner_diagnostic {
-                        return false;
-                    }
+                    // Only the corroborated process exit above permits a
+                    // repeated name in the following binary to own its panic.
                     following_detail[n]
                 } else {
                     let introduced = introduced_positions
@@ -915,18 +1030,26 @@ fn cargo_detail_lines(
                     closing = closing_list(n, &expected);
                 }
                 owner = Some(key);
-                owner_diagnostic = false;
                 headers[n] = true;
                 quoted_value = CargoValueQuoteState::default();
                 abort_trailer = CargoAbortTrailer::default();
             }
         }
         owned[n] = owner.is_some();
+        if !owned[n]
+            && !possible_names[n]
+            && let Some(identity) = cargo_binary_identity(line)
+        {
+            binary = Some(identity);
+            binary_banner = Some(*line);
+        } else if !owned[n] && !possible_names[n] && cargo_summary_counts(line).is_some() {
+            // A later headerless suite has no corroborated executable. Do
+            // not let it borrow a completed binary's process identity.
+            binary = None;
+            binary_banner = None;
+        }
         if owned[n] {
             if !quoted_value.quoted {
-                owner_diagnostic |= owner.is_some_and(|name| cargo_panic_matches(line, name))
-                    || line.trim_start().starts_with("Error:")
-                    || line.contains("test did not panic as expected");
                 abort_trailer.observe(line);
             }
             // Track quotes only in libtest's multiline assertion values;
