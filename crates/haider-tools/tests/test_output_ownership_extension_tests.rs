@@ -13,6 +13,19 @@ fn check(raw: &str, label: &str) {
         })
         .expect("real Cargo panic location");
     let summary = summarize_test_output(raw);
+    let opening = raw
+        .split("---- actual stdout ----")
+        .next()
+        .expect("opening");
+    if let Some(binary) = opening
+        .lines()
+        .find(|line| line.trim_start().starts_with("Running unittests "))
+    {
+        assert!(
+            summary.failures[0].detail.starts_with(binary),
+            "{label}: failure owner"
+        );
+    }
     assert_eq!(
         summary.counts,
         Some(TestCounts {
@@ -49,6 +62,25 @@ fn check(raw: &str, label: &str) {
         ("foreground", foreground),
         ("background", digest),
     ] {
+        let header = view.lines().next().expect("view header");
+        if surface == "test_run" {
+            assert_eq!(
+                header, "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored",
+                "{label} {surface}"
+            );
+            assert_eq!(
+                view.lines()
+                    .filter(|line| *line == "--- actual ---")
+                    .count(),
+                1,
+                "{label} {surface}: identity"
+            );
+        } else {
+            assert!(
+                header.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                "{label} {surface}: {header}"
+            );
+        }
         assert!(view.contains(&location), "{label} {surface}: real location");
         assert!(
             view.contains("REAL_REPAIR_MARKER"),
@@ -216,8 +248,10 @@ fn headerless_suites_cannot_borrow_a_completed_binary_for_printed_exits() {
         "failures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
         "error: test failed, to rerun pass `--test actual`\n",
     );
-    check(raw, "headerless owner");
-    check(&raw.replace('\n', "\r\n"), "headerless owner CRLF");
+    for raw in [raw.to_owned(), raw.replacen("running 1 test\n", "", 1)] {
+        check(&raw, "headerless owner");
+        check(&raw.replace('\n', "\r\n"), "headerless owner CRLF");
+    }
 }
 
 capture!(
@@ -242,4 +276,172 @@ capture!(sibling_indented_error, "sibling-indented-error");
 capture!(
     sibling_panic_body_plain_compiler_large,
     "sibling-panic-body-plain-compiler-large"
+);
+
+capture!(footer_error, "footer-error");
+
+capture!(footer_panic, "footer-panic");
+
+capture!(footer_message, "footer-message");
+
+capture!(footer_compiler_large, "footer-compiler-large");
+
+capture!(
+    grid_early_error_compiler_large_footer_post_banner_quiet,
+    "grid-early-error-compiler-large-footer-post-banner-quiet"
+);
+
+capture!(
+    grid_early_error_compiler_large_footer_post_banner_same_target_quiet,
+    "grid-early-error-compiler-large-footer-post-banner-same-target-quiet"
+);
+
+capture!(
+    grid_early_error_compiler_large_footer_post_banner_same_target,
+    "grid-early-error-compiler-large-footer-post-banner-same-target"
+);
+
+capture!(
+    grid_early_error_compiler_large_footer_post_banner,
+    "grid-early-error-compiler-large-footer-post-banner"
+);
+
+capture!(
+    grid_early_error_compiler_large_footer_pre_banner_quiet,
+    "grid-early-error-compiler-large-footer-pre-banner-quiet"
+);
+
+capture!(
+    grid_early_error_compiler_large_footer_pre_banner_same_target_quiet,
+    "grid-early-error-compiler-large-footer-pre-banner-same-target-quiet"
+);
+
+capture!(
+    grid_early_error_compiler_large_footer_pre_banner_same_target,
+    "grid-early-error-compiler-large-footer-pre-banner-same-target"
+);
+
+capture!(
+    grid_early_error_compiler_large_footer_pre_banner,
+    "grid-early-error-compiler-large-footer-pre-banner"
+);
+
+capture!(
+    grid_early_error_footer_post_banner_quiet,
+    "grid-early-error-footer-post-banner-quiet"
+);
+
+capture!(
+    grid_early_error_footer_post_banner_same_target_quiet,
+    "grid-early-error-footer-post-banner-same-target-quiet"
+);
+
+capture!(
+    grid_early_error_footer_post_banner_same_target,
+    "grid-early-error-footer-post-banner-same-target"
+);
+
+capture!(
+    grid_early_error_footer_post_banner,
+    "grid-early-error-footer-post-banner"
+);
+
+capture!(
+    grid_early_error_footer_pre_banner_quiet,
+    "grid-early-error-footer-pre-banner-quiet"
+);
+
+capture!(
+    grid_early_error_footer_pre_banner_same_target_quiet,
+    "grid-early-error-footer-pre-banner-same-target-quiet"
+);
+
+capture!(
+    grid_early_error_footer_pre_banner_same_target,
+    "grid-early-error-footer-pre-banner-same-target"
+);
+
+capture!(
+    grid_early_error_footer_pre_banner,
+    "grid-early-error-footer-pre-banner"
+);
+
+capture!(
+    grid_early_panic_footer_post_banner_quiet,
+    "grid-early-panic-footer-post-banner-quiet"
+);
+
+capture!(
+    grid_early_panic_footer_post_banner_same_target_quiet,
+    "grid-early-panic-footer-post-banner-same-target-quiet"
+);
+
+capture!(
+    grid_early_panic_footer_post_banner_same_target,
+    "grid-early-panic-footer-post-banner-same-target"
+);
+
+capture!(
+    grid_early_panic_footer_post_banner,
+    "grid-early-panic-footer-post-banner"
+);
+
+capture!(
+    grid_early_panic_footer_pre_banner_quiet,
+    "grid-early-panic-footer-pre-banner-quiet"
+);
+
+capture!(
+    grid_early_panic_footer_pre_banner_same_target_quiet,
+    "grid-early-panic-footer-pre-banner-same-target-quiet"
+);
+
+capture!(
+    grid_early_panic_footer_pre_banner_same_target,
+    "grid-early-panic-footer-pre-banner-same-target"
+);
+
+capture!(
+    grid_early_panic_footer_pre_banner,
+    "grid-early-panic-footer-pre-banner"
+);
+
+capture!(
+    grid_panic_body_footer_post_banner_quiet,
+    "grid-panic-body-footer-post-banner-quiet"
+);
+
+capture!(
+    grid_panic_body_footer_post_banner_same_target_quiet,
+    "grid-panic-body-footer-post-banner-same-target-quiet"
+);
+
+capture!(
+    grid_panic_body_footer_post_banner_same_target,
+    "grid-panic-body-footer-post-banner-same-target"
+);
+
+capture!(
+    grid_panic_body_footer_post_banner,
+    "grid-panic-body-footer-post-banner"
+);
+
+capture!(
+    grid_panic_body_footer_pre_banner_quiet,
+    "grid-panic-body-footer-pre-banner-quiet"
+);
+
+capture!(
+    grid_panic_body_footer_pre_banner_same_target_quiet,
+    "grid-panic-body-footer-pre-banner-same-target-quiet"
+);
+
+capture!(
+    grid_panic_body_footer_pre_banner_same_target,
+    "grid-panic-body-footer-pre-banner-same-target"
+);
+
+capture!(
+    grid_panic_body_footer_pre_banner,
+    "grid-panic-body-footer-pre-banner"
 );

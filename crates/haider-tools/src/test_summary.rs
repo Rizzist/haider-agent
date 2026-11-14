@@ -591,12 +591,14 @@ fn cargo_binary_identity(line: &str) -> Option<&str> {
     line.strip_prefix("Doc-tests ")
 }
 
-fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
-    let Some(options) = line
-        .strip_prefix("error: test failed, to rerun pass `")
+fn cargo_rerun_options(line: &str) -> Option<&str> {
+    line.strip_prefix("error: test failed, to rerun pass `")
         .or_else(|| line.strip_prefix("error: doctest failed, to rerun pass `"))
         .and_then(|rest| rest.strip_suffix('`'))
-    else {
+}
+
+fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
+    let Some(options) = cargo_rerun_options(line) else {
         return false;
     };
     let banner = banner.trim_start();
@@ -638,6 +640,98 @@ fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
         }
     }
     false
+}
+
+fn cargo_summary_running_total(line: &str) -> Option<u64> {
+    let counts = cargo_summary_counts(line)?;
+    let mut total = counts
+        .passed
+        .checked_add(counts.failed)?
+        .checked_add(counts.ignored)?;
+    for field in line.split(';') {
+        let mut words = field.split_whitespace();
+        if let (Some(count), Some("measured")) = (words.next(), words.next()) {
+            total = total.checked_add(count.parse::<u64>().ok()?)?;
+        }
+    }
+    Some(total)
+}
+
+/// A printed suite cannot fence off its owner's returning footer when its
+/// Cargo target disagrees with the actual ending. Captures without Cargo
+/// endings retain the legacy partial-capture boundaries.
+fn cargo_footer_boundaries(lines: &[&str], possible_names: &[bool]) -> Vec<usize> {
+    struct Scope {
+        start: usize,
+        end: usize,
+        coherent: bool,
+        first_count: Option<usize>,
+    }
+    let starts: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| {
+            (!possible_names[n] && cargo_binary_identity(line).is_some()).then_some(n)
+        })
+        .collect();
+    let counts: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| {
+            (!possible_names[n] && cargo_running_count(line.trim_start()).is_some()).then_some(n)
+        })
+        .collect();
+    let reruns: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| {
+            (!possible_names[n] && cargo_rerun_options(line).is_some()).then_some(n)
+        })
+        .collect();
+    let mut scopes = Vec::new();
+    for (index, start) in starts.iter().copied().enumerate() {
+        let next = starts.get(index + 1).copied().unwrap_or(lines.len());
+        let first_rerun = reruns.partition_point(|n| *n <= start);
+        let last_rerun = reruns.partition_point(|n| *n < next);
+        let own_end = reruns[first_rerun..last_rerun]
+            .iter()
+            .find(|n| cargo_rerun_matches_binary(lines[**n], lines[start]));
+        let end = own_end
+            .and_then(|n| counts.get(counts.partition_point(|count| *count <= *n)))
+            .copied()
+            .filter(|count| *count < next)
+            .unwrap_or(next);
+        let ending = reruns.partition_point(|n| *n < end);
+        let coherent = ending == first_rerun
+            || cargo_rerun_matches_binary(lines[reruns[ending - 1]], lines[start]);
+        scopes.push(Scope {
+            start,
+            end,
+            coherent,
+            first_count: counts
+                .get(counts.partition_point(|n| *n <= start))
+                .copied()
+                .filter(|n| *n < end),
+        });
+    }
+    let mut boundaries: Vec<_> = scopes
+        .iter()
+        .filter(|scope| scope.coherent)
+        .map(|scope| scope.start)
+        .collect();
+    for count in counts {
+        let scope = scopes
+            .partition_point(|scope| scope.start <= count)
+            .checked_sub(1)
+            .and_then(|n| scopes.get(n))
+            .filter(|scope| count < scope.end);
+        if scope.is_none_or(|scope| scope.coherent && scope.first_count == Some(count)) {
+            boundaries.push(count);
+        }
+    }
+    boundaries.sort_unstable();
+    boundaries.dedup();
+    boundaries
 }
 
 /// Libtest stdout is unescaped data. A delimiter alone is not a boundary:
@@ -795,6 +889,7 @@ fn cargo_detail_lines(
     };
     let mut lists = Vec::new();
     let mut list_reruns = HashMap::new();
+    let mut list_totals = HashMap::new();
     for (start, line) in lines.iter().enumerate() {
         if *line != "failures:" {
             continue;
@@ -837,6 +932,7 @@ fn cargo_detail_lines(
         {
             lists.push((start, names));
             if matching_summary {
+                list_totals.insert(start, cargo_summary_running_total(lines[end]));
                 let mut rerun = end + 1;
                 while rerun < lines.len() && lines[rerun].is_empty() {
                     rerun += 1;
@@ -853,6 +949,8 @@ fn cargo_detail_lines(
     let mut owner = None;
     let mut binary = None;
     let mut binary_banner = None;
+    let mut declared_count = None;
+    let mut seen_count = false;
     let mut closing = None;
     let mut quoted_value = CargoValueQuoteState::default();
     let mut abort_trailer = CargoAbortTrailer::default();
@@ -879,7 +977,14 @@ fn cargo_detail_lines(
             (returning_footers[*start] || owner_panic).then_some(n)
         })
         .collect();
-    let closing_list = |after: usize, expected: &HashSet<&str>| {
+    let footer_boundaries = list_reruns
+        .values()
+        .any(|line| cargo_rerun_options(line).is_some())
+        .then(|| cargo_footer_boundaries(lines, &possible_names));
+    let closing_list = |after: usize,
+                        expected: &HashSet<&str>,
+                        banner: Option<&str>,
+                        count: Option<u64>| {
         let next = lists.partition_point(|(start, _)| *start <= after);
         let first = next
             + lists[next..]
@@ -916,14 +1021,59 @@ fn cargo_detail_lines(
         let boundary = following_boundary[lists[selected].0];
         let scope_end = lists.partition_point(|(start, _)| following_boundary[*start] <= boundary);
         let owner_end = lists.partition_point(|(start, _)| *start < introduced);
-        Some(
-            lists[selected..scope_end.min(owner_end)]
-                .iter()
-                .rfind(|(_, names)| expected.is_subset(names))
-                .map_or(lists[selected].0, |(start, _)| *start),
-        )
+        let fallback = lists[selected..scope_end.min(owner_end)]
+            .iter()
+            .rfind(|(_, names)| expected.is_subset(names))
+            .map_or(lists[selected].0, |(start, _)| *start);
+        if expected.is_empty() {
+            return Some(fallback);
+        }
+        let compatible = |start: &usize| match (count, list_totals.get(start).copied().flatten()) {
+            (Some(declared), Some(total)) => declared == total,
+            _ => true,
+        };
+        let own_footer = |start: &usize| {
+            compatible(start)
+                && list_totals.get(start).is_some_and(Option::is_some)
+                && list_reruns.get(start).is_some_and(|line| {
+                    banner.map_or_else(
+                        || cargo_rerun_options(line).is_some(),
+                        |banner| cargo_rerun_matches_binary(line, banner),
+                    )
+                })
+        };
+        let boundary = if own_footer(&fallback) {
+            following_cargo_boundary[fallback]
+        } else {
+            footer_boundaries
+                .as_ref()
+                .and_then(|boundaries| {
+                    boundaries.get(boundaries.partition_point(|start| *start <= fallback))
+                })
+                .copied()
+                .unwrap_or(lines.len())
+        };
+        let begin = lists.partition_point(|(start, _)| *start < fallback);
+        let end = lists.partition_point(|(start, _)| *start < boundary);
+        // A repeated header is still data when a later list and tally close
+        // this same Cargo target. Its own ending wins over printed text.
+        lists[begin..end]
+            .iter()
+            .rfind(|(start, names)| expected.is_subset(names) && own_footer(start))
+            .map(|(start, _)| *start)
+            .or_else(|| compatible(&fallback).then_some(fallback))
+            .or_else(|| {
+                lists[begin..end]
+                    .iter()
+                    .rfind(|(start, names)| expected.is_subset(names) && compatible(start))
+                    .map(|(start, _)| *start)
+            })
+            // A capture may have inconsistent opening counts. They help
+            // choose between footers but cannot erase its only final tally.
+            .or(Some(fallback))
     };
     for (n, line) in lines.iter().enumerate() {
+        let running_count = cargo_running_count(line.trim_start());
         // The process must be this binary's, and a matching final inventory,
         // tally and Cargo rerun must not return to the still-open binary.
         // Diagnostic phrases and repeated detail headers provide no proof.
@@ -975,13 +1125,20 @@ fn cargo_detail_lines(
             abort_trailer = CargoAbortTrailer::default();
             quoted_value = CargoValueQuoteState::default();
         }
-        if owner.is_some() && quoted_value.quoted && closing == Some(n) {
-            closing = closing_list(n, &expected);
+        if owner.is_some()
+            && (quoted_value.quoted || quoted_value.has_pending_value())
+            && closing == Some(n)
+        {
+            closing = closing_list(n, &expected, binary_banner, declared_count);
         }
         if owner.is_some() && !quoted_value.quoted && closing == Some(n) {
             owner = None;
             closing = None;
             abort_trailer = CargoAbortTrailer::default();
+            binary = None;
+            binary_banner = None;
+            declared_count = None;
+            seen_count = false;
         }
         if !quoted_value.quoted
             && let Some(name) = cargo_detail_name(line)
@@ -994,7 +1151,7 @@ fn cargo_detail_lines(
                 // full header, including subsequent binaries' native names.
                 || (closing.is_none()
                     && key.contains(" ... test ")
-                    && closing_list(n, &HashSet::new())
+                    && closing_list(n, &HashSet::new(), binary_banner, declared_count)
                         .is_some_and(|end| list_has_name(end, key)));
             if owner.is_none()
                 || (owner != Some(key)
@@ -1027,7 +1184,7 @@ fn cargo_detail_lines(
                 }
                 expected.insert(key);
                 if owner.is_none() || closing.is_none() {
-                    closing = closing_list(n, &expected);
+                    closing = closing_list(n, &expected, binary_banner, declared_count);
                 }
                 owner = Some(key);
                 headers[n] = true;
@@ -1042,11 +1199,22 @@ fn cargo_detail_lines(
         {
             binary = Some(identity);
             binary_banner = Some(*line);
+            declared_count = None;
+            seen_count = false;
+        } else if !owned[n] && !possible_names[n] && running_count.is_some() {
+            if seen_count {
+                binary = None;
+                binary_banner = None;
+            }
+            declared_count = if seen_count { None } else { running_count };
+            seen_count = true;
         } else if !owned[n] && !possible_names[n] && cargo_summary_counts(line).is_some() {
             // A later headerless suite has no corroborated executable. Do
             // not let it borrow a completed binary's process identity.
             binary = None;
             binary_banner = None;
+            declared_count = None;
+            seen_count = false;
         }
         if owned[n] {
             if !quoted_value.quoted {
@@ -1063,7 +1231,7 @@ fn cargo_detail_lines(
         } else if line.starts_with("test result: ")
             || line.trim_start().starts_with("Running ")
             || line.trim_start().starts_with("Doc-tests ")
-            || cargo_running_count(line.trim_start()).is_some()
+            || running_count.is_some()
         {
             expected.clear();
         }
