@@ -184,19 +184,28 @@ fn add_public_failure_context(parsed: &mut ParsedTestOutput) {
 // ---------------------------------------------------------------- cargo test
 
 fn detect_cargo(output: &str) -> bool {
-    let mut after_failures = false;
-    output.lines().any(|line| {
+    if output.lines().any(|line| {
         line.starts_with("test result: ") || line.trim_start().starts_with("test result: ")
-    }) || (!detect_other_test_format(output)
-        && output.lines().any(|line| {
-            if line == "failures:" {
-                after_failures = true;
-            } else if after_failures && !line.trim().is_empty() {
-                after_failures = false;
-                return cargo_failure_name(line).is_some();
-            }
-            false
-        }))
+    }) {
+        return true;
+    }
+    if detect_other_test_format(output) {
+        return false;
+    }
+    let mut after_failures = false;
+    let has_failure_list = output.lines().any(|line| {
+        if line == "failures:" {
+            after_failures = true;
+        } else if after_failures && !line.trim().is_empty() {
+            after_failures = false;
+            return cargo_failure_name(line).is_some();
+        }
+        false
+    });
+    // A lost footer does not erase the suite and failure-header framing.
+    has_failure_list
+        || (output.lines().any(|line| cargo_detail_name(line).is_some())
+            && output.lines().any(cargo_suite_start))
 }
 
 fn detect_other_test_format(output: &str) -> bool {
@@ -890,6 +899,8 @@ fn cargo_detail_lines(
     let mut lists = Vec::new();
     let mut list_reruns = HashMap::new();
     let mut list_totals = HashMap::new();
+    let last_content = lines.iter().rposition(|line| !line.trim().is_empty());
+    let mut terminal_list = None;
     for (start, line) in lines.iter().enumerate() {
         if *line != "failures:" {
             continue;
@@ -933,6 +944,9 @@ fn cargo_detail_lines(
             lists.push((start, names));
             if matching_summary {
                 list_totals.insert(start, cargo_summary_running_total(lines[end]));
+                if last_content == Some(end) {
+                    terminal_list = Some(start);
+                }
                 let mut rerun = end + 1;
                 while rerun < lines.len() && lines[rerun].is_empty() {
                     rerun += 1;
@@ -952,6 +966,7 @@ fn cargo_detail_lines(
     let mut declared_count = None;
     let mut seen_count = false;
     let mut closing = None;
+    let mut unmatched_exit = false;
     let mut quoted_value = CargoValueQuoteState::default();
     let mut abort_trailer = CargoAbortTrailer::default();
     let list_has_name = |start: usize, name: &str| {
@@ -1124,11 +1139,29 @@ fn cargo_detail_lines(
             expected.clear();
             abort_trailer = CargoAbortTrailer::default();
             quoted_value = CargoValueQuoteState::default();
+            unmatched_exit = false;
         }
         if owner.is_some()
             && (quoted_value.quoted || quoted_value.has_pending_value())
             && closing == Some(n)
         {
+            closing = closing_list(n, &expected, binary_banner, declared_count);
+        }
+        if owner.is_some()
+            && !quoted_value.quoted
+            && closing == Some(n)
+            && unmatched_exit
+            && terminal_list != Some(n)
+            && !list_reruns.get(&n).is_some_and(|rerun| {
+                binary_banner.map_or_else(
+                    || cargo_rerun_options(rerun).is_some(),
+                    |banner| cargo_rerun_matches_binary(rerun, banner),
+                )
+            })
+        {
+            // A different process's printed exit cannot certify this owner's
+            // footer. Retain the section until its own ending or terminal
+            // tally returns; a lost ending leaves its totals unknown.
             closing = closing_list(n, &expected, binary_banner, declared_count);
         }
         if owner.is_some() && !quoted_value.quoted && closing == Some(n) {
@@ -1139,6 +1172,7 @@ fn cargo_detail_lines(
             binary_banner = None;
             declared_count = None;
             seen_count = false;
+            unmatched_exit = false;
         }
         if !quoted_value.quoted
             && let Some(name) = cargo_detail_name(line)
@@ -1190,6 +1224,7 @@ fn cargo_detail_lines(
                 headers[n] = true;
                 quoted_value = CargoValueQuoteState::default();
                 abort_trailer = CargoAbortTrailer::default();
+                unmatched_exit = false;
             }
         }
         owned[n] = owner.is_some();
@@ -1219,6 +1254,12 @@ fn cargo_detail_lines(
         if owned[n] {
             if !quoted_value.quoted {
                 abort_trailer.observe(line);
+                if !quoted_value.has_pending_value()
+                    && matches!(abort_trailer, CargoAbortTrailer::Exited(_))
+                    && !abort_trailer.belongs_to(binary)
+                {
+                    unmatched_exit = true;
+                }
             }
             // Track quotes only in libtest's multiline assertion values;
             // ordinary stdout quotes do not change framing state.

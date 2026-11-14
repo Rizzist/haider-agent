@@ -445,3 +445,78 @@ capture!(
     grid_panic_body_footer_pre_banner,
     "grid-panic-body-footer-pre-banner"
 );
+
+#[test]
+fn partial_captures_keep_real_owners_and_available_totals() {
+    for raw in [
+        include_str!("fixtures/test_output_ownership_extensions/footer-error.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/footer-panic.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/footer-message.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/footer-compiler-large.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/extension-ordinary.raw"),
+    ] {
+        for newline in ["\n", "\r\n"] {
+            let raw = raw.replace('\n', newline);
+            for known in [false, true] {
+                let footer = format!("failures:{newline}    actual{newline}");
+                let ending = if known {
+                    "error: test failed, to rerun pass `--lib`"
+                } else {
+                    &footer
+                };
+                let end = raw.rfind(ending).expect("real Cargo ending");
+                let partial = &raw[..end];
+                if known {
+                    check(partial, "partial output with its real tally");
+                    continue;
+                }
+                let summary = summarize_test_output(partial);
+                assert_eq!(summary.format.name(), "cargo_test");
+                assert_eq!(summary.counts, None);
+                assert_eq!(summary.failures.len(), 1);
+                assert_eq!(summary.failures[0].name, "actual");
+                let location = partial
+                    .lines()
+                    .find_map(|line| {
+                        line.split_once("panicked at src/lib.rs:")
+                            .map(|(_, rest)| format!("src/lib.rs:{rest}"))
+                    })
+                    .expect("real panic location");
+                let rendered = render_test_run_output(
+                    &summary,
+                    partial,
+                    &TestRunRenderContext {
+                        call_id: "partial-owner",
+                        exit_code: Some(101),
+                        output_bytes: partial.len() as u64,
+                        source_unavailable_bytes_at_least: 0,
+                        capture_retained: true,
+                        limit_reached: None,
+                    },
+                );
+                let foreground = reduce_tool_output("process_exec", partial, true).text;
+                let (digest, _) = task_completion_digest(partial.as_bytes(), true).expect("digest");
+                assert!(
+                    rendered
+                        .lines()
+                        .next()
+                        .expect("header")
+                        .contains("reports no aggregate counts")
+                );
+                for view in [&foreground, &digest] {
+                    let header = view.lines().next().expect("header");
+                    assert!(
+                        header.contains("parsed 1 failing names")
+                            && header.contains("totals unknown"),
+                        "{header}"
+                    );
+                }
+                for view in [&summary.failures[0].detail, &rendered, &foreground, &digest] {
+                    assert!(view.contains(&location));
+                    assert!(view.contains("REAL_REPAIR_MARKER"));
+                    assert!(!view.lines().any(|line| line.starts_with("rust:")));
+                }
+            }
+        }
+    }
+}
