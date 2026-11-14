@@ -708,7 +708,21 @@ fn headless_tracking_discovery_preserves_interactive_pack_and_authorization() {
 
 #[test]
 fn discovery_filter_union_keeps_exact_priority_bounds_and_catalog_order() {
-    let config = config();
+    let original = config();
+    let mut config = HarnessConfig::for_session(
+        SessionId::new("discovery-union"),
+        DeviceId::new("discovery-device"),
+        1,
+        1,
+    );
+    config.tools = original
+        .tool_exposure
+        .as_ref()
+        .expect("authorized catalog")
+        .current
+        .to_vec();
+    config.tools.push(definition("monitor_archive"));
+    config.enable_tool_discovery(Vec::new());
     for filter in [
         "todo_write,monitor",
         " MONITOR , TODO_WRITE ",
@@ -721,7 +735,25 @@ fn discovery_filter_union_keeps_exact_priority_bounds_and_catalog_order() {
         else {
             panic!("receipt")
         };
-        assert_eq!(promoted, ["todo_write", "monitor"]);
+        assert_eq!(promoted, ["todo_write", "monitor"], "filter={filter}");
+    }
+    // An exact term excludes overlapping names, while another term can
+    // still use keyword matching in the same union.
+    for (filter, expected) in [
+        ("monitor", vec!["monitor"]),
+        ("monitor_", vec!["monitor_archive"]),
+        ("monitor,use web_fetch", vec!["monitor", "web_fetch"]),
+    ] {
+        let result = config.discovered_tool_result(serde_json::json!({"filter":filter}));
+        let Some(haider_protocol::tool::ToolResultData::ToolsDiscovered { promoted }) = result.data
+        else {
+            panic!("receipt")
+        };
+        assert_eq!(
+            promoted.iter().map(String::as_str).collect::<Vec<_>>(),
+            expected,
+            "filter={filter}"
+        );
     }
     for filter in [",,,", "不存在", "absent,missing", "*", "todo_write monitor"] {
         let result = config.discovered_tool_result(serde_json::json!({"filter":filter}));
