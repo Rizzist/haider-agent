@@ -26,7 +26,7 @@
 mod evidence_selection;
 
 // Crate-level task regressions use the same durable selector as dispatch.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) async fn resolve_test_evidence(
     store: &dyn haider_core::StoreHandle,
     session: &haider_protocol::ids::SessionId,

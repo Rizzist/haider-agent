@@ -222,7 +222,7 @@ impl TaskRegistry {
             .is_some_and(SessionTasks::has_owned_work)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn has_session_projection(&self, session_id: &SessionId) -> bool {
         self.lock().contains_key(session_id)
     }
