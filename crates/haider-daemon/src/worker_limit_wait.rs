@@ -252,6 +252,9 @@ pub(super) async fn wait_for_recovered_limit_reset(
         break (resume_cause, resolved, fresh, rebind_seq, ceiling);
     };
     provider_rebind::validate_resolved_provider(&metadata, &resolved)?;
+    store
+        .hub()
+        .validate_quota_resolved_catalog(&metadata, resolved.account_alias.as_deref())?;
     let policy = store
         .hub()
         .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)

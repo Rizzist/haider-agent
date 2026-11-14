@@ -203,20 +203,48 @@ pub(super) async fn budget_recovered_quota_selection(
     metadata.max_tokens_source = Some(source);
     let ceiling = pair.budget_ceiling();
     if (pair.provider != metadata.provider || pair.model != metadata.model)
-        && let Some(view) = store
-            .hub()
-            .accounts()
-            .map_err(hub_error)?
-            .and_then(|accounts| accounts.management.read())
+        && let Some(accounts) = store.hub().accounts().map_err(hub_error)?
     {
-        let selection = crate::model_select::ModelSelectionAuthority::new(
+        let mut view = accounts.management.read().ok_or_else(|| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait account catalog is unavailable",
+                true,
+            )
+        })?;
+        store
+            .hub()
+            .restore_quota_account_catalog(&mut view, metadata)
+            .await?;
+        let authority = crate::model_select::ModelSelectionAuthority::new(
             store.hub().creatable_providers().map_err(hub_error)?,
             Some(view.providers),
         )
-        .validate_selection_with_status(&pair.provider, Some(&metadata.provider), &metadata.model)
-        .map_err(|refusal| {
-            HaiderError::new(ErrorCode::InvalidArgument, refusal.message(), false)
-        })?;
+        .scoped_to_session_route(metadata, &metadata.provider);
+        if metadata
+            .model_catalog_key
+            .as_ref()
+            .is_some_and(|key| !authority.catalog_key_is_current(&metadata.provider, key))
+        {
+            return Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait account catalog changed; refresh and reselect the model",
+                false,
+            ));
+        }
+        let selection = authority
+            .validate_selection_with_status(
+                &pair.provider,
+                Some(&metadata.provider),
+                metadata.model_coordinate(),
+            )
+            .map_err(|refusal| {
+                HaiderError::new(
+                    ErrorCode::InvalidArgument,
+                    format!("quota wait account catalog: {}", refusal.message()),
+                    false,
+                )
+            })?;
         let budget = source.apply_to_active(
             ceiling,
             selection.max_output_tokens,
@@ -505,6 +533,9 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     .await?
             };
             validate_resolved_provider(&fresh, &resolved)?;
+            self.store
+                .hub()
+                .validate_quota_resolved_catalog(&fresh, resolved.account_alias.as_deref())?;
             let policy = self
                 .store
                 .hub()

@@ -68,3 +68,10 @@ budget and confirmation from its original admission, even if the provider
 default changes or is removed before the retry. The same command ID completes
 that choice after a restart. A retired catalog still refuses the choice and
 keeps its pending admission; a different selection needs a new command ID.
+
+Quota choices retain the account catalog that validated their model and limits.
+If another account publishes a catalog while the run waits, resume budgets from
+the selected account's matching durable catalog. Missing facts or a changed
+account or endpoint require a refresh and explicit reselection. Current account
+refusals take priority over older cached models. The run keeps its original budget
+ceiling, and the selected account's declared ceiling still applies.

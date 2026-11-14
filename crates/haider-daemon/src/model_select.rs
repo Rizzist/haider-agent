@@ -451,6 +451,44 @@ impl ModelSelectionAuthority {
         {
             return None;
         }
+        self.remote_model_settings_catalog_key(provider, model)
+    }
+
+    /// Retain account-owned membership or budget facts for quota resume.
+    /// An advisory literal with only a local fallback remains unowned, so an
+    /// ordinary provider switch can keep using that literal.
+    pub(crate) fn quota_account_catalog_key(&self, provider: &str, model: &str) -> Option<String> {
+        let model = self.canonical_model(provider, model);
+        let summary = self
+            .summaries
+            .iter()
+            .find(|summary| summary.provider == provider)?;
+        if !summary.catalog_is_account_scoped() {
+            return None;
+        }
+        let remote_budget = summary.model_details.iter().any(|row| {
+            row.name == model
+                && row.source == Some(haider_rpc::ModelDetailSourceWire::Remote)
+                && (row.context_window.is_some()
+                    || (row.max_output_tokens.is_some()
+                        && matches!(
+                            row.max_output_tokens_source,
+                            None | Some(
+                                haider_rpc::ModelOutputLimitSourceWire::Declared
+                                    | haider_rpc::ModelOutputLimitSourceWire::Unknown
+                            )
+                        )))
+        });
+        if summary.inventory_authority != ModelInventoryAuthorityWire::Authoritative
+            && !remote_budget
+        {
+            return None;
+        }
+        self.model_catalog_key(provider, model)
+            .or_else(|| self.remote_model_settings_catalog_key(provider, model))
+    }
+
+    fn remote_model_settings_catalog_key(&self, provider: &str, model: &str) -> Option<String> {
         let model = self.canonical_model(provider, model);
         let summary = self
             .summaries

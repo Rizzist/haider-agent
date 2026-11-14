@@ -37,7 +37,9 @@ fn command(
     }
 }
 
-fn install_models(hub: &SessionHub) {
+// These timing tests inject public catalog facts. Keep their opaque coordinates
+// explicit so the stored active/next keys have a real admission authority.
+fn install_models(hub: &SessionHub, fake_catalog: &str) {
     let profiles = ["fake", "fake-next", "fallback-provider"].into_iter().map(|provider| {
         serde_json::from_value(serde_json::json!({
             "provider": provider, "api_family":"openai_chat_completions",
@@ -45,6 +47,11 @@ fn install_models(hub: &SessionHub) {
             "inventory":{"state":"static"},
             "models":["initial-model", "PUBLIC_ALIAS", "next-model", "claude-opus-4", "claude-sonnet-4", "small-model", "fallback-model"],
             "default_model":"initial-model",
+            "catalog_scope": match provider {
+                "fake" => Some(serde_json::json!({"key":fake_catalog})),
+                "fake-next" => Some(serde_json::json!({"key":"next-catalog"})),
+                _ => None,
+            },
             "model_details":[{"name":"small-model","max_output_tokens":2000,"max_output_tokens_source":"declared"}]
         })).expect("catalog")
     }).collect();
@@ -96,7 +103,12 @@ async fn quota_choice_admission_survives_every_completion_order_and_restart() {
                     let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
                         .await
                         .expect("hub");
-                    install_models(&hub);
+                    let fake_catalog = if timing == "this-wait" {
+                        "next-catalog"
+                    } else {
+                        "active-catalog"
+                    };
+                    install_models(&hub, fake_catalog);
                     let sid = SessionId::new("delayed-choice");
                     let run = RunId::new("rebind-test-run");
                     create_choice_session(&hub, &sid, root.path()).await;
@@ -206,7 +218,7 @@ async fn quota_choice_admission_survives_every_completion_order_and_restart() {
                         (store, hub)
                     };
                     if restart {
-                        install_models(&hub);
+                        install_models(&hub, fake_catalog);
                         bind_active_choice(&hub, &sid);
                     }
                     let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
@@ -809,7 +821,7 @@ async fn quota_choice_delayed_completion_cannot_replace_a_newer_explicit_provide
                 let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
                     .await
                     .expect("hub");
-                install_models(&hub);
+                install_models(&hub, "active-catalog");
                 let sid = SessionId::new("delayed-explicit-switch");
                 let run = RunId::new("rebind-test-run");
                 create_choice_session(&hub, &sid, root.path()).await;
@@ -904,7 +916,7 @@ async fn quota_choice_delayed_completion_cannot_replace_a_newer_explicit_provide
                     let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
                         .await
                         .expect("restart");
-                    install_models(&hub);
+                    install_models(&hub, "active-catalog");
                     (store, hub)
                 } else {
                     (store, hub)
@@ -950,4 +962,277 @@ async fn quota_choice_delayed_completion_cannot_replace_a_newer_explicit_provide
     }
     assert_eq!(rows, 24);
     println!("QUOTA-EXPLICIT-SWITCH rows={rows}");
+}
+
+pub(crate) async fn astra_check_quota_budget(
+    lease: &HubStoreHandle,
+    run: &RunId,
+    metadata: &mut haider_protocol::session::SessionMetadataV1,
+) -> Result<(u64, u64), HaiderError> {
+    budget_recovered_quota_selection(lease, run, metadata).await
+}
+
+pub(crate) async fn astra_park_owned(
+    lease: &HubStoreHandle,
+    provider: &str,
+    model: &str,
+    account: &str,
+) {
+    use haider_protocol::state::{LimitResetSource, RunParkedV1, WaitReason};
+    let parked = RunParkedV1 {
+        until_ms: Some(0),
+        window: "weekly".into(),
+        provider: provider.into(),
+        account: account.into(),
+        model: Some(model.into()),
+        source: LimitResetSource::BodyTyped,
+        credit_offer: false,
+    };
+    append_payloads(
+        lease,
+        &DeviceId::new("astra-catalog-quota"),
+        &RunId::new("rebind-test-run"),
+        None,
+        &EventIdGenerator::new("astra-owned-park"),
+        vec![
+            EventPayload::RunParked(parked.clone()),
+            EventPayload::RunState(RunState::Waiting {
+                reason: WaitReason::UsageLimit {
+                    until_ms: parked.until_ms,
+                    window: parked.window,
+                    provider: parked.provider,
+                    account: parked.account,
+                    source: parked.source,
+                    credit_offer: false,
+                },
+            }),
+        ],
+    )
+    .await
+    .expect("owned quota wait");
+}
+
+pub(crate) async fn astra_start_owned(
+    hub: &SessionHub,
+    sid: &SessionId,
+    generation: u64,
+    mode: BoundaryMode,
+) {
+    if matches!(mode, BoundaryMode::Headless) {
+        let metadata = hub
+            .session_metadata(sid)
+            .await
+            .expect("headless metadata")
+            .expect("typed");
+        let run = RunId::new("rebind-test-run");
+        let spec = serde_json::json!({
+            "provider": metadata.provider, "model": metadata.model,
+            "max_output_tokens": 4096, "effort": "high", "fast": true,
+            "permission_overrides": {}, "budget": {}
+        });
+        hub.accept_internal_turn(haider_core::TurnAcceptCommand {
+            command_id: format!("accept-{sid}"),
+            request_digest: format!("accept-{sid}"),
+            request_json: serde_json::json!({"headless":spec}).to_string(),
+            session_id: sid.clone(),
+            worker_generation: generation,
+            run_id: run.clone(),
+            agent_id: None,
+            branch_id: None,
+            text: "catalog-owned headless turn".into(),
+            attachments: Vec::new(),
+            mode: haider_protocol::DeliveryMode::Queue,
+            queued_event_id: EventId::new(format!("queued-{sid}")),
+            user_event_id: EventId::new(format!("user-{sid}")),
+            active_event_id: EventId::new(format!("active-{sid}")),
+            device_id: DeviceId::new("catalog-owned-headless"),
+        })
+        .await
+        .expect("headless admission with matching route");
+        let lease = hub
+            .acquire_worker_lease(sid.clone())
+            .await
+            .expect("headless lease");
+        append_payloads(
+            &lease,
+            &DeviceId::new("catalog-owned-headless"),
+            &run,
+            None,
+            &EventIdGenerator::new("catalog-headless-start"),
+            vec![EventPayload::RunState(RunState::Thinking)],
+        )
+        .await
+        .expect("headless start");
+    } else {
+        start_ordering_run(hub, sid, generation, mode).await;
+    }
+    let metadata = hub
+        .session_metadata(sid)
+        .await
+        .expect("metadata")
+        .expect("typed");
+    let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+    let run = RunId::new("rebind-test-run");
+    let pin = haider_protocol::session::RunOutputPairPinnedV1 {
+        resolved_model: metadata.resolved_model.clone(),
+        model_catalog_key: metadata.model_catalog_key.clone(),
+        provider: metadata.provider.clone(),
+        model: metadata.model.clone(),
+        max_tokens: metadata.max_tokens,
+        source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+            metadata.max_tokens_source,
+            metadata.max_tokens,
+        ),
+        provider_route: haider_protocol::session::RunOutputProviderRouteV1::capture(&metadata),
+        route_snapshot: Some(haider_protocol::session::RunOutputRouteSnapshotV1::capture(
+            &metadata,
+        )),
+    };
+    append_payloads(
+        &lease,
+        &DeviceId::new("astra-owned-start"),
+        &run,
+        None,
+        &EventIdGenerator::new("astra-owned-pin"),
+        vec![pin.to_event(&run).expect("pin")],
+    )
+    .await
+    .expect("native pin preserves actual source");
+}
+
+pub(crate) async fn astra_check_quota_resume(
+    lease: &HubStoreHandle,
+    run: &RunId,
+    initial: &SessionMetadataV1,
+    recovered: &mut SessionMetadataV1,
+    restart: bool,
+) -> Result<(u64, u64), HaiderError> {
+    use haider_core::ProviderRebindResolver as _;
+    let factory = Arc::new(RecordingRebindFactory {
+        alternate: Some("b".into()),
+        ..Default::default()
+    });
+    if restart {
+        let selection = (
+            initial.provider.clone(),
+            "b".into(),
+            Some(initial.model.clone()),
+            "weekly".into(),
+            false,
+        );
+        let resumed = crate::worker::worker_limit_wait_tests::resume_quota_choice_with_factory(
+            lease,
+            run,
+            &selection,
+            factory.as_ref(),
+        )
+        .await?;
+        assert!(resumed, "resume accepted");
+    } else {
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            run.clone(),
+            factory.clone(),
+            initial.clone(),
+            WebCapabilityDegrade::default(),
+        );
+        let _ = resolver
+            .parked_selection_changed(
+                &initial.model,
+                Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                "weekly",
+            )
+            .await?;
+        resolver.revalidate_resume().await?;
+        let target = resolver
+            .refresh(&initial.model, "{}")
+            .await?
+            .expect("live dispatch target");
+        assert_eq!(target.model.as_deref(), Some("account-owned-model"));
+        let pair = lease
+            .hub()
+            .run_output_pair(lease.session_id(), run)
+            .await?
+            .expect("live pair");
+        assert_eq!(
+            target.max_tokens, pair.max_tokens,
+            "dispatch matches durable budget"
+        );
+    }
+    let pair = lease
+        .hub()
+        .run_output_pair(lease.session_id(), run)
+        .await?
+        .expect("adopted pair");
+    assert!(pair.quota_budget_owned, "durable quota ownership");
+    pair.restore_metadata(recovered)?;
+    assert_eq!(recovered.model, "account-owned-model");
+    assert_eq!(recovered.resolved_route_alias.as_deref(), Some("b"));
+    Ok((pair.latest_rebind_seq, pair.max_tokens))
+}
+
+#[tokio::test]
+async fn quota_choice_retired_catalog_refuses_before_durable_adoption() {
+    for restart in [false, true] {
+        let root = tempfile::tempdir().expect("profile");
+        let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+            .await
+            .expect("hub");
+        install_models(&hub, "active-catalog");
+        let sid = SessionId::new("retired-quota-catalog");
+        let run = RunId::new("rebind-test-run");
+        create_choice_session(&hub, &sid, root.path()).await;
+        start_alias_run(&hub, &sid, store.worker_generation(), BoundaryMode::Native).await;
+        let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+        park(&lease, "initial-model", "weekly", 1).await;
+        let owner = hub.capture_quota_wait_choice(&sid).await.expect("owner");
+        let mut choice = command(
+            &sid,
+            store.worker_generation(),
+            owner,
+            "fake-next",
+            "next-model",
+            24000,
+        );
+        choice.model_catalog_key = Some("retired-catalog".into());
+        hub.select_session_model(choice)
+            .await
+            .expect("durable admitted choice");
+        drop(lease);
+        let (store, hub) = if restart {
+            hub.shutdown().await.expect("shutdown");
+            store.close().await.expect("close");
+            let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                .await
+                .expect("reopen");
+            install_models(&hub, "active-catalog");
+            (store, hub)
+        } else {
+            (store, hub)
+        };
+        let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+        let mut metadata = lease
+            .session_metadata()
+            .await
+            .expect("read")
+            .expect("metadata");
+        let error = budget_recovered_quota_selection(&lease, &run, &mut metadata)
+            .await
+            .expect_err("retired catalog must refuse");
+        assert!(
+            error.message.contains("account catalog changed"),
+            "{error:?}"
+        );
+        let pair = hub
+            .run_output_pair(&sid, &run)
+            .await
+            .expect("read pair")
+            .expect("pair");
+        assert_eq!(pair.provider, "fake");
+        assert_eq!(pair.model_catalog_key.as_deref(), Some("active-catalog"));
+        assert!(!pair.quota_budget_owned);
+        drop(lease);
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
+    }
 }

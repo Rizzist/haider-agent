@@ -1,7 +1,7 @@
 //! Loopback-only, synthetic OAuth fixture for real CLI park/rotation probes.
 //! Run with a private HAIDER_PROFILE_DIR containing synthetic accounts.json.
 //! The production account actor, broker, factory, core and recovery paths run
-//! unchanged; only credential storage and the inference adapter are injected.
+//! unchanged; credential storage, catalog discovery and inference are injected.
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -11,8 +11,8 @@ use haider_accounts::{
 use haider_daemon::{
     AccountProviderBuilder, AccountsDependencies, DaemonConfig, DaemonDependencies,
     OAuthIdentityExpectation, OAuthIdentityVerifier, OAuthProviderCatalog,
-    OAuthProviderRegistration, OAuthPublicError, ProviderFactoryConfig, VaultProvision,
-    run_with_signals_and_dependencies,
+    OAuthProviderRegistration, OAuthPublicError, ProviderFactoryConfig,
+    SANCTIONED_PROVIDER_REGISTRATIONS, VaultProvision, run_with_signals_and_dependencies,
 };
 use haider_protocol::error::{ErrorCode, HaiderError};
 use haider_protocol::ids::CredentialAlias;
@@ -61,6 +61,37 @@ impl AccountProviderBuilder for LoopbackBuilder {
     }
 }
 
+/// Optional account-specific catalog for this synthetic fixture only. Reading
+/// a local fixture keeps catalog checks on loopback without a real provider.
+struct FixtureCatalog(Option<std::path::PathBuf>);
+#[async_trait::async_trait]
+impl haider_daemon::ProviderModelDiscoverer for FixtureCatalog {
+    async fn discover(
+        &self,
+        _: haider_provider::CatalogSource,
+        _: haider_daemon::CatalogDestination,
+        access_token: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<haider_provider::DiscoveredCatalog, haider_provider::CatalogError> {
+        let Some(path) = self.0.as_ref() else {
+            return Err(haider_provider::CatalogError::Unsupported {
+                reason: "synthetic fixture has no account catalog file".into(),
+            });
+        };
+        let unavailable = |reason: String| haider_provider::CatalogError::Unavailable { reason };
+        let alias = access_token
+            .and_then(|token| token.strip_prefix("synthetic-limit-wait-access-"))
+            .filter(|alias| ["lw-a", "lw-b", "lw-c"].contains(alias))
+            .ok_or(haider_provider::CatalogError::Unauthorized)?;
+        let bytes = std::fs::read(path).map_err(|error| unavailable(error.to_string()))?;
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|error| unavailable(error.to_string()))?;
+        let models = serde_json::from_value(document[alias].take())
+            .map_err(|error| unavailable(error.to_string()))?;
+        Ok(haider_provider::DiscoveredCatalog { models, etag: None })
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let origin = std::env::args()
         .nth(1)
@@ -78,6 +109,14 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         return Err("fixture requires http://127.0.0.1:<port>".into());
     }
     let origin = origin.trim_end_matches('/').to_owned();
+    // The broker requires this public issuer label for the provider. Every
+    // token below is synthetic and held only in MemoryVault; LoopbackBuilder
+    // fixes inference to the validated numeric-loopback origin above.
+    let issuer = SANCTIONED_PROVIDER_REGISTRATIONS
+        .iter()
+        .find(|row| row.provider_id == PROVIDER)
+        .ok_or("fixture provider registration is unavailable")?
+        .issuer;
     let profile = haider_client::resolve_profile(&haider_client::ProfileEnv::capture())?;
     let store = JsonFileStore::new(&profile.store_dir);
     let vault = Arc::new(MemoryVault::new());
@@ -91,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let alias = descriptor.alias.as_str();
         let bundle = OAuthTokenBundleV1::new(
             PROVIDER.into(),
-            origin.clone(),
+            issuer.to_owned(),
             "fixture".into(),
             None,
             "Bearer".into(),
@@ -110,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
     let registration = OAuthProviderRegistration::new(
         PROVIDER,
-        origin.clone(),
+        issuer.to_owned(),
         format!("{origin}/authorize"),
         format!("{origin}/token"),
         "fixture",
@@ -125,6 +164,9 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         provider_factory: ProviderFactoryConfig::AccountsWith(Arc::new(LoopbackBuilder(origin))),
         accounts: AccountsDependencies {
             vault: VaultProvision::Available(vault),
+            model_discoverer: Some(Arc::new(FixtureCatalog(
+                std::env::args().nth(2).map(Into::into),
+            ))),
             oauth_catalog: OAuthProviderCatalog::with_test_registrations([registration])
                 .map_err(|error| error.code)?,
             ..AccountsDependencies::default()

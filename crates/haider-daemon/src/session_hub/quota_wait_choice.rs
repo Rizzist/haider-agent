@@ -6,6 +6,131 @@ use super::*;
 /// session route. Explicit rebinds and completed quota admissions are already
 /// represented by the active pair.
 impl SessionHub {
+    /// A foreign publication can evict the selected account's live summary.
+    /// Its durable catalog is keyed by descriptor identity and survives restart.
+    /// Restore only that owner's facts; current rejection evidence takes priority.
+    pub(crate) async fn restore_quota_account_catalog(
+        &self,
+        view: &mut crate::accounts::ManagementView,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> Result<(), HaiderError> {
+        let provider = &metadata.provider;
+        let alias = metadata.account_alias.as_deref();
+        let key = view.catalog_key_for_account(provider, alias);
+        view.scope_catalog_for_account(provider, alias);
+        let Some(summary) = view
+            .providers
+            .iter_mut()
+            .find(|row| row.provider == *provider)
+        else {
+            return Ok(());
+        };
+        // An owned live catalog, including a newer rejection or missing model,
+        // is already authoritative. Never replace it with older positive facts.
+        if !summary.catalog_is_account_scoped()
+            || !matches!(
+                summary.inventory,
+                haider_rpc::ModelInventoryWire::NeverFetched
+            )
+            || metadata.model_catalog_key.as_ref().is_none_or(|admitted| {
+                summary
+                    .catalog_scope
+                    .as_ref()
+                    .is_none_or(|scope| &scope.key != admitted)
+            })
+        {
+            return Ok(());
+        }
+        let Some(key) = key else {
+            return Ok(());
+        };
+        let Some(profile) = view.catalog_profiles.get(provider) else {
+            return Ok(());
+        };
+        let Some(cached) = self.inner.store.provider_models(key.clone().into()).await? else {
+            return Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait account catalog is unavailable; refresh models for the selected account",
+                true,
+            ));
+        };
+        let models = serde_json::from_str(&cached.models_json).map_err(|error| {
+            HaiderError::new(
+                ErrorCode::StoreCorrupt,
+                format!("quota wait account catalog is invalid: {error}"),
+                false,
+            )
+        })?;
+        let scope = summary.catalog_scope.clone();
+        let ready = view.descriptors.iter().any(|row| {
+            row.provider == *provider
+                && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
+                && matches!(
+                    row.status,
+                    haider_protocol::credential::CredentialStatus::Ok
+                        | haider_protocol::credential::CredentialStatus::Limited { .. }
+                )
+        });
+        *summary = crate::provider_registry::project_inventory_summary(
+            profile,
+            crate::provider_registry::ProviderInventory::Fetched {
+                owner: Some(key),
+                models,
+                fetched_at_ms: cached.fetched_at_ms,
+            },
+            ready,
+        );
+        summary.catalog_scope = scope;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| {
+                u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+            });
+        summary.project_inventory_at_time(now, &view.descriptors);
+        Ok(())
+    }
+
+    /// Resolution can rotate or replace the credential after budget validation.
+    /// The actual account must still own the admitted catalog before adoption.
+    pub(crate) fn validate_quota_resolved_catalog(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        resolved_alias: Option<&str>,
+    ) -> Result<(), HaiderError> {
+        let Some(expected) = metadata.model_catalog_key.as_deref() else {
+            return Ok(());
+        };
+        let Some(accounts) = self
+            .accounts()
+            .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?
+        else {
+            return Ok(());
+        };
+        let mut view = accounts.management.read().ok_or_else(|| {
+            HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait account catalog is unavailable",
+                true,
+            )
+        })?;
+        view.scope_catalog_for_account(&metadata.provider, resolved_alias);
+        let authority =
+            crate::model_select::ModelSelectionAuthority::new(None, Some(view.providers))
+                .scoped_to_route(
+                    &metadata.provider,
+                    metadata.provider_base_url.as_deref(),
+                    resolved_alias,
+                );
+        if !authority.catalog_key_is_current(&metadata.provider, expected) {
+            return Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait resolved account does not own the admitted account catalog; refresh and reselect the model",
+                false,
+            ));
+        }
+        Ok(())
+    }
+
     /// Bind a choice to the park visible at admission, before asynchronous
     /// work. Freeze the journal head first so pagination cannot pick up a wait
     /// that starts while reading. Untagged older facts remain next-turn intent:

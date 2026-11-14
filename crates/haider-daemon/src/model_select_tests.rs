@@ -1044,6 +1044,125 @@ fn permanent_ids_do_not_inherit_their_remote_default_settings_as_unowned_configu
 }
 
 #[test]
+fn quota_account_catalog_ownership_keeps_advisory_literals_unowned() {
+    use haider_protocol::credential::AuthMethod;
+    use haider_protocol::output_budget::SessionOutputBudgetSourceV1;
+    use haider_rpc::{ModelDetailSourceWire, ModelOutputLimitSourceWire, ProviderCatalogKindWire};
+
+    let mut base = summary(
+        "custom",
+        &["literal-model"],
+        ProviderAvailabilityWire::Available,
+    );
+    base.catalog = ProviderCatalogKindWire::Custom;
+    base.inventory_authority = ModelInventoryAuthorityWire::Advisory;
+    base.auth_methods = vec![AuthMethod::ApiKey];
+    base.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        key: "account-b".into(),
+        account_alias: Some("b".into()),
+        account_incarnation: Some(2),
+    });
+    base.model_details = vec![ModelDetailWire {
+        name: "literal-model".into(),
+        display_name: None,
+        context_window: None,
+        source: Some(ModelDetailSourceWire::Remote),
+        max_output_tokens: Some(8192),
+        max_output_tokens_source: Some(ModelOutputLimitSourceWire::Fallback),
+        supported_efforts: Vec::new(),
+        default_effort: None,
+        supported_speeds: Vec::new(),
+        supports_thinking_type: None,
+        supports_vision: None,
+    }];
+    let selected = authority(&["custom"], vec![base.clone()]);
+    assert_eq!(
+        selected
+            .model_catalog_key("custom", "literal-model")
+            .as_deref(),
+        Some("account-b"),
+        "an explicit catalog choice still has its producer"
+    );
+    assert_eq!(
+        selected
+            .model_settings_catalog_key(
+                "custom",
+                "literal-model",
+                &SessionOutputBudgetSourceV1::Derived.apply(8192, 8192),
+            )
+            .as_deref(),
+        Some("account-b"),
+        "existing derived-budget ownership is preserved"
+    );
+    for (label, strict, context, limit_source, private, owned) in [
+        (
+            "advisory literal",
+            false,
+            None,
+            Some(ModelOutputLimitSourceWire::Fallback),
+            true,
+            false,
+        ),
+        (
+            "authoritative membership",
+            true,
+            None,
+            Some(ModelOutputLimitSourceWire::Fallback),
+            true,
+            true,
+        ),
+        (
+            "declared budget",
+            false,
+            None,
+            Some(ModelOutputLimitSourceWire::Declared),
+            true,
+            true,
+        ),
+        (
+            "context budget",
+            false,
+            Some(16384),
+            Some(ModelOutputLimitSourceWire::Fallback),
+            true,
+            true,
+        ),
+        ("older remote budget", false, None, None, true, true),
+        (
+            "public budget",
+            false,
+            None,
+            Some(ModelOutputLimitSourceWire::Declared),
+            false,
+            false,
+        ),
+    ] {
+        let mut profile = base.clone();
+        if strict {
+            profile.inventory_authority = ModelInventoryAuthorityWire::Authoritative;
+        }
+        profile.model_details[0].context_window = context;
+        profile.model_details[0].max_output_tokens_source = limit_source;
+        if !private {
+            profile.auth_methods.clear();
+            profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+                key: "public-custom".into(),
+                account_alias: None,
+                account_incarnation: None,
+            });
+        }
+        let selected = authority(&["custom"], vec![profile]);
+        assert_eq!(
+            selected
+                .quota_account_catalog_key("custom", "literal-model")
+                .as_deref(),
+            owned.then_some("account-b"),
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn selection_scope_follows_the_session_route_instead_of_borrowing_the_active_account() {
     for (route, retired) in [
         ("same", false),

@@ -12814,6 +12814,11 @@ impl HubConnection {
             .as_ref()
             .and_then(|_| authority.model_catalog_key(&validated.provider, &validated.model))
             .or_else(|| {
+                quota_wait.as_ref().and_then(|_| {
+                    authority.quota_account_catalog_key(&validated.provider, &validated.model)
+                })
+            })
+            .or_else(|| {
                 authority.model_settings_catalog_key(
                     &validated.provider,
                     &validated.model,
