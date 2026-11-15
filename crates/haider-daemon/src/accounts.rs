@@ -1032,6 +1032,8 @@ impl CatalogEvidenceContext {
 
 #[derive(Clone, Default)]
 pub(crate) struct ManagementView {
+    /// In-memory publication sequence, including changes at the same durable revision.
+    publication: u64,
     pub revision: u64,
     pub descriptors: Vec<CredentialDescriptor>,
     pub providers: Vec<ProviderSummaryWire>,
@@ -1041,6 +1043,31 @@ pub(crate) struct ManagementView {
     pub catalog_profiles: HashMap<String, ProviderProfileV1>,
     /// Exact producer's negative evidence, frozen at this revision.
     catalog_evidence: HashMap<ProviderModelCacheKey, crate::provider_registry::CatalogEvidenceV1>,
+}
+
+/// A catalog check can cross a later run-ownership read only while this
+/// publication remains current. This witness is process-local, never saved.
+#[derive(Clone, Default)]
+pub(crate) struct ManagementPublication {
+    snapshot: Option<ManagementSnapshot>,
+    publication: u64,
+}
+
+impl std::fmt::Debug for ManagementPublication {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ManagementPublication")
+            .field("publication", &self.publication)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ManagementPublication {
+    pub(crate) fn is_current(&self) -> bool {
+        self.snapshot.as_ref().is_none_or(|snapshot| {
+            snapshot.inspect(|view| view.publication == self.publication) == Some(true)
+        })
+    }
 }
 
 impl ManagementView {
@@ -1220,6 +1247,7 @@ impl ManagementSnapshot {
     ) -> Self {
         Self {
             inner: Arc::new(StdMutex::new(ManagementView {
+                publication: 0,
                 revision,
                 descriptors,
                 providers,
@@ -1241,6 +1269,7 @@ impl ManagementSnapshot {
             cache: config.providers.catalog_evidence_cache(),
         });
         if let Ok(mut view) = self.inner.lock() {
+            view.publication = view.publication.wrapping_add(1);
             view.catalog_profiles = config.providers.catalog_profiles();
             view.catalog_evidence =
                 self.project_catalog_evidence(&view.descriptors, &view.catalog_profiles);
@@ -1281,12 +1310,24 @@ impl ManagementSnapshot {
         })
     }
 
+    pub(crate) fn publication(&self, view: &ManagementView) -> ManagementPublication {
+        ManagementPublication {
+            snapshot: Some(self.clone()),
+            publication: view.publication,
+        }
+    }
+
+    pub(crate) fn is_current(&self, snapshot: &ManagementView) -> bool {
+        self.inspect(|view| view.publication == snapshot.publication) == Some(true)
+    }
+
     pub(crate) fn inspect<T>(&self, read: impl FnOnce(&ManagementView) -> T) -> Option<T> {
         self.inner.lock().ok().map(|view| read(&view))
     }
 
     fn publish_accounts(&self, revision: u64, descriptors: Vec<CredentialDescriptor>) {
         if let Ok(mut view) = self.inner.lock() {
+            view.publication = view.publication.wrapping_add(1);
             view.revision = revision;
             view.catalog_evidence =
                 self.project_catalog_evidence(&descriptors, &view.catalog_profiles);
@@ -1306,6 +1347,7 @@ impl ManagementSnapshot {
         let catalog_evidence = self.project_catalog_evidence(&descriptors, &catalog_profiles);
         if let Ok(mut view) = self.inner.lock() {
             *view = ManagementView {
+                publication: view.publication.wrapping_add(1),
                 revision,
                 descriptors,
                 providers,

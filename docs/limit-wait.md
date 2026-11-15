@@ -78,3 +78,8 @@ ceiling, and the selected account's declared ceiling still applies.
 If that account's listing becomes unsupported, a maintained model name alone
 cannot replace its admitted private limits. Refresh its catalog before resuming.
 Catalog refresh refusals keep the same explanation after a restart.
+
+Resume checks the selected account catalog again after provider resolution and
+before dispatching a saved route. A newer ceiling or context limit lowers the
+budget within the original run ceiling. A growing or unchanged catalog keeps
+that ceiling; an unavailable catalog or removed model requires a refresh.

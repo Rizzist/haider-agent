@@ -119,7 +119,7 @@ pub(super) async fn wait_for_recovered_limit_reset(
         .run_output_pair(store.session_id(), run_id)
         .await?
         .is_some_and(|pair| pair.quota_resume_pending);
-    let (resume_cause, resolved, metadata, rebind_seq, ceiling) = loop {
+    let (resume_cause, resolved, mut metadata, rebind_seq, ceiling) = loop {
         let mut resume_cause = if until_ms.is_some() {
             haider_protocol::state::RunResumeCauseV1::Reset
         } else {
@@ -252,9 +252,23 @@ pub(super) async fn wait_for_recovered_limit_reset(
         break (resume_cause, resolved, fresh, rebind_seq, ceiling);
     };
     provider_rebind::validate_resolved_provider(&metadata, &resolved)?;
-    store
-        .hub()
-        .validate_quota_resolved_catalog(&metadata, resolved.account_alias.as_deref())?;
+    // Provider/policy resolution above can await while a cancellation commits.
+    // The reset deadline must not win over that durable cancellation.
+    if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id).await? {
+        return Ok(false);
+    }
+    loop {
+        let checked = store
+            .hub()
+            .revalidate_quota_budget(&mut metadata, resolved.account_alias.as_deref(), ceiling)
+            .await?;
+        if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id).await? {
+            return Ok(false);
+        }
+        if checked.is_current() {
+            break;
+        }
+    }
     let policy = store
         .hub()
         .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
@@ -277,11 +291,6 @@ pub(super) async fn wait_for_recovered_limit_reset(
         payloads.retain(|payload| !matches!(payload, EventPayload::SessionState(_)));
         append_payloads(store, device_id, run_id, branch_id, event_ids, payloads).await?;
         append_session_idle(store, device_id, event_ids, true).await?;
-        return Ok(false);
-    }
-    // Provider/policy resolution above can await while a cancellation commits.
-    // The reset deadline must not win over that durable cancellation.
-    if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id).await? {
         return Ok(false);
     }
     // Persist the admitted pair before announcing resume. Startup and a crash

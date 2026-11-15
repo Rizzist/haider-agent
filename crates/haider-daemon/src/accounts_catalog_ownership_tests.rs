@@ -4479,3 +4479,124 @@ async fn quota_catalog_owned_listing_failure_never_drops_the_admitted_ceiling() 
     assert_eq!(rows, 24);
     println!("OWNED-CATALOG-FACTS rows={rows}");
 }
+
+#[tokio::test]
+async fn astra_r13_current_b_facts_at_resolution() {
+    use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
+    use crate::worker::provider_rebind::quota_choice_admission_tests::{
+        astra_park_owned, astra_r13_resume_paused, astra_start_owned,
+    };
+    use haider_protocol::ids::RunId;
+    let mut failures = Vec::new();
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            for pin in [Some("b"), None] {
+                for kind in [
+                    "smaller-ceiling",
+                    "larger-ceiling",
+                    "smaller-context",
+                    "same-facts",
+                ] {
+                    let mut refreshed = catalog(if kind == "smaller-ceiling" {
+                        128
+                    } else if kind == "larger-ceiling" {
+                        16384
+                    } else {
+                        8192
+                    });
+                    if kind == "smaller-context" {
+                        refreshed.models[0].context_window = Some(256);
+                    }
+                    let expected = if matches!(kind, "smaller-ceiling" | "smaller-context") {
+                        128
+                    } else {
+                        4096
+                    };
+                    let mut f = Fixture::new(
+                        vec![
+                            Ok(catalog(16384)),
+                            Ok(catalog(8192)),
+                            Ok(catalog(16384)),
+                            Ok(refreshed),
+                        ],
+                        pin,
+                        false,
+                    )
+                    .await;
+                    f.publish_a().await;
+                    astra_start_owned(&f.hub, &f.session, f.store.worker_generation(), mode).await;
+                    let lease = f
+                        .hub
+                        .acquire_worker_lease(f.session.clone())
+                        .await
+                        .expect("lease");
+                    let initial = f
+                        .hub
+                        .session_metadata(&f.session)
+                        .await
+                        .expect("read")
+                        .expect("metadata");
+                    astra_park_owned(&lease, PROVIDER, INITIAL_MODEL, "b").await;
+                    let policy = f
+                        .hub
+                        .provider_lockdown_policy_for_active(PROVIDER, false)
+                        .expect("policy");
+                    f.hub
+                        .bind_lockdown_turn(
+                            &f.session,
+                            &RunId::new("rebind-test-run"),
+                            PROVIDER,
+                            policy,
+                        )
+                        .expect("policy bind");
+                    let request = f.selection(false, None);
+                    assert!(matches!(
+                        f.admit(request).await,
+                        ResponseBody::SessionSelectModel { .. }
+                    ));
+                    f.publish_a().await;
+                    let resolving = Arc::new(tokio::sync::Notify::new());
+                    let release = Arc::new(tokio::sync::Notify::new());
+                    let resume = tokio::spawn(astra_r13_resume_paused(
+                        lease.clone(),
+                        initial,
+                        restart,
+                        resolving.clone(),
+                        release.clone(),
+                    ));
+                    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, resolving.notified())
+                        .await
+                        .expect("resolution boundary");
+                    let refresh = f.begin_refresh_for("b").await;
+                    f.discoverer.release.notify_one();
+                    let current = refresh.await.expect("reply").expect("B refreshed");
+                    release.notify_one();
+                    let result = resume.await.expect("resume task");
+                    println!(
+                        "ASTRA-R13-CURRENT-B mode={mode:?} recovery={restart} pin={pin:?} kind={kind} expected={expected} actual={result:?} current={:?}",
+                        current.model_details.iter().find(|m| m.name == MODEL)
+                    );
+                    if result.as_ref().is_ok_and(|budget| *budget > expected) {
+                        failures.push(format!("mode={mode:?}/recovery={restart}/pin={pin:?}/{kind}: {result:?} > {expected}"));
+                    }
+                    if matches!(kind, "larger-ceiling" | "same-facts") {
+                        assert_eq!(result.as_ref().ok(), Some(&expected), "control");
+                    }
+                    drop(lease);
+                    f.close().await;
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "current B facts at adoption: {failures:?}"
+    );
+}
+
+#[path = "quota_catalog_freshness_tests.rs"]
+mod quota_catalog_freshness;

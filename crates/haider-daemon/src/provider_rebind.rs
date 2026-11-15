@@ -202,58 +202,12 @@ pub(super) async fn budget_recovered_quota_selection(
     );
     metadata.max_tokens_source = Some(source);
     let ceiling = pair.budget_ceiling();
-    if (pair.provider != metadata.provider || pair.model != metadata.model)
-        && let Some(accounts) = store.hub().accounts().map_err(hub_error)?
+    if pair.provider != metadata.provider || pair.model != metadata.model || pair.quota_budget_owned
     {
-        let mut view = accounts.management.read().ok_or_else(|| {
-            HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait account catalog is unavailable",
-                true,
-            )
-        })?;
         store
             .hub()
-            .restore_quota_account_catalog(&mut view, metadata)
+            .revalidate_quota_budget(metadata, metadata.account_alias.clone().as_deref(), ceiling)
             .await?;
-        let authority = crate::model_select::ModelSelectionAuthority::new(
-            store.hub().creatable_providers().map_err(hub_error)?,
-            Some(view.providers),
-        )
-        .scoped_to_session_route(metadata, &metadata.provider);
-        if metadata.model_catalog_key.as_ref().is_some_and(|key| {
-            !authority.catalog_key_is_current(&metadata.provider, key)
-                || !authority.quota_catalog_facts_match(
-                    &metadata.provider,
-                    metadata.model_coordinate(),
-                    key,
-                )
-        }) {
-            return Err(HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
-                false,
-            ));
-        }
-        let selection = authority
-            .validate_selection_with_status(
-                &pair.provider,
-                Some(&metadata.provider),
-                metadata.model_coordinate(),
-            )
-            .map_err(|refusal| {
-                HaiderError::new(
-                    ErrorCode::InvalidArgument,
-                    format!("quota wait account catalog: {}", refusal.message()),
-                    false,
-                )
-            })?;
-        let budget = source.apply_to_active(
-            ceiling,
-            selection.max_output_tokens,
-            selection.explicit_max_output_tokens,
-        );
-        metadata.max_tokens = budget.max_tokens;
     }
     Ok((pair.latest_rebind_seq, ceiling))
 }
@@ -538,7 +492,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             validate_resolved_provider(&fresh, &resolved)?;
             self.store
                 .hub()
-                .validate_quota_resolved_catalog(&fresh, resolved.account_alias.as_deref())?;
+                .revalidate_quota_budget(&mut fresh, resolved.account_alias.as_deref(), ceiling)
+                .await?;
             let policy = self
                 .store
                 .hub()
@@ -799,6 +754,17 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             }
         };
         validate_resolved_provider(&metadata, &resolved)?;
+        let capabilities = resolved.provider.capabilities().await;
+        if parked_selection {
+            self.store
+                .hub()
+                .revalidate_quota_budget(
+                    &mut metadata,
+                    resolved.account_alias.as_deref(),
+                    active_ceiling.unwrap_or(previous.max_tokens),
+                )
+                .await?;
+        }
         // Account/registry state can change after the RPC validated it.
         // Recheck the ACTUAL resolved adapter against the active run ceiling
         // before returning any replacement to core.
@@ -848,7 +814,6 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .resolved_route_alias
             .clone_from(&resolved.account_alias);
         metadata.resolved_route_seen = true;
-        let capabilities = resolved.provider.capabilities().await;
         let request_state = provider_derived_request_state(
             &resolved.provider_name,
             &capabilities,

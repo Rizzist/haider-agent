@@ -124,11 +124,94 @@ impl SessionHub {
         if !authority.catalog_key_is_current(&metadata.provider, expected) {
             return Err(HaiderError::new(
                 ErrorCode::ProviderError,
-                "quota wait resolved account does not own the admitted account catalog; refresh and reselect the model",
+                "quota wait resolved account catalog changed; refresh models and reselect the model",
                 false,
             ));
         }
         Ok(())
+    }
+
+    /// Budget from the resolved account's current facts. Durable restoration
+    /// awaits SQLite, so a publication during that read must restart the check.
+    /// Both resume consumers and cached dispatch use this boundary.
+    pub(crate) async fn revalidate_quota_budget(
+        &self,
+        metadata: &mut haider_protocol::session::SessionMetadataV1,
+        resolved_alias: Option<&str>,
+        ceiling: u64,
+    ) -> Result<crate::accounts::ManagementPublication, HaiderError> {
+        let Some(accounts) = self
+            .accounts()
+            .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?
+        else {
+            return Ok(Default::default());
+        };
+        let mut route = metadata.clone();
+        route.account_alias = resolved_alias.map(str::to_owned);
+        loop {
+            self.validate_quota_resolved_catalog(&route, resolved_alias)?;
+            let mut view = accounts.management.read().ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "quota wait account catalog is unavailable",
+                    true,
+                )
+            })?;
+            let restored = self.restore_quota_account_catalog(&mut view, &route).await;
+            // Also discard errors from superseded evidence. An unrelated or
+            // growing catalog refresh must not cause a spurious refusal.
+            if !accounts.management.is_current(&view) {
+                continue;
+            }
+            restored?;
+            let checked = accounts.management.publication(&view);
+            let authority = crate::model_select::ModelSelectionAuthority::new(
+                self.creatable_providers().map_err(|error| {
+                    HaiderError::new(ErrorCode::Internal, error.to_string(), false)
+                })?,
+                Some(view.providers),
+            )
+            .scoped_to_session_route(&route, &route.provider);
+            if let Some(key) = route.model_catalog_key.as_deref()
+                && (!authority.catalog_key_is_current(&route.provider, key)
+                    || !authority.quota_catalog_facts_match(
+                        &route.provider,
+                        route.model_coordinate(),
+                        key,
+                    ))
+            {
+                return Err(HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
+                    false,
+                ));
+            }
+            let selection = authority
+                .validate_selection_with_status(
+                    &route.provider,
+                    Some(&route.provider),
+                    route.model_coordinate(),
+                )
+                .map_err(|refusal| {
+                    HaiderError::new(
+                        ErrorCode::InvalidArgument,
+                        format!("quota wait account catalog: {}", refusal.message()),
+                        false,
+                    )
+                })?;
+            let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+                metadata.max_tokens_source,
+                metadata.max_tokens,
+            );
+            let budget = source.apply_to_active(
+                ceiling,
+                selection.max_output_tokens,
+                selection.explicit_max_output_tokens,
+            );
+            metadata.max_tokens = budget.max_tokens;
+            metadata.max_tokens_source = Some(budget.source);
+            return Ok(checked);
+        }
     }
 
     /// Bind a choice to the park visible at admission, before asynchronous

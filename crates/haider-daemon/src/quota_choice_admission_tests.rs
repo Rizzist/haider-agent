@@ -1236,3 +1236,116 @@ async fn quota_choice_retired_catalog_refuses_before_durable_adoption() {
         store.close().await.expect("close");
     }
 }
+
+pub(crate) async fn astra_r13_resume_paused(
+    lease: HubStoreHandle,
+    initial: SessionMetadataV1,
+    restart: bool,
+    resolving: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+) -> Result<u64, HaiderError> {
+    use haider_core::ProviderRebindResolver as _;
+    let run = RunId::new("rebind-test-run");
+    let factory = Arc::new(RecordingRebindFactory {
+        alternate: Some("b".into()),
+        resolving: Some(resolving),
+        release: Some(release),
+        ..Default::default()
+    });
+    if restart {
+        let selection = (
+            initial.provider.clone(),
+            "b".into(),
+            Some(initial.model.clone()),
+            "weekly".into(),
+            false,
+        );
+        let resumed = crate::worker::worker_limit_wait_tests::resume_quota_choice_with_factory(
+            &lease,
+            &run,
+            &selection,
+            factory.as_ref(),
+        )
+        .await?;
+        assert!(resumed);
+    } else {
+        let resolver = DaemonProviderRebindResolver::new(
+            lease.clone(),
+            run.clone(),
+            factory,
+            initial.clone(),
+            WebCapabilityDegrade::default(),
+        );
+        let _ = resolver
+            .parked_selection_changed(
+                &initial.model,
+                Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                "weekly",
+            )
+            .await?;
+        resolver.revalidate_resume().await?;
+        let target = resolver
+            .refresh(&initial.model, "{}")
+            .await?
+            .expect("dispatch target");
+        let pair = lease
+            .hub()
+            .run_output_pair(lease.session_id(), &run)
+            .await?
+            .expect("pair");
+        assert_eq!(target.max_tokens, pair.max_tokens);
+    }
+    let pair = lease
+        .hub()
+        .run_output_pair(lease.session_id(), &run)
+        .await?
+        .expect("pair");
+    assert!(pair.quota_budget_owned);
+    Ok(pair.max_tokens)
+}
+
+pub(crate) async fn quota_catalog_resolver(
+    lease: HubStoreHandle,
+    initial: SessionMetadataV1,
+    pause: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
+    alternate: bool,
+) -> DaemonProviderRebindResolver {
+    use haider_core::ProviderRebindResolver as _;
+    let (resolving, release) = pause.map_or((None, None), |(a, b)| (Some(a), Some(b)));
+    let resolver = DaemonProviderRebindResolver::new(
+        lease,
+        RunId::new("rebind-test-run"),
+        Arc::new(RecordingRebindFactory {
+            alternate: Some("b".into()),
+            resolving,
+            release,
+            ..Default::default()
+        }),
+        initial.clone(),
+        WebCapabilityDegrade::default(),
+    );
+    resolver
+        .parked_selection_changed(
+            &initial.model,
+            Some(&haider_protocol::ids::CredentialAlias::new("b")),
+            "weekly",
+        )
+        .await
+        .expect("quota choice");
+    if alternate {
+        *resolver.parked_limit.lock().expect("parked limit") = Some(ParkedUsageAccount {
+            account: haider_protocol::ids::CredentialAlias::new("a"),
+            limit: haider_provider::UsageLimitInfo {
+                window: "weekly".into(),
+                resets_at_ms: None,
+                source: haider_protocol::state::LimitResetSource::Unknown,
+                credit_offer: false,
+            },
+            health_at_park: None,
+        });
+        resolver
+            .parked_alternate_pending
+            .store(true, Ordering::Release);
+    }
+    resolver
+}
