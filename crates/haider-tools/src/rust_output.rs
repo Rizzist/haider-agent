@@ -331,6 +331,34 @@ fn boilerplate(line: &str) -> bool {
         || line.starts_with("= help: to override `-D warnings` add `#[allow(")
 }
 
+/// Human policy children have their own gutter-level `= note/help:` row,
+/// outside every multiline message. Never scan structured field renderings:
+/// their message, label and replacement strings can contain arbitrary rows.
+/// Keep ambiguous or multiline children whole as well.
+fn compiler_policy_rows(block: &Diagnostic, rows: &[&str]) -> Vec<bool> {
+    // A coded Rust error can own custom diagnostic-attribute notes. Its
+    // child text is never evidence of a lint policy, even at the gutter.
+    let coded_error = rows.first().is_some_and(|line| line.starts_with("error[E"));
+    if block.signature.is_some() || coded_error {
+        return vec![false; rows.len()];
+    }
+    let owned = rust_diagnostic_group::human_message_rows(rows);
+    let mut gutter = None;
+    rows.iter()
+        .enumerate()
+        .map(|(row, line)| {
+            let trimmed = line.trim_start_matches(' ');
+            if !owned[row] && trimmed.starts_with("-->") {
+                gutter = Some(line.len() - trimmed.len() + 1);
+            }
+            !owned[row]
+                && !owned.get(row + 1).copied().unwrap_or(false)
+                && gutter == Some(line.len() - trimmed.len())
+                && boilerplate(trimmed)
+        })
+        .collect()
+}
+
 fn finish_block(block: &mut Vec<&str>, blocks: &mut Vec<Diagnostic>, level: Option<Level>) {
     let Some(level) = level else { return };
     while block.last().is_some_and(|line| line.trim().is_empty()) {
@@ -424,7 +452,7 @@ fn human_groups_with_rust_cues(input: &str) -> bool {
     });
     // Parsing uses the same signatures as the selected view. A zero budget
     // avoids keeping a second presentation while checking for a real group.
-    rust_cue && reduce_compiler_view(input, 0).is_some_and(|view| view.compact)
+    rust_cue && reduce_compiler_view(input, 0).is_some_and(|view| view.grouped)
 }
 
 fn rust_lint_note(note: &str) -> bool {
@@ -482,6 +510,7 @@ pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
 pub(crate) struct RustView {
     pub text: String,
     pub compact: bool,
+    pub grouped: bool,
 }
 
 pub(crate) fn reduce_compiler_view(input: &str, budget: usize) -> Option<RustView> {
@@ -679,27 +708,32 @@ fn reduce_compiler_with_budget(
     let mut error_locations = Vec::new();
     let mut warning_locations = Vec::new();
     let mut grouped_warning_locations = Vec::new();
-    let mut seen_boilerplate: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut seen_policies: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut literal_policy = false;
     for block in grouped.blocks {
-        // Dedupe on the original whole block, before selectively removing
-        // repeated Clippy policy boilerplate from the display. Ordinary
-        // diagnostics need neither a policy table entry nor another copy.
         let text = if block.text.lines().any(boilerplate) {
-            let lint = block
-                .text
-                .lines()
-                .find_map(|line| {
+            let rows: Vec<_> = block.text.split('\n').collect();
+            let policies = compiler_policy_rows(&block, &rows);
+            // Literal policy-shaped text still uses the small-capture verbatim
+            // fallback. Compact grouping must not disable that retention floor.
+            literal_policy |= rows
+                .iter()
+                .zip(&policies)
+                .any(|(line, policy)| !policy && boilerplate(line));
+            let lint = rows
+                .iter()
+                .zip(&policies)
+                .filter(|(_, policy)| **policy)
+                .find_map(|(line, _)| {
                     line.split_once("https://rust-lang.github.io/rust-clippy/")
                         .map(|(_, lint)| lint.to_owned())
                 })
-                .unwrap_or_else(|| block.text.lines().next().unwrap_or_default().to_owned());
-            // Store the lint key once: cloning and hashing a huge headline
-            // for every policy line would multiply their lengths.
-            let policies = seen_boilerplate.entry(lint).or_default();
-            block
-                .text
-                .split('\n')
-                .filter(|line| !boilerplate(line) || policies.insert(line.trim_start().to_owned()))
+                .unwrap_or_else(|| rows.first().copied().unwrap_or_default().to_owned());
+            let seen = seen_policies.entry(lint).or_default();
+            rows.into_iter()
+                .zip(policies)
+                .filter(|(line, policy)| !policy || seen.insert(line.trim_start().to_owned()))
+                .map(|(line, _)| line)
                 .collect::<Vec<_>>()
                 .join("\n")
         } else {
@@ -778,14 +812,15 @@ fn reduce_compiler_with_budget(
             .saturating_add(COMPLETE_WARNING_OVERHEAD_BYTES)
             <= budget
         && warning_span_count(&warnings) <= WARNING_LOCATION_CAP;
-    let compact = structured_json
-        || (duplicates > 0 && input.len() > crate::shell::PROCESS_INLINE_RETENTION_BYTES)
-        || (grouped.merged > 0
-            && (budget == 0
-                || warnings.is_empty()
-                || input.len() <= crate::shell::PROCESS_INLINE_RETENTION_BYTES
-                || grouped_warning_sites
-                || complete_warning_bodies));
+    let compact = !literal_policy
+        && (structured_json
+            || (duplicates > 0 && input.len() > crate::shell::PROCESS_INLINE_RETENTION_BYTES)
+            || (grouped.merged > 0
+                && (budget == 0
+                    || warnings.is_empty()
+                    || input.len() <= crate::shell::PROCESS_INLINE_RETENTION_BYTES
+                    || grouped_warning_sites
+                    || complete_warning_bodies)));
     let warning_views = if parsed_errors > 0 {
         let mut remaining = WARNING_LOCATION_CAP;
         let mut views = Vec::new();
@@ -965,6 +1000,7 @@ fn reduce_compiler_with_budget(
     Some(RustView {
         text: bound_view(lines.join("\n"), budget),
         compact,
+        grouped: grouped.merged > 0,
     })
 }
 
@@ -1695,6 +1731,7 @@ fn finish_libtest(
         }
     });
     RustView {
+        grouped: compiler.as_ref().is_some_and(|view| view.grouped),
         compact: compiler.as_ref().is_some_and(|view| view.compact),
         text: bound_view(
             combine_test_compiler(test, compiler.as_ref().map(|view| view.text.as_str())),
