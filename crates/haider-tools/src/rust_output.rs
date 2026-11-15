@@ -934,23 +934,38 @@ fn compact_failures(
         let units = failure_units(&failure.detail, &failure.name);
         let primary = units
             .iter()
-            .position(|unit| unit.owner_location)
-            .or_else(|| units.iter().position(|unit| unit.location));
+            .rposition(|unit| unit.owner_location)
+            .or_else(|| units.iter().rposition(|unit| unit.location));
         if let Some(primary) = primary {
-            // A printed sibling panic stays context. The owning test's named
-            // panic earns the primary location when the capture contains it.
+            // Libtest appends the owner's panic after captured output. Its
+            // last framed panic earns space before any printed examples.
             identity.push(units[primary].text.clone());
             body.push(units[primary].text.clone());
         }
+        // Reserve the real panic's repair message and values first. Printed
+        // panic examples must not consume this failure's required allowance.
+        let repair_start = primary.map_or(0, |n| n + 1);
+        let mut required_selected = vec![false; units.len()];
+        for n in (repair_start..units.len()).chain(0..repair_start) {
+            let unit = &units[n];
+            if Some(n) != primary && unit.required {
+                context.push(unit.text.clone());
+                let cost = joined_cost(&unit.text);
+                if cost <= required_available {
+                    required_available -= cost;
+                    required_selected[n] = true;
+                }
+            }
+        }
+        // Keep ordinary bodies in their original order after choosing which
+        // required lines earned space. Small and ordinary controls stay stable.
         for (n, unit) in units.into_iter().enumerate() {
             if Some(n) == primary {
                 continue;
             }
             let cost = joined_cost(&unit.text);
             if unit.required {
-                context.push(unit.text.clone());
-                if cost <= required_available {
-                    required_available -= cost;
+                if required_selected[n] {
                     body.push(unit.text);
                 } else {
                     body_omitted += 1;

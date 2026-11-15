@@ -683,9 +683,22 @@ fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
     }
 }
 
+fn cargo_failed_target_count(line: &str) -> Option<usize> {
+    let count = line
+        .strip_prefix("error: ")?
+        .strip_suffix(" targets failed:")
+        .or_else(|| {
+            line.strip_prefix("error: ")?
+                .strip_suffix(" target failed:")
+        })?
+        .parse::<usize>()
+        .ok()?;
+    (count > 0).then_some(count)
+}
+
 /// Cargo's final target report belongs outside every test's captured output.
 /// Earlier target reports can themselves be printed text. The final report
-/// corroborates how many failed binaries actually ran in this capture.
+/// corroborates how many failed binaries actually ran in this Cargo run.
 fn cargo_final_failed_targets<'a>(lines: &[&'a str]) -> Option<Vec<CargoTarget<'a>>> {
     let mut tail = lines.iter().rev().filter(|line| !line.trim().is_empty());
     let last = *tail.next()?;
@@ -701,16 +714,8 @@ fn cargo_final_failed_targets<'a>(lines: &[&'a str]) -> Option<Vec<CargoTarget<'
             targets.push(cargo_target_options(options)?);
             continue;
         }
-        let count = line
-            .strip_prefix("error: ")?
-            .strip_suffix(" targets failed:")
-            .or_else(|| {
-                line.strip_prefix("error: ")?
-                    .strip_suffix(" target failed:")
-            })?
-            .parse::<usize>()
-            .ok()?;
-        if count == 0 || count != targets.len() {
+        let count = cargo_failed_target_count(line)?;
+        if count != targets.len() {
             return None;
         }
         targets.reverse();
@@ -815,7 +820,111 @@ fn cargo_footer_boundaries(lines: &[&str], possible_names: &[bool]) -> Vec<usize
 /// a failed binary ends with its inventory, tally and target's rerun line.
 /// Work backwards so a printed banner whose ending returns to the outer
 /// target stays inside that target, including when its final ending was lost.
+/// Separate completed Cargo runs before using their target reports to resolve
+/// printed binary boundaries. A normal rerun ending follows the real tally;
+/// process-abort text and returning test output cannot finish a Cargo run.
 fn cargo_native_boundaries(
+    lines: &[&str],
+    possible_names: &[bool],
+) -> Option<(Vec<bool>, Vec<bool>)> {
+    let mut starts = vec![0];
+    let content: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| (!line.trim().is_empty()).then_some(n))
+        .collect();
+    let has_inventory = |summary_index: usize| {
+        let Some(counts) = cargo_summary_counts(lines[content[summary_index]]) else {
+            return false;
+        };
+        let mut inventory = content[..summary_index].iter().rev();
+        for _ in 0..counts.failed {
+            if inventory
+                .next()
+                .is_none_or(|n| cargo_failure_name(lines[*n]).is_none())
+            {
+                return false;
+            }
+        }
+        counts.failed > 0 && inventory.next().is_some_and(|n| lines[*n] == "failures:")
+    };
+    let mut completed = None;
+    let mut tallied = false;
+    let mut target_report = None;
+    for (index, n) in content.iter().copied().enumerate() {
+        let line = lines[n];
+        if possible_names[n] {
+            continue;
+        }
+        if let Some(ending) = completed {
+            let next = line.trim_start();
+            let banner = cargo_binary_identity(line).is_some();
+            if next.starts_with("Finished `test` profile")
+                || next.starts_with("Compiling ")
+                || cargo_running_count(next).is_some()
+                || banner && cargo_rerun_matches_binary(lines[ending], line)
+            {
+                starts.push(n);
+                completed = None;
+            } else if banner
+                || cargo_detail_name(line).is_some()
+                || line.starts_with("thread '")
+                || line == "failures:"
+                || line == "Caused by:"
+                || next.starts_with("process didn't exit successfully: ")
+            {
+                // A different binary can be another target of this same run.
+                // Returning details or an abort still belong to the owner.
+                completed = None;
+            }
+        }
+        if cargo_binary_identity(line).is_some()
+            || cargo_running_count(line.trim_start()).is_some()
+            || cargo_detail_name(line).is_some()
+            || line.starts_with("thread '")
+            || line == "failures:"
+        {
+            tallied = false;
+        }
+        if cargo_summary_counts(line).is_some() {
+            tallied = has_inventory(index);
+        }
+        if cargo_rerun_target(line).is_some() && tallied {
+            completed = Some(n);
+            tallied = false;
+        }
+        // --no-fail-fast ends with a counted target list. Count its rows once;
+        // shell scripts may print progress before the next Cargo run.
+        if let Some(count) = cargo_failed_target_count(line) {
+            target_report = Some((count, 0));
+        } else if let Some((expected, seen)) = target_report {
+            let target = line
+                .strip_prefix("    `")
+                .and_then(|line| line.strip_suffix('`'))
+                .and_then(cargo_target_options);
+            if target.is_some() {
+                let seen = seen + 1;
+                target_report = Some((expected, seen));
+                completed = (seen == expected).then_some(n);
+            } else {
+                target_report = None;
+            }
+        }
+    }
+    starts.push(lines.len());
+    let mut boundaries = vec![false; lines.len()];
+    let mut completions = vec![false; lines.len()];
+    for range in starts.windows(2) {
+        let (start, end) = (range[0], range[1]);
+        let (run_boundaries, run_completions) =
+            cargo_native_run_boundaries(&lines[start..end], &possible_names[start..end])?;
+        boundaries[start..end].copy_from_slice(&run_boundaries);
+        completions[start..end].copy_from_slice(&run_completions);
+    }
+    Some((boundaries, completions))
+}
+
+fn cargo_native_run_boundaries(
     lines: &[&str],
     possible_names: &[bool],
 ) -> Option<(Vec<bool>, Vec<bool>)> {

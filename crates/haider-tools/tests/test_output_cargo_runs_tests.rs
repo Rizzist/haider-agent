@@ -1,0 +1,163 @@
+#![allow(clippy::expect_used)]
+use haider_tools::{
+    TestCounts, TestRunRenderContext, reduce_tool_output, render_test_run_output,
+    summarize_test_output, task_completion_digest,
+};
+
+fn check(raw: &str, passed: u64, failed: u64) {
+    let summary = summarize_test_output(raw);
+    assert_eq!(
+        summary.counts,
+        Some(TestCounts {
+            passed,
+            failed,
+            ignored: 0
+        }),
+        "every completed Cargo run counts"
+    );
+    assert_eq!(
+        summary.failures.len(),
+        failed as usize,
+        "each failure owner stays separate"
+    );
+    let rendered = render_test_run_output(
+        &summary,
+        raw,
+        &TestRunRenderContext {
+            call_id: "cargo-runs",
+            exit_code: Some(101),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        },
+    );
+    let foreground = reduce_tool_output("process_exec", raw, true).text;
+    let (background, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+    assert!(
+        rendered
+            .lines()
+            .next()
+            .expect("header")
+            .contains(&format!("{passed} passed, {failed} failed, 0 ignored"))
+    );
+    for view in [&foreground, &background] {
+        let totals = format!("cargo test: {failed} failed, {passed} passed, 0 ignored");
+        let real_warning = raw.contains("warning: function `unused_warning`");
+        assert!(
+            if real_warning {
+                view.lines().any(|line| line.starts_with(&totals))
+            } else {
+                view.lines().next().expect("header").starts_with(&totals)
+            },
+            "failure count: {view}"
+        );
+        assert!(
+            !view
+                .lines()
+                .any(|line| line.starts_with("rust:") && !line.starts_with("rust: 0 errors")),
+            "printed text is not a compiler count"
+        );
+    }
+    for marker in raw
+        .lines()
+        .filter(|line| line.starts_with("REAL_REPAIR_MARKER"))
+    {
+        assert!(
+            summary
+                .failures
+                .iter()
+                .any(|failure| failure.detail.contains(marker)),
+            "summary repair message {marker}"
+        );
+        for view in [&rendered, &foreground, &background] {
+            assert!(view.contains(marker), "repair message {marker}");
+        }
+    }
+    for location in raw.lines().filter_map(|line| {
+        line.split_once("panicked at src/lib.rs:")
+            .map(|(_, rest)| format!("src/lib.rs:{rest}"))
+    }) {
+        assert!(
+            summary
+                .failures
+                .iter()
+                .any(|failure| failure.detail.contains(&location)),
+            "summary real location {location}"
+        );
+        for view in [&rendered, &foreground, &background] {
+            assert!(view.contains(&location), "real location {location}");
+        }
+    }
+}
+macro_rules! capture {
+    ($test:ident, $name:literal, $passed:literal, $failed:literal) => {
+        #[test]
+        fn $test() {
+            check(
+                include_str!(concat!("fixtures/test_output_cargo_runs/", $name, ".raw")),
+                $passed,
+                $failed,
+            );
+            check(
+                include_str!(concat!(
+                    "fixtures/test_output_cargo_runs/",
+                    $name,
+                    "-crlf.raw"
+                )),
+                $passed,
+                $failed,
+            );
+        }
+    };
+}
+capture!(repeat_fail_fail, "fresh-repeat-fail-fail", 0, 2);
+capture!(repeat_large, "fresh-repeat-large", 0, 2);
+capture!(
+    repeat_different_feature,
+    "fresh-repeat-different-feature",
+    0,
+    2
+);
+capture!(repeat_quiet, "fresh-repeat-quiet", 0, 2);
+capture!(repeat_fail_pass, "fresh-repeat-fail-pass", 1, 1);
+capture!(repeat_pass_fail, "fresh-repeat-pass-fail", 1, 1);
+capture!(many_panics_large, "fresh-many-panics-large", 0, 1);
+capture!(
+    many_sibling_panics_large,
+    "fresh-many-sibling-panics-large",
+    0,
+    1
+);
+capture!(large, "fresh-large", 0, 1);
+capture!(plain, "fresh-plain", 0, 1);
+capture!(doctest, "fresh-doctest", 0, 1);
+capture!(exit_status, "fresh-exit-status", 0, 1);
+capture!(stderr, "fresh-stderr", 0, 1);
+capture!(indented, "fresh-indented", 0, 1);
+capture!(embedded_should, "fresh-embedded-should", 0, 1);
+capture!(panic_plain_compiler, "fresh-panic-plain-compiler", 0, 1);
+capture!(different_targets, "followup-different-targets", 0, 2);
+capture!(three_runs, "followup-three-runs", 0, 3);
+capture!(different_names, "followup-different-names", 0, 2);
+capture!(single_multi_target, "followup-single-multi-target", 0, 2);
+capture!(
+    sibling_many_panics_stderr_large,
+    "sibling-many-panics-stderr-large",
+    0,
+    1
+);
+capture!(
+    sibling_many_panics_numeric_large,
+    "sibling-many-panics-numeric-large",
+    0,
+    1
+);
+capture!(sibling_many_errors_large, "sibling-many-errors-large", 0, 1);
+capture!(sibling_shell_loop, "sibling-shell-loop", 0, 2);
+capture!(sibling_passing_between, "sibling-passing-between", 1, 2);
+capture!(sibling_package_loop, "sibling-package-loop", 0, 2);
+capture!(sibling_workspace_loop, "sibling-workspace-loop", 0, 4);
+capture!(sibling_doctest_loop, "sibling-doctest-loop", 0, 2);
+capture!(sibling_shell_preamble, "sibling-shell-preamble", 0, 2);
+capture!(sibling_cached_warning, "sibling-cached-warning", 0, 2);
