@@ -188,6 +188,8 @@ struct CodexClaims {
     #[serde(default)]
     exp: Option<u64>,
     #[serde(default)]
+    sub: Option<String>,
+    #[serde(default)]
     email: Option<String>,
     #[serde(default)]
     chatgpt_account_id: Option<String>,
@@ -206,6 +208,7 @@ struct CodexAuthClaims {
 /// One source-owned credential generation. `encoded_bundle` is an ephemeral
 /// access-only broker input: external refresh credentials are never copied.
 pub(crate) struct LinkedSourceMaterial {
+    pub credential_digest: Option<String>,
     pub identity: Option<AccountIdentity>,
     pub display_identity: String,
     pub last_refreshed_at_ms: Option<u64>,
@@ -248,12 +251,13 @@ pub(crate) fn read_linked_source(
         return Err(LinkedSourceReadFailure::RequiresOriginClient);
     }
     let (path, bytes, metadata) = read_enrolled_file(source)?;
+    let source_digest = blake3::hash(&bytes).to_hex().to_string();
     let last_refreshed_at_ms = metadata
         .modified()
         .ok()
         .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
         .and_then(|duration| u64::try_from(duration.as_millis()).ok());
-    match source.kind {
+    let mut material = match source.kind {
         CredentialSourceKind::CodexHome => {
             linked_codex_material(&path, bytes, store_mode, last_refreshed_at_ms)
         }
@@ -266,7 +270,9 @@ pub(crate) fn read_linked_source(
         CredentialSourceKind::KimiCodeHome => {
             linked_kimi_material(bytes, store_mode, last_refreshed_at_ms, &source.id)
         }
-    }
+    }?;
+    material.credential_digest = Some(source_digest);
+    Ok(material)
 }
 
 /// Whether a linked kind yields a read-through access bundle at resolution
@@ -296,9 +302,13 @@ pub(crate) fn linked_credential_path(
 }
 
 fn kimi_slot_path(root: &Path) -> Result<PathBuf, LinkedSourceReadFailure> {
-    let Ok(entries) = std::fs::read_dir(root.join("credentials")) else {
-        return Err(LinkedSourceReadFailure::RequiresOriginClient);
-    };
+    let entries = std::fs::read_dir(root.join("credentials")).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            LinkedSourceReadFailure::RequiresOriginClient
+        } else {
+            LinkedSourceReadFailure::Unreadable
+        }
+    })?;
     let mut candidates = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
@@ -399,6 +409,7 @@ fn linked_codex_material(
         .and_then(|token| decode_jwt::<CodexClaims>(&token.0))
         .unwrap_or_default();
     let email = id.email.and_then(nonempty);
+    let user = id.sub.and_then(nonempty);
     let account_id = id
         .chatgpt_account_id
         .and_then(nonempty)
@@ -425,7 +436,9 @@ fn linked_codex_material(
     let identity = AccountIdentity {
         email,
         display_name: None,
-        account_id: account_id.clone(),
+        account_id: user.map(|user| {
+            haider_provider::openai_user_account_coordinate(&user, account_id.as_deref())
+        }),
         plan,
         issuer: Some("https://auth.openai.com".to_owned()),
         captured_at,
@@ -435,7 +448,10 @@ fn linked_codex_material(
     let expires_at_ms = expires_at_ms.ok_or(LinkedSourceReadFailure::MissingFields)?;
     let observed_at_ms = now_ms().ok_or(LinkedSourceReadFailure::Invalid)?;
     let generation = last_refreshed_at_ms.unwrap_or(1).max(1);
-    let subject = account_id.as_deref().unwrap_or(display_identity.as_str());
+    let subject = identity
+        .account_id
+        .as_deref()
+        .unwrap_or(display_identity.as_str());
     let bundle = OAuthTokenBundleV1::new(
         haider_provider::OPENAI_OAUTH_PROVIDER_NAME.to_owned(),
         "https://auth.openai.com".to_owned(),
@@ -464,6 +480,7 @@ fn linked_codex_material(
         CredentialSourceHealth::Ready
     };
     Ok(LinkedSourceMaterial {
+        credential_digest: None,
         identity: Some(identity),
         display_identity,
         last_refreshed_at_ms,
@@ -493,6 +510,7 @@ fn linked_claude_metadata(
         &source_id[source_id.len().saturating_sub(16)..]
     );
     Ok(LinkedSourceMaterial {
+        credential_digest: None,
         identity: Some(AccountIdentity {
             email: None,
             display_name: Some(display_name.to_owned()),
@@ -658,6 +676,7 @@ fn linked_kimi_material(
         // `scope`/`token_type`. A reader that only checks "file exists"
         // would report a logged-out store as a usable credential.
         return Ok(LinkedSourceMaterial {
+            credential_digest: None,
             identity: Some(kimi_identity(&account_id, last_refreshed_at_ms)),
             display_identity: account_id,
             last_refreshed_at_ms,
@@ -753,6 +772,7 @@ pub(crate) fn source_owned_refresh_bundle(
         identity,
         generation,
     )
+    .map(|bundle| bundle.with_refresh_after(expires_at_unix_ms.saturating_sub(300_000)))
 }
 
 /// Builds the ACCESS-ONLY broker input shared by every read-through kind.
@@ -794,6 +814,7 @@ fn linked_access_material(
         .encode()
         .map_err(|_| LinkedSourceReadFailure::Invalid)?;
     Ok(LinkedSourceMaterial {
+        credential_digest: None,
         identity: Some(identity),
         display_identity,
         last_refreshed_at_ms,
@@ -888,6 +909,7 @@ fn discover_codex() -> Option<DeviceCandidate> {
         .and_then(|token| decode_jwt::<CodexClaims>(&token.0))
         .unwrap_or_default();
     let email = legacy_identity.email.and_then(nonempty);
+    let user = legacy_identity.sub.and_then(nonempty);
     let account_id = legacy_identity
         .chatgpt_account_id
         .and_then(nonempty)
@@ -917,10 +939,14 @@ fn discover_codex() -> Option<DeviceCandidate> {
                 .flatten()
         })
         .or_else(|| {
-            (email.is_some() || account_id.is_some()).then(|| AccountIdentity {
+            (email.is_some() || account_id.is_some() || user.is_some()).then(|| AccountIdentity {
                 email,
                 display_name: None,
-                account_id,
+                // The fallback has no stable coordinate without a user sub:
+                // a workspace id alone is shared by multiple members.
+                account_id: user.map(|user| {
+                    haider_provider::openai_user_account_coordinate(&user, account_id.as_deref())
+                }),
                 plan: None,
                 issuer: Some("https://auth.openai.com".to_owned()),
                 captured_at,
