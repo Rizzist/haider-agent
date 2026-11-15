@@ -348,7 +348,7 @@ fn compiler_policy_rows(block: &Diagnostic, rows: &[&str]) -> Vec<bool> {
         .enumerate()
         .map(|(row, line)| {
             let trimmed = line.trim_start_matches(' ');
-            if !owned[row] && trimmed.starts_with("-->") {
+            if !owned[row] && (trimmed.starts_with("-->") || trimmed.starts_with(":::")) {
                 gutter = Some(line.len() - trimmed.len() + 1);
             }
             !owned[row]
