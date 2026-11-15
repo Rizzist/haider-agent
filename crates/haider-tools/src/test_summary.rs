@@ -827,6 +827,14 @@ fn cargo_native_boundaries(
     lines: &[&str],
     possible_names: &[bool],
 ) -> Option<(Vec<bool>, Vec<bool>)> {
+    // Without a tally or final target report there is no completed run to
+    // separate. Keep compiler output and interrupted captures on the direct path.
+    if !lines
+        .iter()
+        .any(|line| line.starts_with("test result: ") || cargo_failed_target_count(line).is_some())
+    {
+        return cargo_native_run_boundaries(lines, possible_names);
+    }
     let mut starts = vec![0];
     let content: Vec<_> = lines
         .iter()
@@ -849,6 +857,7 @@ fn cargo_native_boundaries(
         counts.failed > 0 && inventory.next().is_some_and(|n| lines[*n] == "failures:")
     };
     let mut completed = None;
+    let mut active_binary = None;
     let mut tallied = false;
     let mut target_report = None;
     for (index, n) in content.iter().copied().enumerate() {
@@ -856,16 +865,18 @@ fn cargo_native_boundaries(
         if possible_names[n] {
             continue;
         }
-        if let Some(ending) = completed {
+        let binary = cargo_binary_identity(line);
+        if completed.is_some() {
             let next = line.trim_start();
-            let banner = cargo_binary_identity(line).is_some();
+            let banner = binary.is_some();
             if next.starts_with("Finished `test` profile")
                 || next.starts_with("Compiling ")
                 || cargo_running_count(next).is_some()
-                || banner && cargo_rerun_matches_binary(lines[ending], line)
+                || banner && active_binary == binary
             {
                 starts.push(n);
                 completed = None;
+                active_binary = None;
             } else if banner
                 || cargo_detail_name(line).is_some()
                 || line.starts_with("thread '")
@@ -878,7 +889,7 @@ fn cargo_native_boundaries(
                 completed = None;
             }
         }
-        if cargo_binary_identity(line).is_some()
+        if binary.is_some()
             || cargo_running_count(line.trim_start()).is_some()
             || cargo_detail_name(line).is_some()
             || line.starts_with("thread '")
@@ -909,6 +920,9 @@ fn cargo_native_boundaries(
             } else {
                 target_report = None;
             }
+        }
+        if binary.is_some() {
+            active_binary = binary;
         }
     }
     starts.push(lines.len());
@@ -1063,11 +1077,7 @@ fn cargo_native_run_boundaries(
             continue;
         };
         if !line.trim().is_empty() {
-            if line
-                .strip_prefix("error: ")
-                .and_then(|line| line.strip_suffix(" targets failed:"))
-                .is_some_and(|count| count.parse::<u64>().is_ok())
-            {
+            if cargo_failed_target_count(line).is_some() {
                 cargo_tail = true;
             } else if !(cargo_tail && line.starts_with("    `") && line.ends_with('`')) {
                 scope.last_content = Some(n);

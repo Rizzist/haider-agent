@@ -1,5 +1,32 @@
 #![allow(clippy::expect_used)]
 
+fn legacy_fixture(mode: &str) -> &'static str {
+    match mode {
+        "extension-early-error" => {
+            include_str!("fixtures/test_output_ownership_extensions/extension-early-error.raw")
+        }
+        "extension-early-error-compiler-large" => include_str!(
+            "fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.raw"
+        ),
+        "extension-early-error-container" => include_str!(
+            "fixtures/test_output_ownership_extensions/extension-early-error-container.raw"
+        ),
+        "footer-error" => {
+            include_str!("fixtures/test_output_ownership_extensions/footer-error.raw")
+        }
+        "footer-panic" => {
+            include_str!("fixtures/test_output_ownership_extensions/footer-panic.raw")
+        }
+        "footer-message" => {
+            include_str!("fixtures/test_output_ownership_extensions/footer-message.raw")
+        }
+        "footer-compiler-large" => {
+            include_str!("fixtures/test_output_ownership_extensions/footer-compiler-large.raw")
+        }
+        _ => panic!("unknown legacy fixture {mode}"),
+    }
+}
+
 #[test]
 fn legacy_abort_output_keeps_real_owner() {
     use haider_tools::{
@@ -10,10 +37,7 @@ fn legacy_abort_output_keeps_real_owner() {
         "extension-early-error",
         "extension-early-error-compiler-large",
     ] {
-        let path = format!(
-            "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/17-sol-r15/fixtures/{mode}.raw"
-        );
-        let original = std::fs::read_to_string(&path).unwrap();
+        let original = legacy_fixture(mode);
         let executable = original
             .lines()
             .find_map(|line| {
@@ -23,7 +47,7 @@ fn legacy_abort_output_keeps_real_owner() {
                     .1
                     .strip_suffix(')')
             })
-            .unwrap();
+            .expect("compiled binary in Cargo fixture");
         let legacy = original
             .lines()
             .filter(|line| {
@@ -64,7 +88,8 @@ fn legacy_abort_output_keeps_real_owner() {
                 },
             );
             let f = reduce_tool_output("process_exec", &raw, true).text;
-            let (d, _) = task_completion_digest(raw.as_bytes(), true).unwrap();
+            let (d, _) =
+                task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
             assert!(r.starts_with(
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
             ));
@@ -92,10 +117,7 @@ fn legacy_returning_inventory_stays_owned() {
         "extension-early-error",
         "extension-early-error-compiler-large",
     ] {
-        let path = format!(
-            "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/17-sol-r15/fixtures/{mode}.raw"
-        );
-        let original = std::fs::read_to_string(&path).unwrap();
+        let original = legacy_fixture(mode);
         let executable = original
             .lines()
             .find_map(|line| {
@@ -105,7 +127,7 @@ fn legacy_returning_inventory_stays_owned() {
                     .1
                     .strip_suffix(')')
             })
-            .unwrap();
+            .expect("compiled binary in Cargo fixture");
         let legacy = original
             .lines()
             .filter(|line| {
@@ -150,7 +172,8 @@ fn legacy_returning_inventory_stays_owned() {
                 },
             );
             let f = reduce_tool_output("process_exec", &raw, true).text;
-            let (d, _) = task_completion_digest(raw.as_bytes(), true).unwrap();
+            let (d, _) =
+                task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
             assert!(r.starts_with(
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
             ));
@@ -176,10 +199,7 @@ fn legacy_container_value_stays_owned() {
     };
     {
         let mode = "extension-early-error-container";
-        let path = format!(
-            "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/17-sol-r15/fixtures/{mode}.raw"
-        );
-        let original = std::fs::read_to_string(&path).unwrap();
+        let original = legacy_fixture(mode);
         let executable = original
             .lines()
             .find_map(|line| {
@@ -189,7 +209,7 @@ fn legacy_container_value_stays_owned() {
                     .1
                     .strip_suffix(')')
             })
-            .unwrap();
+            .expect("compiled binary in Cargo fixture");
         let legacy = original
             .lines()
             .filter(|line| {
@@ -235,7 +255,8 @@ fn legacy_container_value_stays_owned() {
                 },
             );
             let f = reduce_tool_output("process_exec", &raw, true).text;
-            let (d, _) = task_completion_digest(raw.as_bytes(), true).unwrap();
+            let (d, _) =
+                task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
             assert!(r.starts_with(
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
             ));
@@ -265,10 +286,7 @@ fn legacy_footer_corroboration_keeps_owner() {
         "footer-message",
         "footer-compiler-large",
     ] {
-        let path = format!(
-            "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/17-sol-r15/fixtures/{mode}.raw"
-        );
-        let original = std::fs::read_to_string(&path).unwrap();
+        let original = legacy_fixture(mode);
         let executable = original
             .lines()
             .find_map(|line| {
@@ -278,7 +296,7 @@ fn legacy_footer_corroboration_keeps_owner() {
                     .1
                     .strip_suffix(')')
             })
-            .unwrap();
+            .expect("compiled binary in Cargo fixture");
         let legacy = original
             .lines()
             .filter(|line| {
@@ -319,7 +337,8 @@ fn legacy_footer_corroboration_keeps_owner() {
                 },
             );
             let f = reduce_tool_output("process_exec", &raw, true).text;
-            let (d, _) = task_completion_digest(raw.as_bytes(), true).unwrap();
+            let (d, _) =
+                task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
             assert!(r.starts_with(
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
             ));
@@ -342,10 +361,7 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
         TestCounts, TestRunRenderContext, reduce_tool_output, render_test_run_output,
         summarize_test_output, task_completion_digest,
     };
-    let path = format!(
-        "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/17-sol-r15/fixtures/{mode}.raw"
-    );
-    let original = std::fs::read_to_string(path).unwrap();
+    let original = legacy_fixture(mode);
     let executable = original
         .lines()
         .find_map(|line| {
@@ -355,7 +371,7 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
                 .1
                 .strip_suffix(')')
         })
-        .unwrap();
+        .expect("compiled binary in Cargo fixture");
     let mut legacy = original
         .lines()
         .filter(|line| {
@@ -366,11 +382,21 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
         .join("\n")
         .replace(executable, "target/debug/deps/legacy_owner");
     let offset = if terminal {
-        let start = legacy.rfind("test result:").unwrap();
-        start + legacy[start..].find('\n').unwrap()
+        let start = legacy
+            .rfind("test result:")
+            .expect("final tally in Cargo fixture");
+        start
+            + legacy[start..]
+                .find('\n')
+                .expect("line ending after fixture marker")
     } else {
-        let start = legacy.rfind("REAL_REPAIR_MARKER").unwrap();
-        start + legacy[start..].find('\n').unwrap()
+        let start = legacy
+            .rfind("REAL_REPAIR_MARKER")
+            .expect("repair marker in Cargo fixture");
+        start
+            + legacy[start..]
+                .find('\n')
+                .expect("line ending after fixture marker")
     };
     legacy.truncate(offset);
     for newline in ["\n", "\r\n"] {
@@ -401,7 +427,7 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
             },
         );
         let f = reduce_tool_output("process_exec", &raw, true).text;
-        let (d, _) = task_completion_digest(raw.as_bytes(), true).unwrap();
+        let (d, _) = task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
         for view in [&summary.failures[0].detail, &r, &f, &d] {
             assert!(view.contains("REAL_REPAIR_MARKER") && view.contains("src/lib.rs:"));
             assert!(!view.lines().any(|l| l.starts_with("rust:")));
@@ -420,11 +446,11 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
             assert!(
                 r.lines()
                     .next()
-                    .unwrap()
+                    .expect("rendered test header")
                     .contains("reports no aggregate counts")
             );
             for view in [&f, &d] {
-                let h = view.lines().next().unwrap();
+                let h = view.lines().next().expect("rendered test header");
                 assert!(
                     h.contains("parsed 1 failing names") && h.contains("totals unknown"),
                     "{mode}: {h}"

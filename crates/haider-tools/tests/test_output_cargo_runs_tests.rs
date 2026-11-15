@@ -59,10 +59,51 @@ fn check(raw: &str, passed: u64, failed: u64) {
             "printed text is not a compiler count"
         );
     }
-    for marker in raw
-        .lines()
-        .filter(|line| line.starts_with("REAL_REPAIR_MARKER"))
+    if failed == 1
+        && raw.len() > 65536
+        && let Some(panic) = raw.lines().find(|line| {
+            line.starts_with("thread '")
+                && line.contains(" panicked at ")
+                && !line.contains("printed.rs:")
+        })
     {
+        let owner = &summary.failures.first().expect("failure owner").name;
+        for view in [&foreground, &background] {
+            assert!(
+                view.contains(&format!("test {owner} ... FAILED\n{panic}")),
+                "the failure owner's panic must be primary"
+            );
+        }
+    }
+    let mut markers: Vec<_> = raw
+        .lines()
+        .filter(|line| {
+            line.starts_with("REAL_REPAIR_MARKER")
+                || *line == "SECOND_TARGET_REPAIR"
+                || *line == "DOCTEST_REPAIR"
+        })
+        .collect();
+    let marker_count = markers.len();
+    markers.sort_unstable();
+    markers.dedup();
+    for failure in &summary.failures {
+        let owned = markers
+            .iter()
+            .filter(|marker| failure.detail.contains(**marker))
+            .count();
+        assert!(
+            owned <= 1,
+            "separate Cargo runs must not share failure detail"
+        );
+        if marker_count == failed as usize {
+            assert_eq!(owned, 1, "each real failure keeps its own repair message");
+        }
+    }
+    for marker in raw.lines().filter(|line| {
+        line.starts_with("REAL_REPAIR_MARKER")
+            || *line == "SECOND_TARGET_REPAIR"
+            || *line == "DOCTEST_REPAIR"
+    }) {
         assert!(
             summary
                 .failures
@@ -75,8 +116,8 @@ fn check(raw: &str, passed: u64, failed: u64) {
         }
     }
     for location in raw.lines().filter_map(|line| {
-        line.split_once("panicked at src/lib.rs:")
-            .map(|(_, rest)| format!("src/lib.rs:{rest}"))
+        line.split_once("panicked at ")
+            .and_then(|(_, rest)| rest.contains("src/lib.rs:").then(|| rest.to_owned()))
     }) {
         assert!(
             summary
@@ -161,3 +202,21 @@ capture!(sibling_workspace_loop, "sibling-workspace-loop", 0, 4);
 capture!(sibling_doctest_loop, "sibling-doctest-loop", 0, 2);
 capture!(sibling_shell_preamble, "sibling-shell-preamble", 0, 2);
 capture!(sibling_cached_warning, "sibling-cached-warning", 0, 2);
+capture!(
+    sibling_single_target_report,
+    "sibling-single-target-report",
+    0,
+    2
+);
+capture!(
+    sibling_panic_message_other,
+    "sibling-panic-message-other",
+    0,
+    1
+);
+capture!(
+    sibling_workspace_printed_libraries,
+    "sibling-workspace-printed-libraries",
+    0,
+    2
+);

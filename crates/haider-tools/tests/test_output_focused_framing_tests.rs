@@ -1,8 +1,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 mod focused_mutation_checks {
     use haider_tools::{
-        TestCounts, provider_request_text_projection_bytes, reduce_tool_output,
-        summarize_test_output, task_completion_digest,
+        TestCounts, reduce_tool_output, summarize_test_output, task_completion_digest,
     };
     #[test]
     fn focused_raw_assertion_quotes_keep_locations_and_delimiters_owned() {
