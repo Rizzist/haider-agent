@@ -306,6 +306,19 @@ fn multiline_policy_shaped_child_keeps_its_complete_literal_text() {
             "{rendered}"
         );
     }
+    // Extra whitespace after the gutter is literal text, not a compiler
+    // child prefix. trim_start() alone cannot establish that structure.
+    for extra in ["\t", "\u{2003}", "\u{a0}"] {
+        let mut raw = "Checking dependency\n".repeat(200);
+        for (site, label) in [(1, "first"), (2, "second")] {
+            raw.push_str(&format!(
+                "error: custom cause\n  --> src/site{site}.rs:1:1\n   |\n1 | value\n   | ^ {label} label\n   {extra}= note: `-D literal_detail` implied by `-D warnings`\n\n"
+            ));
+        }
+        for tool in ["process_exec", "shell", "user_command", "background"] {
+            assert_eq!(view(tool, &raw).matches("literal_detail").count(), 2);
+        }
+    }
 }
 
 #[test]

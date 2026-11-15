@@ -354,6 +354,7 @@ fn compiler_policy_rows(block: &Diagnostic, rows: &[&str]) -> Vec<bool> {
             !owned[row]
                 && !owned.get(row + 1).copied().unwrap_or(false)
                 && gutter == Some(line.len() - trimmed.len())
+                && trimmed.starts_with("= ")
                 && boilerplate(trimmed)
         })
         .collect()
