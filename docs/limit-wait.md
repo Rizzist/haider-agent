@@ -75,3 +75,6 @@ the selected account's matching durable catalog. Missing facts or a changed
 account or endpoint require a refresh and explicit reselection. Current account
 refusals take priority over older cached models. The run keeps its original budget
 ceiling, and the selected account's declared ceiling still applies.
+If that account's listing becomes unsupported, a maintained model name alone
+cannot replace its admitted private limits. Refresh its catalog before resuming.
+Catalog refresh refusals keep the same explanation after a restart.

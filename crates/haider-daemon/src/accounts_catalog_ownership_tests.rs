@@ -4213,3 +4213,233 @@ async fn quota_catalog_remote_only_model_keeps_the_factorys_refresh_refusal() {
     drop(lease);
     f.close().await;
 }
+
+#[tokio::test]
+async fn quota_catalog_owned_listing_failure_never_drops_the_admitted_ceiling() {
+    use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
+    use crate::worker::provider_rebind::quota_choice_admission_tests::{
+        astra_check_quota_budget, astra_park_owned, astra_start_owned,
+    };
+    use haider_protocol::EventPayload;
+    use haider_protocol::ids::RunId;
+    const OWNED_MAX: u64 = 128;
+    let unknown = crate::turn_recovery::interrupted_recovery_payloads_for_test(
+        &RunId::new("unknown-recovery-cause"),
+        &[],
+        false,
+    );
+    assert!(
+        unknown.iter().any(|payload| matches!(payload,
+            EventPayload::RunFailed { presentation: Some(presentation), .. }
+                if presentation.subcode.as_str() == "run-recovery-interrupted"
+        )),
+        "unknown interruptions keep their existing presentation"
+    );
+    let model = haider_provider::subscription_static_model_ids(PROVIDER)
+        .iter()
+        .copied()
+        .find(|model| *model != INITIAL_MODEL)
+        .expect("a maintained model with account-owned limits");
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for pin in [Some("b"), None] {
+            for restart in [false, true] {
+                for unsupported in [true, false] {
+                    let mut a = catalog(16384);
+                    a.models[0].slug = model.into();
+                    let mut b = catalog(OWNED_MAX);
+                    b.models[0].slug = model.into();
+                    let failure = if unsupported {
+                        CatalogError::Unsupported {
+                            reason: "synthetic listing became unsupported".into(),
+                        }
+                    } else {
+                        CatalogError::Unavailable {
+                            reason: "synthetic transient listing failure".into(),
+                        }
+                    };
+                    let mut f =
+                        Fixture::new(vec![Ok(a.clone()), Ok(b), Err(failure), Ok(a)], pin, false)
+                            .await;
+                    f.publish_a().await;
+                    let refresh = f.begin_refresh_for("b").await;
+                    f.discoverer.release.notify_one();
+                    refresh
+                        .await
+                        .expect("B refresh completion")
+                        .expect("B-owned model limits");
+                    let sid = f.session.clone();
+                    let run = RunId::new("rebind-test-run");
+                    let generation = f.store.worker_generation();
+                    astra_start_owned(&f.hub, &sid, generation, mode).await;
+                    let lease = f
+                        .hub
+                        .acquire_worker_lease(sid.clone())
+                        .await
+                        .expect("lease");
+                    astra_park_owned(&lease, PROVIDER, INITIAL_MODEL, "b").await;
+                    let policy = f
+                        .hub
+                        .provider_lockdown_policy_for_active(PROVIDER, false)
+                        .expect("policy");
+                    f.hub
+                        .bind_lockdown_turn(&sid, &run, PROVIDER, policy)
+                        .expect("frozen policy");
+                    let mut choice = f.selection(false, None);
+                    let RequestBody::SessionSelectModel {
+                        model: selected, ..
+                    } = &mut choice
+                    else {
+                        unreachable!()
+                    };
+                    *selected = model.into();
+                    f.connection
+                        .request(RequestId::new("owned-budget-choice"), choice)
+                        .await
+                        .expect("model choice RPC");
+                    let selected = response_for(&mut f.frames, "owned-budget-choice").await;
+                    assert!(
+                        matches!(selected, ResponseBody::SessionSelectModel { .. }),
+                        "{selected:?}"
+                    );
+                    let admitted = f
+                        .hub
+                        .session_metadata(&sid)
+                        .await
+                        .expect("read")
+                        .expect("metadata");
+                    assert_eq!(
+                        admitted.max_tokens, OWNED_MAX,
+                        "the admitted ceiling must come from B"
+                    );
+                    assert!(
+                        admitted.model_catalog_key.is_some(),
+                        "private limit ownership must be durable"
+                    );
+                    let mut control = admitted.clone();
+                    astra_check_quota_budget(&lease, &run, &mut control)
+                        .await
+                        .expect("B control");
+                    assert_eq!(control.max_tokens, OWNED_MAX);
+                    let refresh = f.begin_refresh_for("b").await;
+                    f.discoverer.release.notify_one();
+                    let refresh_outcome = refresh.await.expect("B refresh completion");
+                    assert_eq!(
+                        refresh_outcome.is_ok(),
+                        unsupported,
+                        "unsupported discovery keeps maintained names; transient failures retain stale facts"
+                    );
+                    f.publish_a().await;
+                    drop(lease);
+                    let mut live = Some(f);
+                    let mut reopened = None;
+                    if restart {
+                        let f = live.take().expect("fixture");
+                        let facade = f.hub.accounts().expect("facade").expect("accounts");
+                        let Fixture {
+                            dir,
+                            store,
+                            mut actor,
+                            hub,
+                            connection,
+                            ..
+                        } = f;
+                        connection.close().await.expect("close connection");
+                        hub.shutdown().await.expect("shutdown");
+                        actor.shutdown().await;
+                        store.close().await.expect("close store");
+                        let (store, hub) = crate::session_hub::open_retention_test_hub(dir.path())
+                            .await
+                            .expect("reopen");
+                        assert!(store.worker_generation() > generation);
+                        hub.install_accounts(facade)
+                            .expect("reopened account evidence");
+                        hub.install_creatable_providers(std::collections::BTreeSet::from([
+                            PROVIDER.into(),
+                        ]))
+                        .expect("providers");
+                        hub.bind_lockdown_turn(&sid, &run, PROVIDER, policy)
+                            .expect("recovered policy");
+                        reopened = Some((dir, store, hub));
+                    }
+                    let hub = if let Some(f) = &live {
+                        &f.hub
+                    } else {
+                        &reopened.as_ref().expect("reopened").2
+                    };
+                    let lease = hub
+                        .acquire_worker_lease(sid.clone())
+                        .await
+                        .expect("resume lease");
+                    let mut metadata = hub
+                        .session_metadata(&sid)
+                        .await
+                        .expect("read")
+                        .expect("metadata");
+                    let facade = hub.accounts().expect("facade").expect("accounts");
+                    let factory = AccountsProviderFactory::new_with_management(
+                        facade.snapshot.clone(),
+                        facade.management.clone(),
+                        VaultProvision::Unsupported,
+                        Arc::new(ProductionAccountBuilder::default()),
+                    );
+                    let factory_admission = factory.admit_persisted_model(&metadata);
+                    let result = astra_check_quota_budget(&lease, &run, &mut metadata).await;
+                    println!(
+                        "OWNED-CATALOG-FACTS mode={mode:?} pin={pin:?} restart={restart} unsupported={unsupported} expected={OWNED_MAX} actual={} budget={result:?} factory={factory_admission:?}",
+                        metadata.max_tokens
+                    );
+                    match result {
+                        Ok(_) => assert_eq!(
+                            metadata.max_tokens, OWNED_MAX,
+                            "an admitted private account ceiling must not become a maintained/configured fallback"
+                        ),
+                        Err(error) => {
+                            assert!(unsupported, "transient B facts remain usable: {error:?}");
+                            let closure = crate::turn_recovery::failed_resumption_payloads(
+                                &lease, &sid, &run, &error,
+                            )
+                            .await
+                            .expect("recovered refusal closure");
+                            assert!(closure.iter().any(|payload| matches!(payload,
+                                EventPayload::RunFailed { presentation: Some(presentation), .. }
+                                    if presentation.detail.contains("account catalog")
+                                        && presentation.detail.contains("refresh")
+                                        && presentation.subcode.as_str() != "run-recovery-interrupted"
+                            )), "restart must show the catalog refusal, not a generic interruption: {closure:?}");
+                            assert!(
+                                error.message.contains("catalog"),
+                                "refusal must explain missing account catalog facts: {error:?}"
+                            );
+                        }
+                    }
+                    let pair = hub
+                        .run_output_pair(&sid, &run)
+                        .await
+                        .expect("pair read")
+                        .expect("pair");
+                    assert!(
+                        !pair.quota_budget_owned,
+                        "budget validation alone must not adopt a pair"
+                    );
+                    assert_eq!(pair.model, INITIAL_MODEL);
+                    drop(lease);
+                    if let Some(f) = live {
+                        f.close().await;
+                    }
+                    if let Some((_, store, hub)) = reopened {
+                        hub.shutdown().await.expect("reopened shutdown");
+                        store.close().await.expect("reopened close");
+                    }
+                    rows += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(rows, 24);
+    println!("OWNED-CATALOG-FACTS rows={rows}");
+}

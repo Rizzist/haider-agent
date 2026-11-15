@@ -2464,7 +2464,8 @@ async fn terminalize_interrupted(
     cancelling: bool,
 ) -> Result<(), HaiderError> {
     let (cancelling, code, message, retryable) = interrupted_restart_cause(&reduction, cancelling);
-    let payloads = interrupted_terminal_payloads(reduction, cancelling, code, message, retryable);
+    let payloads =
+        interrupted_terminal_payloads(reduction, cancelling, code, message, retryable, None);
     let mut envelopes = recovery_envelopes(
         store.worker_generation(),
         device_id,
@@ -2510,7 +2511,7 @@ pub(crate) fn interrupted_recovery_payloads_for_test(
     }
     let reduction = reductions.remove(run_id).unwrap_or_default();
     let (cancelling, code, message, retryable) = interrupted_restart_cause(&reduction, cancelling);
-    interrupted_terminal_payloads(reduction, cancelling, code, message, retryable)
+    interrupted_terminal_payloads(reduction, cancelling, code, message, retryable, None)
 }
 
 pub(crate) async fn failed_resumption_payloads(
@@ -2573,6 +2574,9 @@ async fn resumption_terminal_payloads(
         ),
         None => (true, ErrorCode::Internal, "run was cancelled".into(), false),
     };
+    // A known resumption refusal has the same safe cause and actions as a
+    // live failure. Only an interruption without a cause needs generic copy.
+    let mut failure_presentation = error.map(haider_core::presentation_for_haider_error);
     if reduction.branch_mismatch {
         return Err(HaiderError::new(
             ErrorCode::StoreCorrupt,
@@ -2595,6 +2599,7 @@ async fn resumption_terminal_payloads(
         failure_code = ErrorCode::BudgetExhausted;
         failure_message = exhausted.summary();
         retryable = false;
+        failure_presentation = None;
     }
     Ok(interrupted_terminal_payloads(
         reduction,
@@ -2602,6 +2607,7 @@ async fn resumption_terminal_payloads(
         failure_code,
         failure_message,
         retryable,
+        failure_presentation,
     ))
 }
 
@@ -2611,6 +2617,7 @@ fn interrupted_terminal_payloads(
     failure_code: ErrorCode,
     failure_message: String,
     retryable: bool,
+    failure_presentation: Option<ErrorPresentation>,
 ) -> Vec<EventPayload> {
     let terminal = if cancelling {
         RunState::Cancelled
@@ -2679,17 +2686,19 @@ fn interrupted_terminal_payloads(
             code: failure_code,
             message: failure_message,
             retryable,
-            presentation: Some(ErrorPresentation::new(
-                "run-recovery-interrupted",
-                "Interrupted run could not resume",
-                "Haider recovered the journal but could not safely resume this run.",
-                ErrorScope::Turn,
-                [if retryable {
-                    ErrorAction::RetryFresh
-                } else {
-                    ErrorAction::None
-                }],
-            )),
+            presentation: Some(failure_presentation.unwrap_or_else(|| {
+                ErrorPresentation::new(
+                    "run-recovery-interrupted",
+                    "Interrupted run could not resume",
+                    "Haider recovered the journal but could not safely resume this run.",
+                    ErrorScope::Turn,
+                    [if retryable {
+                        ErrorAction::RetryFresh
+                    } else {
+                        ErrorAction::None
+                    }],
+                )
+            })),
         });
     }
     payloads.push(EventPayload::RunState(terminal));

@@ -488,6 +488,18 @@ impl ModelSelectionAuthority {
             .or_else(|| self.remote_model_settings_catalog_key(provider, model))
     }
 
+    /// A maintained name can survive unsupported discovery while its private
+    /// limits disappear. It cannot replace facts owned by an admitted account.
+    pub(crate) fn quota_catalog_facts_match(&self, provider: &str, model: &str, key: &str) -> bool {
+        self.summaries
+            .iter()
+            .find(|summary| summary.provider == provider)
+            .is_some_and(|summary| {
+                !summary.catalog_is_account_scoped()
+                    || self.quota_account_catalog_key(provider, model).as_deref() == Some(key)
+            })
+    }
+
     fn remote_model_settings_catalog_key(&self, provider: &str, model: &str) -> Option<String> {
         let model = self.canonical_model(provider, model);
         let summary = self

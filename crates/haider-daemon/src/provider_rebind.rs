@@ -221,14 +221,17 @@ pub(super) async fn budget_recovered_quota_selection(
             Some(view.providers),
         )
         .scoped_to_session_route(metadata, &metadata.provider);
-        if metadata
-            .model_catalog_key
-            .as_ref()
-            .is_some_and(|key| !authority.catalog_key_is_current(&metadata.provider, key))
-        {
+        if metadata.model_catalog_key.as_ref().is_some_and(|key| {
+            !authority.catalog_key_is_current(&metadata.provider, key)
+                || !authority.quota_catalog_facts_match(
+                    &metadata.provider,
+                    metadata.model_coordinate(),
+                    key,
+                )
+        }) {
             return Err(HaiderError::new(
                 ErrorCode::ProviderError,
-                "quota wait account catalog changed; refresh and reselect the model",
+                "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
                 false,
             ));
         }

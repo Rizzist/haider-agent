@@ -86,8 +86,18 @@ impl haider_daemon::ProviderModelDiscoverer for FixtureCatalog {
         let bytes = std::fs::read(path).map_err(|error| unavailable(error.to_string()))?;
         let mut document: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|error| unavailable(error.to_string()))?;
-        let models = serde_json::from_value(document[alias].take())
-            .map_err(|error| unavailable(error.to_string()))?;
+        let entry = document[alias].take();
+        if entry
+            .get("unsupported")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
+            return Err(haider_provider::CatalogError::Unsupported {
+                reason: "synthetic account listing became unsupported".into(),
+            });
+        }
+        let models =
+            serde_json::from_value(entry).map_err(|error| unavailable(error.to_string()))?;
         Ok(haider_provider::DiscoveredCatalog { models, etag: None })
     }
 }
