@@ -453,6 +453,78 @@ capture!(
 fn partial_captures_keep_real_owners_and_available_totals() {
     for raw in [
         include_str!(
+            "fixtures/test_output_ownership_extensions/combined-embedded-should-same-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-embedded-should-same-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-embedded-should-wrong-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-embedded-should-wrong-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-error-same-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-error-same-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-error-wrong-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-error-wrong-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-indented-error-same-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-indented-error-same-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-indented-error-wrong-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-indented-error-wrong-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-ordinary-same-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-ordinary-same-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-ordinary-wrong-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-ordinary-wrong-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-panic-same-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-panic-same-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-panic-wrong-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-panic-wrong-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-should-same-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-should-same-target-abort-pre.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-should-wrong-target-abort-post.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-should-wrong-target-abort-pre.raw"
+        ),
+        include_str!(
             "fixtures/test_output_ownership_extensions/combined-embedded-should-count1.raw"
         ),
         include_str!(
@@ -718,3 +790,123 @@ fn native_cargo_targets_keep_equal_names_separate() {
         }
     }
 }
+
+capture!(
+    combined_embedded_should_same_target_abort_post,
+    "combined-embedded-should-same-target-abort-post"
+);
+
+capture!(
+    combined_embedded_should_same_target_abort_pre,
+    "combined-embedded-should-same-target-abort-pre"
+);
+
+capture!(
+    combined_embedded_should_wrong_target_abort_post,
+    "combined-embedded-should-wrong-target-abort-post"
+);
+
+capture!(
+    combined_embedded_should_wrong_target_abort_pre,
+    "combined-embedded-should-wrong-target-abort-pre"
+);
+
+capture!(
+    combined_error_same_target_abort_post,
+    "combined-error-same-target-abort-post"
+);
+
+capture!(
+    combined_error_same_target_abort_pre,
+    "combined-error-same-target-abort-pre"
+);
+
+capture!(
+    combined_error_wrong_target_abort_post,
+    "combined-error-wrong-target-abort-post"
+);
+
+capture!(
+    combined_error_wrong_target_abort_pre,
+    "combined-error-wrong-target-abort-pre"
+);
+
+capture!(
+    combined_indented_error_same_target_abort_post,
+    "combined-indented-error-same-target-abort-post"
+);
+
+capture!(
+    combined_indented_error_same_target_abort_pre,
+    "combined-indented-error-same-target-abort-pre"
+);
+
+capture!(
+    combined_indented_error_wrong_target_abort_post,
+    "combined-indented-error-wrong-target-abort-post"
+);
+
+capture!(
+    combined_indented_error_wrong_target_abort_pre,
+    "combined-indented-error-wrong-target-abort-pre"
+);
+
+capture!(
+    combined_ordinary_same_target_abort_post,
+    "combined-ordinary-same-target-abort-post"
+);
+
+capture!(
+    combined_ordinary_same_target_abort_pre,
+    "combined-ordinary-same-target-abort-pre"
+);
+
+capture!(
+    combined_ordinary_wrong_target_abort_post,
+    "combined-ordinary-wrong-target-abort-post"
+);
+
+capture!(
+    combined_ordinary_wrong_target_abort_pre,
+    "combined-ordinary-wrong-target-abort-pre"
+);
+
+capture!(
+    combined_panic_same_target_abort_post,
+    "combined-panic-same-target-abort-post"
+);
+
+capture!(
+    combined_panic_same_target_abort_pre,
+    "combined-panic-same-target-abort-pre"
+);
+
+capture!(
+    combined_panic_wrong_target_abort_post,
+    "combined-panic-wrong-target-abort-post"
+);
+
+capture!(
+    combined_panic_wrong_target_abort_pre,
+    "combined-panic-wrong-target-abort-pre"
+);
+
+capture!(
+    combined_should_same_target_abort_post,
+    "combined-should-same-target-abort-post"
+);
+
+capture!(
+    combined_should_same_target_abort_pre,
+    "combined-should-same-target-abort-pre"
+);
+
+capture!(
+    combined_should_wrong_target_abort_post,
+    "combined-should-wrong-target-abort-post"
+);
+
+capture!(
+    combined_should_wrong_target_abort_pre,
+    "combined-should-wrong-target-abort-pre"
+);

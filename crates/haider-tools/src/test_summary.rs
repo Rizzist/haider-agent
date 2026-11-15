@@ -533,12 +533,7 @@ enum CargoAbortTrailer<'a> {
 impl<'a> CargoAbortTrailer<'a> {
     fn observe(&mut self, line: &'a str) {
         *self = match (*self, line) {
-            (_, line)
-                if line.starts_with("error: test failed, ")
-                    || line.starts_with("error: doctest failed, ") =>
-            {
-                Self::Rerun
-            }
+            (_, line) if cargo_rerun_target(line).is_some() => Self::Rerun,
             (Self::Rerun, "Caused by:") => Self::Cause,
             (Self::Cause, line)
                 if line
@@ -606,49 +601,108 @@ fn cargo_rerun_options(line: &str) -> Option<&str> {
         .and_then(|rest| rest.strip_suffix('`'))
 }
 
+fn cargo_target_options(options: &str) -> Option<(&str, Option<&str>)> {
+    let mut options = options.split_ascii_whitespace();
+    let mut target = None;
+    let mut package = false;
+    while let Some(option) = options.next() {
+        let name = match option {
+            "-p" | "--package" => {
+                let spec = options.next()?;
+                if package || spec.starts_with('-') {
+                    return None;
+                }
+                package = true;
+                continue;
+            }
+            "--doc" | "--lib" => None,
+            "--bin" | "--example" | "--test" | "--bench" => {
+                let name = options.next()?;
+                if name.starts_with('-') {
+                    return None;
+                }
+                Some(name)
+            }
+            _ => return None,
+        };
+        if target.replace((option, name)).is_some() {
+            return None;
+        }
+    }
+    target
+}
+
+fn cargo_rerun_target(line: &str) -> Option<(&str, Option<&str>)> {
+    cargo_rerun_options(line).and_then(cargo_target_options)
+}
+
 fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
-    let Some(options) = cargo_rerun_options(line) else {
+    let Some((kind, name)) = cargo_rerun_target(line) else {
         return false;
     };
     let banner = banner.trim_start();
     let target = banner.strip_prefix("Running ");
     let unit = target.is_some_and(|target| target.starts_with("unittests "));
-    let mut options = options.split_ascii_whitespace();
-    while let Some(option) = options.next() {
-        match option {
-            "-p" | "--package" => {
-                if options.next().is_none() {
-                    return false;
-                }
+    match kind {
+        "--doc" => banner.starts_with("Doc-tests "),
+        "--lib" => unit,
+        "--bin" | "--example" | "--test" | "--bench" => {
+            let Some(name) = name else {
+                return false;
+            };
+            if target.is_none() || kind == "--bin" && !unit || kind == "--test" && unit {
+                return false;
             }
-            "--doc" => return banner.starts_with("Doc-tests "),
-            "--lib" => return unit,
-            "--bin" | "--example" | "--test" | "--bench" => {
-                let Some(name) = options.next() else {
-                    return false;
-                };
-                if target.is_none() {
-                    return false;
-                }
-                let Some(binary) = cargo_binary_identity(banner)
-                    .and_then(|binary| binary.rsplit(['/', '\\']).next())
-                else {
-                    return false;
-                };
-                let binary = binary.strip_suffix(".exe").unwrap_or(binary);
-                let normalized = name.replace('-', "_");
-                let matches_name = |binary: &str| binary == name || binary == normalized;
-                return matches_name(binary)
-                    || binary.rsplit_once('-').is_some_and(|(binary, hash)| {
-                        matches_name(binary)
-                            && hash.len() == 16
-                            && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    });
-            }
-            _ => return false,
+            let Some(binary) =
+                cargo_binary_identity(banner).and_then(|binary| binary.rsplit(['/', '\\']).next())
+            else {
+                return false;
+            };
+            let binary = binary.strip_suffix(".exe").unwrap_or(binary);
+            let normalized = name.replace('-', "_");
+            let matches_name = |binary: &str| binary == name || binary == normalized;
+            matches_name(binary)
+                || binary.rsplit_once('-').is_some_and(|(binary, hash)| {
+                    matches_name(binary)
+                        && hash.len() == 16
+                        && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
         }
+        _ => false,
     }
-    false
+}
+
+/// Cargo's final target report belongs outside every test's captured output.
+/// Earlier target reports can themselves be printed text. The final report
+/// corroborates how many failed binaries actually ran in this capture.
+fn cargo_final_failed_targets(lines: &[&str]) -> Option<usize> {
+    let mut tail = lines.iter().rev().filter(|line| !line.trim().is_empty());
+    let last = *tail.next()?;
+    if cargo_rerun_target(last).is_some() {
+        return Some(1);
+    }
+    let mut targets = 0;
+    for line in std::iter::once(last).chain(tail.copied()) {
+        if let Some(options) = line
+            .strip_prefix("    `")
+            .and_then(|line| line.strip_suffix('`'))
+        {
+            let _ = cargo_target_options(options)?;
+            targets += 1;
+            continue;
+        }
+        let count = line
+            .strip_prefix("error: ")?
+            .strip_suffix(" targets failed:")
+            .or_else(|| {
+                line.strip_prefix("error: ")?
+                    .strip_suffix(" target failed:")
+            })?
+            .parse::<usize>()
+            .ok()?;
+        return (count > 0 && count == targets).then_some(count);
+    }
+    None
 }
 
 fn cargo_summary_running_total(line: &str) -> Option<u64> {
@@ -694,7 +748,7 @@ fn cargo_footer_boundaries(lines: &[&str], possible_names: &[bool]) -> Vec<usize
         .iter()
         .enumerate()
         .filter_map(|(n, line)| {
-            (!possible_names[n] && cargo_rerun_options(line).is_some()).then_some(n)
+            (!possible_names[n] && cargo_rerun_target(line).is_some()).then_some(n)
         })
         .collect();
     let mut scopes = Vec::new();
@@ -791,7 +845,27 @@ fn cargo_native_boundaries(
         exit: CargoAbortTrailer<'a>,
         last_content: Option<usize>,
     }
-    impl Scope<'_> {
+    impl<'a> Scope<'a> {
+        fn binary_key(&self) -> Option<&'a str> {
+            let binary = cargo_binary_identity(self.banner?)?
+                .rsplit(['/', '\\'])
+                .next()?;
+            let binary = binary.strip_suffix(".exe").unwrap_or(binary);
+            let (_, hash) = binary.rsplit_once('-')?;
+            (hash.len() == 16 && hash.bytes().all(|ch| ch.is_ascii_hexdigit())).then_some(binary)
+        }
+
+        fn failed(&self) -> bool {
+            self.summary
+                .as_ref()
+                .is_some_and(|(_, counts, ..)| counts.failed > 0)
+                || self.rerun.is_some_and(|(rerun, _)| {
+                    self.summary
+                        .as_ref()
+                        .is_none_or(|(summary, ..)| rerun > *summary)
+                })
+        }
+
         fn absorb(&mut self, following: Self) {
             self.first_header = self.first_header.or(following.first_header);
             self.summary = following.summary;
@@ -804,6 +878,10 @@ fn cargo_native_boundaries(
             if self
                 .exit
                 .belongs_to(self.banner.and_then(cargo_binary_identity))
+                && self.rerun.is_some_and(|(_, line)| {
+                    self.banner
+                        .is_some_and(|banner| cargo_rerun_matches_binary(line, banner))
+                })
             {
                 return true;
             }
@@ -894,7 +972,7 @@ fn cargo_native_boundaries(
         } else if !line.trim().is_empty() {
             inventory = None;
         }
-        if cargo_rerun_options(line).is_some() {
+        if cargo_rerun_target(line).is_some() {
             scope.rerun = Some((n, line));
         }
         scope.exit.observe(line);
@@ -909,15 +987,55 @@ fn cargo_native_boundaries(
     }
     retained.reverse();
     let mut accepted: Vec<Scope<'_>> = Vec::new();
-    for scope in retained {
-        if let Some(previous) = accepted.last_mut()
-            && !previous.complete()
-        {
-            // Even a coherent printed child cannot finish its still-open
-            // parent. A genuine interrupted binary has its own exit proof.
+    let mut binaries = HashMap::new();
+    for mut scope in retained {
+        let repeated = scope
+            .binary_key()
+            .and_then(|key| binaries.get(key))
+            .copied();
+        let pending = accepted
+            .last()
+            .filter(|previous| !previous.complete())
+            .map(|_| accepted.len() - 1);
+        if let Some(start) = repeated.into_iter().chain(pending).min() {
+            // Cargo does not run this same compiled binary again within an
+            // invocation. A return to it keeps the intervening text owned,
+            // even when that text prints its exact process and test count.
+            let mut returning = accepted.split_off(start);
+            for (offset, previous) in returning.iter().enumerate() {
+                if let Some(key) = previous.binary_key()
+                    && binaries.get(key) == Some(&(start + offset))
+                {
+                    binaries.remove(key);
+                }
+            }
+            let mut previous = returning.remove(0);
+            for printed in returning {
+                previous.absorb(printed);
+            }
             previous.absorb(scope);
-        } else {
-            accepted.push(scope);
+            scope = previous;
+        }
+        if scope.first_header.is_some()
+            && let Some(key) = scope.binary_key()
+        {
+            binaries.insert(key, accepted.len());
+        }
+        accepted.push(scope);
+    }
+    if cargo_final_failed_targets(lines) == Some(1) {
+        let first = accepted.iter().position(Scope::failed);
+        let last = accepted.iter().rposition(Scope::failed);
+        if let (Some(first), Some(last)) = (first, last)
+            && first < last
+        {
+            // A complete one-target Cargo ending cannot corroborate extra
+            // failed binaries printed inside that target's captured output.
+            // Successful real targets after its ending remain independent.
+            let printed: Vec<_> = accepted.drain(first + 1..=last).collect();
+            for scope in printed {
+                accepted[first].absorb(scope);
+            }
         }
     }
     let mut boundaries = vec![false; lines.len()];
@@ -1207,7 +1325,7 @@ fn cargo_detail_lines(
         .collect();
     let footer_boundaries = list_reruns
         .values()
-        .any(|line| cargo_rerun_options(line).is_some())
+        .any(|line| cargo_rerun_target(line).is_some())
         .then(|| cargo_footer_boundaries(lines, &possible_names));
     let closing_list = |after: usize,
                         expected: &HashSet<&str>,
@@ -1265,7 +1383,7 @@ fn cargo_detail_lines(
                 && list_totals.get(start).is_some_and(Option::is_some)
                 && list_reruns.get(start).is_some_and(|line| {
                     banner.map_or_else(
-                        || cargo_rerun_options(line).is_some(),
+                        || cargo_rerun_target(line).is_some(),
                         |banner| cargo_rerun_matches_binary(line, banner),
                     )
                 })
@@ -1368,7 +1486,7 @@ fn cargo_detail_lines(
             && terminal_list != Some(n)
             && !list_reruns.get(&n).is_some_and(|rerun| {
                 binary_banner.map_or_else(
-                    || cargo_rerun_options(rerun).is_some(),
+                    || cargo_rerun_target(rerun).is_some(),
                     |banner| cargo_rerun_matches_binary(rerun, banner),
                 )
             })
