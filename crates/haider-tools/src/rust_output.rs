@@ -919,6 +919,7 @@ fn compact_failures(
     let mut bodies = Vec::new();
     let mut identities = Vec::new();
     let mut contexts = Vec::new();
+    let mut priority_contexts = Vec::new();
     for (n, failure) in parsed.failures.iter().enumerate() {
         let mut body = Vec::new();
         if let Some(binary) = parsed.failure_binaries.get(n).and_then(Option::as_ref) {
@@ -927,6 +928,7 @@ fn compact_failures(
         body.push(format!("test {} ... FAILED", failure.name));
         let mut identity = body.clone();
         let mut context = Vec::new();
+        let mut priority_context = Vec::new();
         let compiler_body = has_compiler_output(&failure.detail);
         let mut optional_available = FAILURE_BODY_BYTES;
         let mut required_available = FAILURE_BODY_BYTES;
@@ -949,7 +951,7 @@ fn compact_failures(
         for n in (repair_start..units.len()).chain(0..repair_start) {
             let unit = &units[n];
             if Some(n) != primary && unit.required {
-                context.push(unit.text.clone());
+                priority_context.push(unit.text.clone());
                 let cost = joined_cost(&unit.text);
                 if cost <= required_available {
                     required_available -= cost;
@@ -965,6 +967,7 @@ fn compact_failures(
             }
             let cost = joined_cost(&unit.text);
             if unit.required {
+                context.push(unit.text.clone());
                 if required_selected[n] {
                     body.push(unit.text);
                 } else {
@@ -981,6 +984,7 @@ fn compact_failures(
         bodies.push(body.join("\n"));
         identities.push(identity);
         contexts.push(context);
+        priority_contexts.push(priority_context);
     }
     let header = prior.first().map_or("cargo test:", String::as_str);
     let header = header.split(" — ").next().unwrap_or(header);
@@ -1029,7 +1033,19 @@ fn compact_failures(
             } else {
                 INDEX_CONTEXT_BYTES
             };
-            let index = failure_index(&identities[n], &contexts[n], cap);
+            // Keep source order when all repair context fits. Only trimmed
+            // context needs to put the real panic's message ahead of printed text.
+            let context = if contexts[n]
+                .iter()
+                .map(|unit| joined_cost(unit))
+                .sum::<usize>()
+                <= cap
+            {
+                &contexts[n]
+            } else {
+                &priority_contexts[n]
+            };
+            let index = failure_index(&identities[n], context, cap);
             let cost = joined_cost(&index);
             if cost <= available {
                 available -= cost;

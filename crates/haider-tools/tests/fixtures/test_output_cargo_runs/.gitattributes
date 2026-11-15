@@ -1,2 +1,3 @@
 # Real Cargo captures must retain their original LF or CRLF bytes.
 *.raw -text -eol -whitespace
+*.txt -text -eol

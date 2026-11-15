@@ -79,6 +79,7 @@ fn check(raw: &str, passed: u64, failed: u64) {
         .lines()
         .filter(|line| {
             line.starts_with("REAL_REPAIR_MARKER")
+                || line.starts_with("Error:") && line.contains("REAL_REPAIR_MARKER")
                 || *line == "SECOND_TARGET_REPAIR"
                 || *line == "DOCTEST_REPAIR"
         })
@@ -101,6 +102,7 @@ fn check(raw: &str, passed: u64, failed: u64) {
     }
     for marker in raw.lines().filter(|line| {
         line.starts_with("REAL_REPAIR_MARKER")
+            || line.starts_with("Error:") && line.contains("REAL_REPAIR_MARKER")
             || *line == "SECOND_TARGET_REPAIR"
             || *line == "DOCTEST_REPAIR"
     }) {
@@ -220,3 +222,74 @@ capture!(
     0,
     2
 );
+
+#[test]
+fn ordinary_repair_context_keeps_source_order() {
+    let raw =
+        include_str!("fixtures/test_output_ownership_extensions/extension-ordinary-large.raw");
+    for (raw, expected) in [
+        (
+            raw.to_owned(),
+            include_str!("fixtures/test_output_cargo_runs/ordinary-large.digest.txt"),
+        ),
+        (
+            raw.replace('\n', "\r\n"),
+            include_str!("fixtures/test_output_cargo_runs/ordinary-large-crlf.digest.txt"),
+        ),
+    ] {
+        let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+        assert_eq!(
+            digest, expected,
+            "ordinary repair context keeps its exact order"
+        );
+    }
+}
+
+capture!(
+    sibling_printed_completed_run,
+    "sibling-printed-completed-run",
+    0,
+    1
+);
+
+capture!(
+    sibling_suppressed_panic_loop,
+    "sibling-suppressed-panic-loop",
+    0,
+    2
+);
+
+capture!(
+    sibling_result_error_partial_footer,
+    "sibling-result-error-partial-footer",
+    0,
+    1
+);
+
+#[test]
+fn legacy_result_error_preserves_owner_after_printed_partial_ending() {
+    let raw =
+        include_str!("fixtures/test_output_cargo_runs/sibling-result-error-partial-footer.raw");
+    let executable = raw
+        .lines()
+        .find_map(|line| {
+            line.trim_start()
+                .strip_prefix("Running ")?
+                .rsplit_once(" (")?
+                .1
+                .strip_suffix(')')
+        })
+        .expect("compiled test binary");
+    let legacy = raw
+        .lines()
+        .filter(|line| {
+            !line.trim_start().starts_with("Compiling ")
+                && !line.trim_start().starts_with("Finished `test` profile")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(executable, "target/debug/deps/legacy_owner");
+    for raw in [legacy.clone(), legacy.replace('\n', "\r\n")] {
+        check(&raw, 0, 1);
+    }
+}
