@@ -391,6 +391,19 @@ pub fn reduce_tool_output_with_budget(
             elided = None;
         }
     }
+    // Keeping a medium test capture verbatim must not discard its aggregate
+    // counts. Add the header without removing any source byte when it fits.
+    if !additive_header
+        && elided.is_none()
+        && adapter == OutputAdapter::Test
+        && let Some(header) = rust_header.filter(|header| header.starts_with("cargo test:"))
+        && selected.lines().next() != Some(header.as_str())
+    {
+        let complete = format!("{header}\n{selected}");
+        if provider_request_text_projection_bytes(&complete) <= max_bytes {
+            selected = complete;
+        }
+    }
     let mut reduced = elided
         .as_ref()
         .map_or_else(|| selected.clone(), |elided| elided.text.clone());

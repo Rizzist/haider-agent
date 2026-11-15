@@ -727,11 +727,39 @@ capture!(combined_should_running, "combined-should-running");
 
 #[test]
 fn native_cargo_targets_keep_equal_names_separate() {
-    for raw in [
-        include_str!("fixtures/test_output_native_cargo/native-two-pretty.raw"),
-        include_str!("fixtures/test_output_native_cargo/native-two-quiet.raw"),
-        include_str!("fixtures/test_output_native_cargo/native-two-pretty.crlf.raw"),
-        include_str!("fixtures/test_output_native_cargo/native-two-quiet.crlf.raw"),
+    for (raw, compiler_warning) in [
+        (
+            include_str!("fixtures/test_output_native_cargo/native-two-pretty.raw"),
+            false,
+        ),
+        (
+            include_str!("fixtures/test_output_native_cargo/native-two-quiet.raw"),
+            false,
+        ),
+        (
+            include_str!("fixtures/test_output_native_cargo/native-two-pretty.crlf.raw"),
+            false,
+        ),
+        (
+            include_str!("fixtures/test_output_native_cargo/native-two-quiet.crlf.raw"),
+            false,
+        ),
+        (
+            include_str!("fixtures/test_output_native_cargo/native-printed-two-pretty.raw"),
+            true,
+        ),
+        (
+            include_str!("fixtures/test_output_native_cargo/native-printed-two-pretty.crlf.raw"),
+            true,
+        ),
+        (
+            include_str!("fixtures/test_output_native_cargo/native-printed-two-quiet.raw"),
+            false,
+        ),
+        (
+            include_str!("fixtures/test_output_native_cargo/native-printed-two-quiet.crlf.raw"),
+            false,
+        ),
     ] {
         let summary = summarize_test_output(raw);
         assert_eq!(
@@ -763,19 +791,29 @@ fn native_cargo_targets_keep_equal_names_separate() {
                 limit_reached: None,
             },
         );
-        let foreground = reduce_tool_output("process_exec", raw, true).text;
+        let reduced = reduce_tool_output("process_exec", raw, true);
+        if compiler_warning {
+            assert!(reduced.savings.is_none());
+            assert!(reduced.text.ends_with(raw));
+            assert_eq!(
+                reduce_tool_output("process_exec", &reduced.text, true).text,
+                reduced.text
+            );
+        }
+        let foreground = reduced.text;
         let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
         assert_eq!(
             rendered.lines().next().expect("header"),
             "test_run summary (format=cargo_test): 0 passed, 2 failed, 0 ignored"
         );
         for view in [&foreground, &digest] {
-            assert!(
-                view.lines()
-                    .next()
-                    .expect("header")
-                    .starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
-            );
+            let totals = "cargo test: 2 failed, 0 passed, 0 ignored";
+            if compiler_warning {
+                assert!(view.lines().any(|line| line.starts_with(totals)));
+                assert!(view.contains("function `printed` is never used"));
+            } else {
+                assert!(view.lines().next().expect("header").starts_with(totals));
+            }
         }
         for view in [&rendered, &foreground, &digest] {
             for marker in [
@@ -786,7 +824,9 @@ fn native_cargo_targets_keep_equal_names_separate() {
             ] {
                 assert!(view.contains(marker), "{marker}: {view}");
             }
-            assert!(!view.lines().any(|line| line.starts_with("rust:")));
+            assert!(!view.lines().any(|line| {
+                line.starts_with("rust:") && (!compiler_warning || line.contains(" error"))
+            }));
         }
     }
 }

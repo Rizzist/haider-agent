@@ -601,18 +601,25 @@ fn cargo_rerun_options(line: &str) -> Option<&str> {
         .and_then(|rest| rest.strip_suffix('`'))
 }
 
-fn cargo_target_options(options: &str) -> Option<(&str, Option<&str>)> {
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct CargoTarget<'a> {
+    kind: &'a str,
+    name: Option<&'a str>,
+    package: Option<&'a str>,
+}
+
+fn cargo_target_options(options: &str) -> Option<CargoTarget<'_>> {
     let mut options = options.split_ascii_whitespace();
     let mut target = None;
-    let mut package = false;
+    let mut package = None;
     while let Some(option) = options.next() {
         let name = match option {
             "-p" | "--package" => {
                 let spec = options.next()?;
-                if package || spec.starts_with('-') {
+                if package.is_some() || spec.starts_with('-') {
                     return None;
                 }
-                package = true;
+                package = Some(spec);
                 continue;
             }
             "--doc" | "--lib" => None,
@@ -629,15 +636,19 @@ fn cargo_target_options(options: &str) -> Option<(&str, Option<&str>)> {
             return None;
         }
     }
-    target
+    target.map(|(kind, name)| CargoTarget {
+        kind,
+        name,
+        package,
+    })
 }
 
-fn cargo_rerun_target(line: &str) -> Option<(&str, Option<&str>)> {
+fn cargo_rerun_target(line: &str) -> Option<CargoTarget<'_>> {
     cargo_rerun_options(line).and_then(cargo_target_options)
 }
 
 fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
-    let Some((kind, name)) = cargo_rerun_target(line) else {
+    let Some(CargoTarget { kind, name, .. }) = cargo_rerun_target(line) else {
         return false;
     };
     let banner = banner.trim_start();
@@ -675,20 +686,19 @@ fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
 /// Cargo's final target report belongs outside every test's captured output.
 /// Earlier target reports can themselves be printed text. The final report
 /// corroborates how many failed binaries actually ran in this capture.
-fn cargo_final_failed_targets(lines: &[&str]) -> Option<usize> {
+fn cargo_final_failed_targets<'a>(lines: &[&'a str]) -> Option<Vec<CargoTarget<'a>>> {
     let mut tail = lines.iter().rev().filter(|line| !line.trim().is_empty());
     let last = *tail.next()?;
-    if cargo_rerun_target(last).is_some() {
-        return Some(1);
+    if let Some(target) = cargo_rerun_target(last) {
+        return Some(vec![target]);
     }
-    let mut targets = 0;
+    let mut targets = Vec::new();
     for line in std::iter::once(last).chain(tail.copied()) {
         if let Some(options) = line
             .strip_prefix("    `")
             .and_then(|line| line.strip_suffix('`'))
         {
-            let _ = cargo_target_options(options)?;
-            targets += 1;
+            targets.push(cargo_target_options(options)?);
             continue;
         }
         let count = line
@@ -700,7 +710,11 @@ fn cargo_final_failed_targets(lines: &[&str]) -> Option<usize> {
             })?
             .parse::<usize>()
             .ok()?;
-        return (count > 0 && count == targets).then_some(count);
+        if count == 0 || count != targets.len() {
+            return None;
+        }
+        targets.reverse();
+        return Some(targets);
     }
     None
 }
@@ -1023,18 +1037,47 @@ fn cargo_native_boundaries(
         }
         accepted.push(scope);
     }
-    if cargo_final_failed_targets(lines) == Some(1) {
-        let first = accepted.iter().position(Scope::failed);
-        let last = accepted.iter().rposition(Scope::failed);
-        if let (Some(first), Some(last)) = (first, last)
-            && first < last
+    if let Some(targets) = cargo_final_failed_targets(lines)
+        && accepted.iter().filter(|scope| scope.failed()).count() > targets.len()
+    {
+        let mut endings: HashMap<_, _> = targets.iter().map(|target| (*target, None)).collect();
+        for (n, scope) in accepted.iter().enumerate() {
+            if scope.failed()
+                && scope.complete()
+                && let Some((_, line)) = scope.rerun
+                && let Some(target) = cargo_rerun_target(line)
+                && let Some(ending) = endings.get_mut(&target)
+            {
+                *ending = Some(n);
+            }
+        }
+        if endings.len() == targets.len()
+            && let Some(mut endings) = endings.into_values().collect::<Option<Vec<_>>>()
         {
-            // A complete one-target Cargo ending cannot corroborate extra
-            // failed binaries printed inside that target's captured output.
-            // Successful real targets after its ending remain independent.
-            let printed: Vec<_> = accepted.drain(first + 1..=last).collect();
-            for scope in printed {
-                accepted[first].absorb(scope);
+            endings.sort_unstable();
+            if endings.last().copied() == accepted.iter().rposition(Scope::failed) {
+                // Each failed Cargo target has one final corroborated ending.
+                // Earlier printed frames stay with its first failure owner;
+                // successful targets between those endings stay independent.
+                let mut endings = endings.into_iter().peekable();
+                let mut corroborated = Vec::with_capacity(accepted.len());
+                let mut pending: Option<Scope<'_>> = None;
+                for (n, scope) in accepted.into_iter().enumerate() {
+                    if let Some(owner) = pending.as_mut() {
+                        owner.absorb(scope);
+                    } else if scope.failed() {
+                        pending = Some(scope);
+                    } else {
+                        corroborated.push(scope);
+                    }
+                    if endings.peek() == Some(&n) {
+                        endings.next();
+                        if let Some(owner) = pending.take() {
+                            corroborated.push(owner);
+                        }
+                    }
+                }
+                accepted = corroborated;
             }
         }
     }
