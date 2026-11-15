@@ -262,6 +262,12 @@ Quota adoption also carries the resolved model coordinate and catalog owner in t
 
 The same integration follow-up uses the admitted model coordinate for quota-choice comparison, model-window classification, saved-account preflight and the model returned to Core. The public spelling remains durable metadata. The new alias/canonical test covers an unchanged choice, an outside-family window, an inside-family window, the returned request model, the preflight model, and the preserved public pair/budget. Original R7 test expressions are conserved with additive fixture defaults only; actual integrated execution and17named source comparisons remain required.
 
+## Lockdown bindings continuation integration
+
+Merged wave `7eebe6d09402823ea17b13fc498e5932e7361614` into the Lockdown bindings lane after its queued gates had not yet started. The stress catalog retains all eleven Lockdown rows and all four incoming catalog and sidecar-pressure rows, with unique six-column case IDs. The baseline is provisionally derived as **7,495** source test markers using xtask's exact traversal and marker rules; the queued xtask update and count gate must confirm it on the merged candidate.
+
+All seventeen other Rust lane deltas remain identical to their pre-merge deltas against the earlier wave. The worker-retirement regression's session fixture adds `resolved_model: None` and `model_catalog_key: None` for the incoming model-coordinate contract. Its assertions remain intact. Save ownership, cancellation and replacement fencing, durable confirmation, startup joining, and the v1 ledger format retain the lane's behavior.
+
 ## Accounts round 26 integration
 
 Merge wave `7eebe6d09402823ea17b13fc498e5932e7361614` while retaining the producing account on fetched and stale catalogs. The combined code keeps the wave's account incarnations, persisted model coordinates, catalog availability rules and management notifications. Admission and adapter reuse use the actual resolved account, including inactive pins and rotated accounts; the active-account flight guard remains separate from the original producer guard.
@@ -290,3 +296,25 @@ No push is authorized in this round.
 ## Limit-wait round 15 wave integration
 
 Integrated wave `a0335b35fe76fc7381fbd664c9d6502950ced848` as required after the fresh merge-tree found conflicts. Retained both resolution histories and both parents’ top-level account test additions. Account publication commits before staging cleanup, preserving receipt and meter agreement. Promotion and fallback keep model-aware account resolution while validating and budgeting the actual resolved account’s catalog. Quota rebind keeps its active ceiling and uses the incoming account-scoped catalog view. Receipt identity keeps account-add original-request recovery alongside strict model-choice identity across worker generations. The combined test baseline is derived with xtask before the merge commit; final targeted results belong to the committed merged candidate.
+
+## Lockdown bindings round 5 wave merge
+
+Merged wave `a0335b35fe76fc7381fbd664c9d6502950ced848` into lane
+`a1dc2228f646f8959451c0cdebdef37dfef2a175` with a merge commit.
+Only this document, the shared race catalog and the test baseline conflicted.
+Both resolution histories remain. The catalog retains every row from both
+parents, including the eleven Lockdown settings-save/startup cases and the
+wave's `daemon-oauth-flight-issuer` case: 133 unique IDs, six columns per row.
+Product source merged automatically; this round makes no product source edits.
+
+The actual `cargo run --locked -p xtask -- test-count --update` derived
+**7,817** test markers on the resolved source. The common base has 7,472;
+the lane adds 23 (7,495 total) and the wave adds 322 (7,794 total):
+7,472 + 23 + 322 = 7,817. Neither parent's baseline was selected.
+The round 5 evidence records the update output and per-file count audit.
+TARGETED gates run on the merge commit; Astra owns the subsequent FULL gate.
+No push is authorized in this round.
+
+## Limit-wait round 17 wave integration
+
+Merged wave `d9e80bbee88d7156082ea2f9b3af5b7b51b47607` after the fresh merge-tree found conflicts. Quota recovery retains journal-proven admitted-route authority. The incoming owned save permit and blocking-pool ledger I/O remain, including the async recovery call. Cached quota dispatch rechecks current account facts after the incoming async frozen-policy read. Both module sets, test additions and resolution histories remain. The merged baseline is derived from all source markers; final TARGETED gates and separate Astra review apply to the merge commit. No push is authorized.

@@ -144,6 +144,7 @@ pub(super) fn rebound_turn_lockdown_snapshot(
 /// Recovery reactivates the accepted authority for a journal-proven route.
 /// The caller must restore the durable pair, or durably admit a quota choice,
 /// before setting `admitted_route`. Mutable next-turn metadata is not proof.
+#[cfg(test)]
 pub(super) fn rebound_active_turn_lockdown_snapshot(
     hub: &SessionHub,
     session_id: &SessionId,
@@ -151,6 +152,29 @@ pub(super) fn rebound_active_turn_lockdown_snapshot(
     admitted_route: bool,
     provider: &str,
     policy: crate::auto_hermetic::ProviderLockdownPolicy,
+) -> Result<Option<crate::lockdown::LockdownTurn>, HaiderError> {
+    let guard = hub
+        .begin_lockdown_save(session_id, run_id)
+        .map_err(hub_error)?;
+    rebound_active_turn_lockdown_snapshot_owned(
+        hub,
+        session_id,
+        run_id,
+        admitted_route,
+        provider,
+        policy,
+        &guard.permit(),
+    )
+}
+
+pub(super) fn rebound_active_turn_lockdown_snapshot_owned(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    run_id: &RunId,
+    admitted_route: bool,
+    provider: &str,
+    policy: crate::auto_hermetic::ProviderLockdownPolicy,
+    save: &crate::session_hub::lockdown_save::SavePermit,
 ) -> Result<Option<crate::lockdown::LockdownTurn>, HaiderError> {
     if admitted_route
         && let Some((bound_provider, bound_policy)) = hub
@@ -170,12 +194,12 @@ pub(super) fn rebound_active_turn_lockdown_snapshot(
             // A recovered admitted Full transition intentionally keeps the
             // accepted run's original authority identity. Its binding is
             // already durable, so only activation remains to persist.
-            hub.activate_lockdown_turn(session_id, run_id)
+            hub.activate_lockdown_turn_owned(session_id, run_id, save)
                 .map_err(hub_error)?;
             return Ok(None);
         }
     }
-    active_lockdown_turn_snapshot(hub, session_id, run_id, provider, policy)
+    active_lockdown_turn_snapshot(hub, session_id, run_id, provider, policy, save)
 }
 
 /// Budget a recovered quota choice from the active run, including its original
@@ -755,6 +779,12 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         };
         validate_resolved_provider(&metadata, &resolved)?;
         let capabilities = resolved.provider.capabilities().await;
+        let frozen = self
+            .store
+            .hub()
+            .bound_session_lockdown_blocking(self.store.session_id())
+            .await
+            .map_err(hub_error)?;
         if parked_selection {
             self.store
                 .hub()
@@ -772,11 +802,6 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .store
             .hub()
             .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
-            .map_err(hub_error)?;
-        let frozen = self
-            .store
-            .hub()
-            .bound_session_lockdown(self.store.session_id())
             .map_err(hub_error)?;
         if !frozen.as_ref().is_some_and(|(provider, frozen)| {
             frozen.binding_bits() == policy.binding_bits()
