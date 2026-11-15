@@ -66,6 +66,8 @@ fn accounts_model() -> AppModel {
 
 fn descriptor(alias: &str, provider: &str, method: AuthMethod) -> CredentialDescriptor {
     CredentialDescriptor {
+        incarnation: 0,
+        credential_digest: None,
         alias: CredentialAlias::new(alias),
         provider: provider.into(),
         base_url: None,
@@ -164,6 +166,46 @@ fn normal_aliases_containing_probe_are_not_hidden() {
             .map(|row| row.alias.as_str())
             .collect::<Vec<_>>(),
         aliases
+    );
+}
+
+/// Account snapshots may arrive interleaved by provider. The renderer groups
+/// them, so the navigation order must use that same grouped sequence rather
+/// than jumping between the original snapshot indices.
+#[test]
+fn arrow_navigation_moves_one_rendered_account_row_at_a_time() {
+    let mut model = accounts_model();
+    let rows = [
+        ("openai-one", "openai-oauth"),
+        ("claude-one", "anthropic-oauth"),
+        ("openai-two", "openai-oauth"),
+        ("claude-two", "anthropic-oauth"),
+    ]
+    .into_iter()
+    .map(|(alias, provider)| {
+        AccountRow::from_descriptor(&descriptor(alias, provider, AuthMethod::OAuth))
+    })
+    .collect();
+    model.accounts.apply_snapshot(rows, Some(3));
+
+    assert_eq!(
+        model
+            .accounts
+            .rows
+            .iter()
+            .map(|row| row.alias.as_str())
+            .collect::<Vec<_>>(),
+        ["openai-one", "openai-two", "claude-one", "claude-two"]
+    );
+    model.handle(key(KeyCode::Down));
+    assert_eq!(
+        model.accounts.rows[model.accounts.cursor].alias,
+        "openai-two"
+    );
+    model.handle(key(KeyCode::Down));
+    assert_eq!(
+        model.accounts.rows[model.accounts.cursor].alias,
+        "claude-one"
     );
 }
 
@@ -470,7 +512,7 @@ fn expired_and_revoked_rows_refuse_selection_locally() {
     assert!(model.accounts.pending_select.is_none());
     assert_eq!(
         model.accounts.message.as_deref(),
-        Some("· billing-key is not usable — /login to re-authenticate")
+        Some("· `billing-key` unusable — ↑/↓ choose live · x removes it; /login adds a new key")
     );
     // And it renders the additive status vocabulary (identity MASKED —
     // the P1 default).
