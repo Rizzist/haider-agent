@@ -176,10 +176,6 @@ fn summary_message_discriminators_preserve_user_and_peer_counts() {
 /// becomes nonzero for these unrelated canonical carriers.
 #[test]
 fn summary_fold_does_not_decode_unrelated_additive_items() {
-    assert!(
-        include_str!("rpc.rs").contains("fold.apply_ref(envelope);"),
-        "cached publication must borrow its committed envelopes"
-    );
     let id = SessionId::new("summary-item-selectors");
     let run = RunId::new("summary-item-selectors-run");
     let mut fold = ObserveFold::new("model");
@@ -247,6 +243,42 @@ fn summary_fold_does_not_decode_unrelated_additive_items() {
     assert_eq!(
         fold.metrics.item_payload_decodes, 0,
         "footprints are not usage items"
+    );
+
+    let cache = ObserveDigestCache::default();
+    cache
+        .state
+        .lock()
+        .expect("cache")
+        .insert_ready(id.clone(), fold);
+    seq += 1;
+    let mut committed = [envelope(
+        &id,
+        seq,
+        Some(&run),
+        serde_json::json!({
+            "type":"item", "event":"completed", "item_id":"committed-opaque-item",
+            "item":{"item":"extension", "kind":"provider_view_attempt_v1",
+                "data":{"body":"x".repeat(1_048_576)}}
+        }),
+    )];
+    committed[0].seq = seq;
+    let committed_addr = std::ptr::from_ref(&committed[0]).addr();
+    cache.observe_committed(&committed);
+    let state = cache.state.lock().expect("cache after publication");
+    let Some(ObserveCacheEntry::Ready { fold, .. }) = state.sessions.get(&id).map(Box::as_ref)
+    else {
+        panic!("ready fold must survive publication")
+    };
+    assert_eq!(fold.head_seq, seq, "the committed event was applied");
+    assert_eq!(fold.projection.updated_at_ms, seq);
+    assert_eq!(
+        fold.last_applied_envelope_addr, committed_addr,
+        "cached publication must borrow its committed envelopes"
+    );
+    assert_eq!(
+        fold.projection.payload_decodes, 1,
+        "opaque publication stays undecoded"
     );
 }
 

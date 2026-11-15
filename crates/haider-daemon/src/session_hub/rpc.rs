@@ -1666,6 +1666,8 @@ enum ObserveCacheEntry {
 }
 
 struct ObserveFold {
+    #[cfg(test)]
+    last_applied_envelope_addr: usize,
     head_seq: u64,
     projection: ObserveProjection,
     turns: u64,
@@ -1752,6 +1754,8 @@ impl Drop for ObserveBuildGuard {
 impl ObserveFold {
     fn new(initial_model: &str) -> Self {
         Self {
+            #[cfg(test)]
+            last_applied_envelope_addr: 0,
             head_seq: 0,
             projection: ObserveProjection::new(100),
             turns: 0,
@@ -1779,6 +1783,10 @@ impl ObserveFold {
     }
 
     fn apply_ref(&mut self, envelope: &RawEnvelope) {
+        #[cfg(test)]
+        {
+            self.last_applied_envelope_addr = std::ptr::from_ref(envelope).addr();
+        }
         self.head_seq = self.head_seq.max(envelope.seq);
         if matches!(
             envelope
