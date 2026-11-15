@@ -743,6 +743,202 @@ fn cargo_footer_boundaries(lines: &[&str], possible_names: &[bool]) -> Vec<usize
     boundaries
 }
 
+/// Cargo's native framing is stronger than the abbreviated legacy captures:
+/// a failed binary ends with its inventory, tally and target's rerun line.
+/// Work backwards so a printed banner whose ending returns to the outer
+/// target stays inside that target, including when its final ending was lost.
+fn cargo_native_boundaries(
+    lines: &[&str],
+    possible_names: &[bool],
+) -> Option<(Vec<bool>, Vec<bool>)> {
+    let first_detail = lines
+        .iter()
+        .position(|line| cargo_detail_name(line).is_some())
+        .unwrap_or(lines.len());
+    let first_banner = lines[..first_detail]
+        .iter()
+        .find(|line| cargo_binary_identity(line).is_some());
+    let native = lines[..first_detail]
+        .iter()
+        .any(|line| line.trim_start().starts_with("Finished `test` profile"))
+        || first_banner.is_none()
+        || first_banner.is_some_and(|line| {
+            cargo_binary_identity(line).is_some_and(|identity| {
+                identity
+                    .strip_suffix(".exe")
+                    .unwrap_or(identity)
+                    .rsplit_once('-')
+                    .is_some_and(|(_, suffix)| {
+                        suffix.len() == 16 && suffix.bytes().all(|ch| ch.is_ascii_hexdigit())
+                    })
+            })
+        })
+        || first_banner.is_some_and(|line| line.trim_start().starts_with("Doc-tests "))
+            && lines.get(first_detail).is_some_and(|line| {
+                cargo_detail_name(line).is_some_and(|name| name.contains(" (line "))
+            });
+    if !native {
+        return None;
+    }
+    struct Scope<'a> {
+        start: usize,
+        banner: Option<&'a str>,
+        count: Option<u64>,
+        count_line: Option<usize>,
+        first_header: Option<&'a str>,
+        summary: Option<(usize, TestCounts, u64, Vec<&'a str>)>,
+        rerun: Option<(usize, &'a str)>,
+        exit: CargoAbortTrailer<'a>,
+        last_content: Option<usize>,
+    }
+    impl Scope<'_> {
+        fn absorb(&mut self, following: Self) {
+            self.first_header = self.first_header.or(following.first_header);
+            self.summary = following.summary;
+            self.rerun = following.rerun;
+            self.exit = following.exit;
+            self.last_content = following.last_content;
+        }
+
+        fn complete(&self) -> bool {
+            if self
+                .exit
+                .belongs_to(self.banner.and_then(cargo_binary_identity))
+            {
+                return true;
+            }
+            let Some((summary, counts, total, inventory)) = &self.summary else {
+                return false;
+            };
+            if self.count.is_some_and(|count| count != *total)
+                || counts.failed != inventory.len() as u64
+                || self
+                    .first_header
+                    .is_some_and(|name| !inventory.contains(&name))
+            {
+                return false;
+            }
+            // A partial or legacy capture can end at the complete tally.
+            // It still cannot return to captured text after that ending.
+            self.rerun.is_none() && self.last_content == Some(*summary)
+                || self.rerun.is_some_and(|(rerun, line)| {
+                    rerun > *summary
+                        && self.last_content == Some(rerun)
+                        && self
+                            .banner
+                            .is_none_or(|banner| cargo_rerun_matches_binary(line, banner))
+                })
+        }
+    }
+    let mut scopes: Vec<Scope<'_>> = Vec::new();
+    let mut inventory = None;
+    let mut cargo_tail = false;
+    for (n, line) in lines.iter().enumerate() {
+        let banner = (!possible_names[n])
+            .then(|| cargo_binary_identity(line))
+            .flatten()
+            .map(|_| *line);
+        let count = (!possible_names[n])
+            .then(|| cargo_running_count(line.trim_start()))
+            .flatten();
+        if banner.is_some()
+            || count.is_some() && scopes.last().is_none_or(|scope| scope.count.is_some())
+        {
+            scopes.push(Scope {
+                start: n,
+                banner,
+                count: None,
+                count_line: None,
+                first_header: None,
+                summary: None,
+                rerun: None,
+                exit: CargoAbortTrailer::default(),
+                last_content: None,
+            });
+            inventory = None;
+            cargo_tail = false;
+        }
+        let Some(scope) = scopes.last_mut() else {
+            continue;
+        };
+        if !line.trim().is_empty() {
+            if line
+                .strip_prefix("error: ")
+                .and_then(|line| line.strip_suffix(" targets failed:"))
+                .is_some_and(|count| count.parse::<u64>().is_ok())
+            {
+                cargo_tail = true;
+            } else if !(cargo_tail && line.starts_with("    `") && line.ends_with('`')) {
+                scope.last_content = Some(n);
+                cargo_tail = false;
+            }
+        }
+        if count.is_some() {
+            scope.count = count;
+            scope.count_line = Some(n);
+        }
+        if let Some(name) = cargo_detail_name(line) {
+            scope.first_header.get_or_insert(failure_key(name));
+        }
+        if *line == "failures:" {
+            // Redaction can give distinct tests the same visible name. The
+            // tally corroborates list entries, not distinct visible names.
+            inventory = Some(Vec::new());
+        } else if let Some(name) = cargo_failure_name(line) {
+            if let Some(names) = &mut inventory {
+                names.push(failure_key(name));
+            }
+        } else if let Some(counts) = cargo_summary_counts(line) {
+            scope.summary = cargo_summary_running_total(line)
+                .map(|total| (n, counts, total, inventory.take().unwrap_or_default()));
+        } else if !line.trim().is_empty() {
+            inventory = None;
+        }
+        if cargo_rerun_options(line).is_some() {
+            scope.rerun = Some((n, line));
+        }
+        scope.exit.observe(line);
+    }
+    let mut retained = Vec::new();
+    while let Some(scope) = scopes.pop() {
+        if scope.complete() || scopes.is_empty() {
+            retained.push(scope);
+        } else if let Some(previous) = scopes.last_mut() {
+            previous.absorb(scope);
+        }
+    }
+    retained.reverse();
+    let mut accepted: Vec<Scope<'_>> = Vec::new();
+    for scope in retained {
+        if let Some(previous) = accepted.last_mut()
+            && !previous.complete()
+        {
+            // Even a coherent printed child cannot finish its still-open
+            // parent. A genuine interrupted binary has its own exit proof.
+            previous.absorb(scope);
+        } else {
+            accepted.push(scope);
+        }
+    }
+    let mut boundaries = vec![false; lines.len()];
+    let mut completions = vec![false; lines.len()];
+    for scope in accepted {
+        boundaries[scope.start] = true;
+        if scope.complete()
+            && let Some((summary, ..)) = scope.summary
+        {
+            completions[summary] = true;
+        }
+        // The count belongs to the banner's frame, not a second binary.
+        if scope.banner.is_some()
+            && let Some(count) = scope.count_line
+        {
+            boundaries[count] = true;
+        }
+    }
+    Some((boundaries, completions))
+}
+
 /// Libtest stdout is unescaped data. A delimiter alone is not a boundary:
 /// a closing list must be followed by a summary, next suite, or capture's end and
 /// corroborate the outer failures. Other detail headers must belong to that
@@ -754,6 +950,12 @@ fn cargo_detail_lines(
     status_names: &CargoStatusNames<'_>,
 ) -> (Vec<bool>, Vec<bool>) {
     let possible_names = cargo_name_lines(lines, &[], status_names);
+    let native = cargo_native_boundaries(lines, &possible_names);
+    let suite_boundary = |n: usize| {
+        !possible_names[n]
+            && cargo_suite_start(lines[n])
+            && native.as_ref().is_none_or(|(boundaries, _)| boundaries[n])
+    };
     let mut returning_footers = vec![false; lines.len()];
     let mut introduced_positions: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut unmatched_panics: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -765,17 +967,32 @@ fn cargo_detail_lines(
     let mut pending_summary = None;
     let mut scope_summary = None;
     let mut preceding_detail = None;
-    let mut preceding_diagnostic = false;
+    let mut seen_headers = HashSet::new();
+    let mut inventory = None;
+    let mut pending_inventory_complete = false;
     for (n, line) in lines.iter().enumerate() {
-        let suite_start = !possible_names[n] && cargo_suite_start(line);
+        let suite_start = suite_boundary(n);
         if suite_start {
             scope_start = n;
         }
         scope_starts[n] = scope_start;
         if *line == "failures:" {
             returning_footers[n] = after_summary;
+            inventory = Some(Vec::new());
+        } else if let Some(name) = cargo_failure_name(line) {
+            if let Some(names) = &mut inventory {
+                names.push(failure_key(name));
+            }
+        } else if !line.trim().is_empty() && cargo_summary_counts(line).is_none() {
+            inventory = None;
         }
-        if !possible_names[n] && cargo_summary_counts(line).is_some() {
+        if !possible_names[n]
+            && let Some(counts) = cargo_summary_counts(line)
+        {
+            pending_inventory_complete = inventory.take().is_some_and(|names| {
+                names.len() as u64 == counts.failed
+                    && names.iter().all(|name| seen_headers.contains(name))
+            });
             after_summary = true;
             pending_summary = Some(n);
         } else if !possible_names[n]
@@ -786,14 +1003,22 @@ fn cargo_detail_lines(
                 pending_summary = None;
                 scope_summary = None;
                 preceding_detail = None;
-                preceding_diagnostic = false;
+                seen_headers.clear();
             } else if let Some(name) = cargo_detail_name(line) {
                 let key = failure_key(name);
-                // A printed footer and repeated header cannot complete an
-                // owner whose failure diagnostic has not appeared yet.
+                // Test output cannot authenticate its own ending. Native
+                // Cargo needs this target's complete list, tally and rerun.
                 let pending_owner = pending_summary.is_some()
-                    && !preceding_diagnostic
-                    && preceding_detail.is_some_and(|(_, owner, _)| owner == key);
+                    && native.as_ref().map_or_else(
+                        || {
+                            !pending_inventory_complete
+                                && preceding_detail.is_some_and(|(_, owner, _)| owner == key)
+                        },
+                        |(_, completions)| {
+                            preceding_detail.is_some()
+                                && !pending_summary.is_some_and(|summary| completions[summary])
+                        },
+                    );
                 if !pending_owner {
                     introduced_positions.entry(key).or_default().push(n);
                 }
@@ -804,7 +1029,7 @@ fn cargo_detail_lines(
                     scope_summary = Some(summary);
                 }
                 preceding_detail = Some((n, key, scope_summary));
-                preceding_diagnostic = false;
+                seen_headers.insert(key);
             } else if let Some(name) = line
                 .strip_prefix("test ")
                 .and_then(|rest| rest.strip_suffix(" ... FAILED"))
@@ -818,20 +1043,9 @@ fn cargo_detail_lines(
         panic_owners[n] = preceding_detail;
         for name in cargo_panic_names(line) {
             let name = failure_key(name);
-            if preceding_detail.is_some_and(|(_, owner, _)| {
-                owner == name || name == "main" && owner.contains(" (line ")
-            }) {
-                preceding_diagnostic = true;
-            }
             if preceding_detail.is_none_or(|(_, owner, _)| owner != name) {
                 unmatched_panics.entry(name).or_default().push(n);
             }
-        }
-        if preceding_detail.is_some()
-            && (line.trim_start().starts_with("Error:")
-                || line.contains("test did not panic as expected"))
-        {
-            preceding_diagnostic = true;
         }
     }
     let mut following_detail = vec![lines.len(); lines.len()];
@@ -854,8 +1068,7 @@ fn cargo_detail_lines(
         following_header[n] = next_header;
         following_boundary[n] = next_boundary;
         following_cargo_boundary[n] = next_cargo_boundary;
-        let trimmed = line.trim_start();
-        let cargo_boundary = !possible_names[n] && cargo_suite_start(trimmed);
+        let cargo_boundary = suite_boundary(n);
         if cargo_boundary || independent_headers[n] {
             next_panic = None;
             next_header = None;
@@ -1128,6 +1341,7 @@ fn cargo_detail_lines(
                 !has_later_panic(name, n, end)
             })
             && !possible_names[n]
+            && native.as_ref().is_none_or(|(boundaries, _)| boundaries[n])
             && (line.trim_start().starts_with("Running ")
                 || line.trim_start().starts_with("Doc-tests "))
         {

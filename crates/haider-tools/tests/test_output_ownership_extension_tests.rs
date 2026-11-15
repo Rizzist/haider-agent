@@ -17,10 +17,10 @@ fn check(raw: &str, label: &str) {
         .split("---- actual stdout ----")
         .next()
         .expect("opening");
-    if let Some(binary) = opening
+    let binary = opening
         .lines()
-        .find(|line| line.trim_start().starts_with("Running unittests "))
-    {
+        .find(|line| line.trim_start().starts_with("Running unittests "));
+    if let Some(binary) = binary {
         assert!(
             summary.failures[0].detail.starts_with(binary),
             "{label}: failure owner"
@@ -62,6 +62,9 @@ fn check(raw: &str, label: &str) {
         ("foreground", foreground),
         ("background", digest),
     ] {
+        if let Some(binary) = binary {
+            assert!(view.contains(binary), "{label} {surface}: failure owner");
+        }
         let header = view.lines().next().expect("view header");
         if surface == "test_run" {
             assert_eq!(
@@ -449,6 +452,48 @@ capture!(
 #[test]
 fn partial_captures_keep_real_owners_and_available_totals() {
     for raw in [
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-embedded-should-count1.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-embedded-should-count99.raw"
+        ),
+        include_str!("fixtures/test_output_ownership_extensions/combined-embedded-should-doc.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-embedded-should-none.raw"),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-embedded-should-running.raw"
+        ),
+        include_str!("fixtures/test_output_ownership_extensions/combined-error-count1.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-error-count99.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-error-doc.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-error-none.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-error-running.raw"),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-indented-error-count1.raw"
+        ),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-indented-error-count99.raw"
+        ),
+        include_str!("fixtures/test_output_ownership_extensions/combined-indented-error-doc.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-indented-error-none.raw"),
+        include_str!(
+            "fixtures/test_output_ownership_extensions/combined-indented-error-running.raw"
+        ),
+        include_str!("fixtures/test_output_ownership_extensions/combined-ordinary-count1.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-ordinary-count99.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-ordinary-doc.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-ordinary-none.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-ordinary-running.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-panic-count1.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-panic-count99.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-panic-doc.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-panic-none.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-panic-running.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-should-count1.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-should-count99.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-should-doc.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-should-none.raw"),
+        include_str!("fixtures/test_output_ownership_extensions/combined-should-running.raw"),
         include_str!("fixtures/test_output_ownership_extensions/footer-error.raw"),
         include_str!("fixtures/test_output_ownership_extensions/footer-panic.raw"),
         include_str!("fixtures/test_output_ownership_extensions/footer-message.raw"),
@@ -475,6 +520,12 @@ fn partial_captures_keep_real_owners_and_available_totals() {
                 assert_eq!(summary.counts, None);
                 assert_eq!(summary.failures.len(), 1);
                 assert_eq!(summary.failures[0].name, "actual");
+                if let Some(binary) = partial
+                    .lines()
+                    .find(|line| line.trim_start().starts_with("Running unittests "))
+                {
+                    assert!(summary.failures[0].detail.starts_with(binary));
+                }
                 let location = partial
                     .lines()
                     .find_map(|line| {
@@ -517,6 +568,153 @@ fn partial_captures_keep_real_owners_and_available_totals() {
                     assert!(!view.lines().any(|line| line.starts_with("rust:")));
                 }
             }
+        }
+    }
+}
+
+capture!(
+    combined_embedded_should_count1,
+    "combined-embedded-should-count1"
+);
+
+capture!(
+    combined_embedded_should_count99,
+    "combined-embedded-should-count99"
+);
+
+capture!(combined_embedded_should_doc, "combined-embedded-should-doc");
+
+capture!(
+    combined_embedded_should_none,
+    "combined-embedded-should-none"
+);
+
+capture!(
+    combined_embedded_should_running,
+    "combined-embedded-should-running"
+);
+
+capture!(combined_error_count1, "combined-error-count1");
+
+capture!(combined_error_count99, "combined-error-count99");
+
+capture!(combined_error_doc, "combined-error-doc");
+
+capture!(combined_error_none, "combined-error-none");
+
+capture!(combined_error_running, "combined-error-running");
+
+capture!(
+    combined_indented_error_count1,
+    "combined-indented-error-count1"
+);
+
+capture!(
+    combined_indented_error_count99,
+    "combined-indented-error-count99"
+);
+
+capture!(combined_indented_error_doc, "combined-indented-error-doc");
+
+capture!(combined_indented_error_none, "combined-indented-error-none");
+
+capture!(
+    combined_indented_error_running,
+    "combined-indented-error-running"
+);
+
+capture!(combined_ordinary_count1, "combined-ordinary-count1");
+
+capture!(combined_ordinary_count99, "combined-ordinary-count99");
+
+capture!(combined_ordinary_doc, "combined-ordinary-doc");
+
+capture!(combined_ordinary_none, "combined-ordinary-none");
+
+capture!(combined_ordinary_running, "combined-ordinary-running");
+
+capture!(combined_panic_count1, "combined-panic-count1");
+
+capture!(combined_panic_count99, "combined-panic-count99");
+
+capture!(combined_panic_doc, "combined-panic-doc");
+
+capture!(combined_panic_none, "combined-panic-none");
+
+capture!(combined_panic_running, "combined-panic-running");
+
+capture!(combined_should_count1, "combined-should-count1");
+
+capture!(combined_should_count99, "combined-should-count99");
+
+capture!(combined_should_doc, "combined-should-doc");
+
+capture!(combined_should_none, "combined-should-none");
+
+capture!(combined_should_running, "combined-should-running");
+
+#[test]
+fn native_cargo_targets_keep_equal_names_separate() {
+    for raw in [
+        include_str!("fixtures/test_output_native_cargo/native-two-pretty.raw"),
+        include_str!("fixtures/test_output_native_cargo/native-two-quiet.raw"),
+        include_str!("fixtures/test_output_native_cargo/native-two-pretty.crlf.raw"),
+        include_str!("fixtures/test_output_native_cargo/native-two-quiet.crlf.raw"),
+    ] {
+        let summary = summarize_test_output(raw);
+        assert_eq!(
+            summary.counts,
+            Some(TestCounts {
+                passed: 0,
+                failed: 2,
+                ignored: 0
+            })
+        );
+        assert_eq!(summary.failures.len(), 2);
+        for (i, marker) in ["NATIVE_FIRST_REPAIR", "NATIVE_SECOND_REPAIR"]
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(summary.failures[i].name, "actual");
+            assert!(summary.failures[i].detail.contains(marker));
+            assert!(!summary.failures[1 - i].detail.contains(marker));
+        }
+        let rendered = render_test_run_output(
+            &summary,
+            raw,
+            &TestRunRenderContext {
+                call_id: "native-two",
+                exit_code: Some(101),
+                output_bytes: raw.len() as u64,
+                source_unavailable_bytes_at_least: 0,
+                capture_retained: true,
+                limit_reached: None,
+            },
+        );
+        let foreground = reduce_tool_output("process_exec", raw, true).text;
+        let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+        assert_eq!(
+            rendered.lines().next().expect("header"),
+            "test_run summary (format=cargo_test): 0 passed, 2 failed, 0 ignored"
+        );
+        for view in [&foreground, &digest] {
+            assert!(
+                view.lines()
+                    .next()
+                    .expect("header")
+                    .starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
+            );
+        }
+        for view in [&rendered, &foreground, &digest] {
+            for marker in [
+                "NATIVE_FIRST_REPAIR",
+                "NATIVE_SECOND_REPAIR",
+                "src/lib.rs:2:15:",
+                "tests/second.rs:2:15:",
+            ] {
+                assert!(view.contains(marker), "{marker}: {view}");
+            }
+            assert!(!view.lines().any(|line| line.starts_with("rust:")));
         }
     }
 }
