@@ -4221,6 +4221,7 @@ async fn quota_catalog_owned_listing_failure_never_drops_the_admitted_ceiling() 
         astra_check_quota_budget, astra_park_owned, astra_start_owned,
     };
     use haider_protocol::EventPayload;
+    use haider_protocol::error::{ErrorAction, ErrorPresentation, ErrorScope};
     use haider_protocol::ids::RunId;
     const OWNED_MAX: u64 = 128;
     let unknown = crate::turn_recovery::interrupted_recovery_payloads_for_test(
@@ -4411,6 +4412,41 @@ async fn quota_catalog_owned_listing_failure_never_drops_the_admitted_ceiling() 
                                         && presentation.detail.contains("refresh")
                                         && presentation.subcode.as_str() != "run-recovery-interrupted"
                             )), "restart must show the catalog refusal, not a generic interruption: {closure:?}");
+                            let owner_only = HaiderError::new(
+                                error.code,
+                                error.message.clone(),
+                                error.retryable,
+                            )
+                            .with_presentation(
+                                ErrorPresentation::new(
+                                    "quota-catalog-control",
+                                    "Catalog refresh required",
+                                    error.message.clone(),
+                                    ErrorScope::Turn,
+                                    [ErrorAction::None],
+                                )
+                                .with_provider_raw_detail(Some(
+                                    "synthetic owner-only provider text",
+                                )),
+                            );
+                            let shared = crate::turn_recovery::failed_resumption_payloads(
+                                &lease,
+                                &sid,
+                                &run,
+                                &owner_only,
+                            )
+                            .await
+                            .expect("shared recovered refusal");
+                            assert!(shared.iter().any(|payload| matches!(payload,
+                                EventPayload::RunFailed { presentation: Some(presentation), .. }
+                                    if presentation.detail == error.message
+                                        && presentation.title == "Catalog refresh required"
+                                        && presentation.subcode.as_str() == "quota-catalog-control"
+                                        && presentation.provider_raw_detail.is_none()
+                            )), "owner-only raw provider text must be withheld after restart: {shared:?}");
+                            println!(
+                                "OWNED-CATALOG-PRESENTATION mode={mode:?} pin={pin:?} restart={restart} owner_only_withheld=true"
+                            );
                             assert!(
                                 error.message.contains("catalog"),
                                 "refusal must explain missing account catalog facts: {error:?}"

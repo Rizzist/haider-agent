@@ -2576,7 +2576,11 @@ async fn resumption_terminal_payloads(
     };
     // A known resumption refusal has the same safe cause and actions as a
     // live failure. Only an interruption without a cause needs generic copy.
-    let mut failure_presentation = error.map(haider_core::presentation_for_haider_error);
+    let mut failure_presentation = error.map(|error| {
+        let mut presentation = haider_core::presentation_for_haider_error(error);
+        presentation.strip_local_only();
+        presentation
+    });
     if reduction.branch_mismatch {
         return Err(HaiderError::new(
             ErrorCode::StoreCorrupt,
