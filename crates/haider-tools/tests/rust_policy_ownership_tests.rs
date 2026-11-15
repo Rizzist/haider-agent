@@ -352,3 +352,23 @@ fn main() { first(0u8); second(0u8); }
         preserves_literal(&raw, 2);
     }
 }
+
+#[test]
+fn identical_lint_copies_at_one_extensionless_site_keep_the_rust_view() {
+    let diagnostic = "warning: unused variable: `thing`\n  --> extensionless:1:5\n   |\n1 | let thing = 42;\n   |     ^^^^^ unused variable\n   = note: `-D unused_variables` implied by `-D warnings`\n\n";
+    let input = "Checking dependency\n".repeat(200) + diagnostic + diagnostic;
+    let reduced = reduce_tool_output("process_exec", &input, false);
+    assert_eq!(reduced.adapter, haider_tools::OutputAdapter::RustCompiler);
+    assert!(
+        reduced
+            .text
+            .contains("1 identical duplicate blocks removed"),
+        "{}",
+        reduced.text
+    );
+    assert!(
+        reduced.text.contains("extensionless:1:5"),
+        "{}",
+        reduced.text
+    );
+}

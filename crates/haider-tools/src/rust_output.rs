@@ -510,6 +510,7 @@ pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
 pub(crate) struct RustView {
     pub text: String,
     pub compact: bool,
+    // Recognition precedes the small-capture verbatim retention choice.
     pub grouped: bool,
 }
 
@@ -812,15 +813,14 @@ fn reduce_compiler_with_budget(
             .saturating_add(COMPLETE_WARNING_OVERHEAD_BYTES)
             <= budget
         && warning_span_count(&warnings) <= WARNING_LOCATION_CAP;
-    let compact = !literal_policy
-        && (structured_json
-            || (duplicates > 0 && input.len() > crate::shell::PROCESS_INLINE_RETENTION_BYTES)
-            || (grouped.merged > 0
-                && (budget == 0
-                    || warnings.is_empty()
-                    || input.len() <= crate::shell::PROCESS_INLINE_RETENTION_BYTES
-                    || grouped_warning_sites
-                    || complete_warning_bodies)));
+    let compact = structured_json
+        || (duplicates > 0 && input.len() > crate::shell::PROCESS_INLINE_RETENTION_BYTES)
+        || (grouped.merged > 0
+            && (budget == 0
+                || warnings.is_empty()
+                || input.len() <= crate::shell::PROCESS_INLINE_RETENTION_BYTES
+                || grouped_warning_sites
+                || complete_warning_bodies));
     let warning_views = if parsed_errors > 0 {
         let mut remaining = WARNING_LOCATION_CAP;
         let mut views = Vec::new();
@@ -999,8 +999,8 @@ fn reduce_compiler_with_budget(
     }
     Some(RustView {
         text: bound_view(lines.join("\n"), budget),
-        compact,
-        grouped: grouped.merged > 0,
+        compact: compact && !literal_policy,
+        grouped: compact,
     })
 }
 
