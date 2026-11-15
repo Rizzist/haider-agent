@@ -1310,12 +1310,29 @@ async fn conceal_fixture_accepts_a_late_ack_while_the_policy_still_times_out() {
                 .expect("begin"),
         );
         if !fixture_bound {
-            let started = tokio::time::Instant::now();
-            assert!(lease.conceal_for_capture().await.is_err());
+            let capture = lease.conceal_for_capture();
+            tokio::pin!(capture);
+            assert!(poll_once(capture.as_mut()));
+            let sent_at = lock(&presence.state)
+                .captures
+                .get(&PresenceSurface::Screen)
+                .and_then(|capture| capture.request)
+                .expect("capture registered its Conceal request")
+                .1;
+            // Compare the same absolute deadline on Tokio's clock: its timer
+            // wheel rounds wakeups to milliseconds, including in paused time.
+            // A shorter or longer production window must still fail this pin.
+            let (refusal, deadline_at) = tokio::join!(
+                async { (capture.await, tokio::time::Instant::now()) },
+                async {
+                    tokio::time::sleep_until((sent_at + Duration::from_millis(600)).into()).await;
+                    tokio::time::Instant::now()
+                }
+            );
+            assert!(refusal.0.is_err());
             assert_eq!(
-                started.elapsed(),
-                Duration::from_millis(600),
-                "the production conceal refusal policy is unchanged"
+                refusal.1, deadline_at,
+                "refusal must coincide with the request's 600 ms deadline"
             );
             assert_eq!(presence.capture_holders(PresenceSurface::Screen), 0);
             continue;
