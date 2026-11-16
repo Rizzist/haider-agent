@@ -356,7 +356,7 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
         .expect("runtime");
     runtime.block_on(async {
         for update in [Update::Smaller, Update::Grow, Update::Identity] {
-            let (f, lease, _) = fixture(update, false, true).await;
+            let (mut f, lease, _) = fixture(update, false, true).await;
             let accounts = f.hub.accounts().expect("facade").expect("accounts");
             let old = accounts.management.read().expect("A snapshot");
             let metadata = f
@@ -366,6 +366,9 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
                 .expect("read")
                 .expect("metadata");
             publish_b(&f).await;
+            // The snapshots below are this test's controlled publications.
+            // Stop periodic actor publication before injecting their identities.
+            f.actor.shutdown().await;
             let mut new = accounts.management.read().expect("new B snapshot");
             let key = new
                 .catalog_key_for_account(PROVIDER, Some("b"))
@@ -426,9 +429,14 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
                 new.catalog_owners,
                 new.catalog_profiles,
             );
+            let injected = accounts.management.read().expect("injected publication");
             release.send(()).expect("unblock durable read");
             blocker.await.expect("blocker");
             let result = validation.await;
+            assert!(
+                accounts.management.is_current(&injected),
+                "the controlled publication must remain current during dispatch"
+            );
             match update.expected() {
                 Some(expected) => {
                     assert_eq!(result.expect("current B"), expected);
@@ -654,13 +662,15 @@ async fn quota_dispatch_refuses_changed_account_identity_and_route() {
         "model",
         "missing-coordinate",
     ] {
-        let (f, lease, initial) = fixture(Update::Same, false, true).await;
+        let (mut f, lease, initial) = fixture(Update::Same, false, true).await;
         let resolver = quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
         resolver.revalidate_resume().await.expect("admit choice");
         resolver
             .refresh(&initial.model, "{}")
             .await
             .expect("cached");
+        // Keep the controlled identity below until both dispatch reads finish.
+        f.actor.shutdown().await;
         let facade = f.hub.accounts().expect("facade").expect("accounts");
         let mut view = facade.management.read().expect("snapshot");
         if change == "removed" {
