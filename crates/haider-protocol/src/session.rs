@@ -28,6 +28,8 @@ pub struct RunOutputPairPinnedV1 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunOutputQuotaSelectionV1 {
     pub source_rebind_seq: u64,
+    /// Compatibility field for older readers. New records store the admitted
+    /// run ceiling; dispatch derives its effective budget from current facts.
     pub max_tokens: u64,
     pub source: crate::output_budget::SessionOutputBudgetSourceV1,
     /// Canonical model and catalog producer adopted with this quota choice.

@@ -11846,3 +11846,6 @@ async fn retry_after_above_respect_cap_terminalizes_retryable_exhaustion() {
     assert!(error.message.contains("respect cap"));
     assert_eq!(provider.requests().len(), 1);
 }
+
+#[path = "support/dispatch_budget_tests.rs"]
+mod dispatch_budget_tests;

@@ -6,6 +6,42 @@ use super::tests::{
 use super::*;
 use haider_core::ProviderRebindResolver as _;
 
+// Positive recovery fixtures with a catalog coordinate need a matching
+// authority; missing current facts must remain a refusal in production.
+fn install_quota_coordinate_catalog(
+    hub: &SessionHub,
+    provider: &str,
+    key: Option<&str>,
+    models: &[&str],
+) {
+    let summary = serde_json::from_value(serde_json::json!({
+        "provider": provider, "api_family": "openai_chat_completions",
+        "availability": "available", "enabled": true, "trust": "full",
+        "inventory": {"state": "static"},
+        "catalog_scope": key.map(|key| serde_json::json!({"key": key})),
+        "models": models,
+        "model_details": models.iter().map(|model| serde_json::json!({
+            "name": model, "max_output_tokens": 8192,
+            "max_output_tokens_source": "declared", "context_window": 1048576
+        })).collect::<Vec<_>>()
+    }))
+    .expect("coordinate catalog");
+    hub.install_accounts(crate::accounts::AccountsFacade {
+        login: None,
+        oauth: None,
+        snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
+        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), vec![summary]),
+        vault_supported: false,
+        discovery_disabled: true,
+        device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
+        sources: Arc::new(std::sync::Mutex::new(Vec::new())),
+        vault: None,
+    })
+    .expect("coordinate accounts");
+    hub.install_creatable_providers(std::collections::BTreeSet::from([provider.to_owned()]))
+        .expect("coordinate provider");
+}
+
 #[tokio::test]
 async fn quota_refresh_uses_the_admitted_model_coordinate_and_retains_the_public_alias() {
     use super::automatic_switch_rebind_tests::{BoundaryMode, start_ordering_run};
@@ -16,6 +52,12 @@ async fn quota_refresh_uses_the_admitted_model_coordinate_and_retains_the_public
         let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
             .await
             .expect("hub");
+        install_quota_coordinate_catalog(
+            &hub,
+            "fake",
+            Some("catalog-owner"),
+            &["PUBLIC_ALIAS", "claude-sonnet-4"],
+        );
         let session = SessionId::new("quota-model-coordinate");
         let run = RunId::new("rebind-test-run");
         let coordinate = (public_model != "claude-sonnet-4").then_some("claude-sonnet-4");
@@ -105,6 +147,13 @@ async fn quota_refresh_uses_the_admitted_model_coordinate_and_retains_the_public
             .expect("target");
         assert_eq!(target.model.as_deref(), Some("claude-sonnet-4"));
         assert_eq!(target.max_tokens, 4096);
+        assert_eq!(
+            resolver
+                .dispatch_budget("fake", "claude-sonnet-4", target.account.as_ref(), 4096, 0)
+                .await
+                .expect("coordinate dispatch"),
+            4096
+        );
         let pair = hub
             .run_output_pair(&session, &run)
             .await
@@ -157,6 +206,12 @@ async fn quota_adoption_restores_its_catalog_owner_and_model_coordinate_after_re
                 let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
                     .await
                     .expect("hub");
+                install_quota_coordinate_catalog(
+                    &hub,
+                    "fake-next",
+                    owner,
+                    &["quota-public", "quota-canonical"],
+                );
                 let session = SessionId::new("quota-catalog-owner");
                 let run = RunId::new("rebind-test-run");
                 create_rebind_test_session(&hub, &session).await;
@@ -289,6 +344,12 @@ async fn quota_adoption_restores_its_catalog_owner_and_model_coordinate_after_re
                 let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
                     .await
                     .expect("reopen hub");
+                install_quota_coordinate_catalog(
+                    &hub,
+                    "fake-next",
+                    owner,
+                    &["quota-public", "quota-canonical"],
+                );
                 let pair = hub
                     .run_output_pair(&session, &run)
                     .await
@@ -1613,6 +1674,20 @@ async fn live_quota_model_choice_keeps_the_active_run_budget_with_declared_ceili
                     .expect("metadata")
                     .expect("typed");
                 let expected = 4096u64.min(cap);
+                assert_eq!(
+                    target.max_tokens, 4096,
+                    "route stores admission, not an effective budget"
+                );
+                let dispatched = resolver
+                    .dispatch_budget(
+                        provider,
+                        model,
+                        target.account.as_ref(),
+                        target.max_tokens,
+                        0,
+                    )
+                    .await
+                    .expect("derive at dispatch");
                 assert_eq!(target.provider_name, provider);
                 assert_eq!(target.model.as_deref(), Some(model));
                 assert_eq!(target.account.as_ref().map(|a| a.as_str()), Some("quota-C"));
@@ -1634,7 +1709,7 @@ async fn live_quota_model_choice_keeps_the_active_run_budget_with_declared_ceili
                 );
                 results.push((
                     format!("{mode:?}/legacy-headless={legacy_headless}/{scenario}/{cap}"),
-                    target.max_tokens,
+                    dispatched,
                     expected,
                 ));
                 hub.rebind_session_provider(haider_store::SessionProviderRebindCommand {
@@ -1669,7 +1744,17 @@ async fn live_quota_model_choice_keeps_the_active_run_budget_with_declared_ceili
                     expected
                 };
                 assert_eq!(
-                    rebound.max_tokens, rebound_expected,
+                    resolver
+                        .dispatch_budget(
+                            "fake",
+                            model,
+                            rebound.account.as_ref(),
+                            rebound.max_tokens,
+                            0
+                        )
+                        .await
+                        .expect("rebound dispatch"),
+                    rebound_expected,
                     "rebind must stay within the original derived budget: {mode:?}/{scenario}/{cap}"
                 );
                 println!(
@@ -1794,13 +1879,31 @@ async fn astra_r7_quota_clamp_restores_only_the_original_user_budget() {
                 .await
                 .expect("quota refresh")
                 .expect("target");
-            assert_eq!(target.max_tokens, expected, "{provider}/{id}");
+            assert_eq!(
+                resolver
+                    .dispatch_budget(
+                        provider,
+                        selected,
+                        target.account.as_ref(),
+                        target.max_tokens,
+                        0
+                    )
+                    .await
+                    .expect("current dispatch budget"),
+                expected,
+                "{provider}/{id}"
+            );
+            assert_eq!(
+                target.max_tokens,
+                if user_set { 6000 } else { 4096 },
+                "admitted ceiling"
+            );
             let pair = hub
                 .run_output_pair(&session, &run)
                 .await
                 .expect("pair")
                 .expect("run");
-            assert_eq!(pair.max_tokens, expected);
+            assert_eq!(pair.max_tokens, if user_set { 6000 } else { 4096 });
             assert_eq!(
                 pair.source,
                 Some(if user_set {

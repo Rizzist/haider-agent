@@ -1,6 +1,12 @@
 //! Select the route owned by this quota wait, never today's next-turn intent.
 use super::*;
 
+struct QuotaCatalogSelection {
+    model: crate::model_select::ValidatedModelSelection,
+    publication: crate::accounts::ManagementPublication,
+    account_scoped: bool,
+}
+
 /// Only admission bound to this particular quota wait may change its route.
 /// Reconstruct the captured route, rather than combining its pair with a newer
 /// session route. Explicit rebinds and completed quota admissions are already
@@ -25,14 +31,16 @@ impl SessionHub {
         else {
             return Ok(());
         };
-        // An owned live catalog, including a newer rejection or missing model,
-        // is already authoritative. Never replace it with older positive facts.
+        // Negative evidence remains authoritative. An admitted coordinate
+        // cannot be relabelled with a replacement account or endpoint.
         if !summary.catalog_is_account_scoped()
             || !matches!(
                 summary.inventory,
                 haider_rpc::ModelInventoryWire::NeverFetched
+                    | haider_rpc::ModelInventoryWire::Fetched { .. }
+                    | haider_rpc::ModelInventoryWire::Stale { .. }
             )
-            || metadata.model_catalog_key.as_ref().is_none_or(|admitted| {
+            || metadata.model_catalog_key.as_ref().is_some_and(|admitted| {
                 summary
                     .catalog_scope
                     .as_ref()
@@ -42,25 +50,87 @@ impl SessionHub {
             return Ok(());
         }
         let Some(key) = key else {
-            return Ok(());
-        };
-        let Some(profile) = view.catalog_profiles.get(provider) else {
-            return Ok(());
-        };
-        let Some(cached) = self.inner.store.provider_models(key.clone().into()).await? else {
             return Err(HaiderError::new(
                 ErrorCode::ProviderError,
                 "quota wait account catalog is unavailable; refresh models for the selected account",
                 true,
             ));
         };
-        let models = serde_json::from_str(&cached.models_json).map_err(|error| {
-            HaiderError::new(
-                ErrorCode::StoreCorrupt,
-                format!("quota wait account catalog is invalid: {error}"),
+        let Some(profile) = view.catalog_profiles.get(provider) else {
+            return Ok(());
+        };
+        let accounts = self
+            .accounts()
+            .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
+        let owned_live = || {
+            let inventory = accounts.as_ref()?.management.catalog_inventory(provider)?;
+            let owned = match &inventory {
+                crate::provider_registry::ProviderInventory::Fetched { owner, .. }
+                | crate::provider_registry::ProviderInventory::Stale { owner, .. } => {
+                    owner.as_ref() == Some(&key)
+                }
+                _ => false,
+            };
+            owned.then_some(inventory)
+        };
+        // Keep durable restoration behind a foreign publication. Re-read the
+        // live source after that await so a newer B catalog always wins.
+        let durable = if matches!(
+            summary.inventory,
+            haider_rpc::ModelInventoryWire::NeverFetched
+        ) || owned_live().is_none()
+        {
+            match self.inner.store.provider_models(key.clone().into()).await? {
+                Some(cached) => Some(crate::provider_registry::ProviderInventory::Fetched {
+                    owner: Some(key.clone()),
+                    models: serde_json::from_str(&cached.models_json).map_err(|error| {
+                        HaiderError::new(
+                            ErrorCode::StoreCorrupt,
+                            format!("quota wait account catalog is invalid: {error}"),
+                            false,
+                        )
+                    })?,
+                    fetched_at_ms: cached.fetched_at_ms,
+                }),
+                None => None,
+            }
+        } else {
+            None
+        };
+        let inventory = owned_live().or(durable).ok_or_else(|| HaiderError::new(ErrorCode::ProviderError,
+            "quota wait account catalog is unavailable; refresh models for the selected account", true))?;
+        let models = match &inventory {
+            crate::provider_registry::ProviderInventory::Fetched { models, .. }
+            | crate::provider_registry::ProviderInventory::Stale { models, .. } => models,
+            _ => {
+                return Err(HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "quota wait account catalog is unavailable",
+                    true,
+                ));
+            }
+        };
+        if !models.iter().any(|model| {
+            model.slug == metadata.model_coordinate()
+                && model.visible
+                && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
+                && model.context_window.is_some_and(|window| window > 1)
+        }) {
+            return Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
                 false,
-            )
-        })?;
+            ));
+        }
+        // A B-owned projection already carries current membership and
+        // visibility. Only rebuild a summary evicted by another account;
+        // raw limits must never restore a model that this view removed.
+        if !matches!(
+            summary.inventory,
+            haider_rpc::ModelInventoryWire::NeverFetched
+        ) {
+            return Ok(());
+        }
         let scope = summary.catalog_scope.clone();
         let ready = view.descriptors.iter().any(|row| {
             row.provider == *provider
@@ -71,15 +141,7 @@ impl SessionHub {
                         | haider_protocol::credential::CredentialStatus::Limited { .. }
                 )
         });
-        *summary = crate::provider_registry::project_inventory_summary(
-            profile,
-            crate::provider_registry::ProviderInventory::Fetched {
-                owner: Some(key),
-                models,
-                fetched_at_ms: cached.fetched_at_ms,
-            },
-            ready,
-        );
+        *summary = crate::provider_registry::project_inventory_summary(profile, inventory, ready);
         summary.catalog_scope = scope;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -131,20 +193,25 @@ impl SessionHub {
         Ok(())
     }
 
-    /// Budget from the resolved account's current facts. Durable restoration
-    /// awaits SQLite, so a publication during that read must restart the check.
-    /// Both resume consumers and cached dispatch use this boundary.
-    pub(crate) async fn revalidate_quota_budget(
+    /// Validate current account facts for admission. No effective request budget
+    /// is saved: dispatch derives it from a fresh selection and the run ceiling.
+    async fn quota_catalog_selection(
         &self,
-        metadata: &mut haider_protocol::session::SessionMetadataV1,
+        metadata: &haider_protocol::session::SessionMetadataV1,
         resolved_alias: Option<&str>,
-        ceiling: u64,
-    ) -> Result<crate::accounts::ManagementPublication, HaiderError> {
+    ) -> Result<Option<QuotaCatalogSelection>, HaiderError> {
         let Some(accounts) = self
             .accounts()
             .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?
         else {
-            return Ok(Default::default());
+            if metadata.model_catalog_key.is_some() {
+                return Err(HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "quota wait account catalog is unavailable; refresh models and reselect",
+                    true,
+                ));
+            }
+            return Ok(None);
         };
         let mut route = metadata.clone();
         route.account_alias = resolved_alias.map(str::to_owned);
@@ -164,6 +231,31 @@ impl SessionHub {
                 continue;
             }
             restored?;
+            if view.providers.iter().any(|provider| {
+                provider.provider == route.provider
+                    && provider.catalog_is_account_scoped()
+                    && !provider.model_details.iter().any(|model| {
+                        model.name == route.model_coordinate()
+                            && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
+                            && model.context_window.is_some_and(|window| window > 1)
+                            && matches!(
+                                model.max_output_tokens_source,
+                                None | Some(
+                                    haider_rpc::ModelOutputLimitSourceWire::Declared
+                                        | haider_rpc::ModelOutputLimitSourceWire::Unknown
+                                )
+                            )
+                    })
+            }) {
+                return Err(HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
+                    false,
+                ));
+            }
+            let account_scoped = view.providers.iter().any(|provider| {
+                provider.provider == route.provider && provider.catalog_is_account_scoped()
+            });
             let checked = accounts.management.publication(&view);
             let authority = crate::model_select::ModelSelectionAuthority::new(
                 self.creatable_providers().map_err(|error| {
@@ -199,19 +291,71 @@ impl SessionHub {
                         false,
                     )
                 })?;
-            let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
-                metadata.max_tokens_source,
-                metadata.max_tokens,
-            );
-            let budget = source.apply_to_active(
-                ceiling,
-                selection.max_output_tokens,
-                selection.explicit_max_output_tokens,
-            );
-            metadata.max_tokens = budget.max_tokens;
-            metadata.max_tokens_source = Some(budget.source);
-            return Ok(checked);
+            return Ok(Some(QuotaCatalogSelection {
+                model: selection,
+                publication: checked,
+                account_scoped,
+            }));
         }
+    }
+
+    pub(crate) async fn validate_quota_admission(
+        &self,
+        metadata: &mut haider_protocol::session::SessionMetadataV1,
+        resolved_alias: Option<&str>,
+        ceiling: u64,
+    ) -> Result<crate::accounts::ManagementPublication, HaiderError> {
+        let selection = self
+            .quota_catalog_selection(metadata, resolved_alias)
+            .await?;
+        metadata.max_tokens = ceiling;
+        Ok(selection.map_or_else(Default::default, |checked| checked.publication))
+    }
+
+    /// The only derivation of a quota run's effective output budget. Call this
+    /// while building its outbound request, including cached and recovered routes.
+    pub(crate) async fn quota_dispatch_budget(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        resolved_alias: Option<&str>,
+        ceiling: u64,
+        input_tokens: u64,
+    ) -> Result<u64, HaiderError> {
+        let Some(checked) = self
+            .quota_catalog_selection(metadata, resolved_alias)
+            .await?
+        else {
+            return Ok(ceiling);
+        };
+        if checked.account_scoped && resolved_alias.is_none() {
+            return Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait dispatch has no serving account for its account catalog",
+                false,
+            ));
+        }
+        let selection = checked.model;
+        let source = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
+            metadata.max_tokens_source,
+            metadata.max_tokens,
+        );
+        let budget = source.apply_to_active(
+            ceiling,
+            selection.max_output_tokens,
+            selection.explicit_max_output_tokens,
+        );
+        let context_limit = selection.context_window.map_or(u64::MAX, |window| {
+            window.saturating_sub(input_tokens.saturating_add(1))
+        });
+        let effective = ceiling.min(budget.max_tokens).min(context_limit);
+        if effective == 0 {
+            return Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait account catalog context limit cannot fit this request; refresh models or select a larger model",
+                false,
+            ));
+        }
+        Ok(effective)
     }
 
     /// Bind a choice to the park visible at admission, before asynchronous

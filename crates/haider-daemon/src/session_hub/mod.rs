@@ -7787,10 +7787,15 @@ impl SessionHub {
                             // next-turn choice. A later wait starts a new cycle.
                             pair.quota_resume_pending =
                                 usage_wait_at.get(&run_id).is_some_and(|wait| seq > *wait);
-                            let ceiling = quota.ceiling.unwrap_or(match quota.source {
-                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet { requested } => requested,
-                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::Derived => quota.max_tokens,
-                            });
+                            // Old quota records saved a model clamp without a
+                            // ceiling. Recover admission from the preceding run
+                            // pair, never promote that saved clamp to authority.
+                            let ceiling = quota.ceiling.unwrap_or_else(|| pair.budget_ceiling());
+                            let source = if quota.ceiling.is_none() {
+                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
+                            } else {
+                                quota.source
+                            };
                             pair.quota_budget_ceiling = Some(ceiling);
                             if let Some(pin) = pinned_at.get_mut(&run_id)
                                 && *pin >= seq
@@ -7802,13 +7807,10 @@ impl SessionHub {
                                 pair.model = model;
                                 pair.resolved_model = quota.resolved_model;
                                 pair.model_catalog_key = quota.model_catalog_key;
-                                let budget = quota.source.apply_to_active(
-                                    ceiling,
-                                    quota.max_tokens,
-                                    quota.max_tokens,
-                                );
-                                pair.max_tokens = budget.max_tokens;
-                                pair.source = Some(budget.source);
+                                // Legacy max_tokens is only a compatibility field.
+                                // Recovery retains the admitted ceiling, never a saved clamp.
+                                pair.max_tokens = ceiling;
+                                pair.source = Some(source);
                                 pair.route_snapshot =
                                     haider_store::RunOutputRouteHistory::known(route);
                                 legacy_checkpoint_tainted = false;
@@ -9975,7 +9977,9 @@ impl HubStoreHandle {
                 model_catalog_key: metadata.model_catalog_key.clone(),
                 source_rebind_seq,
                 ceiling: Some(ceiling),
-                max_tokens: metadata.max_tokens,
+                // Legacy readers require this field. It is the admitted run
+                // ceiling, never an effective budget for a future request.
+                max_tokens: ceiling,
                 source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(
                     metadata.max_tokens_source,
                     metadata.max_tokens,

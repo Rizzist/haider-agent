@@ -262,7 +262,7 @@ async fn quota_choice_admission_survives_every_completion_order_and_restart() {
                             metadata.model_catalog_key.as_deref(),
                             metadata.max_tokens
                         ),
-                        (expected.0, expected.1, expected.2, expected.4),
+                        (expected.0, expected.1, expected.2, 4096),
                         "{mode:?}/{restart}/{timing}/{provider}/{model}"
                     );
                     if timing != "this-wait" && timing != "fallback" {
@@ -306,8 +306,20 @@ async fn quota_choice_admission_survives_every_completion_order_and_restart() {
                             "durable served alias"
                         );
                         assert_eq!(
-                            actual.max_tokens, expected.4,
-                            "smaller next model cannot clamp this run"
+                            actual.max_tokens, 4096,
+                            "durable admission retains the original ceiling"
+                        );
+                        assert_eq!(
+                            hub.quota_dispatch_budget(
+                                &actual,
+                                actual.resolved_route_alias.as_deref(),
+                                pair.budget_ceiling(),
+                                0
+                            )
+                            .await
+                            .expect("current dispatch budget"),
+                            expected.4,
+                            "current model limits still bound dispatch"
                         );
                     }
                     if timing == "before-wait" && provider == "fake-next" {
@@ -969,7 +981,22 @@ pub(crate) async fn astra_check_quota_budget(
     run: &RunId,
     metadata: &mut haider_protocol::session::SessionMetadataV1,
 ) -> Result<(u64, u64), HaiderError> {
-    budget_recovered_quota_selection(lease, run, metadata).await
+    let admitted = budget_recovered_quota_selection(lease, run, metadata).await?;
+    let actual_alias = metadata.account_alias.clone().or_else(|| {
+        let view = lease.hub().accounts().ok().flatten()?.management.read()?;
+        view.providers.iter().find(|provider| {
+            provider.provider == metadata.provider && provider.catalog_is_account_scoped()
+        })?;
+        view.descriptors
+            .iter()
+            .find(|row| row.provider == metadata.provider && row.active)
+            .map(|row| row.alias.as_str().to_owned())
+    });
+    metadata.max_tokens = lease
+        .hub()
+        .quota_dispatch_budget(metadata, actual_alias.as_deref(), admitted.1, 0)
+        .await?;
+    Ok(admitted)
 }
 
 pub(crate) async fn astra_park_owned(
@@ -1156,7 +1183,7 @@ pub(crate) async fn astra_check_quota_resume(
             .expect("live pair");
         assert_eq!(
             target.max_tokens, pair.max_tokens,
-            "dispatch matches durable budget"
+            "route carries the original ceiling"
         );
     }
     let pair = lease
@@ -1168,7 +1195,9 @@ pub(crate) async fn astra_check_quota_resume(
     pair.restore_metadata(recovered)?;
     assert_eq!(recovered.model, "account-owned-model");
     assert_eq!(recovered.resolved_route_alias.as_deref(), Some("b"));
-    Ok((pair.latest_rebind_seq, pair.max_tokens))
+    let budget = quota_pair_dispatch(lease, initial).await?;
+    recovered.max_tokens = budget;
+    Ok((pair.latest_rebind_seq, budget))
 }
 
 #[tokio::test]
@@ -1301,7 +1330,7 @@ pub(crate) async fn astra_r13_resume_paused(
         .await?
         .expect("pair");
     assert!(pair.quota_budget_owned);
-    Ok(pair.max_tokens)
+    quota_pair_dispatch(&lease, &initial).await
 }
 
 pub(crate) async fn quota_catalog_resolver(
@@ -1348,4 +1377,104 @@ pub(crate) async fn quota_catalog_resolver(
             .store(true, Ordering::Release);
     }
     resolver
+}
+
+/// Exercise the same request-building budget seam as core, independently of
+/// whether a cached resolver, a second resolver or a restarted worker owns it.
+pub(crate) async fn quota_pair_dispatch(
+    lease: &HubStoreHandle,
+    initial: &SessionMetadataV1,
+) -> Result<u64, HaiderError> {
+    use haider_core::ProviderRebindResolver as _;
+    let run = RunId::new("rebind-test-run");
+    let pair = lease
+        .hub()
+        .run_output_pair(lease.session_id(), &run)
+        .await?
+        .expect("active pair");
+    assert_eq!(
+        pair.max_tokens,
+        pair.budget_ceiling(),
+        "durable admission stores only the original ceiling"
+    );
+    let mut metadata = initial.clone();
+    pair.restore_metadata(&mut metadata)?;
+    let alias = metadata
+        .resolved_route_alias
+        .clone()
+        .or_else(|| metadata.account_alias.clone());
+    let resolver = DaemonProviderRebindResolver::new(
+        lease.clone(),
+        run,
+        Arc::new(RecordingRebindFactory::default()),
+        metadata,
+        WebCapabilityDegrade::default(),
+    );
+    resolver
+        .dispatch_budget(
+            &pair.provider,
+            pair.model_coordinate(),
+            alias
+                .as_deref()
+                .map(haider_protocol::ids::CredentialAlias::new)
+                .as_ref(),
+            pair.max_tokens,
+            0,
+        )
+        .await
+}
+
+/// Old records carried a final clamp but no original ceiling. Replay must use
+/// the preceding admission, even when the old clamp is smaller than current facts.
+pub(crate) async fn append_legacy_quota_clamp(lease: &HubStoreHandle, initial: &SessionMetadataV1) {
+    let run = RunId::new("rebind-test-run");
+    let pair = lease
+        .hub()
+        .run_output_pair(lease.session_id(), &run)
+        .await
+        .expect("read")
+        .expect("pair");
+    let mut metadata = initial.clone();
+    pair.restore_metadata(&mut metadata).expect("route");
+    let mut data = serde_json::to_value(
+        haider_protocol::session::RunOutputRouteSnapshotV1::capture(&metadata),
+    )
+    .expect("snapshot");
+    data["provider"] = serde_json::json!(&pair.provider);
+    data["model"] = serde_json::json!(&pair.model);
+    data["quota_selection"] = serde_json::json!({
+        "max_tokens":1,"source":{"kind":"derived"},"source_rebind_seq":pair.latest_rebind_seq,
+        "resolved_model":&pair.resolved_model,"model_catalog_key":&pair.model_catalog_key
+    });
+    append_payloads(
+        lease,
+        &DeviceId::new("legacy-quota-clamp"),
+        &run,
+        None,
+        &EventIdGenerator::new("legacy-quota-clamp"),
+        vec![EventPayload::Item(ItemEvent::Completed {
+            item_id: haider_protocol::ids::ItemId::new("legacy-quota-clamp"),
+            item: TurnItem::Extension {
+                kind: haider_protocol::session::RunOutputRouteSnapshotV1::RESOLVED_KIND.into(),
+                data,
+            },
+        })],
+    )
+    .await
+    .expect("legacy record");
+    let replay = lease
+        .hub()
+        .run_output_pair(lease.session_id(), &run)
+        .await
+        .expect("read")
+        .expect("replay");
+    assert_eq!(
+        replay.budget_ceiling(),
+        pair.budget_ceiling(),
+        "a legacy saved clamp is not the original ceiling"
+    );
+    assert_eq!(
+        replay.source, pair.source,
+        "legacy replay retains original budget intent"
+    );
 }

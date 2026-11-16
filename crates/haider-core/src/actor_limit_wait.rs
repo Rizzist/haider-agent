@@ -33,9 +33,9 @@ impl HarnessActor {
         let _ = completed.send(());
     }
 
-    /// Resolver I/O must not hide cancellation or actor shutdown before or
-    /// during a usage wait. Service the same command channel as the timer.
-    async fn await_parked_resolution<T>(
+    /// Resolver I/O and dispatch budget reads must remain cancellable. Service
+    /// the same command channel as the usage timer, including actor shutdown.
+    pub(super) async fn await_parked_resolution<T>(
         &mut self,
         cancel: &CancelToken,
         resolution: impl std::future::Future<Output = Result<T, HaiderError>>,

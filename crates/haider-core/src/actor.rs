@@ -3866,7 +3866,8 @@ pub struct ProviderRebindTarget {
     pub account_incarnation: Option<u64>,
     pub quota_account: Option<UsageMeterAccount>,
     pub context_window: Option<u64>,
-    /// Effective output budget committed with the durable pair rebind.
+    /// Output ceiling carried by this route. Quota requests derive the
+    /// effective budget from current account facts when building each request.
     pub max_tokens: u64,
     pub cached_input_is_subset: bool,
     pub provider_request_state: ProviderDerivedRequestState,
@@ -3880,6 +3881,24 @@ pub struct ProviderRebindTarget {
 
 #[async_trait]
 pub trait ProviderRebindResolver: Send + Sync + std::fmt::Debug {
+    /// Quota routes retain a ceiling rather than a model-specific reserve.
+    fn dispatch_budget_owned(&self) -> bool {
+        false
+    }
+
+    /// Derive the output budget when building this outbound request. A saved
+    /// route or a cached adapter is not evidence of the account's current limits.
+    async fn dispatch_budget(
+        &self,
+        _provider: &str,
+        _model: &str,
+        _account: Option<&CredentialAlias>,
+        ceiling: u64,
+        _input_tokens: u64,
+    ) -> Result<u64, HaiderError> {
+        Ok(ceiling)
+    }
+
     async fn refresh(
         &self,
         current_model: &str,
@@ -5848,6 +5867,8 @@ impl HarnessActor {
         // and state its maximum. Retry ONCE per turn at that maximum; a
         // second rejection surfaces normally, so this can never loop.
         let mut output_limit_retry_used = false;
+        let mut provider_output_limit: Option<(String, String, Option<CredentialAlias>, u64)> =
+            None;
         // Once an ineffective compaction promotes this turn, later request
         // rounds may use the larger hard budget but must never compact again.
         let mut compaction_guard_consumed = false;
@@ -6278,6 +6299,12 @@ impl HarnessActor {
                             .await;
                     }
                 }
+                if resolver.dispatch_budget_owned() {
+                    // Planning must leave room for a request whose current
+                    // output ceiling may be much smaller than admission. The
+                    // dispatch bound below includes its assembled input.
+                    self.config.reserved_output_tokens = 1;
+                }
             }
             if provider_attempt == 0 {
                 if let Some(dispatcher) = self.dispatcher.as_ref() {
@@ -6579,6 +6606,58 @@ impl HarnessActor {
             // definitions. Standalone/injected providers retain the owned Vec
             // compatibility path below.
             let shared_request_tools = self.config.shared_tools.as_ref().map(Arc::clone);
+            let dispatch_input_tokens = estimate_provider_request_input_tokens(
+                &request_messages,
+                &self.config.system_prompt,
+                shared_request_tools
+                    .as_deref()
+                    .map_or(self.config.tools.as_slice(), |tools| tools),
+                &request_attachments,
+            );
+            let dispatch_budget =
+                if let Some(resolver) = self.config.provider_rebind_resolver.clone() {
+                    let provider = self.config.usage_scope.provider.clone();
+                    let model = self.config.model.clone();
+                    let account = usage_account.clone();
+                    let ceiling = self.config.max_tokens;
+                    self.await_parked_resolution(&cancel, async move {
+                        resolver
+                            .dispatch_budget(
+                                &provider,
+                                &model,
+                                account.as_ref(),
+                                ceiling,
+                                dispatch_input_tokens,
+                            )
+                            .await
+                    })
+                    .await
+                } else {
+                    Ok(self.config.max_tokens)
+                };
+            let dispatch_budget = match dispatch_budget {
+                Ok(budget) => budget.min(
+                    provider_output_limit
+                        .as_ref()
+                        .filter(|(provider, model, account, _)| {
+                            provider == &self.config.usage_scope.provider
+                                && model == &self.config.model
+                                && account == &usage_account
+                        })
+                        .map_or(u64::MAX, |(_, _, _, maximum)| *maximum),
+                ),
+                Err(error) => {
+                    return self
+                        .drive_error_outcome_with_items(
+                            &run_id,
+                            &mut message,
+                            &mut reasoning,
+                            &mut tools,
+                            error,
+                        )
+                        .await;
+                }
+            };
             let request_tools = if shared_request_tools.is_some() {
                 Vec::new()
             } else {
@@ -6587,7 +6666,7 @@ impl HarnessActor {
             let mut provider_request = TurnRequest {
                 messages: request_messages,
                 model: self.config.model.clone(),
-                max_tokens: self.config.max_tokens,
+                max_tokens: dispatch_budget,
                 system_prompt: self.config.system_prompt.take(),
                 tools: request_tools,
                 attachments: request_attachments,
@@ -7227,17 +7306,23 @@ impl HarnessActor {
                         if !output_limit_retry_used
                             && haider_provider::provider_stated_output_limit(
                                 &error,
-                                self.config.max_tokens,
+                                provider_request.max_tokens,
                             )
                             .is_some() =>
                     {
                         output_limit_retry_used = true;
                         if let Some(stated) = haider_provider::provider_stated_output_limit(
                             &error,
-                            self.config.max_tokens,
+                            provider_request.max_tokens,
                         ) {
+                            provider_output_limit = Some((
+                                self.config.usage_scope.provider.clone(),
+                                self.config.model.clone(),
+                                usage_account.clone(),
+                                stated,
+                            ));
                             tracing::info!(
-                                requested = self.config.max_tokens,
+                                requested = provider_request.max_tokens,
                                 provider_maximum = stated,
                                 "provider rejected max_tokens as too large; retrying once at its stated maximum"
                             );
@@ -7724,7 +7809,7 @@ impl HarnessActor {
                             && !provider_content_seen
                             && haider_provider::provider_stated_output_limit(
                                 &error,
-                                self.config.max_tokens,
+                                provider_request.max_tokens,
                             )
                             .is_some() =>
                     {
@@ -7751,10 +7836,16 @@ impl HarnessActor {
                         output_limit_retry_used = true;
                         if let Some(stated) = haider_provider::provider_stated_output_limit(
                             &error,
-                            self.config.max_tokens,
+                            provider_request.max_tokens,
                         ) {
+                            provider_output_limit = Some((
+                                self.config.usage_scope.provider.clone(),
+                                self.config.model.clone(),
+                                usage_account.clone(),
+                                stated,
+                            ));
                             tracing::info!(
-                                requested = self.config.max_tokens,
+                                requested = provider_request.max_tokens,
                                 provider_maximum = stated,
                                 "provider rejected max_tokens as too large; retrying once at its stated maximum"
                             );

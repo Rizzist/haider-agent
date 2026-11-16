@@ -67,10 +67,42 @@ pub(super) async fn wait_for_recovered_limit_reset(
         // The journal already contains `run_resumed` and `thinking`. A crash
         // before the next durable provider attempt may replay the same turn,
         // but must not emit a second resume event.
-        return Ok(matches!(
+        if !matches!(
             durable_run_state(store, run_id).await,
             Some(RunState::Thinking)
-        ));
+        ) {
+            return Ok(false);
+        }
+        let pair = store
+            .hub()
+            .run_output_pair(store.session_id(), run_id)
+            .await?
+            .ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::RunNotActive,
+                    "quota restart has no admitted run",
+                    false,
+                )
+            })?;
+        if !pair.quota_budget_owned {
+            let mut metadata = fresh_turn_metadata(store).await?;
+            pair.restore_metadata(&mut metadata)?;
+            metadata.max_tokens = pair.budget_ceiling();
+            let alias = metadata
+                .resolved_route_alias
+                .clone()
+                .or_else(|| parked_selection.map(|(_, account, _, _, _)| account.clone()));
+            store
+                .commit_quota_resolved_route(
+                    run_id,
+                    &metadata,
+                    alias.as_deref(),
+                    pair.latest_rebind_seq,
+                    pair.budget_ceiling(),
+                )
+                .await?;
+        }
+        return Ok(true);
     }
     let (provider, account, window, source) = match durable_run_state(store, run_id).await {
         Some(RunState::Waiting {
@@ -260,7 +292,7 @@ pub(super) async fn wait_for_recovered_limit_reset(
     loop {
         let checked = store
             .hub()
-            .revalidate_quota_budget(&mut metadata, resolved.account_alias.as_deref(), ceiling)
+            .validate_quota_admission(&mut metadata, resolved.account_alias.as_deref(), ceiling)
             .await?;
         if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id).await? {
             return Ok(false);
@@ -276,7 +308,8 @@ pub(super) async fn wait_for_recovered_limit_reset(
     if provider_rebind::limit_resume_lockdown_changed(
         store
             .hub()
-            .bound_session_lockdown(store.session_id())
+            .bound_session_lockdown_blocking(store.session_id())
+            .await
             .map_err(hub_error)?,
         &resolved.provider_name,
         policy,

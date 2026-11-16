@@ -802,6 +802,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
 
     /// Shared only with revision-stamped management projections; never read
     /// the registry file from a connection or provider factory.
+    pub(crate) fn catalog_model_source(&self) -> Arc<dyn ProviderModelSourceLike> {
+        Arc::clone(&self.model_source)
+    }
+
     pub(crate) fn catalog_evidence_cache(&self) -> CatalogEvidenceCache {
         self.catalog_evidence.clone()
     }

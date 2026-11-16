@@ -137,3 +137,6 @@ catalog-owner-inactive-removed-success	linux	haider-daemon	lib	catalog_owner_ina
 catalog-owner-inactive-removed-304	linux	haider-daemon	lib	catalog_owner_inactive_removed_304	crates/haider-daemon/src/accounts_catalog_ownership_tests.rs
 catalog-owner-stale-cache-removal	linux	haider-daemon	lib	catalog_owner_removed_alias_cannot_serve_a_stale_cached_model	crates/haider-daemon/src/accounts_catalog_ownership_tests.rs
 catalog-owner-active-identity-busy	linux	haider-daemon	lib	catalog_control_active_identity_change_rejects_inflight_a	crates/haider-daemon/src/accounts_catalog_ownership_tests.rs
+quota-dispatch-route-commit	all	haider-daemon	lib	astra_r14_current_catalog_at_route_commit	crates/haider-daemon/src/quota_catalog_freshness_tests.rs
+quota-dispatch-cancellation	all	haider-core	test:runtime_tests	every_primary_dispatch_derives_its_budget_when_building_the_request	crates/haider-core/tests/support/dispatch_budget_tests.rs
+quota-dispatch-current-read	all	haider-daemon	lib	quota_catalog_publication_during_provider_models_await_restarts_validation	crates/haider-daemon/src/quota_catalog_freshness_tests.rs

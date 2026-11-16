@@ -995,6 +995,8 @@ pub(crate) struct ManagementSnapshot {
     /// occasionally re-list.
     changes: watch::Sender<u64>,
     catalog_evidence: Arc<StdMutex<Option<CatalogEvidenceContext>>>,
+    catalog_models:
+        Arc<StdMutex<Option<Arc<dyn crate::provider_registry::ProviderModelSourceLike>>>>,
 }
 
 #[derive(Clone)]
@@ -1257,10 +1259,16 @@ impl ManagementSnapshot {
             })),
             changes: watch::Sender::new(revision),
             catalog_evidence: Arc::new(StdMutex::new(None)),
+            catalog_models: Arc::new(StdMutex::new(None)),
         }
     }
 
     fn bind_catalog_evidence(&self, config: &AccountActorConfig) {
+        *self
+            .catalog_models
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(config.providers.catalog_model_source());
         *self
             .catalog_evidence
             .lock()
@@ -1308,6 +1316,16 @@ impl ManagementSnapshot {
             }
             view
         })
+    }
+
+    /// Raw catalog facts retain whether the account actually declared a limit;
+    /// public management rows may fill missing values from maintained tables.
+    pub(crate) fn catalog_inventory(
+        &self,
+        provider: &str,
+    ) -> Option<crate::provider_registry::ProviderInventory> {
+        let source = { self.catalog_models.lock().ok()?.clone()? };
+        Some(source.inventory(provider))
     }
 
     pub(crate) fn publication(&self, view: &ManagementView) -> ManagementPublication {

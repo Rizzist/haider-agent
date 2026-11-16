@@ -397,7 +397,25 @@ async fn restart_matrix(
                         admitted_active_budget
                     };
                     assert_eq!(
-                        active.max_tokens, active_budget,
+                        active.max_tokens, admitted_active_budget,
+                        "recovery retains the original run ceiling, never a saved model clamp"
+                    );
+                    let dispatch_budget = if timing == "same-wait" {
+                        hub.quota_dispatch_budget(
+                            &active,
+                            active.account_alias.as_deref(),
+                            admitted_active_budget,
+                            0,
+                        )
+                        .await
+                        .expect("current pending-choice dispatch facts")
+                    } else {
+                        // These rows retain the ordinary active run; its
+                        // next-turn catalog does not own a quota dispatch.
+                        active.max_tokens
+                    };
+                    assert_eq!(
+                        dispatch_budget, active_budget,
                         "{door:?}/{variant}/{timing}/{mode:?}: only the current wait's model ceiling may clamp this run"
                     );
                     drop(lease);

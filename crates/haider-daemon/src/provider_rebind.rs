@@ -202,8 +202,8 @@ pub(super) fn rebound_active_turn_lockdown_snapshot_owned(
     active_lockdown_turn_snapshot(hub, session_id, run_id, provider, policy, save)
 }
 
-/// Budget a recovered quota choice from the active run, including its original
-/// user request when a previous model imposed a smaller ceiling.
+/// Restore an admitted quota choice and its original run ceiling. Model limits
+/// validate admission here; only request construction derives an effective budget.
 pub(super) async fn budget_recovered_quota_selection(
     store: &HubStoreHandle,
     run_id: &RunId,
@@ -230,7 +230,7 @@ pub(super) async fn budget_recovered_quota_selection(
     {
         store
             .hub()
-            .revalidate_quota_budget(metadata, metadata.account_alias.clone().as_deref(), ceiling)
+            .validate_quota_admission(metadata, metadata.account_alias.clone().as_deref(), ceiling)
             .await?;
     }
     Ok((pair.latest_rebind_seq, ceiling))
@@ -243,7 +243,7 @@ struct ParkedUsageAccount {
     health_at_park: Option<haider_protocol::credential::CredentialStatus>,
 }
 
-struct CheckedQuotaRoute {
+struct AdmittedQuotaRoute {
     metadata: SessionMetadataV1,
     resolved: ResolvedTurnProvider,
     rebind_seq: u64,
@@ -261,8 +261,9 @@ pub(crate) struct DaemonProviderRebindResolver {
     parked_selection_pending: AtomicBool,
     parked_alternate_pending: AtomicBool,
     parked_limit: std::sync::Mutex<Option<ParkedUsageAccount>>,
-    parked_resolution: tokio::sync::Mutex<Option<CheckedQuotaRoute>>,
+    parked_resolution: tokio::sync::Mutex<Option<AdmittedQuotaRoute>>,
     initialized: AtomicBool,
+    quota_budget_owned: AtomicBool,
 }
 
 impl std::fmt::Debug for DaemonProviderRebindResolver {
@@ -296,6 +297,7 @@ impl DaemonProviderRebindResolver {
             parked_limit: std::sync::Mutex::new(None),
             parked_resolution: tokio::sync::Mutex::new(None),
             initialized: AtomicBool::new(false),
+            quota_budget_owned: AtomicBool::new(false),
         }
     }
 
@@ -333,6 +335,53 @@ impl DaemonProviderRebindResolver {
 
 #[async_trait]
 impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
+    fn dispatch_budget_owned(&self) -> bool {
+        self.quota_budget_owned.load(Ordering::Acquire)
+    }
+
+    async fn dispatch_budget(
+        &self,
+        provider: &str,
+        model: &str,
+        account: Option<&haider_protocol::ids::CredentialAlias>,
+        ceiling: u64,
+        input_tokens: u64,
+    ) -> Result<u64, HaiderError> {
+        let Some(pair) = self
+            .store
+            .hub()
+            .run_output_pair(self.store.session_id(), &self.run_id)
+            .await?
+        else {
+            return Err(HaiderError::new(
+                ErrorCode::RunNotActive,
+                "quota wait dispatch has no active run",
+                false,
+            ));
+        };
+        if !pair.quota_budget_owned {
+            return Ok(ceiling);
+        }
+        let mut metadata = self.active_metadata().await?;
+        pair.restore_metadata(&mut metadata)?;
+        if pair.provider != provider || pair.model_coordinate() != model {
+            return Err(HaiderError::new(
+                ErrorCode::RunNotActive,
+                "quota wait dispatch route differs from the admitted run",
+                false,
+            ));
+        }
+        self.store
+            .hub()
+            .quota_dispatch_budget(
+                &metadata,
+                account.map(haider_protocol::ids::CredentialAlias::as_str),
+                pair.budget_ceiling(),
+                input_tokens,
+            )
+            .await
+    }
+
     async fn parked_selection_changed(
         &self,
         current_model: &str,
@@ -516,7 +565,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             validate_resolved_provider(&fresh, &resolved)?;
             self.store
                 .hub()
-                .revalidate_quota_budget(&mut fresh, resolved.account_alias.as_deref(), ceiling)
+                .validate_quota_admission(&mut fresh, resolved.account_alias.as_deref(), ceiling)
                 .await?;
             let policy = self
                 .store
@@ -529,7 +578,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             let frozen = self
                 .store
                 .hub()
-                .bound_session_lockdown(self.store.session_id())
+                .bound_session_lockdown_blocking(self.store.session_id())
+                .await
                 .map_err(hub_error)?;
             if frozen.is_none() {
                 return Err(HaiderError::new(
@@ -560,7 +610,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 .resolved_route_alias
                 .clone_from(&resolved.account_alias);
             fresh.resolved_route_seen = true;
-            *self.parked_resolution.lock().await = Some(CheckedQuotaRoute {
+            self.quota_budget_owned.store(true, Ordering::Release);
+            *self.parked_resolution.lock().await = Some(AdmittedQuotaRoute {
                 metadata: fresh,
                 resolved,
                 rebind_seq,
@@ -579,7 +630,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         if limit_resume_lockdown_changed(
             self.store
                 .hub()
-                .bound_session_lockdown(self.store.session_id())
+                .bound_session_lockdown_blocking(self.store.session_id())
+                .await
                 .map_err(hub_error)?,
             &provider,
             policy,
@@ -590,6 +642,50 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 false,
             ));
         }
+        // A reset without a provider switch is also a quota admission. It
+        // must reach the same current-facts dispatch boundary as a choice.
+        let pair = self
+            .store
+            .hub()
+            .run_output_pair(self.store.session_id(), &self.run_id)
+            .await?
+            .ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::RunNotActive,
+                    "quota wait has no active run",
+                    false,
+                )
+            })?;
+        let mut metadata = self.active_metadata().await?;
+        pair.restore_metadata(&mut metadata)?;
+        metadata.max_tokens = pair.budget_ceiling();
+        let parked_alias = self
+            .parked_limit
+            .lock()
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    "parked usage window is unavailable",
+                    false,
+                )
+            })?
+            .as_ref()
+            .map(|parked| parked.account.as_str().to_owned());
+        let alias = metadata
+            .resolved_route_alias
+            .clone()
+            .or(parked_alias)
+            .or_else(|| metadata.account_alias.clone());
+        self.store
+            .commit_quota_resolved_route(
+                &self.run_id,
+                &metadata,
+                alias.as_deref(),
+                pair.latest_rebind_seq,
+                pair.budget_ceiling(),
+            )
+            .await?;
+        self.quota_budget_owned.store(true, Ordering::Release);
         Ok(())
     }
 
@@ -639,6 +735,13 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             };
             (metadata, pair)
         };
+        self.quota_budget_owned.store(
+            parked_selection
+                || active_pair
+                    .as_ref()
+                    .is_some_and(|pair| pair.quota_budget_owned),
+            Ordering::Release,
+        );
         let previous = self.active_metadata().await?;
         // Model/effort selection retains its existing next-turn contract.
         // This lever changes only the explicitly bound route coordinates.
@@ -683,10 +786,6 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .as_ref()
             .map_or(0, |pair| pair.latest_rebind_seq);
         let active_ceiling = active_pair.as_ref().map(|pair| pair.budget_ceiling());
-        let parked_pair_changed = parked_selection
-            && active_pair.as_ref().is_some_and(|pair| {
-                pair.provider != metadata.provider || pair.model != metadata.model
-            });
         let recorded_active = active_pair
             .filter(|pair| parked_selection || pair.model_coordinate() == current_model)
             .map(
@@ -699,13 +798,13 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     clamped: None,
                 },
             );
-        let validate_budget = recorded_active.is_none() || parked_pair_changed;
-        let retain_active_ceiling = parked_pair_changed && recorded_active.is_some();
+        let validate_budget = recorded_active.is_none();
         if let Some(budget) = recorded_active {
             metadata.max_tokens = budget.max_tokens;
             metadata.max_tokens_source = Some(budget.source);
         }
         if validate_budget
+            && !parked_selection
             && let Some(mut view) = self
                 .store
                 .hub()
@@ -740,20 +839,12 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 metadata.max_tokens_source,
                 metadata.max_tokens,
             );
-            let budget = if retain_active_ceiling {
-                source.apply_to_active(
-                    active_ceiling.unwrap_or(metadata.max_tokens),
-                    selection.max_output_tokens,
-                    selection.explicit_max_output_tokens,
-                )
-            } else {
-                source.apply(
-                    selection.max_output_tokens,
-                    selection.explicit_max_output_tokens,
-                )
-            };
-            // A quota model choice may lower the run's budget to its new
-            // model ceiling, but cannot donate a larger next-turn budget.
+            let budget = source.apply(
+                selection.max_output_tokens,
+                selection.explicit_max_output_tokens,
+            );
+            // Ordinary rebinds retain their existing budget selection rule.
+            // Quota routes carry admission and derive limits at dispatch.
             metadata.max_tokens = budget.max_tokens;
             metadata.max_tokens_source = Some(budget.source);
         }
@@ -788,7 +879,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         if parked_selection {
             self.store
                 .hub()
-                .revalidate_quota_budget(
+                .validate_quota_admission(
                     &mut metadata,
                     resolved.account_alias.as_deref(),
                     active_ceiling.unwrap_or(previous.max_tokens),

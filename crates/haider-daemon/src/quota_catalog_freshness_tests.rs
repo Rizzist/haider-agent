@@ -4,7 +4,7 @@ use super::*;
 use crate::session_hub::HubStoreHandle;
 use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
 use crate::worker::provider_rebind::quota_choice_admission_tests::{
-    astra_park_owned, astra_start_owned, quota_catalog_resolver,
+    astra_park_owned, astra_start_owned, quota_catalog_resolver, quota_pair_dispatch,
 };
 use haider_core::ProviderRebindResolver as _;
 use haider_protocol::ids::RunId;
@@ -21,6 +21,12 @@ enum Update {
     Hidden,
     Rejected,
     Unsupported,
+    Identity,
+    MissingLimits,
+    MissingOutput,
+    MissingContext,
+    ZeroOutput,
+    ZeroContext,
 }
 impl Update {
     fn catalog(self) -> Result<DiscoveredCatalog, CatalogError> {
@@ -31,6 +37,14 @@ impl Update {
         });
         match self {
             Self::Context => next.models[0].context_window = Some(256),
+            Self::MissingLimits => {
+                next.models[0].context_window = None;
+                next.models[0].max_output_tokens = None;
+            }
+            Self::MissingOutput => next.models[0].max_output_tokens = None,
+            Self::MissingContext => next.models[0].context_window = None,
+            Self::ZeroOutput => next.models[0].max_output_tokens = Some(0),
+            Self::ZeroContext => next.models[0].context_window = Some(0),
             Self::Missing => next.models[0].slug = "another-model".into(),
             Self::Hidden => next.models[0].visible = false,
             Self::Rejected => return Err(CatalogError::Unauthorized),
@@ -57,20 +71,23 @@ async fn fixture(
     foreign: bool,
     publish_a: bool,
 ) -> (Fixture, HubStoreHandle, SessionMetadataV1) {
+    fixture_mode(update, foreign, publish_a, BoundaryMode::Native).await
+}
+async fn fixture_mode(
+    update: Update,
+    foreign: bool,
+    publish_a: bool,
+    mode: BoundaryMode,
+) -> (Fixture, HubStoreHandle, SessionMetadataV1) {
     let mut results = vec![Ok(catalog(16384)), Ok(catalog(8192))];
     if publish_a {
         results.push(Ok(catalog(16384)));
     }
     results.push(update.catalog());
+    results.push(Ok(catalog(16384))); // optional foreign publication after B changes
     let mut f = Fixture::new(results, None, foreign).await;
     f.publish_a().await;
-    astra_start_owned(
-        &f.hub,
-        &f.session,
-        f.store.worker_generation(),
-        BoundaryMode::Native,
-    )
-    .await;
+    astra_start_owned(&f.hub, &f.session, f.store.worker_generation(), mode).await;
     let lease = f
         .hub
         .acquire_worker_lease(f.session.clone())
@@ -162,10 +179,31 @@ async fn check_case(
             .expect("adopted pair");
         before_update = pair_state(&adopted, &initial);
         publish_b(&f).await;
-        resolver
-            .refresh(&initial.model, "{}")
-            .await
-            .map(|target| target.expect("dispatch").max_tokens)
+        match resolver.refresh(&initial.model, "{}").await {
+            Ok(target) => {
+                assert_eq!(
+                    target.expect("dispatch").max_tokens,
+                    4096,
+                    "cached route retains ceiling"
+                );
+                let pair = lease
+                    .hub()
+                    .run_output_pair(lease.session_id(), &RunId::new("rebind-test-run"))
+                    .await
+                    .expect("read")
+                    .expect("pair");
+                resolver
+                    .dispatch_budget(
+                        &pair.provider,
+                        pair.model_coordinate(),
+                        Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                        pair.max_tokens,
+                        0,
+                    )
+                    .await
+            }
+            Err(error) => Err(error),
+        }
     } else {
         let resolving = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
@@ -187,6 +225,7 @@ async fn check_case(
             .await;
             let adopted_lease = lease.clone();
             let dispatch_model = initial.model.clone();
+            let dispatch_initial = initial.clone();
             tokio::spawn(async move {
                 resolver.revalidate_resume().await?;
                 let adopted = adopted_lease
@@ -195,14 +234,14 @@ async fn check_case(
                     .await?
                     .expect("adopted pair");
                 assert_eq!(
-                    Some(adopted.max_tokens),
-                    update.expected(),
-                    "budget at adoption uses current account facts"
+                    adopted.max_tokens, 4096,
+                    "admission retains the run ceiling"
                 );
                 resolver
                     .refresh(&dispatch_model, "{}")
-                    .await
-                    .map(|target| target.expect("dispatch").max_tokens)
+                    .await?
+                    .expect("dispatch");
+                quota_pair_dispatch(&adopted_lease, &dispatch_initial).await
             })
         };
         tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, resolving.notified())
@@ -229,8 +268,8 @@ async fn check_case(
                 "{update:?} cached={cached} foreign={foreign} alternate={alternate}"
             );
             assert_eq!(
-                after.max_tokens, expected,
-                "durable budget matches dispatch"
+                after.max_tokens, 4096,
+                "durable admission keeps the original run ceiling"
             );
         }
         None => {
@@ -316,18 +355,18 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
         .build()
         .expect("runtime");
     runtime.block_on(async {
-        for update in [Update::Smaller, Update::Grow] {
+        for update in [Update::Smaller, Update::Grow, Update::Identity] {
             let (f, lease, _) = fixture(update, false, true).await;
             let accounts = f.hub.accounts().expect("facade").expect("accounts");
             let old = accounts.management.read().expect("A snapshot");
-            let mut metadata = f
+            let metadata = f
                 .hub
                 .session_metadata(&f.session)
                 .await
                 .expect("read")
                 .expect("metadata");
             publish_b(&f).await;
-            let new = accounts.management.read().expect("new B snapshot");
+            let mut new = accounts.management.read().expect("new B snapshot");
             let key = new
                 .catalog_key_for_account(PROVIDER, Some("b"))
                 .expect("B cache key");
@@ -363,11 +402,8 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
             blocked
                 .recv_timeout(haider_platform::TEST_WAIT_TIMEOUT)
                 .expect("blocking pool held");
-            let mut validation = Box::pin(f.hub.revalidate_quota_budget(
-                &mut metadata,
-                Some("b"),
-                4096,
-            ));
+            let mut validation =
+                Box::pin(f.hub.quota_dispatch_budget(&metadata, Some("b"), 4096, 0));
             std::future::poll_fn(|cx| {
                 assert!(
                     validation.as_mut().poll(cx).is_pending(),
@@ -376,6 +412,13 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
                 std::task::Poll::Ready(())
             })
             .await;
+            if matches!(update, Update::Identity) {
+                new.descriptors
+                    .iter_mut()
+                    .find(|row| row.alias.as_str() == "b")
+                    .expect("B descriptor")
+                    .incarnation += 1;
+            }
             accounts.management.publish(
                 new.revision,
                 new.descriptors,
@@ -388,8 +431,7 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
             let result = validation.await;
             match update.expected() {
                 Some(expected) => {
-                    result.expect("current B");
-                    assert_eq!(metadata.max_tokens, expected);
+                    assert_eq!(result.expect("current B"), expected);
                 }
                 None => {
                     assert!(
@@ -404,4 +446,412 @@ fn quota_catalog_publication_during_provider_models_await_restarts_validation() 
             f.close().await;
         }
     });
+}
+
+#[tokio::test]
+async fn astra_r14_current_catalog_at_route_commit() {
+    let mut failures = Vec::new();
+    for boundary in ["live-adoption", "cached-dispatch", "recovery-adoption"] {
+        for update in [
+            Update::Smaller,
+            Update::Context,
+            Update::Grow,
+            Update::Same,
+            Update::Missing,
+            Update::Hidden,
+            Update::Rejected,
+            Update::Unsupported,
+        ] {
+            let (f, lease, initial) = fixture(update, false, true).await;
+            let resolver =
+                quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
+            if boundary == "cached-dispatch" {
+                resolver
+                    .revalidate_resume()
+                    .await
+                    .expect("initial facts valid");
+            }
+            let pause = f.hub.install_resolved_route_probe(&f.session, true).await;
+            let task_lease = lease.clone();
+            let mut work = tokio::spawn(async move {
+                if boundary == "recovery-adoption" {
+                    let reached = Arc::new(tokio::sync::Notify::new());
+                    let release = Arc::new(tokio::sync::Notify::new());
+                    release.notify_one();
+                    crate::worker::provider_rebind::quota_choice_admission_tests::astra_r13_resume_paused(task_lease, initial, true, reached, release).await
+                } else if boundary == "cached-dispatch" {
+                    resolver
+                        .refresh(&initial.model, "{}")
+                        .await?
+                        .expect("dispatch target");
+                    quota_pair_dispatch(&task_lease, &initial).await
+                } else {
+                    resolver.revalidate_resume().await?;
+                    quota_pair_dispatch(&task_lease, &initial).await
+                }
+            });
+            tokio::select! {
+                reached = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, pause.reached.notified()) => {
+                    reached.expect("route commit boundary");
+                }
+                result = &mut work => panic!("{boundary}/{update:?}: resume ended before route commit: {result:?}"),
+            }
+            publish_b(&f).await;
+            f.hub.install_resolved_route_probe(&f.session, false).await;
+            pause.release.notify_one();
+            let result = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, work)
+                .await
+                .expect("resume finished")
+                .expect("resume task");
+            let pass = match update.expected() {
+                Some(expected) => result.as_ref().is_ok_and(|actual| *actual == expected),
+                None => result
+                    .as_ref()
+                    .is_err_and(|error| error.message.contains("catalog")),
+            };
+            println!(
+                "ASTRA-R14-LATE boundary={boundary} update={update:?} expected={:?} result={result:?} pass={pass}",
+                update.expected()
+            );
+            if !pass {
+                failures.push(format!("{boundary}/{update:?}: {result:?}"));
+            }
+            drop(lease);
+            f.close().await;
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "catalog publication at route commit: {failures:?}"
+    );
+}
+
+#[tokio::test]
+async fn quota_dispatch_rechecks_current_facts_for_every_saved_route() {
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for foreign in [false, true] {
+            for publish_a in [false, true] {
+                for alternate in [false, true] {
+                    for update in [
+                        Update::Smaller,
+                        Update::Context,
+                        Update::Grow,
+                        Update::Same,
+                        Update::Missing,
+                        Update::Hidden,
+                        Update::Rejected,
+                        Update::Unsupported,
+                        Update::MissingLimits,
+                        Update::MissingOutput,
+                        Update::MissingContext,
+                        Update::ZeroOutput,
+                        Update::ZeroContext,
+                    ] {
+                        let (f, lease, initial) =
+                            fixture_mode(update, foreign, publish_a, mode).await;
+                        let resolver =
+                            quota_catalog_resolver(lease.clone(), initial.clone(), None, alternate)
+                                .await;
+                        resolver
+                            .revalidate_resume()
+                            .await
+                            .expect("admit current choice");
+                        resolver
+                            .refresh(&initial.model, "{}")
+                            .await
+                            .expect("cached route")
+                            .expect("target");
+                        if matches!(mode, BoundaryMode::Legacy) {
+                            crate::worker::provider_rebind::quota_choice_admission_tests::append_legacy_quota_clamp(&lease, &initial).await;
+                        }
+                        publish_b(&f).await;
+                        if publish_a {
+                            f.publish_a().await;
+                        }
+                        // A newly constructed resolver models second resolution and
+                        // startup: no parked flag or cached budget can authorize it.
+                        let pair = f
+                            .hub
+                            .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+                            .await
+                            .expect("read")
+                            .expect("pair");
+                        let cached = resolver
+                            .dispatch_budget(
+                                &pair.provider,
+                                pair.model_coordinate(),
+                                Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                                pair.max_tokens,
+                                0,
+                            )
+                            .await;
+                        let result = quota_pair_dispatch(&lease, &initial).await;
+                        assert_eq!(
+                            cached.as_ref().ok(),
+                            result.as_ref().ok(),
+                            "cached and startup routes use the same current facts"
+                        );
+                        match update.expected() {
+                            Some(budget) => assert_eq!(
+                                result.expect("current facts"),
+                                budget,
+                                "{mode:?}/{foreign}/{publish_a}/{alternate}/{update:?}"
+                            ),
+                            None => assert!(
+                                result
+                                    .expect_err("catalog refusal")
+                                    .message
+                                    .contains("catalog")
+                            ),
+                        }
+                        if matches!(update, Update::Context) {
+                            let mut route = initial.clone();
+                            pair.restore_metadata(&mut route).expect("route");
+                            assert_eq!(
+                                f.hub
+                                    .quota_dispatch_budget(&route, Some("b"), 4096, 192)
+                                    .await
+                                    .expect("remaining context room"),
+                                63
+                            );
+                            assert!(
+                                f.hub
+                                    .quota_dispatch_budget(&route, Some("b"), 4096, 256)
+                                    .await
+                                    .is_err(),
+                                "full context refuses before inference"
+                            );
+                        }
+                        rows += 1;
+                        drop(lease);
+                        f.close().await;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(rows, 312);
+    println!("QUOTA-DISPATCH saved-route rows={rows}");
+}
+
+#[tokio::test]
+async fn quota_dispatch_refuses_changed_account_identity_and_route() {
+    for change in [
+        "identity",
+        "issuer",
+        "email",
+        "auth-method",
+        "incarnation",
+        "endpoint",
+        "removed",
+        "alternate",
+        "provider",
+        "model",
+    ] {
+        let (f, lease, initial) = fixture(Update::Same, false, true).await;
+        let resolver = quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
+        resolver.revalidate_resume().await.expect("admit choice");
+        resolver
+            .refresh(&initial.model, "{}")
+            .await
+            .expect("cached");
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let mut view = facade.management.read().expect("snapshot");
+        if change == "removed" {
+            view.descriptors.retain(|d| d.alias.as_str() != "b");
+        }
+        if let Some(b) = view
+            .descriptors
+            .iter_mut()
+            .find(|d| d.alias.as_str() == "b")
+        {
+            if matches!(change, "identity" | "issuer" | "email") {
+                let identity = b.account_identity.get_or_insert(
+                    haider_protocol::credential::AccountIdentity {
+                        email: None,
+                        display_name: None,
+                        account_id: None,
+                        plan: None,
+                        issuer: None,
+                        captured_at: 1,
+                        verified: true,
+                    },
+                );
+                if change == "identity" {
+                    identity.account_id = Some("synthetic-new-b".into());
+                }
+                if change == "issuer" {
+                    identity.issuer = Some("synthetic-new-issuer".into());
+                }
+                if change == "email" {
+                    identity.email = Some("synthetic-b@example.invalid".into());
+                }
+            }
+            if change == "auth-method" {
+                b.auth_method = haider_protocol::credential::AuthMethod::ApiKey;
+            }
+            if change == "incarnation" {
+                b.incarnation += 1;
+            }
+            if change == "endpoint" {
+                b.base_url = Some("http://127.0.0.1:32114".into());
+            }
+        }
+        facade
+            .management
+            .publish_accounts(view.revision + 1, view.descriptors);
+        let pair = f
+            .hub
+            .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+            .await
+            .expect("read")
+            .expect("pair");
+        let result = resolver
+            .dispatch_budget(
+                if change == "provider" {
+                    "another-provider"
+                } else {
+                    &pair.provider
+                },
+                if change == "model" {
+                    "another-model"
+                } else {
+                    pair.model_coordinate()
+                },
+                Some(&haider_protocol::ids::CredentialAlias::new(
+                    if change == "alternate" { "a" } else { "b" },
+                )),
+                4096,
+                0,
+            )
+            .await;
+        assert!(result.is_err(), "{change} must refuse dispatch");
+        drop(lease);
+        f.close().await;
+    }
+}
+
+#[tokio::test]
+async fn quota_dispatch_rejects_a_missing_private_context_even_with_a_static_fallback() {
+    const STATIC_MODEL: &str = "gpt-5.6-sol";
+    let static_context = haider_provider::static_model_limits(PROVIDER, STATIC_MODEL)
+        .context_window
+        .expect("maintained context");
+    for missing in [false, true] {
+        for foreign_publication in [false, true] {
+            let mut admitted = catalog(8192);
+            admitted.models[0].slug = STATIC_MODEL.into();
+            let mut updated = admitted.clone();
+            updated.models[0].context_window = (!missing).then_some(static_context);
+            let mut results = vec![Ok(catalog(16384)), Ok(admitted)];
+            if foreign_publication {
+                results.push(Ok(catalog(16384)));
+            }
+            results.push(Ok(updated));
+            if foreign_publication {
+                results.push(Ok(catalog(16384)));
+            }
+            let mut f = Fixture::new(results, None, false).await;
+            f.publish_a().await;
+            astra_start_owned(
+                &f.hub,
+                &f.session,
+                f.store.worker_generation(),
+                BoundaryMode::Native,
+            )
+            .await;
+            let lease = f
+                .hub
+                .acquire_worker_lease(f.session.clone())
+                .await
+                .expect("lease");
+            let initial = f
+                .hub
+                .session_metadata(&f.session)
+                .await
+                .expect("read")
+                .expect("metadata");
+            astra_park_owned(&lease, PROVIDER, INITIAL_MODEL, "b").await;
+            let policy = f
+                .hub
+                .provider_lockdown_policy_for_active(PROVIDER, false)
+                .expect("policy");
+            f.hub
+                .bind_lockdown_turn(&f.session, &RunId::new("rebind-test-run"), PROVIDER, policy)
+                .expect("frozen policy");
+            let mut selection = f.selection(false, None);
+            if let haider_rpc::RequestBody::SessionSelectModel { model, .. } = &mut selection {
+                *model = STATIC_MODEL.into();
+            }
+            assert!(matches!(
+                f.admit(selection).await,
+                ResponseBody::SessionSelectModel { .. }
+            ));
+            if foreign_publication {
+                f.publish_a().await;
+            }
+            let resolver =
+                quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
+            resolver.revalidate_resume().await.expect("admission");
+            resolver
+                .refresh(&initial.model, "{}")
+                .await
+                .expect("cache")
+                .expect("target");
+            let refresh = f.begin_refresh_for("b").await;
+            f.discoverer.release.notify_one();
+            let projected = refresh.await.expect("reply").expect("B refresh");
+            assert_eq!(
+                projected
+                    .model_details
+                    .iter()
+                    .find(|m| m.name == STATIC_MODEL)
+                    .expect("model")
+                    .context_window,
+                Some(static_context),
+                "both wire projections have identical context values"
+            );
+            if foreign_publication {
+                f.publish_a().await;
+            }
+            let pair = f
+                .hub
+                .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+                .await
+                .expect("read")
+                .expect("pair");
+            let cached = resolver
+                .dispatch_budget(
+                    &pair.provider,
+                    pair.model_coordinate(),
+                    Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                    pair.max_tokens,
+                    0,
+                )
+                .await;
+            let restarted = quota_pair_dispatch(&lease, &initial).await;
+            for result in [cached, restarted] {
+                if missing {
+                    assert!(
+                        result
+                            .expect_err("a static fallback is not B's missing declaration")
+                            .message
+                            .contains("catalog")
+                    );
+                } else {
+                    assert_eq!(
+                        result.expect("a real declaration equal to the static value stays valid"),
+                        4096
+                    );
+                }
+            }
+            drop(lease);
+            f.close().await;
+        }
+    }
 }

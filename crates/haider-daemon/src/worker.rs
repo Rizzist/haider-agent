@@ -926,6 +926,41 @@ impl std::fmt::Debug for DaemonContextCompactor {
 }
 
 impl DaemonContextCompactor {
+    async fn dispatch_budget(&self, run_id: &RunId, input_tokens: u64) -> Result<u64, HaiderError> {
+        let Some(pair) = self
+            .store
+            .hub()
+            .run_output_pair(self.store.session_id(), run_id)
+            .await?
+        else {
+            return Ok(self.max_tokens.min(8_192));
+        };
+        if !pair.quota_budget_owned {
+            return Ok(self.max_tokens.min(8_192));
+        }
+        let mut metadata = fresh_turn_metadata(&self.store).await?;
+        pair.restore_metadata(&mut metadata)?;
+        if pair.provider != self.usage_scope.provider || pair.model_coordinate() != self.model {
+            return Err(HaiderError::new(
+                ErrorCode::RunNotActive,
+                "quota wait compaction route differs from the admitted run",
+                false,
+            ));
+        }
+        self.store
+            .hub()
+            .quota_dispatch_budget(
+                &metadata,
+                self.usage_account
+                    .as_ref()
+                    .map(haider_protocol::ids::CredentialAlias::as_str),
+                pair.budget_ceiling(),
+                input_tokens,
+            )
+            .await
+            .map(|budget| budget.min(8_192))
+    }
+
     async fn append_compaction_narrative(
         &self,
         correlation: &ProviderRequestAttemptV1,
@@ -1914,12 +1949,18 @@ impl ContextCompactor for DaemonContextCompactor {
             prefix_digests.clone(),
             latest_compaction_summary_end,
         );
+        let projected_input_tokens = estimate_provider_request_input_tokens(
+            &replay_messages,
+            &self.post_compaction_system_prompt,
+            self.post_compaction_tools.as_ref(),
+            &source_attachments,
+        );
         let mut request = TurnRequest {
             messages: replay_messages,
             model: self.model.clone(),
             // Round 5: a lossless summary of a near-window history needs
             // real output room — 4K forced truncation into total failure.
-            max_tokens: self.max_tokens.min(8_192),
+            max_tokens: self.dispatch_budget(run_id, projected_input_tokens).await?,
             system_prompt: self.post_compaction_system_prompt.clone(),
             tools: Vec::new(),
             // Round 5: the ACTOR resolved these exactly as the live lane
@@ -1929,12 +1970,6 @@ impl ContextCompactor for DaemonContextCompactor {
             cache_metadata: Some(cache_metadata.clone()),
             tool_result_image_projection: source_image_projection.clone(),
         };
-        let projected_input_tokens = estimate_provider_request_input_tokens(
-            &request.messages,
-            &request.system_prompt,
-            self.post_compaction_tools.as_ref(),
-            &request.attachments,
-        );
         let mut prepared = self
             .provider
             .prepare_turn_with_tools_owned(&mut request, &self.post_compaction_tools);
@@ -2160,24 +2195,26 @@ impl ContextCompactor for DaemonContextCompactor {
                     &[],
                     &self.post_compaction_grant_scope,
                 ));
+                let fallback_projected_input_tokens = estimate_provider_request_input_tokens(
+                    &degraded_messages,
+                    &fallback_system_prompt,
+                    &[],
+                    &[],
+                );
                 let fallback = TurnRequest {
                     messages: degraded_messages,
                     model: self.model.clone(),
                     // Round 6: the degraded path needs the SAME output room
                     // as the replay — truncation is truncation either way.
-                    max_tokens: self.max_tokens.min(8_192),
+                    max_tokens: self
+                        .dispatch_budget(run_id, fallback_projected_input_tokens)
+                        .await?,
                     system_prompt: fallback_system_prompt.clone(),
                     tools: Vec::new(),
                     attachments: Vec::new(),
                     cache_metadata: None,
                     tool_result_image_projection: fallback_image_projection,
                 };
-                let fallback_projected_input_tokens = estimate_provider_request_input_tokens(
-                    &fallback.messages,
-                    &fallback.system_prompt,
-                    &fallback.tools,
-                    &fallback.attachments,
-                );
                 let fallback_prefix_digests = PrefixDigests {
                     system: digest_json(&fallback_system_prompt),
                     tools: empty_tool_definitions_digest().to_owned(),
@@ -10226,7 +10263,16 @@ async fn start_turn(
             .as_ref()
             .map(|_| std::path::PathBuf::from(&metadata.cwd));
     }
-    config.reserved_output_tokens = metadata.max_tokens;
+    let quota_budget_owned = lease
+        .hub()
+        .run_output_pair(lease.session_id(), &accepted.run_id)
+        .await?
+        .is_some_and(|pair| pair.quota_budget_owned);
+    config.reserved_output_tokens = if quota_budget_owned {
+        1
+    } else {
+        metadata.max_tokens
+    };
     if let Some(window) = config.context_window
         && config.reserved_output_tokens >= window
     {

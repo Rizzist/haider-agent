@@ -42,7 +42,7 @@ when no request has been made. Child requests cannot overwrite that identity.
 Quota recovery keeps the public model spelling and its admitted request
 coordinate together. Model-specific windows, saved-account preflight and
 provider requests use that admitted coordinate. A recovered quota choice also
-restores its own catalog producer and active response budget; a later ordinary
+restores its own catalog producer and original run ceiling; a later ordinary
 choice remains the next turn's intent.
 
 `haider-daemon`'s `limit_wait_accounts` example is a dedicated real-CLI fixture:
@@ -59,7 +59,7 @@ wait and provider switch that own the choice before catalog refresh or other
 validation. A pending choice keeps that ownership across a restart and can
 finish with the same command ID, including when the worker generation changes.
 Restart uses the saved ownership, selected catalog and served account. The
-checked quota route is saved before resume; a later
+admitted quota route is saved before resume; a later
 next-turn choice cannot replace it between resume and the next request. A newer
 explicit provider switch still takes priority.
 
@@ -69,17 +69,20 @@ default changes or is removed before the retry. The same command ID completes
 that choice after a restart. A retired catalog still refuses the choice and
 keeps its pending admission; a different selection needs a new command ID.
 
-Quota choices retain the account catalog that validated their model and limits.
-If another account publishes a catalog while the run waits, resume budgets from
-the selected account's matching durable catalog. Missing facts or a changed
-account or endpoint require a refresh and explicit reselection. Current account
-refusals take priority over older cached models. The run keeps its original budget
-ceiling, and the selected account's declared ceiling still applies.
-If that account's listing becomes unsupported, a maintained model name alone
-cannot replace its admitted private limits. Refresh its catalog before resuming.
-Catalog refresh refusals keep the same explanation after a restart.
+Quota choices retain the admitted account, provider, model and account catalog
+coordinate, together with the original run ceiling. They do not save an effective
+budget for later inference. Each outbound request derives its budget from current
+facts for the serving account, bounded by the original run ceiling, the account's declared
+ceiling and current context room after input. This applies to live resume, cached routes,
+compaction and restart recovery, including old records that saved a model clamp
+without an original ceiling. Recovery reconstructs that ceiling from the preceding
+run admission.
 
-Resume checks the selected account catalog again after provider resolution and
-before dispatching a saved route. A newer ceiling or context limit lowers the
-budget within the original run ceiling. A growing or unchanged catalog keeps
-that ceiling; an unavailable catalog or removed model requires a refresh.
+If another account publishes a catalog, dispatch uses the selected account's
+matching durable catalog. Current refusals take priority over older cached models.
+Missing or invalid limits, unsupported or rejected listing, removed or hidden
+models, and changed account identity or endpoint refuse dispatch with a refresh
+and reselect remedy. A maintained model name alone cannot replace admitted private
+limits. Refusals keep the same explanation after a restart. A growing or unchanged
+catalog cannot raise the original run ceiling. The separate next-turn choice
+remains independent.
