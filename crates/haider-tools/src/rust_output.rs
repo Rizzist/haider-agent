@@ -323,7 +323,7 @@ fn trailer(line: &str) -> bool {
         || line.starts_with("For more information about an error, try")
 }
 
-fn boilerplate(line: &str) -> bool {
+fn policy_line_format(line: &str) -> bool {
     let line = line.trim_start();
     line.starts_with(
         "= help: for further information visit https://rust-lang.github.io/rust-clippy/",
@@ -331,33 +331,90 @@ fn boilerplate(line: &str) -> bool {
         || line.starts_with("= help: to override `-D warnings` add `#[allow(")
 }
 
-/// Human policy children have their own gutter-level `= note/help:` row,
-/// outside every multiline message. Never scan structured field renderings:
-/// their message, label and replacement strings can contain arbitrary rows.
-/// Keep ambiguous or multiline children whole as well.
-fn compiler_policy_rows(block: &Diagnostic, rows: &[&str]) -> Vec<bool> {
-    // A coded Rust error can own custom diagnostic-attribute notes. Its
-    // child text is never evidence of a lint policy, even at the gutter.
+/// A matching child format is eligible for sharing, not proof that the
+/// compiler owns its text. Share complete child sets only, and always leave
+/// a back-reference in the later cause. Structured fields stay literal.
+struct SharedChildren {
+    text: String,
+    rows: Vec<usize>,
+    key: Vec<String>,
+}
+
+fn policy_children(block: &Diagnostic) -> Option<SharedChildren> {
+    let rows: Vec<_> = block.text.split('\n').collect();
     let coded_error = rows.first().is_some_and(|line| line.starts_with("error[E"));
     if block.signature.is_some() || coded_error {
-        return vec![false; rows.len()];
+        return None;
     }
-    let owned = rust_diagnostic_group::human_message_rows(rows);
+    let owned = rust_diagnostic_group::human_message_rows(&rows);
     let mut gutter = None;
-    rows.iter()
-        .enumerate()
-        .map(|(row, line)| {
-            let trimmed = line.trim_start_matches(' ');
-            if !owned[row] && (trimmed.starts_with("-->") || trimmed.starts_with(":::")) {
-                gutter = Some(line.len() - trimmed.len() + 1);
+    let mut candidates = Vec::new();
+    let mut key = Vec::new();
+    for (row, line) in rows.iter().enumerate() {
+        let trimmed = line.trim_start_matches(' ');
+        if !owned[row] && (trimmed.starts_with("-->") || trimmed.starts_with(":::")) {
+            gutter = Some(line.len() - trimmed.len() + 1);
+        }
+        if !owned[row] && gutter == Some(line.len() - trimmed.len()) && trimmed.starts_with("= ") {
+            // Include every child in the set, including custom seed notes.
+            // Differing sets keep their own literal rows in the compact view.
+            key.push(trimmed.to_owned());
+            if !owned.get(row + 1).copied().unwrap_or(false) && policy_line_format(trimmed) {
+                candidates.push(row);
             }
-            !owned[row]
-                && !owned.get(row + 1).copied().unwrap_or(false)
-                && gutter == Some(line.len() - trimmed.len())
-                && trimmed.starts_with("= ")
-                && boilerplate(trimmed)
-        })
-        .collect()
+        }
+    }
+    (!candidates.is_empty()).then(|| SharedChildren {
+        text: block.text.clone(),
+        rows: candidates,
+        key,
+    })
+}
+
+/// Run after body selection, so a reference can only point to a complete,
+/// retained copy. Replace text only when the reference and its anchor save
+/// bytes together; selection's existing budget still bounds the result.
+fn share_policy_children(views: &mut [Option<String>], children: &[Option<SharedChildren>]) {
+    let mut seen: HashMap<&[String], (usize, bool)> = HashMap::new();
+    for (cause, child) in children.iter().enumerate() {
+        let Some(child) = child else { continue };
+        if views[cause].as_deref() != Some(child.text.as_str()) {
+            continue;
+        }
+        let Some((first, anchored)) = seen.get_mut(child.key.as_slice()) else {
+            seen.insert(&child.key, (cause, false));
+            continue;
+        };
+        let reference = format!("   = note: same policy lines as cause {}", *first + 1);
+        let mut rows = child.rows.iter().peekable();
+        let mut replacement = Vec::new();
+        for (row, line) in child.text.split('\n').enumerate() {
+            if rows.peek().is_some_and(|candidate| **candidate == row) {
+                if row == child.rows[0] {
+                    replacement.push(reference.as_str());
+                }
+                rows.next();
+            } else {
+                replacement.push(line);
+            }
+        }
+        let replacement = replacement.join("\n");
+        let anchor = if *anchored {
+            String::new()
+        } else {
+            format!("[cause {}]\n", *first + 1)
+        };
+        if joined_cost(&replacement) + joined_cost(&anchor) >= joined_cost(&child.text) {
+            continue;
+        }
+        if !*anchored {
+            if let Some(retained) = &mut views[*first] {
+                retained.insert_str(0, &anchor);
+            }
+            *anchored = true;
+        }
+        views[cause] = Some(replacement);
+    }
 }
 
 fn finish_block(block: &mut Vec<&str>, blocks: &mut Vec<Diagnostic>, level: Option<Level>) {
@@ -710,37 +767,20 @@ fn reduce_compiler_with_budget(
     let mut error_locations = Vec::new();
     let mut warning_locations = Vec::new();
     let mut grouped_warning_locations = Vec::new();
-    let mut seen_policies: HashMap<String, HashSet<String>> = HashMap::new();
-    let mut literal_policy = false;
+    let mut error_children = Vec::new();
+    let mut warning_children = Vec::new();
+    let mut has_policy_text = false;
     for block in grouped.blocks {
-        let text = if block.text.lines().any(boilerplate) {
-            let rows: Vec<_> = block.text.split('\n').collect();
-            let policies = compiler_policy_rows(&block, &rows);
-            // Literal policy-shaped text still uses the small-capture verbatim
-            // fallback. Compact grouping must not disable that retention floor.
-            literal_policy |= rows
-                .iter()
-                .zip(&policies)
-                .any(|(line, policy)| !policy && boilerplate(line));
-            let lint = rows
-                .iter()
-                .zip(&policies)
-                .filter(|(_, policy)| **policy)
-                .find_map(|(line, _)| {
-                    line.split_once("https://rust-lang.github.io/rust-clippy/")
-                        .map(|(_, lint)| lint.to_owned())
-                })
-                .unwrap_or_else(|| rows.first().copied().unwrap_or_default().to_owned());
-            let seen = seen_policies.entry(lint).or_default();
-            rows.into_iter()
-                .zip(policies)
-                .filter(|(line, policy)| !policy || seen.insert(line.trim_start().to_owned()))
-                .map(|(line, _)| line)
-                .collect::<Vec<_>>()
-                .join("\n")
+        // Classification must never disable the small-capture verbatim floor.
+        // Any policy-shaped text, including a custom child, keeps that floor.
+        has_policy_text |= block.text.lines().any(policy_line_format);
+        let children = policy_children(&block);
+        if block.level == Level::Error {
+            error_children.push(children);
         } else {
-            block.text
-        };
+            warning_children.push(children);
+        }
+        let text = block.text;
         if block.level == Level::Error {
             error_counts.push(block.occurrences);
             error_locations.push(block.primary_location);
@@ -987,8 +1027,15 @@ fn reduce_compiler_with_budget(
     let grouped_locations_omitted = grouped.merged > 0
         && (shown_errors < error_counts.iter().sum::<usize>() || shown_warnings < parsed_warnings);
     let mut lines = vec![summary];
-    lines.extend(selected_errors.views.into_iter().flatten());
-    lines.extend(selected_warnings.views.into_iter().flatten());
+    let mut views: Vec<_> = selected_errors
+        .views
+        .into_iter()
+        .chain(selected_warnings.views)
+        .collect();
+    warning_children.truncate(warning_views.len());
+    error_children.extend(warning_children);
+    share_policy_children(&mut views, &error_children);
+    lines.extend(views.into_iter().flatten());
     if !controls.is_empty() {
         lines.push(controls);
     }
@@ -1000,7 +1047,7 @@ fn reduce_compiler_with_budget(
     }
     Some(RustView {
         text: bound_view(lines.join("\n"), budget),
-        compact: compact && !literal_policy,
+        compact: compact && !has_policy_text,
         grouped: compact,
     })
 }
