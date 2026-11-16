@@ -293,3 +293,5 @@ fn legacy_result_error_preserves_owner_after_printed_partial_ending() {
         check(&raw, 0, 1);
     }
 }
+
+capture!(sibling_target_row_noise, "sibling-target-row-noise", 0, 2);

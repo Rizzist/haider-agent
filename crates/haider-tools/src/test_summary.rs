@@ -920,8 +920,12 @@ fn cargo_native_boundaries(
                 .and_then(cargo_target_options);
             if target.is_some() {
                 let seen = seen + 1;
-                target_report = Some((expected, seen));
-                completed = (seen == expected).then_some(n);
+                target_report = (seen < expected).then_some((expected, seen));
+                if seen == expected {
+                    // Once the report ends, later shell text cannot undo
+                    // this completed Cargo run.
+                    completed = Some(n);
+                }
             } else {
                 target_report = None;
             }
