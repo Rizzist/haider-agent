@@ -61,7 +61,7 @@ fn check(raw: &str, passed: u64, failed: u64) {
     }
     if failed == 1
         && raw.len() > 65536
-        && let Some(panic) = raw.lines().find(|line| {
+        && let Some(panic) = raw.lines().rfind(|line| {
             line.starts_with("thread '")
                 && line.contains(" panicked at ")
                 && !line.contains("printed.rs:")
@@ -73,6 +73,49 @@ fn check(raw: &str, passed: u64, failed: u64) {
                 view.contains(&format!("test {owner} ... FAILED\n{panic}")),
                 "the failure owner's panic must be primary"
             );
+        }
+    }
+    if failed == 1 {
+        let owner = &summary.failures.first().expect("failure owner").name;
+        let actual_panic = raw.lines().any(|line| {
+            line.starts_with("thread '")
+                && line.contains(" panicked at ")
+                && !line.contains("printed.rs:")
+        });
+        let report = if owner.ends_with(" - should panic") {
+            raw.lines().rfind(|line| {
+                line.starts_with("note: test did not panic as expected")
+                    && !line.contains("printed.rs:")
+            })
+        } else if !actual_panic {
+            raw.lines()
+                .rfind(|line| line.starts_with("Error:") && line.contains("REAL_REPAIR_MARKER"))
+        } else {
+            None
+        };
+        if let Some(report) = report {
+            assert!(summary.failures[0].detail.contains(report));
+            for view in [&rendered, &foreground, &background] {
+                assert!(view.contains(report), "libtest's real repair report");
+            }
+            if raw.len() > 65536 {
+                for view in [&foreground, &background] {
+                    assert!(
+                        view.contains(&format!("test {owner} ... FAILED\n{report}")),
+                        "libtest's real report must be primary"
+                    );
+                }
+            }
+        }
+    }
+    if raw.contains("EXPECTED_REPAIR_SUBSTRING") {
+        assert!(
+            summary.failures[0]
+                .detail
+                .contains("EXPECTED_REPAIR_SUBSTRING")
+        );
+        for view in [&rendered, &foreground, &background] {
+            assert!(view.contains("EXPECTED_REPAIR_SUBSTRING"));
         }
     }
     let mut markers: Vec<_> = raw
@@ -307,4 +350,37 @@ capture!(
     "sibling-cached-custom-features",
     0,
     2
+);
+
+capture!(
+    sibling_doctest_panics_large,
+    "sibling-doctest-panics-large",
+    0,
+    1
+);
+capture!(
+    sibling_missing_panic_large,
+    "sibling-missing-panic-large",
+    0,
+    1
+);
+capture!(
+    sibling_result_error_large,
+    "sibling-result-error-large",
+    0,
+    1
+);
+
+capture!(
+    sibling_doctest_missing_panic_large,
+    "sibling-doctest-missing-panic-large",
+    0,
+    1
+);
+capture!(sibling_wrong_panic_large, "sibling-wrong-panic-large", 0, 1);
+capture!(
+    sibling_panic_message_error,
+    "sibling-panic-message-error",
+    0,
+    1
 );

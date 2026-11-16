@@ -922,7 +922,8 @@ fn compact_failures(
     let mut priority_contexts = Vec::new();
     for (n, failure) in parsed.failures.iter().enumerate() {
         let mut body = Vec::new();
-        if let Some(binary) = parsed.failure_binaries.get(n).and_then(Option::as_ref) {
+        let binary = parsed.failure_binaries.get(n).and_then(Option::as_ref);
+        if let Some(binary) = binary {
             body.push(binary.clone());
         }
         body.push(format!("test {} ... FAILED", failure.name));
@@ -933,20 +934,36 @@ fn compact_failures(
         let mut optional_available = FAILURE_BODY_BYTES;
         let mut required_available = FAILURE_BODY_BYTES;
         let mut body_omitted = 0;
-        let units = failure_units(&failure.detail, &failure.name);
+        // A doctest runs in its own executable, whose panic owner is main.
+        // Use the binary boundary rather than a printed doctest example.
+        let doctest = binary.is_some_and(|binary| binary.trim_start().starts_with("Doc-tests "));
+        let panic_owner = if doctest { "main" } else { &failure.name };
+        let units = failure_units(&failure.detail, panic_owner);
+        let missing_panic = failure.name.ends_with(" - should panic");
         let primary = units
             .iter()
-            .rposition(|unit| unit.owner_location)
-            // Without a named owner panic, preserve the first libtest note
-            // or Error line instead of promoting a later sibling panic.
+            .rposition(|unit| {
+                unit.owner_location
+                    || missing_panic
+                        && unit
+                            .text
+                            .trim_start()
+                            .starts_with("note: test did not panic as expected")
+            })
+            // Result-returning tests have libtest's final Error report.
+            .or_else(|| {
+                units
+                    .iter()
+                    .rposition(|unit| unit.text.trim_start().starts_with("Error:"))
+            })
             .or_else(|| units.iter().position(|unit| unit.location));
         if let Some(primary) = primary {
-            // Libtest appends the owner's panic after captured output. Its
-            // last framed panic earns space before any printed examples.
+            // Libtest appends the owner's report after captured output. Its
+            // last framed report earns space before printed examples.
             identity.push(units[primary].text.clone());
             body.push(units[primary].text.clone());
         }
-        // Reserve the real panic's repair message and values first. Printed
+        // Reserve the real report's repair message and values first. Printed
         // panic examples must not consume this failure's required allowance.
         let repair_start = primary.map_or(0, |n| n + 1);
         let mut required_selected = vec![false; units.len()];
