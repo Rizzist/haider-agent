@@ -332,8 +332,8 @@ fn policy_line_format(line: &str) -> bool {
 }
 
 /// A matching child format is eligible for sharing, not proof that the
-/// compiler owns its text. Share complete child sets only, and always leave
-/// a back-reference in the later cause. Structured fields stay literal.
+/// compiler owns its text. Match gutter children and owned continuations,
+/// and leave a back-reference in the later cause. Structured fields stay literal.
 struct SharedChildren {
     text: String,
     rows: Vec<usize>,
@@ -352,6 +352,11 @@ fn policy_children(block: &Diagnostic) -> Option<SharedChildren> {
     let mut key = Vec::new();
     for (row, line) in rows.iter().enumerate() {
         let trimmed = line.trim_start_matches(' ');
+        // Matching the first row of a multiline child is insufficient. Keep
+        // every owned continuation in the sharing key, including literal rows.
+        if owned[row] {
+            key.push((*line).to_owned());
+        }
         if !owned[row] && (trimmed.starts_with("-->") || trimmed.starts_with(":::")) {
             gutter = Some(line.len() - trimmed.len() + 1);
         }
@@ -385,7 +390,7 @@ fn share_policy_children(views: &mut [Option<String>], children: &[Option<Shared
             seen.insert(&child.key, (cause, false));
             continue;
         };
-        let reference = format!("   = note: same policy lines as cause {}", *first + 1);
+        let reference = format!("[same policy lines as cause {}]", *first + 1);
         let mut rows = child.rows.iter().peekable();
         let mut replacement = Vec::new();
         for (row, line) in child.text.split('\n').enumerate() {

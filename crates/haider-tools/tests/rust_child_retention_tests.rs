@@ -216,6 +216,12 @@ fn real_proc_macro_custom_children_remain_literal() {
     let dir = tempfile::tempdir().unwrap();
     let mut rows = Vec::new();
     let mut failures = Vec::new();
+    let library = format!(
+        "{}custom_note{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    );
+    let external = format!("custom_note={library}");
     let controls = [
         (
             "help",
@@ -261,7 +267,7 @@ pub fn report(input: TokenStream) -> TokenStream {{
                     "custom_note",
                     "custom_note.rs",
                     "-o",
-                    "libcustom_note.dylib",
+                    &library,
                 ])
                 .current_dir(dir.path())
                 .output()
@@ -281,7 +287,7 @@ pub fn report(input: TokenStream) -> TokenStream {{
                         "--error-format",
                         format,
                         "--extern",
-                        "custom_note=libcustom_note.dylib",
+                        &external,
                         "main.rs",
                     ])
                     .current_dir(dir.path())
@@ -565,7 +571,8 @@ fn references_only_target_complete_visible_child_sets_within_the_budget() {
         for line in view.lines() {
             if let Some(cause) = line
                 .trim()
-                .strip_prefix("= note: same policy lines as cause ")
+                .strip_prefix("[same policy lines as cause ")
+                .and_then(|cause| cause.strip_suffix(']'))
             {
                 let anchor = format!("[cause {cause}]\n");
                 let retained = view
@@ -622,5 +629,55 @@ fn distinct_custom_child_sets_have_distinct_rendered_text() {
             assert_ne!(children[0], children[1]);
             assert_ne!(children[1], children[2]);
         }
+    }
+}
+
+#[test]
+fn reference_markers_cannot_alias_literal_child_notes() {
+    let policy = "`-D custom_detail` implied by `-D warnings` with a shared suffix";
+    let input = "Checking dependency\n".repeat(200)
+        + &format!(
+            "error: seed\n  --> src/seed.rs:1:1\n   = note: {policy}\n\nerror: same\n  --> src/one.rs:1:1\n   = note: {policy}\n\nerror: same\n  --> src/two.rs:1:1\n   = note: same policy lines as cause 1\n\n"
+        );
+    save("reference-collision.input", &input);
+    for view in views("reference-collision", &input, true) {
+        let causes: Vec<_> = view.split("error: same\n").skip(1).collect();
+        assert_eq!(causes.len(), 2, "{view}");
+        assert!(
+            causes[0].contains("\n[same policy lines as cause 1]"),
+            "{view}"
+        );
+        assert!(
+            !causes[0].contains("= note: same policy lines as cause 1"),
+            "{view}"
+        );
+        assert!(
+            causes[1].contains("= note: same policy lines as cause 1"),
+            "{view}"
+        );
+        assert!(
+            !causes[1].contains("\n[same policy lines as cause 1]"),
+            "{view}"
+        );
+    }
+}
+
+#[test]
+fn child_set_keys_include_multiline_continuations() {
+    let policy = "   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#shared_policy\n   = note: `-D literal_detail` implied by `-D warnings`\n";
+    let input = "Checking dependency\n".repeat(200)
+        + &format!(
+            "error: first cause\n  --> src/one.rs:1:1\n{policy}           first-only child continuation\n\nerror: second cause\n  --> src/two.rs:1:1\n{policy}\n"
+        );
+    save("multiline-child-set.input", &input);
+    for view in views("multiline-child-set", &input, true) {
+        assert_eq!(view.matches("literal_detail").count(), 2, "{view}");
+        assert_eq!(
+            view.matches("index.html#shared_policy").count(),
+            2,
+            "{view}"
+        );
+        assert!(view.contains("first-only child continuation"), "{view}");
+        assert!(!view.contains("same policy lines as cause"), "{view}");
     }
 }
