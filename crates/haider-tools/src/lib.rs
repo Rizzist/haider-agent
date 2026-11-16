@@ -37,6 +37,7 @@ pub use output_redactor::{
 mod redact;
 mod repo;
 mod request_input;
+mod rust_compact;
 mod rust_diagnostic_group;
 mod rust_diagnostic_numbers;
 mod rust_output;

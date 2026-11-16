@@ -405,7 +405,7 @@ fn sharing_a_child_leaves_an_explicit_back_reference() {
     }
     for view in views("back-reference", &input, true) {
         assert_eq!(view.matches("with a custom suffix").count(), 1, "{view}");
-        assert!(view.contains("[cause 1]\nerror: distinct first"), "{view}");
+        assert!(view.contains("[cause 1]\n error: distinct first"), "{view}");
         assert_eq!(
             view.matches("same policy line 1 as cause 1").count(),
             2,
@@ -613,7 +613,7 @@ fn distinct_custom_child_sets_have_distinct_rendered_text() {
                 .map(|cause| {
                     cause
                         .lines()
-                        .take_while(|line| !line.starts_with("error:"))
+                        .take_while(|line| !line.trim_start().starts_with("error:"))
                         .filter(|line| line.trim_start().starts_with("= "))
                         .collect::<Vec<_>>()
                         .join("\n")

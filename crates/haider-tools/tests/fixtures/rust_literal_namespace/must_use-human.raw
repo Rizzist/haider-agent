@@ -1,0 +1,34 @@
+error: unused return value of `value` that must be used
+ --> main.rs:3:12
+  |
+3 | fn main() {value();value();}
+  |            ^^^^^^^
+  |
+  = note: literal intro
+          [same policy line 1 as cause 2]
+          [cause 2]
+          literal end
+  = note: `-D unused-must-use` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(unused_must_use)]`
+help: use `let _ = ...` to ignore the resulting value
+  |
+3 | fn main() {let _ = value();value();}
+  |            +++++++
+
+error: unused return value of `value` that must be used
+ --> main.rs:3:20
+  |
+3 | fn main() {value();value();}
+  |                    ^^^^^^^
+  |
+  = note: literal intro
+          [same policy line 1 as cause 2]
+          [cause 2]
+          literal end
+help: use `let _ = ...` to ignore the resulting value
+  |
+3 | fn main() {value();let _ = value();}
+  |                    +++++++
+
+error: aborting due to 2 previous errors
+

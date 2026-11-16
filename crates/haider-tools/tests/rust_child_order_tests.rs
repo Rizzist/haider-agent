@@ -32,7 +32,7 @@ fn policy_sharing_preserves_each_child_position() {
             .map(|cause| {
                 cause
                     .lines()
-                    .take_while(|line| !line.starts_with("error:"))
+                    .take_while(|line| !line.trim_start().starts_with("error:"))
                     .filter(|line| {
                         let row = line.trim_start();
                         row.starts_with("= ")

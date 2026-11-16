@@ -1,0 +1,26 @@
+error: literal cause
+ --> main.rs:2:1
+  |
+2 | children::report!();
+  | ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: literal intro
+          [same policy line 1 as cause 2]
+          [cause 2]
+          literal end
+  = note: this error originates in the macro `children::report` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: literal cause
+ --> main.rs:3:1
+  |
+3 | children::report!();
+  | ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: literal intro
+          [same policy line 1 as cause 2]
+          [cause 2]
+          literal end
+  = note: this error originates in the macro `children::report` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: aborting due to 2 previous errors
+

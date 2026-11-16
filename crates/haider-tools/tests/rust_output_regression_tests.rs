@@ -3,6 +3,10 @@
 #[path = "support/rust_output_budget.rs"]
 mod budget;
 
+#[path = "support/compact_view.rs"]
+mod compact_view;
+use compact_view::text as compiler_text;
+
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, capture_paging_hint, reduce_tool_output, summarize_test_output,
 };
@@ -57,6 +61,9 @@ fn v1_doctest_compile_failure_after_suite_keeps_diagnostics_and_caused_by_body()
         reduced
             .text
             .contains("Caused by:\n  rustdoc terminated (signal: 9)")
+            || reduced
+                .text
+                .contains(" Caused by:\n   rustdoc terminated (signal: 9)")
     );
     let raw = padded(
         "   Doc-tests fixture\nerror: doctest failed, to rerun pass `--doc`\nCaused by:\n  rustdoc terminated (signal: 9)\n",
@@ -66,6 +73,9 @@ fn v1_doctest_compile_failure_after_suite_keeps_diagnostics_and_caused_by_body()
         reduced
             .text
             .contains("Caused by:\n  rustdoc terminated (signal: 9)")
+            || reduced
+                .text
+                .contains(" Caused by:\n   rustdoc terminated (signal: 9)")
     );
 }
 
@@ -89,8 +99,7 @@ fn v2_giant_linker_and_type_keep_headlines_locations_and_later_small_error() {
         .0
         .trim_end();
     assert!(
-        reduced
-            .text
+        compiler_text(&reduced.text)
             .contains(&format!("error: linking with `cc` failed{first_body}")),
         "the complete first body takes priority over later body excerpts"
     );
@@ -125,7 +134,7 @@ fn v2_over_cap_prioritizes_whole_bodies_then_a_bounded_identity_index() {
     let shown = reduced
         .text
         .lines()
-        .filter(|line| line.starts_with("error[E0308]: mismatch"))
+        .filter(|line| line.trim_start().starts_with("error[E0308]: mismatch"))
         .count();
     let omitted: usize = reduced
         .text

@@ -1,6 +1,7 @@
 //! Cause signatures exclude span coordinates, never repair text. Unknown JSON
 //! fields remain in the signature so new rustc metadata cannot broaden a group.
 
+use crate::rust_compact::{annotation, decode_field, fields, header_atom, literal};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -75,24 +76,26 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
         .find(|location| location.is_primary)
         .or_else(|| locations.first())
         .map_or_else(
-            || "[no source span]".to_owned(),
+            || annotation("[no source span]"),
             |location| location.text.clone(),
         );
     if let Some(package) = event.get("package_id").and_then(Value::as_str) {
-        text.push(format!("   = crate: {package}"));
+        text.push(literal(&format!("  = crate: {package}")));
     }
     if let Some(target) = event
         .get("target")
         .and_then(|v| v.get("name"))
         .and_then(Value::as_str)
     {
-        text.push(format!("   = target: {target}"));
+        text.push(literal(&format!("  = target: {target}")));
     }
     if ambiguous {
         // Keep a usable header and structured source pointer even when
         // a giant raw record must be excerpted into the capture.
-        text.push("[duplicate JSON metadata; raw diagnostic follows]".to_owned());
-        text.push(line.to_owned());
+        text.push(annotation(
+            "[duplicate JSON metadata; raw diagnostic follows]",
+        ));
+        text.push(literal(line));
     }
     Some(Diagnostic {
         level,
@@ -516,12 +519,14 @@ fn render_message(message: &Value, lines: &mut Vec<String>, locations: &mut Vec<
         .get("code")
         .and_then(|v| v.get("code"))
         .and_then(Value::as_str);
-    let code = code.map(|code| format!("[{code}]")).unwrap_or_default();
+    let code = code
+        .map(|code| format!("[{}]", header_atom(code)))
+        .unwrap_or_default();
     let text = message
         .get("message")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    lines.push(format!("{level}{code}: {text}"));
+    lines.push(literal(&format!("{}{code}: {text}", header_atom(level))));
     if let Some(spans) = message.get("spans").and_then(Value::as_array) {
         for span in spans {
             render_span(span, lines, locations);
@@ -556,7 +561,7 @@ fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLo
         };
         let is_primary = span.get("is_primary").and_then(Value::as_bool) == Some(true);
         let marker = if is_primary { "-->" } else { ":::" };
-        let text = format!("  {marker} {file}:{line}:{column}");
+        let text = literal(&format!(" {marker} {file}:{line}:{column}"));
         locations.push(SpanLocation {
             is_primary,
             text: text.clone(),
@@ -566,22 +571,24 @@ fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLo
     if let Some(source) = span.get("text").and_then(Value::as_array) {
         for line in source {
             if let Some(text) = line.get("text").and_then(Value::as_str) {
-                lines.push(format!("   | {text}"));
+                lines.push(literal(&format!("  | {text}")));
             }
         }
     }
     if let Some(label) = span.get("label").and_then(Value::as_str) {
-        lines.push(format!("   = label: {label}"));
+        lines.push(literal(&format!("  = label: {label}")));
     }
     if let Some(replacement) = span.get("suggested_replacement").and_then(Value::as_str) {
-        lines.push(format!("   = replacement: {replacement}"));
+        lines.push(literal(&format!("  = replacement: {replacement}")));
         if let Some(applicability) = span.get("suggestion_applicability").and_then(Value::as_str) {
-            lines.push(format!("   = applicability: {applicability}"));
+            lines.push(literal(&format!("  = applicability: {applicability}")));
         }
     }
     if let Some(expansion) = span.get("expansion").filter(|v| !v.is_null()) {
         if let Some(name) = expansion.get("macro_decl_name").and_then(Value::as_str) {
-            lines.push(format!("   = note: in this macro invocation: {name}"));
+            lines.push(literal(&format!(
+                "  = note: in this macro invocation: {name}"
+            )));
         }
         for field in ["span", "def_site_span"] {
             if let Some(span) = expansion.get(field).filter(|v| !v.is_null()) {
@@ -591,6 +598,7 @@ fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLo
     }
 }
 
+// Cause-key encoding only; compact display fields use rust_compact::literal.
 fn human_literal(line: &str) -> String {
     format!("<literal>{line:?}")
 }
@@ -945,11 +953,19 @@ pub(crate) struct Grouped {
 pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
     let mut groups: Vec<Vec<Diagnostic>> = Vec::new();
     let mut keys = HashMap::new();
-    for block in blocks {
+    for mut block in blocks {
         let key = block
             .signature
             .clone()
             .or_else(|| human_signature(&block.text));
+        if block.signature.is_none() {
+            block.text = block
+                .text
+                .split('\n')
+                .map(literal)
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
         let index = key.map(|key| *keys.entry((block.level, key)).or_insert(groups.len()));
         if let Some(index) = index.filter(|index| *index < groups.len()) {
             groups[index].push(block);
@@ -972,7 +988,7 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
         if site_count > 1 {
             result.causes += 1;
             result.merged += site_count - 1;
-            let original: HashSet<_> = first.text.split('\n').map(str::to_owned).collect();
+            let original: HashSet<_> = fields(&first.text).into_iter().collect();
             let structured = first.signature.is_some();
             let mut sites = Vec::new();
             if first.level == Level::Warning {
@@ -994,27 +1010,28 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
                         occurrences: member.occurrences,
                     });
                 }
-                sites.push(format!("[{}]", site + 2));
+                sites.push(annotation(format!("[{}]", site + 2)));
                 // Each site owns its complete excerpt, including shared
                 // annotation rows. Only repeated cause prose is omitted.
-                let rows: Vec<_> = member.text.split('\n').collect();
+                let member_fields = fields(&member.text);
+                let rows: Vec<_> = member_fields.iter().map(String::as_str).collect();
                 let message_rows = if structured {
                     vec![false; rows.len()]
                 } else {
-                    human_message_rows(&rows)
+                    compact_message_rows(&rows)
                 };
                 for (line, message_row) in rows.iter().zip(message_rows).skip(1) {
-                    if (!message_row && (span_line(line) || source_gutter_line(line)))
-                        || !original.contains(*line)
-                    {
+                    if (!message_row && compact_source_row(line)) || !original.contains(*line) {
                         sites.push((*line).to_owned());
                     }
                 }
             }
-            first.text.push_str(&format!(
-                "\n[same cause: {count} diagnostics; additional locations]\n{}",
-                sites.join("\n")
-            ));
+            first.text.push('\n');
+            first.text.push_str(&annotation(format!(
+                "[same cause: {count} diagnostics; additional locations]"
+            )));
+            first.text.push('\n');
+            first.text.push_str(&sites.join("\n"));
             first.occurrences = count;
         } else {
             // Identical copies at one site keep the previous deduplicated
@@ -1031,14 +1048,15 @@ pub(crate) fn group(blocks: Vec<Diagnostic>) -> Grouped {
 /// spelling as the source pointer is never mistaken for it.
 pub(crate) fn primary_location_row(text: &str) -> Option<usize> {
     let rows: Vec<_> = text.lines().collect();
-    let message_rows = human_message_rows(&rows);
+    let message_rows = compact_message_rows(&rows);
     let pointer = |primary: bool| {
         rows.iter()
             .zip(&message_rows)
             .position(|(line, message_row)| {
                 !*message_row
-                    && span_line(line)
-                    && (!primary || line.trim_start().starts_with("-->"))
+                    && crate::rust_compact::decode_row(line).is_some_and(|raw| {
+                        span_line(&raw) && (!primary || raw.trim_start().starts_with("-->"))
+                    })
             })
     };
     pointer(true).or_else(|| pointer(false))
@@ -1049,7 +1067,19 @@ pub(crate) fn primary_location_line(text: &str) -> Option<&str> {
 }
 
 fn primary_location(text: &str) -> String {
-    primary_location_line(text)
-        .unwrap_or("[no source span]")
-        .to_owned()
+    primary_location_line(text).map_or_else(|| annotation("[no source span]"), str::to_owned)
+}
+
+// Classification always examines compiler text, before its display gutter.
+pub(crate) fn compact_message_rows(rows: &[&str]) -> Vec<bool> {
+    let raw: Vec<_> = rows
+        .iter()
+        .map(|row| crate::rust_compact::decode_row(row).unwrap_or_default())
+        .collect();
+    let refs: Vec<_> = raw.iter().map(String::as_str).collect();
+    human_message_rows(&refs)
+}
+
+fn compact_source_row(row: &str) -> bool {
+    decode_field(row).is_some_and(|raw| span_line(&raw) || source_gutter_line(&raw))
 }

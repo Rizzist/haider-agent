@@ -1,5 +1,9 @@
 #![allow(clippy::expect_used)]
 
+#[path = "support/compact_view.rs"]
+mod compact_view;
+use compact_view::text as compiler_text;
+
 use haider_tools::{
     OutputAdapter, provider_request_text_projection_bytes, reduce_tool_output,
     task_completion_digest,
@@ -398,11 +402,11 @@ fn json_control_characters_in_filenames_keep_each_complete_location_on_one_line(
         .collect::<Vec<_>>()
         .join("\n");
     let output = reduce(&input);
-    assert!(output.contains("same cause: 3 diagnostics"));
-    assert!(output.contains("\"src/a\\nline.rs\":2:9"));
-    assert!(output.contains("\"src/b\\tline.rs\":3:9"));
-    assert!(output.contains("\"src/c\\u{1b}line.rs\":4:9"));
-    assert!(!output.contains('\u{1b}'));
+    assert!(compiler_text(&output).contains("same cause: 3 diagnostics"));
+    assert!(compiler_text(&output).contains("\"src/a\\nline.rs\":2:9"));
+    assert!(compiler_text(&output).contains("\"src/b\\tline.rs\":3:9"));
+    assert!(compiler_text(&output).contains("\"src/c\\u{1b}line.rs\":4:9"));
+    assert!(!compiler_text(&output).contains('\u{1b}'));
 }
 
 #[test]
@@ -487,7 +491,7 @@ fn human_source_excerpts_and_caret_layout_are_location_content() {
             output.contains("--> src/a.rs:2:18")
                 && output.contains(&format!("--> src/b.rs:300:{}", start + 1))
         );
-        assert!(output.contains(&format!("300 | {source}")));
+        assert!(compiler_text(&output).contains(&format!("300 | {source}")));
     }
     // The label is cause text, wherever its row is drawn.
     let first = at("src/a.rs", 2, "alpha + bravo", 0, 5, label);
@@ -524,7 +528,10 @@ fn human_same_cause_in_a_real_capture_groups_across_different_source_lines() {
     while let Some(line) = lines.next() {
         if line == "error[E0433]: cannot find type `SqliteStoreHandle` in this scope" {
             let location = lines.next().expect("location");
-            assert!(output.lines().any(|kept| kept == location), "{location}");
+            assert!(
+                compiler_text(&output).lines().any(|kept| kept == location),
+                "{location}"
+            );
             sites += 1;
         }
     }
@@ -756,7 +763,7 @@ fn internal_compiler_error_json_keeps_its_exact_level_in_the_cause() {
     second["message"]["level"] = json!("error");
     let output = reduce(&format!("{first}\n{second}"));
     assert!(!output.contains("same cause:"));
-    assert!(output.contains("error: internal compiler error: compiler failed"));
+    assert!(output.contains("\"error: internal compiler error\": compiler failed"));
     assert!(output.contains("error: compiler failed"));
 }
 
@@ -987,7 +994,7 @@ fn human_line_endings_unicode_and_location_like_repair_text_do_not_broaden_group
             "Checking dependency\n".repeat(200),
             first.clone() + &second
         ));
-        assert!(!output.contains("same cause:"));
+        assert!(!compiler_text(&output).contains("same cause:"));
     }
     let output = reduce(
         &(first
@@ -998,8 +1005,8 @@ fn human_line_endings_unicode_and_location_like_repair_text_do_not_broaden_group
                 "replace with src/a.rs:2:9",
             )),
     );
-    assert!(output.contains("same cause: 2 diagnostics"));
-    assert!(output.contains("C:\\source path\\猫.rs:20:9"));
+    assert!(compiler_text(&output).contains("same cause: 2 diagnostics"));
+    assert!(compiler_text(&output).contains("C:\\source path\\猫.rs:20:9"));
 }
 
 #[test]
@@ -1231,12 +1238,12 @@ fn human_whitespace_only_filenames_keep_grouping_and_every_location() {
             .collect::<String>();
         let output = reduce_tool_output("process_exec", &input, true).text;
         assert!(
-            output.contains("same cause: 5 diagnostics"),
+            compiler_text(&output).contains("same cause: 5 diagnostics"),
             "prefix={prefix}: {output}"
         );
         for (n, file) in names.iter().enumerate() {
             assert!(
-                output.contains(&format!("  {prefix} {file}:{}:1", n + 1)),
+                compiler_text(&output).contains(&format!("  {prefix} {file}:{}:1", n + 1)),
                 "{output}"
             );
         }
@@ -1247,7 +1254,7 @@ fn human_whitespace_only_filenames_keep_grouping_and_every_location() {
         );
         let output = reduce_tool_output("process_exec", &invalid, true).text;
         assert!(
-            !output.contains("same cause:"),
+            !compiler_text(&output).contains("same cause:"),
             "an absent filename must not become a source span: {output}"
         );
     }
@@ -1287,9 +1294,12 @@ fn json_whitespace_only_warning_filenames_keep_quoted_locations() {
         "error[E0433]: missing type\n  --> src/error.rs:1:1\n   |\n1  | let value: Missing;\n   | ^^^^^^^ missing type\n\n{warnings}"
     );
     let output = reduce_tool_output("process_exec", &input, true).text;
-    assert!(output.contains("same cause: 10 diagnostics"), "{output}");
     assert!(
-        !output.contains("[no source span]"),
+        compiler_text(&output).contains("same cause: 10 diagnostics"),
+        "{output}"
+    );
+    assert!(
+        !compiler_text(&output).contains("[no source span]"),
         "an accepted filename string must retain its coordinates: {output}"
     );
     for (file, quoted) in names {
@@ -1299,7 +1309,7 @@ fn json_whitespace_only_warning_filenames_keep_quoted_locations() {
             file.to_owned()
         };
         assert!(
-            output.contains(&format!("  --> {name}:1:1")),
+            compiler_text(&output).contains(&format!("--> {name}:1:1")),
             "filename={file:?} must remain distinguishable from layout padding: {output}"
         );
     }
@@ -1328,16 +1338,19 @@ fn json_whitespace_only_warning_filenames_keep_quoted_locations() {
     let mut second = first.clone();
     second["spans"][0]["file_name"] = json!("src/other.rs");
     let output = reduce_tool_output("process_exec", &format!("{first}\n{second}"), true).text;
-    assert!(output.contains("same cause: 2 diagnostics"), "{output}");
+    assert!(
+        compiler_text(&output).contains("same cause: 2 diagnostics"),
+        "{output}"
+    );
     for (file, marker) in [
         (" leading.rs", "-->"),
         ("", ":::"),
         ("\u{3000}", ":::"),
         ("trailing.rs ", ":::"),
     ] {
-        let location = format!("  {marker} {file:?}:1:1");
+        let location = format!("{marker} {file:?}:1:1");
         assert_eq!(
-            output.matches(&location).count(),
+            compiler_text(&output).matches(&location).count(),
             2,
             "every child/secondary/macro span is retained per diagnostic: {output}"
         );
@@ -1365,24 +1378,28 @@ fn json_quoted_filename_literals_never_alias_escaped_paths() {
             let second = diagnostic(&quoted_spelling, 7);
             let output = reduce(&format!("{first}\n{second}"));
             assert!(
-                output.contains("same cause: 2 diagnostics"),
+                compiler_text(&output).contains("same cause: 2 diagnostics"),
                 "depth={depth}, file={file:?}: {output}"
             );
             assert!(
-                !output.contains("identical duplicate blocks removed"),
+                !compiler_text(&output).contains("identical duplicate blocks removed"),
                 "distinct filenames are not duplicate sites: {output}"
             );
             for location in [
-                format!("  --> {quoted_spelling}:7:9"),
-                format!("  --> {quoted_spelling:?}:7:9"),
+                format!("--> {quoted_spelling}:7:9"),
+                format!("--> {quoted_spelling:?}:7:9"),
             ] {
                 assert_eq!(
-                    output.matches(&location).count(),
+                    compiler_text(&output).matches(&location).count(),
                     1,
                     "depth={depth}, file={file:?}, location={location:?}: {output}"
                 );
             }
-            assert_eq!(output.matches("  --> ").count(), 2, "{output}");
+            assert_eq!(
+                compiler_text(&output).matches("--> ").count(),
+                2,
+                "{output}"
+            );
             file = quoted_spelling;
         }
     }
@@ -1397,8 +1414,14 @@ fn json_quoted_filename_literals_never_alias_escaped_paths() {
         let first = diagnostic("src/root.rs", 7);
         let second = diagnostic(file, 7);
         let output = reduce(&format!("{first}\n{second}"));
-        assert!(output.contains("same cause: 2 diagnostics"), "{output}");
-        assert!(output.contains(&format!("  --> {file}:7:9")), "{output}");
+        assert!(
+            compiler_text(&output).contains("same cause: 2 diagnostics"),
+            "{output}"
+        );
+        assert!(
+            compiler_text(&output).contains(&format!("--> {file}:7:9")),
+            "{output}"
+        );
     }
 }
 
@@ -1493,7 +1516,8 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
                     );
                     for row in 1..=3 {
                         assert!(
-                            output.text.contains(&format!("  {prefix} {file}:{row}:5")),
+                            compiler_text(&output.text)
+                                .contains(&format!("  {prefix} {file}:{row}:5")),
                             "{}",
                             output.text
                         );
@@ -1557,7 +1581,7 @@ fn human_coded_warning_groups_ignore_filename_extension() {
                 );
                 for row in 1..=2 {
                     assert!(
-                        output.text.contains(&format!("  {prefix} {file}:{row}:5")),
+                        compiler_text(&output.text).contains(&format!("{prefix} {file}:{row}:5")),
                         "{}",
                         output.text
                     );
@@ -1598,7 +1622,10 @@ fn rustc_warning_totals_are_controls_without_hiding_spanned_messages() {
                 "{output}"
             );
         }
-        assert!(output.contains(footer.trim_end()), "{output}");
+        assert!(
+            compiler_text(&output).contains(footer.trim_end()),
+            "{output}"
+        );
     }
     let single =
         lint_site("warning", "", "src/lint.rs", 1, "-->", "") + "warning: 1 warning emitted\n";
@@ -1618,7 +1645,10 @@ fn rustc_warning_totals_are_controls_without_hiding_spanned_messages() {
             output.contains("parsed 3 warnings; rustc total unknown (count overflow)"),
             "{output}"
         );
-        assert!(output.contains(footer.trim_end()), "{output}");
+        assert!(
+            compiler_text(&output).contains(footer.trim_end()),
+            "{output}"
+        );
     }
     // A real source span makes these literal diagnostic messages, including
     // totals with a Unicode digit or a suffix that is not part of rustc's footer.
@@ -1888,7 +1918,9 @@ fn json_warning_locations_never_come_from_diagnostic_text() {
                             );
                         }
                         assert!(
-                            !output.contains("forged.rs:404:1"),
+                            !compact_view::decode(&output).iter().any(|field| matches!(field,
+                                compact_view::Field::Literal(value) if value.lines().any(|line|
+                                    (line.trim_start().starts_with("--> ") || line.trim_start().starts_with("::: ")) && line.contains("forged.rs:404:1")))),
                             "literal content became a warning pointer: {surface} {field} {selection} {direct} {copies}\n{output}"
                         );
                     }
@@ -2821,7 +2853,10 @@ fn human_ellipsis_rows_survive_complete_groups_and_compact_indexes_with_either_l
         ] {
             assert!(view.contains("same cause: 2 diagnostics"));
             assert_eq!(
-                view.lines().filter(|line| *line == "...").count(),
+                compiler_text(&view)
+                    .lines()
+                    .filter(|line| *line == "...")
+                    .count(),
                 2,
                 "complete {ending:?}: preserve every site's ellipsis row"
             );
@@ -2940,7 +2975,8 @@ fn duplicate_json_metadata_values_preserve_ambiguous_raw_records() {
                                     "{surface} {wrapped} {level} {parent}: duplicate fields must not erase a cause: {view}"
                                 );
                                 assert!(
-                                    view.contains(&first) && view.contains(&second),
+                                    compiler_text(&view).contains(&first)
+                                        && compiler_text(&view).contains(&second),
                                     "{surface}: preserve both ambiguous raw records: {view}"
                                 );
                                 assert!(provider_request_text_projection_bytes(&view) <= 4096);
@@ -3030,7 +3066,7 @@ fn duplicate_metadata_cannot_turn_ambiguous_records_into_spanless_totals() {
             let second = record("beta");
             let view = reduce(&format!("{first}\n{second}\n"));
             assert!(
-                view.contains(&first) && view.contains(&second),
+                compiler_text(&view).contains(&first) && compiler_text(&view).contains(&second),
                 "ambiguous total records must survive: {view}"
             );
             assert!(!view.contains("same cause:"));
@@ -3095,7 +3131,7 @@ fn duplicate_json_metadata_reserved_names_stay_context_sensitive() {
                     "{surface}: duplicate metadata must not erase a cause: {view}"
                 );
                 assert!(
-                    view.contains(&first) && view.contains(&second),
+                    compiler_text(&view).contains(&first) && compiler_text(&view).contains(&second),
                     "{surface}: preserve each ambiguous raw record: {view}"
                 );
             }
@@ -3343,7 +3379,7 @@ fn decoded_json_displays_preserve_the_redaction_boundary() {
                 "non-secret encoded control text must still distinguish a cause"
             );
             assert!(
-                view.contains(payload),
+                compiler_text(&view).contains(payload),
                 "preserve non-secret literal control text in complete bodies"
             );
         }

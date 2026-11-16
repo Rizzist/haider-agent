@@ -1,5 +1,8 @@
 #![allow(clippy::expect_used)]
 
+#[path = "compact_view.rs"]
+mod compact_view;
+
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
     reduce_tool_output_with_budget, summarize_test_output, task_completion_digest,
@@ -93,7 +96,10 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
             assert!(raw.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
             assert!(provider_request_text_projection_bytes(&raw) > REDUCED_TOOL_OUTPUT_MAX_BYTES);
             let view = assert_caps(&raw);
-            assert!(view.lines().any(|line| line == "error[E0308]: mismatch 0"));
+            assert!(
+                compact_view::decode(&view).iter().any(|field| matches!(field,
+                    compact_view::Field::Literal(value) if value.trim() == "error[E0308]: mismatch 0"))
+            );
             let omitted: usize = view
                 .lines()
                 .find(|line| line.ends_with(" more omitted; page with task_output"))
@@ -105,7 +111,7 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
                 .expect("integer");
             assert_eq!(
                 view.lines()
-                    .filter(|line| line.starts_with("error[E0308]: mismatch "))
+                    .filter(|line| line.trim_start().starts_with("error[E0308]: mismatch "))
                     .count()
                     + omitted,
                 count
@@ -367,7 +373,7 @@ fn cap_counts_remain_exact_with_escaping_crlf_and_long_unicode_identities() {
         let view = assert_caps(&raw);
         let shown = view
             .lines()
-            .filter(|line| line.starts_with("error[E0308]: mismatch"))
+            .filter(|line| line.trim_start().starts_with("error[E0308]: mismatch"))
             .count();
         let omitted: usize = view
             .lines()

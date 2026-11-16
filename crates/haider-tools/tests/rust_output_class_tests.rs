@@ -1,5 +1,9 @@
 #![allow(clippy::expect_used)]
 
+#[path = "support/compact_view.rs"]
+mod compact_view;
+use compact_view::text as compiler_text;
+
 use haider_tools::{
     OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes,
     reduce_tool_output, task_completion_digest,
@@ -35,7 +39,7 @@ fn compiler_keeps_secondary_spans_macro_notes_and_multiline_suggestions() {
         "{block}\nerror: could not compile `fixture` due to 1 previous error\n"
     ));
     let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.contains(block.trim_end()));
+    assert!(compiler_text(&reduced.text).contains(block.trim_end()));
     assert!(reduced.text.starts_with("rust: 1 error, 0 warnings"));
 }
 
@@ -45,8 +49,8 @@ fn compiler_deduplication_preserves_distinct_line_endings_and_unicode() {
     let output = padded(&(block.replace('\n', "\r\n") + block));
     let reduced = reduce_tool_output("process_exec", &output, true);
     assert_eq!(reduced.text.matches("error[E0308]: mismatch").count(), 2);
-    assert!(reduced.text.contains("let value = \"猫\";\r\n"));
-    assert!(reduced.text.contains("let value = \"猫\";\n"));
+    assert!(compiler_text(&reduced.text).contains("let value = \"猫\";\r\n"));
+    assert!(compiler_text(&reduced.text).contains("let value = \"猫\";\n"));
     assert!(!reduced.text.contains("identical duplicate blocks removed"));
 }
 
@@ -63,7 +67,7 @@ fn diagnostic_messages_with_cargo_control_words_remain_whole_blocks() {
         "error: test failed, to rerun pass `--lib`\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
     ] {
         let reduced = reduce_tool_output("process_exec", &padded(block), true);
-        assert!(reduced.text.contains(block.trim_end()));
+        assert!(compiler_text(&reduced.text).contains(block.trim_end()));
         assert!(reduced.text.starts_with("rust:"));
     }
 }
@@ -155,7 +159,7 @@ fn errors_precede_exactly_ten_warning_locations() {
     assert!(
         reduced
             .text
-            .contains("warning: unused value 9 --> src/w9.rs:2:3")
+            .contains(" warning: unused value 9\n   --> src/w9.rs:2:3")
     );
     assert!(!reduced.text.contains("src/w10.rs"));
 }
@@ -192,7 +196,7 @@ fn compiler_budget_indexes_omitted_blocks_even_with_json_escaping() {
     let shown = reduced
         .text
         .lines()
-        .filter(|line| line.starts_with("error[E0308]: mismatch"))
+        .filter(|line| line.trim_start().starts_with("error[E0308]: mismatch"))
         .count();
     let omitted: usize = reduced
         .text
@@ -490,7 +494,7 @@ fn background_compiler_budget_preserves_indexes_and_exact_body_counts() {
     for (index, block) in blocks.iter().enumerate() {
         assert!(digest.contains(&format!("error[E0308]: mismatch {index}\n")));
         assert!(digest.contains(&format!("--> src/main.rs:{index}:1")));
-        if digest.contains(block.trim_end()) {
+        if compiler_text(&digest).contains(block.trim_end()) {
             shown += 1;
         }
     }

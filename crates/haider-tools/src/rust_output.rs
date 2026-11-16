@@ -2,6 +2,9 @@
 //! For process captures, the complete secret-redacted output remains pageable through `task_output`.
 
 use crate::provider_request_text_projection_bytes;
+use crate::rust_compact::{
+    annotation, decode_field, decode_row, fields as compact_fields, literal,
+};
 use crate::rust_diagnostic_group::{self, Diagnostic, Level};
 use crate::test_summary::{
     CargoValueQuoteState, cargo_panic_matches, cargo_value_quote_state, parse_cargo,
@@ -71,17 +74,21 @@ fn diagnostic_index(block: &str, occurrences: usize, primary_location: Option<&s
         && let Some(label) = block
             .lines()
             .skip(row + 1)
-            .take_while(|line| rust_diagnostic_group::source_gutter_line(line))
-            .find(|line| rust_diagnostic_group::primary_caret_row(line))
+            .take_while(|line| {
+                decode_row(line).is_some_and(|raw| rust_diagnostic_group::source_gutter_line(&raw))
+            })
+            .find(|line| {
+                decode_row(line).is_some_and(|raw| rust_diagnostic_group::primary_caret_row(&raw))
+            })
     {
         index.push(label);
     }
     let mut index = index.join("\n");
     if occurrences > 1 {
         index.push('\n');
-        index.push_str(&format!(
+        index.push_str(&annotation(format!(
             "[same cause: {occurrences} diagnostics; remaining locations in capture]"
-        ));
+        )));
     }
     index
 }
@@ -94,13 +101,14 @@ fn shortened_diagnostic(
 ) -> String {
     let mut lines = Vec::new();
     let mut source_seen = false;
-    let rows: Vec<_> = block.lines().collect();
+    let fields = compact_fields(block);
+    let rows: Vec<_> = fields.iter().map(String::as_str).collect();
     // Structured renderings own their pointer rows. Human pointer-shaped
     // message text is ordinary body text, not a mandatory location.
     let message_rows = if primary_location.is_some() {
         vec![false; rows.len()]
     } else {
-        rust_diagnostic_group::human_message_rows(&rows)
+        rust_diagnostic_group::compact_message_rows(&rows)
     };
     let mut spans = 0;
     let rows: Vec<_> = rows
@@ -108,10 +116,11 @@ fn shortened_diagnostic(
         .zip(message_rows)
         .enumerate()
         .map(|(number, (line, message_row))| {
+            let raw = decode_row(line).unwrap_or_default();
             let span = !message_row
                 && ["-->", ":::"]
                     .iter()
-                    .any(|prefix| line.trim_start().starts_with(*prefix));
+                    .any(|prefix| raw.trim_start().starts_with(*prefix));
             source_seen |= span;
             spans += usize::from(span);
             let required = number == 0
@@ -120,7 +129,7 @@ fn shortened_diagnostic(
                     && source_seen
                     && (occurrences == 1 || spans == 1)
                     && !message_row
-                    && rust_diagnostic_group::primary_caret_row(line));
+                    && rust_diagnostic_group::primary_caret_row(&raw));
             (line, required)
         })
         .collect();
@@ -150,12 +159,14 @@ fn shortened_diagnostic(
                 remaining = remaining.saturating_sub(cost);
             }
         } else if remaining >= 256 {
-            let preview = line_excerpt(line, remaining.min(2048), "diagnostic line");
+            let preview = compiler_excerpt(line, remaining.min(2048));
             remaining = remaining.saturating_sub(provider_request_text_projection_bytes(&preview));
             lines.push(preview);
         }
     }
-    lines.push("[... diagnostic block shortened; complete block in capture ...]".to_owned());
+    lines.push(annotation(
+        "[... diagnostic block shortened; complete block in capture ...]",
+    ));
     lines.join("\n")
 }
 
@@ -185,7 +196,7 @@ const PAGE_HINT: &str =
     "call list_tools({\"filter\":\"task_output\"}) first, then task_output for the capture";
 
 fn omitted_line(count: usize) -> String {
-    format!("{count} more omitted; page with task_output")
+    annotation(format!("{count} more omitted; page with task_output"))
 }
 
 struct BlockSelection {
@@ -284,6 +295,45 @@ fn bound_view(text: String, budget: usize) -> String {
     }
 }
 
+fn compiler_excerpt(row: &str, budget: usize) -> String {
+    let Some(raw) = decode_field(row) else {
+        return String::new();
+    };
+    let marker = annotation("[... diagnostic line shortened; complete line in capture ...]");
+    let available = budget.saturating_sub(joined_cost(&marker));
+    let quarter = available / 4;
+    let head = escaped_prefix_end(&raw, quarter);
+    let tail = escaped_suffix_start(&raw, quarter, head);
+    format!(
+        "{}\n{marker}\n{}",
+        literal(&raw[..head]),
+        literal(&raw[tail..])
+    )
+}
+
+fn bound_compiler_view(text: String, budget: usize) -> String {
+    if provider_request_text_projection_bytes(&text) <= budget {
+        return text;
+    }
+    // This is the tiny-budget fallback, not a raw byte cut through an encoded
+    // field. Keep complete fields and disclose omitted text with one row.
+    let marker = annotation("[... compiler view shortened; page with task_output ...]");
+    let mut result = Vec::new();
+    let mut cost = joined_cost(&marker);
+    for field in compact_fields(&text) {
+        let next = joined_cost(&field);
+        if cost.saturating_add(next) > budget {
+            break;
+        }
+        result.push(field);
+        cost += next;
+    }
+    if joined_cost(&marker) <= budget {
+        result.push(marker);
+    }
+    result.join("\n")
+}
+
 fn cargo_warning_summary(line: &str) -> bool {
     let line = line.trim();
     line.starts_with("warning: `")
@@ -341,7 +391,12 @@ struct SharedChildren {
 }
 
 fn policy_children(block: &Diagnostic) -> Option<SharedChildren> {
-    let rows: Vec<_> = block.text.split('\n').collect();
+    let raw_rows: Vec<_> = block
+        .text
+        .split('\n')
+        .map(|row| decode_row(row).unwrap_or_default())
+        .collect();
+    let rows: Vec<_> = raw_rows.iter().map(String::as_str).collect();
     let coded_error = rows.first().is_some_and(|line| line.starts_with("error[E"));
     if block.signature.is_some() || coded_error {
         return None;
@@ -402,10 +457,10 @@ fn share_policy_children(views: &mut [Option<String>], children: &[Option<Shared
             {
                 // Keep a reference at every removed row. A combined marker
                 // would lose its position relative to other child messages.
-                replacement.push(format!(
+                replacement.push(annotation(format!(
                     "[same policy line {ordinal} as cause {}]",
                     *first + 1
-                ));
+                )));
                 rows.next();
             } else {
                 replacement.push(line.to_owned());
@@ -415,7 +470,7 @@ fn share_policy_children(views: &mut [Option<String>], children: &[Option<Shared
         let anchor = if *anchored {
             String::new()
         } else {
-            format!("[cause {}]\n", *first + 1)
+            format!("{}\n", annotation(format!("[cause {}]", *first + 1)))
         };
         if joined_cost(&replacement) + joined_cost(&anchor) >= joined_cost(&child.text) {
             continue;
@@ -473,26 +528,25 @@ fn warning_span_count(blocks: &[String]) -> usize {
         .iter()
         .map(|block| {
             let rows: Vec<_> = block.lines().collect();
-            let message_rows = rust_diagnostic_group::human_message_rows(&rows);
+            let message_rows = rust_diagnostic_group::compact_message_rows(&rows);
             rows.into_iter()
                 .zip(message_rows)
-                .filter(|(line, literal)| !*literal && rust_diagnostic_group::span_line(line))
+                .filter(|(line, literal)| {
+                    !*literal
+                        && decode_row(line)
+                            .is_some_and(|raw| rust_diagnostic_group::span_line(&raw))
+                })
                 .count()
         })
         .sum()
 }
 
 fn warning_location(block: &str, primary_location: Option<&str>) -> String {
-    let headline = block
-        .lines()
-        .next()
-        .unwrap_or("warning: unknown")
-        .trim_start();
+    let headline = block.lines().next().unwrap_or_default();
     let location = primary_location.or_else(|| rust_diagnostic_group::primary_location_line(block));
-    location.map_or_else(
-        || headline.to_owned(),
-        |line| format!("{headline} {}", line.trim_start()),
-    )
+    // Keep the field gutter on both compiler fields, and the generated no-span
+    // row in its own namespace.
+    location.map_or_else(|| headline.to_owned(), |line| format!("{headline}\n{line}"))
 }
 
 /// Matches the process adapter's content route for Rust compiler output.
@@ -786,7 +840,11 @@ fn reduce_compiler_with_budget(
     for block in grouped.blocks {
         // Classification must never disable the small-capture verbatim floor.
         // Any policy-shaped text, including a custom child, keeps that floor.
-        has_policy_text |= block.text.lines().any(policy_line_format);
+        has_policy_text |= block
+            .text
+            .lines()
+            .filter_map(decode_row)
+            .any(|line| policy_line_format(&line));
         let children = policy_children(&block);
         if block.level == Level::Error {
             error_children.push(children);
@@ -910,8 +968,11 @@ fn reduce_compiler_with_budget(
                     ""
                 };
                 format!(
-                    "{header}\n[same cause: {} diagnostics; first {location_count} locations{remainder}]\n{}",
-                    *count,
+                    "{header}\n{}\n{}",
+                    annotation(format!(
+                        "[same cause: {} diagnostics; first {location_count} locations{remainder}]",
+                        *count
+                    )),
                     locations
                         .iter()
                         .take(location_count)
@@ -929,12 +990,16 @@ fn reduce_compiler_with_budget(
     };
     // Reserve small control text before selecting bodies; pathological control
     // output is capped too. No mandatory index can raise this ceiling.
-    let controls = summaries.join("\n");
+    let controls = summaries
+        .iter()
+        .map(|row| literal(row))
+        .collect::<Vec<_>>()
+        .join("\n");
     let controls_budget = budget / 4;
     let controls = if joined_cost(&controls) <= controls_budget {
         controls
     } else {
-        bound_view(controls, controls_budget)
+        bound_compiler_view(controls, controls_budget)
     };
     let suffix = format!(
         "{}\n{PAGE_HINT}",
@@ -1039,7 +1104,7 @@ fn reduce_compiler_with_budget(
         .sum();
     let grouped_locations_omitted = grouped.merged > 0
         && (shown_errors < error_counts.iter().sum::<usize>() || shown_warnings < parsed_warnings);
-    let mut lines = vec![summary];
+    let mut lines = vec![annotation(summary)];
     let mut views: Vec<_> = selected_errors
         .views
         .into_iter()
@@ -1056,10 +1121,10 @@ fn reduce_compiler_with_budget(
         lines.push(omitted_line(omitted));
     }
     if omitted > 0 || grouped_locations_omitted {
-        lines.push(PAGE_HINT.to_owned());
+        lines.push(annotation(PAGE_HINT));
     }
     Some(RustView {
-        text: bound_view(lines.join("\n"), budget),
+        text: bound_compiler_view(lines.join("\n"), budget),
         compact: compact && !has_policy_text,
         grouped: compact,
     })
