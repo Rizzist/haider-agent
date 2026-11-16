@@ -937,7 +937,9 @@ fn compact_failures(
         let primary = units
             .iter()
             .rposition(|unit| unit.owner_location)
-            .or_else(|| units.iter().rposition(|unit| unit.location));
+            // Without a named owner panic, preserve the first libtest note
+            // or Error line instead of promoting a later sibling panic.
+            .or_else(|| units.iter().position(|unit| unit.location));
         if let Some(primary) = primary {
             // Libtest appends the owner's panic after captured output. Its
             // last framed panic earns space before any printed examples.

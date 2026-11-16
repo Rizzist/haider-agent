@@ -9,7 +9,9 @@
 // a linear selector keeps the per-error cost flat from 1000 to 8000 errors
 // (8x the work), while the quadratic shrink loop grows 64x and never finishes
 // the 8000-error input within the hard ceiling.
-use haider_tools::{REDUCED_TOOL_OUTPUT_MAX_BYTES, reduce_tool_output};
+use haider_tools::{
+    REDUCED_TOOL_OUTPUT_MAX_BYTES, reduce_tool_output, reduce_tool_output_with_budget,
+};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -67,11 +69,58 @@ fn assert_linear(label: &str, small: Duration, large: Duration, work_ratio: u32,
     );
 }
 
-// One test, so the two series never compete with each other for a core.
+// One test, so the series never compete with each other for a core.
 #[test]
 fn compiler_reduction_scales_linearly() {
+    completed_compiler_reductions_stay_below_quadratic_growth();
     eight_thousand_errors_scale_linearly_from_one_thousand();
     giant_headline_with_repeated_policy_does_not_multiply_its_length();
+}
+
+// Small completed reductions expose the quadratic selector with an explicit
+// growth assertion before the larger fixture needs its hard ceiling.
+fn completed_compiler_reductions_stay_below_quadratic_growth() {
+    let original = fixture("n3-many-errors-8000.log");
+    let input = |errors: usize| {
+        original
+            .split("error[E0425]:")
+            .skip(1)
+            .take(errors)
+            .map(|block| format!("error[E0425]:{block}"))
+            .collect::<String>()
+            + &format!("error: could not compile `probe` (lib) due to {errors} previous errors\n")
+    };
+    let inputs = [input(128), input(256)];
+    let sample = |raw: &str| {
+        let start = Instant::now();
+        let view = reduce_tool_output_with_budget("process_exec", raw, true, 4096);
+        let elapsed = start.elapsed().as_secs_f64();
+        std::hint::black_box(view.text.len());
+        elapsed
+    };
+    for raw in &inputs {
+        sample(raw);
+    }
+    let mut samples = [Vec::new(), Vec::new()];
+    for order in [[0, 1, 1, 0], [1, 0, 0, 1], [0, 1, 1, 0]] {
+        for side in order {
+            samples[side].push(sample(&inputs[side]));
+        }
+    }
+    for values in &mut samples {
+        values.sort_by(f64::total_cmp);
+        assert_eq!(values.len(), 6);
+    }
+    let small = (samples[0][2] + samples[0][3]) / 2.0;
+    let large = (samples[1][2] + samples[1][3]) / 2.0;
+    let allowed = small * 3.25 + 0.002;
+    println!(
+        "completed reductions; budget=4096; errors=128/256; samples_seconds={samples:?}; medians={small}/{large}; allowed_seconds={allowed}"
+    );
+    assert!(
+        large <= allowed,
+        "completed reductions must scale below quadratic growth: {small} -> {large}; allowed {allowed}"
+    );
 }
 
 fn eight_thousand_errors_scale_linearly_from_one_thousand() {
