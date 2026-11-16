@@ -1469,7 +1469,19 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
                             )
                         })
                         .collect::<String>();
-                    let output = reduce_tool_output("process_exec", &input, level == "error");
+                    let output = if cue.starts_with("implied:") {
+                        // Small policy-bearing captures keep every original
+                        // child verbatim, independent of policy classification.
+                        let small = reduce_tool_output("process_exec", &input, level == "error");
+                        assert!(small.text.contains("full output shown verbatim"));
+                        assert!(small.text.contains(&input));
+                        // Keep the filename/span-role grouping check on the
+                        // compact view outside the small-capture floor.
+                        let medium = "Checking dependency\n".repeat(200) + &input;
+                        reduce_tool_output("process_exec", &medium, level == "error")
+                    } else {
+                        reduce_tool_output("process_exec", &input, level == "error")
+                    };
                     let count = if first_note_only { 2 } else { 3 };
                     assert_eq!(output.adapter, OutputAdapter::RustCompiler, "{input}");
                     assert!(
