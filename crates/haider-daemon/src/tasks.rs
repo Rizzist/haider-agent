@@ -89,6 +89,7 @@ pub(crate) struct TaskEntry {
 #[derive(Default)]
 struct SessionTasks {
     adopted: bool,
+    adoption_serial: Arc<tokio::sync::Mutex<()>>,
     reserved_foreground: usize,
     tasks: HashMap<TaskId, TaskEntry>,
     /// Shared by all observe callers, including batch reads and reconnects.
@@ -419,7 +420,31 @@ impl TaskRegistry {
             .map(|(_, artifact)| artifact.clone())
     }
 
-    /// Marks the session adopted; returns whether THIS caller owns adoption.
+    fn is_adopted(&self, session_id: &SessionId) -> bool {
+        self.lock()
+            .get(session_id)
+            .is_some_and(|session| session.adopted)
+    }
+
+    fn adoption_serial(&self, session_id: &SessionId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            &self
+                .lock()
+                .entry(session_id.clone())
+                .or_default()
+                .adoption_serial,
+        )
+    }
+
+    fn finish_adoption(&self, session_id: &SessionId) {
+        if let Some(session) = self.lock().get_mut(session_id) {
+            session.adopted = true;
+        }
+    }
+
+    /// Seed a complete projection in registry-only tests. Production recovery
+    /// publishes readiness only after its journal scan and restoration finish.
+    #[cfg(test)]
     fn begin_adoption(&self, session_id: &SessionId) -> bool {
         let mut sessions = self.lock();
         let session = sessions.entry(session_id.clone()).or_default();
@@ -428,12 +453,6 @@ impl TaskRegistry {
         }
         session.adopted = true;
         true
-    }
-
-    fn abandon_adoption(&self, session_id: &SessionId) {
-        if let Some(session) = self.lock().get_mut(session_id) {
-            session.adopted = false;
-        }
     }
 
     #[cfg(test)]
@@ -724,14 +743,15 @@ impl TaskFacade {
             .await
     }
 
-    /// Ownership survives an adoption already in progress: its registry
-    /// marker is set before the scan has restored every completed task.
+    /// Ownership can be read from the journal while recovery is in progress.
+    /// Monitor controls must stay responsive without reading a partial output
+    /// projection or waiting for an orphan's process group to be reaped.
     pub(crate) async fn owns_task(
         &self,
         session_id: &SessionId,
         task_id: &TaskId,
     ) -> Result<bool, HaiderError> {
-        self.adopt_session(session_id).await?;
+        self.start_session_adoption(session_id)?;
         if self.hub.task_registry().get(session_id, task_id).is_some() {
             return Ok(true);
         }
@@ -832,16 +852,17 @@ impl TaskFacade {
         P: Fn(i32) -> PidLiveness + Send + Sync,
     {
         let registry = self.hub.task_registry();
-        if !registry.begin_adoption(session_id) {
+        if registry.is_adopted(session_id) {
             return Ok(());
         }
-        let scan = match self.scan_session_tasks(session_id).await {
-            Ok(scan) => scan,
-            Err(error) => {
-                registry.abandon_adoption(session_id);
-                return Err(error);
-            }
-        };
+        // The session cohort owns this guard, so dropping a caller cannot
+        // release recovery early. Cancellation or a failed scan leaves the
+        // readiness flag false and permits the next owner to retry.
+        let _adoption_owner = registry.adoption_serial(session_id).lock_owned().await;
+        if registry.is_adopted(session_id) {
+            return Ok(());
+        }
+        let scan = self.scan_session_tasks(session_id).await?;
         for (task, started) in scan.started {
             if registry.known(session_id, &task) {
                 continue;
@@ -951,6 +972,7 @@ impl TaskFacade {
                 },
             );
         }
+        registry.finish_adoption(session_id);
         Ok(())
     }
 

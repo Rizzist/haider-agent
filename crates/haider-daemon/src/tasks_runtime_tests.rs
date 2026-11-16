@@ -40,6 +40,9 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Duration, timeout};
 
+#[path = "tasks_adoption_tests.rs"]
+mod adoption_tests;
+
 fn overrides() -> Option<SessionPermissionOverridesV1> {
     Some(SessionPermissionOverridesV1 {
         read_only: false,
