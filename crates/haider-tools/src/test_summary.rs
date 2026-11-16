@@ -861,11 +861,15 @@ fn cargo_native_boundaries(
                 return false;
             }
         }
-        // Libtest separates its closing inventory from captured output. An
-        // immediately printed list has not ended the pending failure detail.
+        // Libtest leaves two empty lines before its closing inventory. A
+        // printed list with one empty line has not ended the captured detail.
         counts.failed > 0
             && inventory.next().is_some_and(|n| {
-                lines[*n] == "failures:" && (*n == 0 || lines[*n - 1].trim().is_empty())
+                lines[*n] == "failures:"
+                    && (*n == 0
+                        || *n > 1
+                            && lines[*n - 1].trim().is_empty()
+                            && lines[*n - 2].trim().is_empty())
             })
     };
     let mut completed = None;

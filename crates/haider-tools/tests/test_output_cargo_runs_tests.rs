@@ -396,3 +396,10 @@ capture!(
     0,
     2
 );
+
+capture!(
+    sibling_printed_blank_completed_run,
+    "sibling-printed-blank-completed-run",
+    0,
+    1
+);
