@@ -652,6 +652,7 @@ async fn quota_dispatch_refuses_changed_account_identity_and_route() {
         "alternate",
         "provider",
         "model",
+        "missing-coordinate",
     ] {
         let (f, lease, initial) = fixture(Update::Same, false, true).await;
         let resolver = quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
@@ -705,6 +706,40 @@ async fn quota_dispatch_refuses_changed_account_identity_and_route() {
         facade
             .management
             .publish_accounts(view.revision + 1, view.descriptors);
+        if change == "missing-coordinate" {
+            let pair = f
+                .hub
+                .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+                .await
+                .expect("read")
+                .expect("pair");
+            assert_eq!(
+                resolver
+                    .dispatch_budget(
+                        &pair.provider,
+                        pair.model_coordinate(),
+                        Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                        4096,
+                        0,
+                    )
+                    .await
+                    .expect("tagged catalog control"),
+                4096
+            );
+            let mut legacy = initial.clone();
+            pair.restore_metadata(&mut legacy).expect("legacy route");
+            legacy.model_catalog_key = None;
+            lease
+                .commit_quota_resolved_route(
+                    &RunId::new("rebind-test-run"),
+                    &legacy,
+                    Some("b"),
+                    pair.latest_rebind_seq,
+                    pair.budget_ceiling(),
+                )
+                .await
+                .expect("old record without an admitted catalog coordinate");
+        }
         let pair = f
             .hub
             .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
@@ -730,7 +765,13 @@ async fn quota_dispatch_refuses_changed_account_identity_and_route() {
                 0,
             )
             .await;
-        assert!(result.is_err(), "{change} must refuse dispatch");
+        assert!(result.is_err(), "{change} must refuse dispatch: {result:?}");
+        if change == "missing-coordinate" {
+            assert!(
+                quota_pair_dispatch(&lease, &initial).await.is_err(),
+                "a fresh resolver cannot invent the old catalog coordinate"
+            );
+        }
         drop(lease);
         f.close().await;
     }

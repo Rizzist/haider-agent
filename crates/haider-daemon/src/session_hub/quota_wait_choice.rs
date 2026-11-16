@@ -327,10 +327,15 @@ impl SessionHub {
         else {
             return Ok(ceiling);
         };
-        if checked.account_scoped && resolved_alias.is_none() {
+        // A private catalog needs both the serving account and its admitted
+        // producer. An old record without that coordinate cannot authorize a
+        // replacement identity merely because it uses the same account alias.
+        if checked.account_scoped
+            && (resolved_alias.is_none() || metadata.model_catalog_key.is_none())
+        {
             return Err(HaiderError::new(
                 ErrorCode::ProviderError,
-                "quota wait dispatch has no serving account for its account catalog",
+                "quota wait account catalog is unavailable; refresh models and reselect",
                 false,
             ));
         }
