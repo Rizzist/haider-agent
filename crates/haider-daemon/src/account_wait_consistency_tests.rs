@@ -1055,6 +1055,36 @@ impl AccountProviderBuilder for SavedAccountWaitProviderBuilder {
     }
 }
 
+struct SavedAlternateCatalogDiscoverer;
+
+#[async_trait::async_trait]
+impl ProviderModelDiscoverer for SavedAlternateCatalogDiscoverer {
+    async fn discover(
+        &self,
+        _: CatalogSource,
+        _: CatalogDestination,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<DiscoveredCatalog, CatalogError> {
+        Ok(DiscoveredCatalog {
+            models: vec![DiscoveredModel {
+                slug: saved_account_model(OPENAI_OAUTH_PROVIDER_NAME).into(),
+                display_name: "synthetic confirmed alternate".into(),
+                context_window: Some(32768),
+                max_output_tokens: Some(8192),
+                description: None,
+                default_effort: None,
+                supported_efforts: Vec::new(),
+                visible: true,
+                priority: None,
+                use_responses_lite: Some(true),
+                extensions: None,
+            }],
+            etag: None,
+        })
+    }
+}
+
 #[tokio::test]
 async fn saved_account_confirmed_alternate_matrix() {
     use crate::worker::ProviderFactory as _;
@@ -1176,7 +1206,7 @@ async fn saved_account_confirmed_alternate_matrix() {
                         accounts.list().to_vec(),
                         catalog_summaries(&accounts, &providers),
                     );
-                    let mut actor = start_account_actor(AccountActorConfig {
+                    let actor_config = AccountActorConfig {
                         store: store.clone(),
                         accounts,
                         vault: vault.clone(),
@@ -1192,7 +1222,55 @@ async fn saved_account_confirmed_alternate_matrix() {
                         refresh_fences: RefreshFenceRegistry::default(),
                         source_registry: empty_source_registry(),
                         source_snapshot: empty_source_snapshot(),
-                    });
+                    };
+                    let mut actor = if provider == OPENAI_OAUTH_PROVIDER_NAME {
+                        let broker_vault = vault.clone();
+                        let broker_snapshot = snapshot.clone();
+                        start_account_actor_with_services(
+                            actor_config,
+                            |commands| {
+                                CredentialBroker::new(
+                                    broker_vault,
+                                    OAuthProviderCatalog::default(),
+                                    broker_snapshot,
+                                    commands,
+                                )
+                            },
+                            Arc::new(SavedAlternateCatalogDiscoverer),
+                            Arc::new(super::accounts_tests::UnreachableGcloud),
+                            Arc::new(PlatformClaudeNativeCredentialStore::default()),
+                        )
+                        .expect("synthetic catalog services")
+                        .0
+                    } else {
+                        start_account_actor(actor_config)
+                    };
+                    if provider == OPENAI_OAUTH_PROVIDER_NAME {
+                        // Publish through the real actor, with a fake discoverer.
+                        // C's catalog exists before its delayed account-save confirmation.
+                        let (done, published) = tokio::sync::oneshot::channel();
+                        actor
+                            .commands()
+                            .send(AccountCommand::RefreshProviderModels {
+                                provider: provider.into(),
+                                account_alias: Some(other.alias.clone()),
+                                completed: ProviderModelsRefreshCompletion::internal(done),
+                            })
+                            .await
+                            .expect("synthetic C refresh");
+                        let summary = published
+                            .await
+                            .expect("catalog publication")
+                            .expect("owned C catalog");
+                        assert!(
+                            summary
+                                .model_details
+                                .iter()
+                                .any(|model| model.name == saved_account_model(provider)
+                                    && model.max_output_tokens == Some(8192)
+                                    && model.context_window == Some(32768))
+                        );
+                    }
                     let broker = CredentialBroker::new(
                         vault.clone(),
                         OAuthProviderCatalog::default(),
@@ -1210,8 +1288,8 @@ async fn saved_account_confirmed_alternate_matrix() {
                     ]));
                     let factory = AccountsProviderFactory::with_broker_and_management(
                         snapshot.clone(),
-                        management,
-                        VaultProvision::Available(vault),
+                        management.clone(),
+                        VaultProvision::Available(vault.clone()),
                         Arc::new(SavedAccountWaitProviderBuilder(wait_provider.clone())),
                         broker,
                     );
@@ -1266,9 +1344,22 @@ async fn saved_account_confirmed_alternate_matrix() {
                             "a refused alternate save cannot resume the wait"
                         );
                         if alternate_receipt == "repaired" && context.is_some() {
+                            let catalog =
+                                (provider == OPENAI_OAUTH_PROVIDER_NAME).then(|| AccountsFacade {
+                                    login: Some(actor.commands()),
+                                    oauth: None,
+                                    snapshot: snapshot.clone(),
+                                    management: management.clone(),
+                                    vault_supported: true,
+                                    discovery_disabled: true,
+                                    device_discovery: DeviceDiscoverySnapshot::new(true),
+                                    sources: empty_source_snapshot(),
+                                    vault: Some(vault.clone()),
+                                });
                             crate::worker::worker_limit_wait_tests::exercise_confirmed_account_alternate(
-                            Arc::new(factory), wait_provider, provider, saved_account_model(provider), store.clone(), other.clone(), known_reset,
-                        ).await;
+                                Arc::new(factory), wait_provider, (provider, saved_account_model(provider)),
+                                store.clone(), other.clone(), known_reset, catalog,
+                            ).await;
                             println!(
                                 "ALTERNATE_CHECK alternate_receipt={alternate_receipt} provider={provider} receipt={receipt} known_reset={known_reset} confirmed=true selected_C=true recovered_production_factory=true"
                             );

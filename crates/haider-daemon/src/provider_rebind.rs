@@ -544,6 +544,34 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
     }
 
     async fn revalidate_resume(&self) -> Result<(), HaiderError> {
+        if !self.parked_selection_pending.load(Ordering::Acquire) {
+            // A deadline reset must retain the active adapter's frozen trust
+            // before a fresh credential could resolve to different permissions.
+            let provider = self.active_metadata().await?.provider;
+            let policy = self
+                .store
+                .hub()
+                .provider_lockdown_policy_for_active(
+                    &provider,
+                    self.active_no_auth.load(Ordering::Acquire),
+                )
+                .map_err(hub_error)?;
+            if limit_resume_lockdown_changed(
+                self.store
+                    .hub()
+                    .bound_session_lockdown_blocking(self.store.session_id())
+                    .await
+                    .map_err(hub_error)?,
+                &provider,
+                policy,
+            ) {
+                return Err(HaiderError::new(
+                    ErrorCode::PermissionDenied,
+                    "provider lockdown changed while the run waited for a usage reset",
+                    false,
+                ));
+            }
+        }
         // A deadline reset and a provider switch admit the same quota route.
         // Resolve its actual producer before saving the admission coordinate.
         self.parked_selection_pending.store(true, Ordering::Release);

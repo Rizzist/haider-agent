@@ -24,6 +24,9 @@ impl SessionHub {
         let alias = metadata.account_alias.as_deref();
         let key = view.catalog_key_for_account(provider, alias);
         view.scope_catalog_for_account(provider, alias);
+        let negative = key
+            .as_ref()
+            .is_some_and(|key| view.has_negative_catalog_evidence(key));
         let Some(summary) = view
             .providers
             .iter_mut()
@@ -31,15 +34,32 @@ impl SessionHub {
         else {
             return Ok(());
         };
+        let accounts = self
+            .accounts()
+            .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
+        // Account activation clears the shared live inventory. Its exact
+        // producer's durable catalog remains usable unless rejected or unsupported.
+        let cleared = !negative
+            && matches!(summary.inventory, haider_rpc::ModelInventoryWire::Static)
+            && accounts
+                .as_ref()
+                .and_then(|accounts| accounts.management.catalog_inventory(provider))
+                .is_some_and(|inventory| {
+                    matches!(
+                        inventory,
+                        crate::provider_registry::ProviderInventory::NeverFetched
+                    )
+                });
         // Negative evidence remains authoritative. An admitted coordinate
         // cannot be relabelled with a replacement account or endpoint.
         if !summary.catalog_is_account_scoped()
-            || !matches!(
-                summary.inventory,
-                haider_rpc::ModelInventoryWire::NeverFetched
-                    | haider_rpc::ModelInventoryWire::Fetched { .. }
-                    | haider_rpc::ModelInventoryWire::Stale { .. }
-            )
+            || !(cleared
+                || matches!(
+                    summary.inventory,
+                    haider_rpc::ModelInventoryWire::NeverFetched
+                        | haider_rpc::ModelInventoryWire::Fetched { .. }
+                        | haider_rpc::ModelInventoryWire::Stale { .. }
+                ))
             || metadata.model_catalog_key.as_ref().is_some_and(|admitted| {
                 summary
                     .catalog_scope
@@ -59,9 +79,6 @@ impl SessionHub {
         let Some(profile) = view.catalog_profiles.get(provider) else {
             return Ok(());
         };
-        let accounts = self
-            .accounts()
-            .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
         let owned_live = || {
             let inventory = accounts.as_ref()?.management.catalog_inventory(provider)?;
             let owned = match &inventory {
@@ -125,10 +142,12 @@ impl SessionHub {
         // A B-owned projection already carries current membership and
         // visibility. Only rebuild a summary evicted by another account;
         // raw limits must never restore a model that this view removed.
-        if !matches!(
-            summary.inventory,
-            haider_rpc::ModelInventoryWire::NeverFetched
-        ) {
+        if !cleared
+            && !matches!(
+                summary.inventory,
+                haider_rpc::ModelInventoryWire::NeverFetched
+            )
+        {
             return Ok(());
         }
         let scope = summary.catalog_scope.clone();

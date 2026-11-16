@@ -1965,15 +1965,46 @@ async fn recovered_alternate_retries_observe_deadline_and_task_ending() {
 pub(crate) async fn exercise_confirmed_account_alternate(
     factory: Arc<dyn ProviderFactory>,
     provider: Arc<FakeProvider>,
-    provider_name: &str,
-    model: &str,
+    route: (&str, &str),
     accounts_store: SqliteStoreHandle,
     alternate: haider_protocol::credential::CredentialDescriptor,
     known_reset: bool,
+    catalog: Option<crate::accounts::AccountsFacade>,
 ) {
+    let (provider_name, model) = route;
     let root = tempfile::tempdir().expect("session profile");
     let store = SqliteStoreHandle::open(root.path()).await.expect("store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    if let Some(catalog) = &catalog {
+        hub.install_accounts(catalog.clone())
+            .expect("quota catalog");
+    }
+    if let Some(catalog) = &catalog {
+        // Production stores account catalogs and runs in the same profile DB.
+        // This fixture keeps the account service alive across a separate run-store restart.
+        let key = {
+            let snapshot = catalog.snapshot.lock().expect("synthetic accounts");
+            let descriptor = snapshot
+                .iter()
+                .find(|row| row.alias == alternate.alias)
+                .expect("alternate");
+            haider_store::ProviderModelCacheKey::for_account(provider_name, descriptor)
+        };
+        let cached = accounts_store
+            .provider_models(key.clone().into())
+            .await
+            .expect("published catalog read")
+            .expect("published alternate catalog");
+        store
+            .put_provider_models(
+                key.into(),
+                cached.models_json,
+                cached.etag,
+                cached.fetched_at_ms,
+            )
+            .await
+            .expect("mirror profile catalog for run-store fixture");
+    }
     let first = manager_with_factory(&hub, factory.clone());
     let (session, _) =
         start_with_model(&hub, &first, root.path(), provider_name, None, model).await;
@@ -1996,6 +2027,10 @@ pub(crate) async fn exercise_confirmed_account_alternate(
     store.close().await.expect("close");
     let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("recovered hub");
+    if let Some(catalog) = &catalog {
+        hub.install_accounts(catalog.clone())
+            .expect("recovered quota catalog");
+    }
     let second = manager_with_factory(&hub, factory.clone());
     recover(&store, &second).await;
     accounts_store
@@ -2007,12 +2042,42 @@ pub(crate) async fn exercise_confirmed_account_alternate(
         )
         .await
         .expect("confirmed alternate repair");
-    tokio::time::timeout(
+    let settled = tokio::time::timeout(
         Duration::from_secs(4),
         state(&store, &session, |s| *s == RunState::Done),
     )
-    .await
-    .expect("confirmed alternate resumes recovered wait");
+    .await;
+    if settled.is_err()
+        && let Some(catalog) = &catalog
+    {
+        let view = catalog.management.read().expect("diagnostic account view");
+        println!(
+            "SAVED-CATALOG-DIAG raw={:?}",
+            catalog.management.catalog_inventory(provider_name)
+        );
+        for descriptor in view
+            .descriptors
+            .iter()
+            .filter(|row| row.provider == provider_name)
+        {
+            println!(
+                "SAVED-CATALOG-DIAG descriptor={descriptor:?} cache_key={:?}",
+                haider_store::ProviderModelCacheKey::for_account(provider_name, descriptor)
+            );
+        }
+        for summary in view
+            .providers
+            .iter()
+            .filter(|row| row.provider == provider_name)
+        {
+            println!("SAVED-CATALOG-DIAG summary={summary:?}");
+        }
+    }
+    assert!(
+        settled.is_ok(),
+        "confirmed alternate resumes recovered wait: {settled:?}; events={:?}",
+        payloads(&store, &session).await
+    );
     let events = payloads(&store, &session).await;
     assert_eq!(
         events

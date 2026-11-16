@@ -1093,3 +1093,142 @@ async fn quota_dispatch_same_model_reset_captures_the_resolved_catalog_without_r
     assert_eq!(rows, 12);
     println!("QUOTA-DISPATCH same-model-reset rows={rows}");
 }
+
+#[tokio::test]
+async fn quota_dispatch_restores_cleared_catalog_only_from_owned_facts() {
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for (label, update) in [
+            ("owned-cache", Update::Same),
+            ("larger-cache", Update::Grow),
+            ("missing-cache", Update::Same),
+            ("output-missing", Update::MissingOutput),
+            ("context-missing", Update::MissingContext),
+            ("hidden", Update::Hidden),
+            ("removed", Update::Missing),
+            ("rejected", Update::Rejected),
+            ("unsupported", Update::Unsupported),
+        ] {
+            let (mut f, lease, initial) = fixture_mode(update, false, false, mode).await;
+            let resolver =
+                quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
+            resolver.revalidate_resume().await.expect("admit choice");
+            resolver
+                .refresh(&initial.model, "{}")
+                .await
+                .expect("cached route");
+            let facade = f.hub.accounts().expect("facade").expect("accounts");
+            let key = facade
+                .management
+                .read()
+                .expect("view")
+                .catalog_key_for_account(PROVIDER, Some("b"))
+                .expect("B owner");
+            let admitted = f
+                .store
+                .provider_models(key.clone().into())
+                .await
+                .expect("read")
+                .expect("B cache");
+            publish_b(&f).await;
+            f.actor.shutdown().await;
+            if matches!(update, Update::Rejected | Update::Unsupported) {
+                // A previous positive cache cannot outrank current negative evidence.
+                f.store
+                    .put_provider_models(
+                        key.clone().into(),
+                        admitted.models_json,
+                        admitted.etag,
+                        admitted.fetched_at_ms,
+                    )
+                    .await
+                    .expect("old owned cache");
+            }
+            if label == "missing-cache" {
+                f.store
+                    .delete_provider_models(key.into())
+                    .await
+                    .expect("remove cache");
+            }
+            let source = facade
+                .management
+                .catalog_models
+                .lock()
+                .expect("catalog source")
+                .clone()
+                .expect("bound catalog source");
+            source.replace(
+                PROVIDER.into(),
+                crate::provider_registry::ProviderInventory::NeverFetched,
+            );
+            let mut view = facade.management.read().expect("view");
+            let profile = view
+                .catalog_profiles
+                .get(PROVIDER)
+                .expect("profile")
+                .clone();
+            let summary = view
+                .providers
+                .iter_mut()
+                .find(|row| row.provider == PROVIDER)
+                .expect("provider");
+            let scope = summary.catalog_scope.clone();
+            *summary = crate::provider_registry::summary_without_discovery(&profile, true);
+            summary.catalog_scope = scope;
+            assert!(matches!(
+                summary.inventory,
+                haider_rpc::ModelInventoryWire::Static
+            ));
+            view.catalog_owners.remove(PROVIDER);
+            facade.management.publish(
+                view.revision + 1,
+                view.descriptors,
+                view.providers,
+                view.catalog_owners,
+                view.catalog_profiles,
+            );
+            let pair = f
+                .hub
+                .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+                .await
+                .expect("read")
+                .expect("pair");
+            let cached = resolver
+                .dispatch_budget(
+                    &pair.provider,
+                    pair.model_coordinate(),
+                    Some(&haider_protocol::ids::CredentialAlias::new("b")),
+                    4096,
+                    0,
+                )
+                .await;
+            let fresh = quota_pair_dispatch(&lease, &initial).await;
+            if matches!(label, "owned-cache" | "larger-cache") {
+                assert_eq!(
+                    cached.expect("current owned cache"),
+                    4096,
+                    "{mode:?}/{label}"
+                );
+                assert_eq!(
+                    fresh.expect("fresh resolver owned cache"),
+                    4096,
+                    "{mode:?}/{label}"
+                );
+            } else {
+                assert!(
+                    cached.is_err() && fresh.is_err(),
+                    "{mode:?}/{label}: {cached:?}/{fresh:?}"
+                );
+            }
+            rows += 1;
+            drop(lease);
+            f.close().await;
+        }
+    }
+    assert_eq!(rows, 27);
+    println!("QUOTA-DISPATCH cleared-catalog rows={rows}");
+}

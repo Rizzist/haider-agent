@@ -1100,6 +1100,10 @@ impl ManagementView {
         }
     }
 
+    pub(crate) fn has_negative_catalog_evidence(&self, key: &ProviderModelCacheKey) -> bool {
+        self.catalog_evidence.contains_key(key)
+    }
+
     pub(crate) fn catalog_key_for_account(
         &self,
         provider: &str,
