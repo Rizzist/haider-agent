@@ -384,3 +384,9 @@ capture!(
     0,
     1
 );
+capture!(
+    sibling_quoted_panic_after_owner,
+    "sibling-quoted-panic-after-owner",
+    0,
+    1
+);
