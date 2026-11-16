@@ -403,3 +403,10 @@ capture!(
     0,
     1
 );
+
+capture!(
+    sibling_quiet_doctest_panics_large,
+    "sibling-quiet-doctest-panics-large",
+    0,
+    1
+);

@@ -934,9 +934,12 @@ fn compact_failures(
         let mut optional_available = FAILURE_BODY_BYTES;
         let mut required_available = FAILURE_BODY_BYTES;
         let mut body_omitted = 0;
-        // A doctest runs in its own executable, whose panic owner is main.
-        // Use the binary boundary rather than a printed doctest example.
-        let doctest = binary.is_some_and(|binary| binary.trim_start().starts_with("Doc-tests "));
+        // A doctest's panic owner is main. Quiet Cargo runs omit the banner,
+        // but their corroborated failure names retain rustdoc's line marker.
+        let doctest = binary.map_or_else(
+            || failure.name.contains(" (line ") && failure.name.ends_with(')'),
+            |binary| binary.trim_start().starts_with("Doc-tests "),
+        );
         let panic_owner = if doctest { "main" } else { &failure.name };
         let units = failure_units(&failure.detail, panic_owner);
         let missing_panic = failure.name.ends_with(" - should panic");
