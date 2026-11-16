@@ -1,5 +1,8 @@
 #![allow(clippy::expect_used)]
 
+#[path = "support/compact_view.rs"]
+mod compact_view;
+
 use base64::Engine as _;
 use haider_protocol::context::ContextSavingsMeasurement;
 use haider_tools::{
@@ -31,7 +34,9 @@ fn rust_reducer_keeps_distinct_sites_with_identical_headlines() {
         "help: convert the value before assigning it",
     ] {
         assert!(
-            reduced.text.lines().any(|shown| shown == line),
+            compact_view::text(&reduced.text)
+                .lines()
+                .any(|shown| shown == line),
             "missing {line}"
         );
     }
