@@ -121,6 +121,24 @@ class Provider:
         return calls, None
 
 
+def refresh_catalog(profile: ThrowawayProfile, output: Path):
+    # Custom providers become selectable only after a real catalog fetch.
+    # Keep setup outside the eight measured chat requests in both cases.
+    result = profile.command(["models", "--refresh", PROVIDER_ID, "--json"], timeout=60)
+    (output / "models.stdout").write_text(result.stdout)
+    (output / "models.stderr").write_text(result.stderr)
+    if result.returncode:
+        raise ProofError(f"fixture model refresh failed: exit={result.returncode}")
+    try:
+        catalog = json.loads(result.stdout)
+        provider = next(row for row in catalog["providers"] if row["provider"] == PROVIDER_ID)
+        ready = provider["inventory"]["state"] == "fetched" and provider["availability"] == "available"
+    except (json.JSONDecodeError, KeyError, TypeError, StopIteration) as error:
+        raise ProofError("fixture model refresh returned no valid target catalog") from error
+    if not ready:
+        raise ProofError(f"fixture provider {PROVIDER_ID} is not fetched and available")
+
+
 def case(bin_dir: Path, output: Path, profile_name: str | None, tokenizer: ReferenceTokenizer):
     with Provider() as provider:
         profile = ThrowawayProfile(bin_dir, provider.url)
@@ -129,6 +147,7 @@ def case(bin_dir: Path, output: Path, profile_name: str | None, tokenizer: Refer
         try:
             output.mkdir(parents=True, exist_ok=True)
             (output / "profile-root.txt").write_text(str(profile.root) + "\n")
+            refresh_catalog(profile, output)
             argv = ["run", "-p", "Edit task.txt from before to after, verify it, complete the todo and finish.", "--provider", PROVIDER_ID, "--model", MODEL_ID, "--json", "--auto-allow", "--allow-writes", "--timeout", "120s"]
             run = profile.command(argv, timeout=150)
             (output / "run.stdout").write_text(run.stdout)
