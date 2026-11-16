@@ -49,6 +49,7 @@ fn literal_fields_and_generated_rows_round_trip_for_arbitrary_content() {
         "[2]",
         "[same cause: 2 diagnostics; remaining locations in capture]",
         "[no source span]",
+        "[compiler text outside causes]",
         "[duplicate JSON metadata; raw diagnostic follows]",
         "[... diagnostic line shortened; complete line in capture ...]",
         "[... diagnostic block shortened; complete block in capture ...]",

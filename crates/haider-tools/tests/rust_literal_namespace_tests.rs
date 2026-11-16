@@ -22,6 +22,32 @@ fn view(tool: &str, raw: &str) -> String {
         reduce_tool_output(tool, raw, true).text
     }
 }
+// A raw-capture hash in the elision footer must never be the only distinction.
+fn compact_body(view: &str) -> &str {
+    view.split("\n{\"haider_elision_v1\"").next().unwrap()
+}
+fn assert_distinct_compact_bodies(name: &str, a: &str, b: &str) {
+    let mut rows = Vec::new();
+    for tool in ["process_exec", "shell", "user_command", "background"] {
+        let av = view(tool, a);
+        let bv = view(tool, b);
+        for v in [&av, &bv] {
+            assert!(
+                v.starts_with("rust:") && !v.contains("full output shown verbatim"),
+                "{name} {tool}: {v}"
+            );
+        }
+        save(&format!("{name}-a-{tool}.view"), &av);
+        save(&format!("{name}-b-{tool}.view"), &bv);
+        let same = compact_body(&av) == compact_body(&bv);
+        rows.push(json!({"consumer":tool,"identical_compact_body":same}));
+        assert!(!same, "{name} {tool}: compact bodies alias: {av}");
+    }
+    save(
+        &format!("{name}.json"),
+        &serde_json::to_string_pretty(&rows).unwrap(),
+    );
+}
 fn marker_rows(s: &str) -> Vec<&str> {
     s.lines()
         .filter(|l| l.starts_with("[same policy line ") || l.starts_with("[cause "))
@@ -321,8 +347,8 @@ fn mixed_structured_literal_cannot_alias_a_generated_reference() {
         let bv = view(tool, &b);
         save(&format!("alias-a-{tool}.view"), &av);
         save(&format!("alias-b-{tool}.view"), &bv);
-        rows.push(json!({"consumer":tool,"identical":av==bv}));
-        if av == bv {
+        rows.push(json!({"consumer":tool,"identical":compact_body(&av)==compact_body(&bv)}));
+        if compact_body(&av) == compact_body(&bv) {
             fails.push(tool);
         }
     }
@@ -468,7 +494,7 @@ fn a_message_continuation_and_a_real_child_note_are_distinct_in_compact_views() 
         let bv = view(tool, &b);
         assert_ne!(av, bv, "{tool}: {av}");
         assert!(av.contains("\n|note: detail"), "{tool}: {av}");
-        assert!(bv.contains("\n note: detail"), "{tool}: {bv}");
+        assert!(bv.contains("\n  note: detail"), "{tool}: {bv}");
     }
 }
 
@@ -514,7 +540,7 @@ fn compact_views_decode_arbitrary_literal_fields_without_collisions() {
                 "{}{value}",
                 match field {
                     "message" => "error: ",
-                    "note" => "note: ",
+                    "note" => " note: ",
                     _ => "  = label: ",
                 }
             );
@@ -561,7 +587,7 @@ fn structured_headers_quote_level_and_code_delimiters() {
                 }
             };
             let expected = format!(
-                "{}{}: text",
+                " {}{}: text",
                 atom(level),
                 code.map(|c| format!("[{}]", atom(c))).unwrap_or_default()
             );
@@ -672,6 +698,36 @@ fn saved_astra_compiler_messages_and_paired_causes_keep_literal_ownership() {
             tool,
             include_str!("fixtures/rust_literal_namespace/alias-b.input"),
         );
-        assert_ne!(a, b, "{tool}: paired causes alias");
+        assert_ne!(
+            compact_body(&a),
+            compact_body(&b),
+            "{tool}: paired causes alias"
+        );
     }
+}
+
+// Synthetic structured fixtures exercise field ownership across boundaries.
+#[test]
+fn literal_text_outside_a_cause_cannot_alias_its_label() {
+    let seed = json!({"$message_type":"diagnostic","level":"error","code":null,"message":"seed cause","spans":[],"children":[],"rendered":null});
+    let mut last = json!({"$message_type":"diagnostic","level":"error","code":null,"message":"last cause","spans":[{"file_name":"last.rs","byte_start":0,"byte_end":1,"line_start":2,"line_end":2,"column_start":1,"column_end":2,"is_primary":true,"text":[],"label":"detail","suggested_replacement":null,"suggestion_applicability":null,"expansion":null}],"children":[],"rendered":null});
+    let a = format!("{}{seed}\n{last}\n", "Checking dependency\n".repeat(200));
+    last["spans"][0]["label"] = serde_json::Value::Null;
+    let b = format!(
+        "{}{seed}\n{last}\n  = label: detail\n",
+        "Checking dependency\n".repeat(200)
+    );
+
+    assert_distinct_compact_bodies("outside-label", &a, &b);
+}
+
+#[test]
+fn recursive_child_ownership_is_visible_in_the_compact_view() {
+    let note = |message: &str, children: serde_json::Value| json!({"level":"note","code":null,"message":message,"spans":[],"children":children,"rendered":null});
+    let mut root = json!({"$message_type":"diagnostic","level":"error","code":null,"message":"cause","spans":[],"children":[note("one",json!([note("two",json!([]))]))],"rendered":null});
+    let other = json!({"$message_type":"diagnostic","level":"error","code":null,"message":"other cause","spans":[],"children":[],"rendered":null});
+    let a = format!("{root}\n{other}\n");
+    root["children"] = json!([note("one", json!([])), note("two", json!([]))]);
+    let b = format!("{root}\n{other}\n");
+    assert_distinct_compact_bodies("recursive-ownership", &a, &b);
 }

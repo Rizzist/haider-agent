@@ -990,11 +990,16 @@ fn reduce_compiler_with_budget(
     };
     // Reserve small control text before selecting bodies; pathological control
     // output is capped too. No mandatory index can raise this ceiling.
-    let controls = summaries
-        .iter()
-        .map(|row| literal(row))
-        .collect::<Vec<_>>()
-        .join("\n");
+    // A section boundary keeps raw compiler text outside a cause from
+    // impersonating its last label or child field.
+    let controls = if summaries.is_empty() {
+        String::new()
+    } else {
+        std::iter::once(annotation("[compiler text outside causes]"))
+            .chain(summaries.iter().map(|row| literal(row)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     let controls_budget = budget / 4;
     let controls = if joined_cost(&controls) <= controls_budget {
         controls

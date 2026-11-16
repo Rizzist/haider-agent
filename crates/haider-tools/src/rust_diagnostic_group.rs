@@ -70,7 +70,7 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
     // it can omit expansion/child spans, and must not become the cause key.
     let mut text = Vec::new();
     let mut locations = Vec::new();
-    render_message(message, &mut text, &mut locations);
+    render_message(message, 0, &mut text, &mut locations);
     let primary_location = locations
         .iter()
         .find(|location| location.is_primary)
@@ -510,7 +510,13 @@ struct SpanLocation {
     text: String,
 }
 
-fn render_message(message: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLocation>) {
+fn render_message(
+    message: &Value,
+    depth: usize,
+    lines: &mut Vec<String>,
+    locations: &mut Vec<SpanLocation>,
+) {
+    let padding = " ".repeat(depth);
     let level = message
         .get("level")
         .and_then(Value::as_str)
@@ -526,20 +532,29 @@ fn render_message(message: &Value, lines: &mut Vec<String>, locations: &mut Vec<
         .get("message")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    lines.push(literal(&format!("{}{code}: {text}", header_atom(level))));
+    lines.push(literal(&format!(
+        "{padding}{}{code}: {text}",
+        header_atom(level)
+    )));
     if let Some(spans) = message.get("spans").and_then(Value::as_array) {
         for span in spans {
-            render_span(span, lines, locations);
+            render_span(span, depth, lines, locations);
         }
     }
     if let Some(children) = message.get("children").and_then(Value::as_array) {
         for child in children {
-            render_message(child, lines, locations);
+            render_message(child, depth + 1, lines, locations);
         }
     }
 }
 
-fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLocation>) {
+fn render_span(
+    span: &Value,
+    depth: usize,
+    lines: &mut Vec<String>,
+    locations: &mut Vec<SpanLocation>,
+) {
+    let padding = " ".repeat(depth);
     if let (Some(file), Some(line), Some(column)) = (
         span.get("file_name").and_then(Value::as_str),
         span.get("line_start").and_then(Value::as_u64),
@@ -561,7 +576,7 @@ fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLo
         };
         let is_primary = span.get("is_primary").and_then(Value::as_bool) == Some(true);
         let marker = if is_primary { "-->" } else { ":::" };
-        let text = literal(&format!(" {marker} {file}:{line}:{column}"));
+        let text = literal(&format!("{padding} {marker} {file}:{line}:{column}"));
         locations.push(SpanLocation {
             is_primary,
             text: text.clone(),
@@ -571,28 +586,30 @@ fn render_span(span: &Value, lines: &mut Vec<String>, locations: &mut Vec<SpanLo
     if let Some(source) = span.get("text").and_then(Value::as_array) {
         for line in source {
             if let Some(text) = line.get("text").and_then(Value::as_str) {
-                lines.push(literal(&format!("  | {text}")));
+                lines.push(literal(&format!("{padding}  | {text}")));
             }
         }
     }
     if let Some(label) = span.get("label").and_then(Value::as_str) {
-        lines.push(literal(&format!("  = label: {label}")));
+        lines.push(literal(&format!("{padding}  = label: {label}")));
     }
     if let Some(replacement) = span.get("suggested_replacement").and_then(Value::as_str) {
-        lines.push(literal(&format!("  = replacement: {replacement}")));
+        lines.push(literal(&format!("{padding}  = replacement: {replacement}")));
         if let Some(applicability) = span.get("suggestion_applicability").and_then(Value::as_str) {
-            lines.push(literal(&format!("  = applicability: {applicability}")));
+            lines.push(literal(&format!(
+                "{padding}  = applicability: {applicability}"
+            )));
         }
     }
     if let Some(expansion) = span.get("expansion").filter(|v| !v.is_null()) {
         if let Some(name) = expansion.get("macro_decl_name").and_then(Value::as_str) {
             lines.push(literal(&format!(
-                "  = note: in this macro invocation: {name}"
+                "{padding}  = note: in this macro invocation: {name}"
             )));
         }
         for field in ["span", "def_site_span"] {
             if let Some(span) = expansion.get(field).filter(|v| !v.is_null()) {
-                render_span(span, lines, locations);
+                render_span(span, depth, lines, locations);
             }
         }
     }
