@@ -1,7 +1,6 @@
 #![allow(clippy::expect_used)]
 
-#[path = "compact_view.rs"]
-mod compact_view;
+use crate::compact_view;
 
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
