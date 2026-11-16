@@ -683,6 +683,13 @@ fn cargo_rerun_matches_binary(line: &str, banner: &str) -> bool {
     }
 }
 
+fn cargo_finished_profile(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix("Finished `")
+        .and_then(|rest| rest.split_once("` profile "))
+        .is_some_and(|(profile, _)| !profile.is_empty() && !profile.contains('`'))
+}
+
 fn cargo_failed_target_count(line: &str) -> Option<usize> {
     let count = line
         .strip_prefix("error: ")?
@@ -874,7 +881,7 @@ fn cargo_native_boundaries(
         if completed.is_some() {
             let next = line.trim_start();
             let banner = binary.is_some();
-            if next.starts_with("Finished `test` profile")
+            if cargo_finished_profile(next)
                 || next.starts_with("Compiling ")
                 || cargo_running_count(next).is_some()
                 || banner && active_binary == binary
@@ -960,7 +967,7 @@ fn cargo_native_run_boundaries(
         .find(|line| cargo_binary_identity(line).is_some());
     let native = lines[..first_detail]
         .iter()
-        .any(|line| line.trim_start().starts_with("Finished `test` profile"))
+        .any(|line| cargo_finished_profile(line))
         || first_banner.is_none()
         || first_banner.is_some_and(|line| {
             cargo_binary_identity(line).is_some_and(|identity| {

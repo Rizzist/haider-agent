@@ -295,3 +295,16 @@ fn legacy_result_error_preserves_owner_after_printed_partial_ending() {
 }
 
 capture!(sibling_target_row_noise, "sibling-target-row-noise", 0, 2);
+
+capture!(
+    sibling_cached_release_features,
+    "sibling-cached-release-features",
+    0,
+    2
+);
+capture!(
+    sibling_cached_custom_features,
+    "sibling-cached-custom-features",
+    0,
+    2
+);
