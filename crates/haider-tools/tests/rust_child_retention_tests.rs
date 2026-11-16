@@ -407,7 +407,7 @@ fn sharing_a_child_leaves_an_explicit_back_reference() {
         assert_eq!(view.matches("with a custom suffix").count(), 1, "{view}");
         assert!(view.contains("[cause 1]\nerror: distinct first"), "{view}");
         assert_eq!(
-            view.matches("same policy lines as cause 1").count(),
+            view.matches("same policy line 1 as cause 1").count(),
             2,
             "{view}"
         );
@@ -424,7 +424,7 @@ fn a_custom_must_use_child_stays_literal_in_each_distinct_cause() {
     let input = "Checking dependency\n".repeat(200) + raw;
     for view in views("custom-must-use", &input, true) {
         assert_eq!(view.matches("literal_detail").count(), 2, "{view}");
-        assert!(!view.contains("same policy lines"), "{view}");
+        assert!(!view.contains("[same policy line "), "{view}");
     }
 }
 
@@ -569,18 +569,20 @@ fn references_only_target_complete_visible_child_sets_within_the_budget() {
             "{view}"
         );
         for line in view.lines() {
-            if let Some(cause) = line
+            if let Some((ordinal, cause)) = line
                 .trim()
-                .strip_prefix("[same policy lines as cause ")
-                .and_then(|cause| cause.strip_suffix(']'))
+                .strip_prefix("[same policy line ")
+                .and_then(|reference| reference.strip_suffix(']'))
+                .and_then(|reference| reference.split_once(" as cause "))
             {
+                assert_eq!(ordinal, "1", "{view}");
                 let anchor = format!("[cause {cause}]\n");
                 let retained = view
                     .split_once(&anchor)
                     .unwrap_or_else(|| panic!("missing anchor {anchor}: {view}"))
                     .1;
                 let end = retained
-                    .find("same policy lines as cause")
+                    .find("[same policy line ")
                     .unwrap_or(retained.len());
                 assert!(
                     retained[..end].contains("with a long shared child"),
@@ -637,26 +639,26 @@ fn reference_markers_cannot_alias_literal_child_notes() {
     let policy = "`-D custom_detail` implied by `-D warnings` with a shared suffix";
     let input = "Checking dependency\n".repeat(200)
         + &format!(
-            "error: seed\n  --> src/seed.rs:1:1\n   = note: {policy}\n\nerror: same\n  --> src/one.rs:1:1\n   = note: {policy}\n\nerror: same\n  --> src/two.rs:1:1\n   = note: same policy lines as cause 1\n\n"
+            "error: seed\n  --> src/seed.rs:1:1\n   = note: {policy}\n\nerror: same\n  --> src/one.rs:1:1\n   = note: {policy}\n\nerror: same\n  --> src/two.rs:1:1\n   = note: same policy line 1 as cause 1\n\n"
         );
     save("reference-collision.input", &input);
     for view in views("reference-collision", &input, true) {
         let causes: Vec<_> = view.split("error: same\n").skip(1).collect();
         assert_eq!(causes.len(), 2, "{view}");
         assert!(
-            causes[0].contains("\n[same policy lines as cause 1]"),
+            causes[0].contains("\n[same policy line 1 as cause 1]"),
             "{view}"
         );
         assert!(
-            !causes[0].contains("= note: same policy lines as cause 1"),
+            !causes[0].contains("= note: same policy line 1 as cause 1"),
             "{view}"
         );
         assert!(
-            causes[1].contains("= note: same policy lines as cause 1"),
+            causes[1].contains("= note: same policy line 1 as cause 1"),
             "{view}"
         );
         assert!(
-            !causes[1].contains("\n[same policy lines as cause 1]"),
+            !causes[1].contains("\n[same policy line 1 as cause 1]"),
             "{view}"
         );
     }
@@ -678,6 +680,6 @@ fn child_set_keys_include_multiline_continuations() {
             "{view}"
         );
         assert!(view.contains("first-only child continuation"), "{view}");
-        assert!(!view.contains("same policy lines as cause"), "{view}");
+        assert!(!view.contains("[same policy line "), "{view}");
     }
 }

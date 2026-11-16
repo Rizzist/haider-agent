@@ -336,7 +336,7 @@ fn policy_line_format(line: &str) -> bool {
 /// and leave a back-reference in the later cause. Structured fields stay literal.
 struct SharedChildren {
     text: String,
-    rows: Vec<usize>,
+    rows: Vec<(usize, usize)>,
     key: Vec<String>,
 }
 
@@ -349,6 +349,7 @@ fn policy_children(block: &Diagnostic) -> Option<SharedChildren> {
     let owned = rust_diagnostic_group::human_message_rows(&rows);
     let mut gutter = None;
     let mut candidates = Vec::new();
+    let mut policy_line = 0;
     let mut key = Vec::new();
     for (row, line) in rows.iter().enumerate() {
         let trimmed = line.trim_start_matches(' ');
@@ -364,8 +365,11 @@ fn policy_children(block: &Diagnostic) -> Option<SharedChildren> {
             // Include every child in the set, including custom seed notes.
             // Differing sets keep their own literal rows in the compact view.
             key.push(trimmed.to_owned());
-            if !owned.get(row + 1).copied().unwrap_or(false) && policy_line_format(trimmed) {
-                candidates.push(row);
+            if policy_line_format(trimmed) {
+                policy_line += 1;
+                if !owned.get(row + 1).copied().unwrap_or(false) {
+                    candidates.push((row, policy_line));
+                }
             }
         }
     }
@@ -390,17 +394,21 @@ fn share_policy_children(views: &mut [Option<String>], children: &[Option<Shared
             seen.insert(&child.key, (cause, false));
             continue;
         };
-        let reference = format!("[same policy lines as cause {}]", *first + 1);
         let mut rows = child.rows.iter().peekable();
         let mut replacement = Vec::new();
         for (row, line) in child.text.split('\n').enumerate() {
-            if rows.peek().is_some_and(|candidate| **candidate == row) {
-                if row == child.rows[0] {
-                    replacement.push(reference.as_str());
-                }
+            if let Some(&&(candidate, ordinal)) = rows.peek()
+                && candidate == row
+            {
+                // Keep a reference at every removed row. A combined marker
+                // would lose its position relative to other child messages.
+                replacement.push(format!(
+                    "[same policy line {ordinal} as cause {}]",
+                    *first + 1
+                ));
                 rows.next();
             } else {
-                replacement.push(line);
+                replacement.push(line.to_owned());
             }
         }
         let replacement = replacement.join("\n");
