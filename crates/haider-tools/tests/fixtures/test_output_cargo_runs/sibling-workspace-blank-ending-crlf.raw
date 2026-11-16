@@ -1,0 +1,72 @@
+   Compiling second v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/kind-blank-workspace/second)
+   Compiling first v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/kind-blank-workspace/first)
+    Finished `test` profile [unoptimized] target(s) in 0.98s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/kind-blank-capture-target/debug/deps/first-2b7f986c904cf9ae)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+printed Cargo example
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+error: test failed, to rerun pass `-p first --lib`
+     Running unittests src/lib.rs (target/debug/deps/printed-0123456789abcdef)
+running 1 test
+test actual ... FAILED
+failures:
+
+---- actual stdout ----
+printed nested detail
+
+thread 'actual' (38745043) panicked at first/src/lib.rs:24:5:
+REAL_REPAIR_MARKER run1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p first --lib`
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/kind-blank-capture-target/debug/deps/second-ba91159d5e7e64c8)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (38745045) panicked at second/src/lib.rs:24:5:
+REAL_REPAIR_MARKER run2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p second --lib`
+   Doc-tests first
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests second
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `-p first --lib`
+    `-p second --lib`

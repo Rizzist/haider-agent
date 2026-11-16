@@ -390,3 +390,9 @@ capture!(
     0,
     1
 );
+capture!(
+    sibling_workspace_blank_ending,
+    "sibling-workspace-blank-ending",
+    0,
+    2
+);
