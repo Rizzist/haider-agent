@@ -382,6 +382,8 @@ fn request(timeout: Option<Duration>) -> HeadlessRunRequest {
 
 fn existing_metadata() -> SessionMetadataV1 {
     SessionMetadataV1 {
+        resolved_model: None,
+        model_catalog_key: None,
         selection_epoch: None,
         route_reset_epoch: None,
         budget_clamp_notice_epoch: None,

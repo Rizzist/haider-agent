@@ -1040,6 +1040,29 @@ fn delegated_message_selects_latest_live_state_without_terminal_history() {
                 .expect("no explicit state"),
             None
         );
+        RUN_HEAD_DECODE_COUNT.with(|rows| rows.set(0));
+        let live = store
+            .session_live_run_heads(&session)
+            .expect("stop polling uses checked live heads");
+        assert_eq!(live.len(), 3);
+        assert!(live.iter().any(|head| head.state == RunState::Cancelling));
+        assert_eq!(
+            RUN_HEAD_DECODE_COUNT.with(std::cell::Cell::get),
+            3,
+            "stop polling must not decode terminal run headers"
+        );
+        let mut expected_intent = legacy_run_states(&journal)
+            .expect("journal stop-scope oracle")
+            .into_keys()
+            .collect::<Vec<_>>();
+        expected_intent.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+        assert_eq!(
+            store
+                .session_stop_run_ids(&session)
+                .expect("capture stop incarnation"),
+            expected_intent,
+            "stop intent must retain terminal identities and exclude runs without a state"
+        );
         let mut queued = [state(0, "newer", Some("newer-branch"), RunState::Queued)];
         queued[0].event_id = EventId::new("delegation-latest-queued");
         queued[0].worker_generation = store.worker_generation();

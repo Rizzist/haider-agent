@@ -629,6 +629,14 @@ impl SqliteStoreHandle {
             .await
     }
 
+    /// Captures the explicit run identities of an operator's stop intent.
+    pub async fn stop_run_ids(&self, session_id: &SessionId) -> Result<Vec<RunId>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.session_stop_run_ids(&session_id)))
+            .await
+    }
+
     /// Loads one named durable run state without decoding terminal history.
     pub async fn run_state(
         &self,

@@ -2450,6 +2450,8 @@ async fn worker_fact_read_case(
     let session_id = SessionId::new("budget-session");
     hub.create_internal_session(SessionCreateCommand {
         command_id: "fact-read-create".into(),
+        resolved_model: None,
+        model_catalog_key: None,
         request_digest: "fact-read-create-digest".into(),
         request_json: "{}".into(),
         session_id: session_id.clone(),

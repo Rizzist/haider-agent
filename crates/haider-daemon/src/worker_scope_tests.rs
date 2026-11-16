@@ -52,6 +52,8 @@ async fn seed_scope(
     let session = SessionId::new("scope-session");
     hub.create_internal_session(SessionCreateCommand {
         command_id: "scope-create".into(),
+        resolved_model: None,
+        model_catalog_key: None,
         request_digest: "scope-digest".into(),
         request_json: "{}".into(),
         session_id: session.clone(),

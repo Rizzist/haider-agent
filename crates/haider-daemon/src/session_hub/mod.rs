@@ -5061,6 +5061,20 @@ impl SessionHub {
         self.inner.store.run_state(session, run).await
     }
 
+    pub(crate) async fn delegation_live_run_heads(
+        &self,
+        session: &SessionId,
+    ) -> Result<Vec<haider_store::SessionLiveRunHead>, HaiderError> {
+        self.inner.store.live_run_heads(session).await
+    }
+
+    pub(crate) async fn delegation_stop_run_ids(
+        &self,
+        session: &SessionId,
+    ) -> Result<Vec<RunId>, HaiderError> {
+        self.inner.store.stop_run_ids(session).await
+    }
+
     pub(crate) async fn delegation_run_events(
         &self,
         session: &SessionId,

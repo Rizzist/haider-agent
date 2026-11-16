@@ -4968,6 +4968,20 @@ impl Store {
         Ok(rows)
     }
 
+    /// Captures sorted durable run IDs with an explicit state for a stop intent.
+    /// Terminal identities belong to the captured incarnation too. This
+    /// explicit enumeration reads checked run headers, never journal payloads;
+    /// live polling must use `session_live_run_heads` instead.
+    pub fn session_stop_run_ids(&self, session_id: &SessionId) -> StoreResult<Vec<RunId>> {
+        let connection = self.connection()?;
+        require_session(&connection, session_id)?;
+        let mut runs = latest_run_states(&connection, session_id)?
+            .into_keys()
+            .collect::<Vec<_>>();
+        runs.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+        Ok(runs)
+    }
+
     /// Reads one named run through the checked projection point path.
     pub fn session_run_state(
         &self,

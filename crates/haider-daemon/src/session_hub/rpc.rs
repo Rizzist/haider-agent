@@ -2933,6 +2933,8 @@ mod observe_cache_retention_tests {
         let id = SessionId::new("observe-100-unique");
         hub.create_internal_session(SessionCreateCommand {
             command_id: "delta-create".into(),
+            resolved_model: None,
+            model_catalog_key: None,
             request_digest: "delta-digest".into(),
             request_json: "{}".into(),
             session_id: id.clone(),
@@ -3191,6 +3193,8 @@ mod observe_cache_retention_tests {
             let session_id = SessionId::new("snapshot-evicted-observe");
             hub.create_internal_session(SessionCreateCommand {
                 command_id: "snapshot-create".into(),
+                resolved_model: None,
+                model_catalog_key: None,
                 request_digest: "snapshot-digest".into(),
                 request_json: "{}".into(),
                 session_id: session_id.clone(),
