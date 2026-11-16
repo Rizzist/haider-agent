@@ -552,6 +552,7 @@ async fn assert_active_budget_from_origin(origin: &str) {
         .await
         .expect("rebind");
     let active = haider_protocol::session::ActiveRunOutputBudgetV1 {
+        model_catalog_key: None,
         run_id,
         model: if quota { adopted_model } else { "small" }.into(),
         budget: SessionOutputBudgetV1 {

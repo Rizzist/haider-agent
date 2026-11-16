@@ -78,6 +78,13 @@ compaction and restart recovery, including old records that saved a model clamp
 without an original ceiling. Recovery reconstructs that ceiling from the preceding
 run admission.
 
+An explicit provider switch admits the replacement account catalog for the active
+model. Its durable active-run record keeps the original quota ceiling, including
+when the replacement currently has a smaller limit. Dispatch reads that catalog's
+current limits; a later catalog refresh can neither restore the previous account
+nor raise the run ceiling. Older private switch records without an admitted
+catalog refuse and require a new explicit provider or model choice.
+
 If another account publishes a catalog, dispatch uses the selected account's
 matching durable catalog. Current refusals take priority over older cached models.
 Missing or invalid limits, unsupported or rejected listing, removed or hidden

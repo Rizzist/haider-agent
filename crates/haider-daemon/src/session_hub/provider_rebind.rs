@@ -130,12 +130,17 @@ impl HubConnection {
                     active.source,
                     active.max_tokens,
                 );
+                let model_catalog_key =
+                    authority.model_catalog_key(&provider, active.model_coordinate());
                 let budget = if active.quota_budget_owned {
-                    source.apply_to_active(
-                        active.budget_ceiling(),
-                        selection.max_output_tokens,
-                        selection.explicit_max_output_tokens,
-                    )
+                    // Rebinding admits a new route, not a final request budget.
+                    // The quota run retains its original ceiling; dispatch reads
+                    // this producer's current limits when building the request.
+                    haider_protocol::output_budget::SessionOutputBudgetV1 {
+                        max_tokens: active.budget_ceiling(),
+                        source,
+                        clamped: None,
+                    }
                 } else {
                     source.apply(
                         selection.max_output_tokens,
@@ -145,6 +150,7 @@ impl HubConnection {
                 Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
                     run_id: active.run_id,
                     model: active.model,
+                    model_catalog_key,
                     budget,
                 })
             } else {

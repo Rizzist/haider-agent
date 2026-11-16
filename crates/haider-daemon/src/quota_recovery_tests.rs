@@ -2227,6 +2227,7 @@ async fn astra_r7_legacy_active_receipt_keeps_quota_derived_budget() {
             max_tokens_source: SessionOutputBudgetSourceV1::Derived,
             clamped: None,
             active_output_budget: Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
+                model_catalog_key: None,
                 run_id: run.clone(),
                 model: "initial-model".into(),
                 budget: SessionOutputBudgetV1 {

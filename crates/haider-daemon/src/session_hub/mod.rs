@@ -7892,12 +7892,20 @@ impl SessionHub {
                             .as_ref()
                             .filter(|active| active.run_id == *run_id && active.model == pair.model)
                         {
+                            // The explicit rebind admits this producer. Keeping
+                            // the previous quota account's key would reject the
+                            // authorized replacement before dispatch. Older
+                            // private facts without a key still fail closed.
+                            pair.model_catalog_key.clone_from(&active.model_catalog_key);
                             let budget = if pair.quota_budget_owned {
-                                // Older peers can record a newly derived
-                                // ceiling here. The quota owner's intent still
-                                // bounds that admitted route's active budget.
-                                haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
-                                    .apply_to_active(pair.budget_ceiling(), active.budget.max_tokens, active.budget.max_tokens)
+                                // Older facts may carry a saved clamp. Neither
+                                // that clamp nor a queued next-turn budget can
+                                // replace this quota run's original ceiling.
+                                haider_protocol::output_budget::SessionOutputBudgetV1 {
+                                    max_tokens: pair.budget_ceiling(),
+                                    source: haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens),
+                                    clamped: None,
+                                }
                             } else {
                                 active.budget
                             };

@@ -285,6 +285,7 @@ fn provider_rebind_durable_event_replays_to_identical_metadata_and_receipt() {
         max_output_tokens: 8192,
     });
     command.active_output_budget = Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
+        model_catalog_key: None,
         run_id: haider_protocol::ids::RunId::new("active-run"),
         model: "small-active-model".into(),
         budget: haider_protocol::output_budget::SessionOutputBudgetV1 {
@@ -394,6 +395,7 @@ fn provider_rebind_keeps_larger_active_derived_budget_separate_from_queued_budge
     let mut command = command(&store);
     command.max_tokens = 8192;
     command.active_output_budget = Some(haider_protocol::session::ActiveRunOutputBudgetV1 {
+        model_catalog_key: None,
         run_id: haider_protocol::ids::RunId::new("active-large"),
         model: "wide-model".into(),
         budget: haider_protocol::output_budget::SessionOutputBudgetV1 {

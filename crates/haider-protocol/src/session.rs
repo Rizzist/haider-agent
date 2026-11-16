@@ -652,6 +652,9 @@ pub struct SessionProviderRebound {
 pub struct ActiveRunOutputBudgetV1 {
     pub run_id: crate::ids::RunId,
     pub model: String,
+    /// Catalog admitted for this explicit route change. Missing in older facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_catalog_key: Option<String>,
     pub budget: crate::output_budget::SessionOutputBudgetV1,
 }
 

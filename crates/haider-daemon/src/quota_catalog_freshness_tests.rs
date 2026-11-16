@@ -85,6 +85,15 @@ async fn fixture_mode(
     }
     results.push(update.catalog());
     results.push(Ok(catalog(16384))); // optional foreign publication after B changes
+    fixture_mode_catalogs(results, foreign, publish_a, mode).await
+}
+
+async fn fixture_mode_catalogs(
+    results: Vec<Result<DiscoveredCatalog, CatalogError>>,
+    foreign: bool,
+    publish_a: bool,
+    mode: BoundaryMode,
+) -> (Fixture, HubStoreHandle, SessionMetadataV1) {
     let mut f = Fixture::new(results, None, foreign).await;
     f.publish_a().await;
     astra_start_owned(&f.hub, &f.session, f.store.worker_generation(), mode).await;
@@ -137,6 +146,221 @@ async fn publish_b(f: &Fixture) {
     let refresh = f.begin_refresh_for("b").await;
     f.discoverer.release.notify_one();
     let _ = refresh.await.expect("actor completion");
+}
+
+#[tokio::test]
+async fn quota_dispatch_rebind_admits_the_new_catalog_and_keeps_the_run_ceiling() {
+    let mut rows = 0;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            for update in [
+                Update::Smaller,
+                Update::Context,
+                Update::Grow,
+                Update::Same,
+                Update::Missing,
+                Update::Hidden,
+                Update::Rejected,
+                Update::Unsupported,
+                Update::MissingLimits,
+                Update::MissingOutput,
+                Update::MissingContext,
+                Update::ZeroOutput,
+                Update::ZeroContext,
+            ] {
+                let (mut f, lease, initial) = fixture_mode_catalogs(
+                    vec![
+                        Ok(catalog(16384)),
+                        Ok(catalog(8192)),
+                        Ok(catalog(128)),
+                        update.catalog(),
+                    ],
+                    false,
+                    false,
+                    mode,
+                )
+                .await;
+                let run = RunId::new("rebind-test-run");
+                let resolver =
+                    quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
+                resolver.revalidate_resume().await.expect("admit B");
+                resolver
+                    .refresh(&initial.model, "{}")
+                    .await
+                    .expect("resolve B")
+                    .expect("B target");
+                let b_key = f
+                    .hub
+                    .run_output_pair(&f.session, &run)
+                    .await
+                    .expect("read B")
+                    .expect("B pair")
+                    .model_catalog_key;
+                f.publish_a().await;
+                f.connection
+                    .request(
+                        RequestId::new("quota-rebind"),
+                        RequestBody::SessionProviderRebind {
+                            command_id: CommandId::new("quota-rebind-command"),
+                            session_id: f.session.clone(),
+                            worker_generation: f.store.worker_generation(),
+                            provider: PROVIDER.into(),
+                            base_url: None,
+                            account: Some("a".into()),
+                        },
+                    )
+                    .await
+                    .expect("explicit rebind request");
+                let response = response_for(&mut f.frames, "quota-rebind").await;
+                let ResponseBody::SessionProviderRebind {
+                    active_output_budget: Some(admission),
+                    ..
+                } = response
+                else {
+                    panic!("explicit rebind must admit A: {response:?}");
+                };
+                let mut view = f
+                    .hub
+                    .accounts()
+                    .expect("facade")
+                    .expect("accounts")
+                    .management
+                    .read()
+                    .expect("view");
+                view.scope_catalog_for_account(PROVIDER, Some("a"));
+                let scope = view
+                    .providers
+                    .iter()
+                    .find(|row| row.provider == PROVIDER)
+                    .expect("provider")
+                    .catalog_scope
+                    .as_ref()
+                    .expect("A catalog coordinate");
+                assert_eq!(scope.account_alias.as_deref(), Some("a"));
+                let key = scope.key.clone();
+                assert_ne!(b_key.as_deref(), Some(key.as_str()));
+                assert_eq!(
+                    admission.model_catalog_key.as_deref(),
+                    Some(key.as_str()),
+                    "explicit rebind records its new producer"
+                );
+                assert_eq!(
+                    admission.budget.max_tokens, 4096,
+                    "the record stores admission, never A's current128 clamp"
+                );
+                let pair = f
+                    .hub
+                    .run_output_pair(&f.session, &run)
+                    .await
+                    .expect("read A")
+                    .expect("A pair");
+                assert_eq!(pair.model_catalog_key.as_deref(), Some(key.as_str()));
+                assert_eq!(
+                    quota_pair_dispatch(&lease, &initial)
+                        .await
+                        .expect("initial A facts"),
+                    128
+                );
+                let next_turn = f
+                    .hub
+                    .session_metadata(&f.session)
+                    .await
+                    .expect("next turn")
+                    .expect("typed");
+                let refresh = f.begin_refresh().await;
+                f.discoverer.release.notify_one();
+                let _ = refresh.await.expect("current A publication");
+                let cached = resolver
+                    .dispatch_budget(PROVIDER, MODEL, Some(&CredentialAlias::new("a")), 4096, 0)
+                    .await;
+                drop(resolver);
+                let result = if restart {
+                    let facade = f.hub.accounts().expect("facade").expect("accounts");
+                    let generation = f.store.worker_generation();
+                    let sid = f.session.clone();
+                    drop(lease);
+                    let Fixture {
+                        dir,
+                        store,
+                        mut actor,
+                        hub,
+                        connection,
+                        ..
+                    } = f;
+                    connection.close().await.expect("close connection");
+                    hub.shutdown().await.expect("shutdown");
+                    actor.shutdown().await;
+                    store.close().await.expect("close store");
+                    let (store, hub) = crate::session_hub::open_retention_test_hub(dir.path())
+                        .await
+                        .expect("reopen");
+                    assert!(store.worker_generation() > generation);
+                    hub.install_accounts(facade).expect("current account facts");
+                    hub.install_creatable_providers(std::collections::BTreeSet::from([
+                        PROVIDER.into()
+                    ]))
+                    .expect("providers");
+                    let lease = hub
+                        .acquire_worker_lease(sid.clone())
+                        .await
+                        .expect("new lease");
+                    let pair = hub
+                        .run_output_pair(&sid, &run)
+                        .await
+                        .expect("replay")
+                        .expect("active pair");
+                    assert_eq!(
+                        pair.model_catalog_key.as_deref(),
+                        Some(key.as_str()),
+                        "rebind producer survives restart"
+                    );
+                    let result = quota_pair_dispatch(&lease, &initial).await;
+                    assert_eq!(
+                        hub.session_metadata(&sid).await.expect("metadata"),
+                        Some(next_turn)
+                    );
+                    drop(lease);
+                    hub.shutdown().await.expect("new hub shutdown");
+                    store.close().await.expect("new store close");
+                    result
+                } else {
+                    let result = quota_pair_dispatch(&lease, &initial).await;
+                    assert_eq!(
+                        f.hub.session_metadata(&f.session).await.expect("metadata"),
+                        Some(next_turn)
+                    );
+                    drop(lease);
+                    f.close().await;
+                    result
+                };
+                assert_eq!(
+                    cached.as_ref().ok(),
+                    result.as_ref().ok(),
+                    "cached and restarted routes share current A facts"
+                );
+                match update.expected() {
+                    Some(budget) => assert_eq!(
+                        result.expect("current A budget"),
+                        budget,
+                        "{mode:?}/{restart}/{update:?}"
+                    ),
+                    None => assert!(
+                        result
+                            .expect_err("current A facts must refuse")
+                            .message
+                            .contains("catalog")
+                    ),
+                }
+                rows += 1;
+            }
+        }
+    }
+    assert_eq!(rows, 78);
+    println!("QUOTA-DISPATCH explicit-rebind rows={rows}");
 }
 
 fn pair_state(

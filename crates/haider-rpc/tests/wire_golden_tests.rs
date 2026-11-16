@@ -4418,6 +4418,7 @@ fn session_provider_rebind_output_budget_is_additive_and_golden() {
         }),
         active_output_budget: Some(
             haider_rpc::haider_protocol::session::ActiveRunOutputBudgetV1 {
+                model_catalog_key: None,
                 run_id: haider_rpc::haider_protocol::ids::RunId::new("run-1"),
                 model: "active-small".into(),
                 budget: SessionOutputBudgetV1 {

@@ -886,6 +886,7 @@ async fn provider_rebind_cross_provider_active_recovery_preserves_route_run_mode
             }),
             active_output_budget: native_pickup.then(|| {
                 haider_protocol::session::ActiveRunOutputBudgetV1 {
+                    model_catalog_key: None,
                     run_id: run_id.clone(),
                     model: if automatic_switch {
                         "promoted-live-model"
@@ -1282,6 +1283,7 @@ async fn astra_divergent_headless_recovery_reapplies_active_limit() {
             clamped: None,
             active_output_budget: (!automatic_switch).then(|| {
                 haider_protocol::session::ActiveRunOutputBudgetV1 {
+                    model_catalog_key: None,
                     run_id: run_id.clone(),
                     model: "initial-model".into(),
                     budget: haider_protocol::output_budget::SessionOutputBudgetV1 {
