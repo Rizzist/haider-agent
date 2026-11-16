@@ -4,11 +4,13 @@
 The demo ladder proves the TUI against a canned script. This probe proves
 the SWAP: it boots a REAL `haiderd` on a throwaway profile with an injected
 FakeProvider (`HAIDER_TEST_FAKE_PROVIDER`, the daemon's test-only seam —
-off by default, no network, no credentials), then drives the REAL `haider`
+off by default, loopback catalog only, no credentials), then drives the REAL `haider`
 binary end to end under a PTY:
 
     launcher -> type a prompt -> session.create -> attach -> turn.submit
              -> streamed reply on screen
+             -> create an explicitly autonomous session through the CLI
+             -> attach from the TUI
              -> a SECOND terminal attaches and replays the same history
              -> a REAL daemon `request_input` resolves automatically
              -> both attached terminals show its tool-result continuation,
@@ -17,11 +19,13 @@ binary end to end under a PTY:
                 committed history, still with NO pending card
              -> quit
 
-v0.0.970 defaults to autonomous interaction. `FakeStep::EmitRequestInput`
-(JSON `emit_request_input`) must return exactly one tool result without
-opening, answering, or resolving a menu. `expect_tool_result` refuses the
-continuation unless that result actually reaches the next provider request.
-The journal and forced full frames enforce this contract independently.
+The launcher creates Interactive sessions. Its first streamed reply is
+checked separately, then the CLI creates an Autonomous session for the
+automatic request_input contract. `FakeStep::EmitRequestInput` (JSON
+`emit_request_input`) must return exactly one tool result without opening,
+answering, or resolving a menu. `expect_tool_result` refuses the continuation
+unless that result actually reaches the next provider request. The journal
+and forced full frames enforce this contract independently.
 
 Every step is an ENFORCED check on probelib's harness (hermetic env, clean
 child exit, at least one alt-screen entry, panic text is failure).
@@ -31,6 +35,7 @@ Env:   LIVE_PROBE_DUMP=1 dumps every captured stream to stderr;
        LIVE_PROBE_PROFILE=<dir> keeps the throwaway profile (its
        `daemon.log` and `store.sqlite` are where daemon-side causes live).
 """
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
@@ -40,6 +45,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -102,6 +108,36 @@ SCRIPT = json.dumps(
     separators=(",", ":"),
 )
 
+# Model-specific routes keep the Interactive launcher witness from consuming
+# any of the finite Autonomous continuation script.
+LAUNCHER_MODEL = "live-probe-launcher"
+AUTONOMOUS_MODEL = "live-probe-autonomous"
+LAUNCHER_REPLY = "LIVEPROBELAUNCHERREPLY"
+SCRIPT = json.dumps({"by_model": {
+    LAUNCHER_MODEL: [
+        {"step": "emit_text", "text": LAUNCHER_REPLY},
+        {"step": "finish", "reason": "end_turn"},
+    ],
+    AUTONOMOUS_MODEL: json.loads(SCRIPT),
+}}, separators=(",", ":"))
+
+
+class ModelCatalogHandler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def do_GET(self):  # noqa: N802
+        payload = json.dumps({"object": "list", "data": [
+            {"id": model, "object": "model", "created": 1}
+            for model in (LAUNCHER_MODEL, AUTONOMOUS_MODEL)
+        ]}, separators=(",", ":")).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
 profile = os.environ.get("LIVE_PROBE_PROFILE") or tempfile.mkdtemp(prefix="haider-live-probe-")
 profile = probelib.require_throwaway_profile(profile)
 os.makedirs(profile, exist_ok=True)
@@ -127,6 +163,10 @@ def write(fd, data):
 
 
 checks = []
+launcher_sink = [b""]
+autonomous_session_id = None
+catalog_server = None
+catalog_thread = None
 sink = [b""]
 second_sink = [b""]
 third_sink = [b""]
@@ -165,6 +205,32 @@ try:
     for directory in (probe_home, probe_runtime):
         os.makedirs(directory, mode=0o700, exist_ok=True)
 
+    workspace = os.path.join(profile, "workspace")
+    os.makedirs(workspace, mode=0o700, exist_ok=True)
+    catalog_server = ThreadingHTTPServer(("127.0.0.1", 0), ModelCatalogHandler)
+    catalog_thread = threading.Thread(target=catalog_server.serve_forever, daemon=True)
+    catalog_thread.start()
+    # Declare the fake provider's models and default, then fetch the catalog
+    # through the public CLI. Injection replaces transport, not model truth.
+    providers_file = os.path.join(store, "providers.json")
+    with open(providers_file, "w", encoding="utf-8") as output:
+        json.dump({"providers": [{
+            "provider_id": "fake",
+            "display_name": "Live probe injected provider",
+            "api_family": "openai_chat_completions",
+            "base_url": f"http://127.0.0.1:{catalog_server.server_port}/v1",
+            "enabled": True,
+            "auth_requirement": "none",
+            "configured_models": [LAUNCHER_MODEL, AUTONOMOUS_MODEL],
+            "default_model": LAUNCHER_MODEL,
+            "provenance": "custom",
+        }]}, output)
+    os.chmod(providers_file, 0o600)
+    with open(os.path.join(store, "tui-settings.json"), "w", encoding="utf-8") as output:
+        json.dump({"version": 1, "theme": "system", "notifications": False,
+                   "last_provider": "fake", "last_model": LAUNCHER_MODEL,
+                   "last_model_scope_version": 1}, output)
+    env_extra["HAIDER_AUTO_HERMETIC"] = "0"
     inherited_environment = os.environ.copy()
 
     def live_environment():
@@ -206,6 +272,7 @@ try:
         if child == 0:
             os.environ.clear()
             os.environ.update(live_environment())
+            os.chdir(workspace)
             os.execv(binary, [binary])
         fcntl.ioctl(child_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         os.kill(child, signal.SIGWINCH)
@@ -336,6 +403,8 @@ try:
                 for envelope in call_results
                 if envelope.get("run_id") is not None
             }
+            if session_ids != {autonomous_session_id}:
+                raise AssertionError(f"tool result belongs to wrong session: {session_ids}")
             if session_ids:
                 scoped = [e for e in envelopes if e.get("session_id") in session_ids]
                 counts["menu_opened"] = sum(
@@ -368,6 +437,19 @@ try:
             connection.close()
         return counts
 
+    catalog = subprocess.run(
+        [probe_haider, "models", "--refresh", "fake", "--json"],
+        env=live_environment(), cwd=workspace, capture_output=True, text=True,
+        check=False, timeout=60,
+    )
+    assert catalog.returncode == 0, (catalog.returncode, catalog.stdout, catalog.stderr)
+    provider = next(row for row in json.loads(catalog.stdout)["providers"]
+                    if row["provider"] == "fake")
+    assert provider["inventory"]["state"] == "fetched", provider
+    assert provider["availability"] == "available", provider
+    assert provider["default_model"] == LAUNCHER_MODEL, provider
+    print("live-probe: explicit fake catalog fetched and available")
+
     pid, fd, sink, pump = boot(cols, rows)
 
     # 1. The launcher paints (the daemon was reachable, or was spawned).
@@ -385,7 +467,7 @@ try:
     write(fd, b"live probe turn\r")
 
     # 4. The streamed reply must appear on a real frame.
-    got_reply = wait_for(pump, sink, REPLY, 40, before_submit)
+    got_reply = wait_for(pump, sink, LAUNCHER_REPLY, 40, before_submit)
     checks.append(("a real provider reply reached a real frame", got_reply))
 
     # 5. …and it appeared on the SESSION surface, not the launcher. The
@@ -408,6 +490,35 @@ try:
             b"message haider" in session_screen,
         )
     )
+
+    # Keep the real Interactive launcher-create witness above, but exercise
+    # automatic request_input on an explicitly Autonomous session. Its model
+    # has an independent finite script, so launcher setup cannot consume it.
+    launcher_sink = sink
+    for _ in range(3):
+        write(fd, b"\x03")
+        pump(0.7)
+    checks.append(("the Interactive launcher session exits cleanly", probelib.reap(pid)))
+    checks.append(("the Interactive launcher session never panicked",
+                   b"panicked" not in launcher_sink[0] and b"RUST_BACKTRACE" not in launcher_sink[0]))
+    checks.append(("the Interactive launcher alt screen is balanced",
+                   launcher_sink[0].count(b"\x1b[?1049h") >= 1
+                   and launcher_sink[0].count(b"\x1b[?1049h") == launcher_sink[0].count(b"\x1b[?1049l")))
+    seeded = subprocess.run(
+        [probe_haider, "run", "--provider", "fake", "--model", AUTONOMOUS_MODEL,
+         "-p", "Seed the explicitly autonomous live probe.", "--json", "--timeout", "60s"],
+        env=live_environment(), cwd=workspace, capture_output=True, text=True,
+        check=False, timeout=90,
+    )
+    assert seeded.returncode == 0, (seeded.returncode, seeded.stdout, seeded.stderr)
+    result = json.loads(seeded.stdout)
+    assert result.get("response") == REPLY, result
+    autonomous_session_id = result["session_id"]
+    assert autonomous_session_id, result
+    print(f"live-probe: seeded Autonomous session {autonomous_session_id}")
+    pid, fd, sink, pump = boot(cols, rows)
+    attached = attach_row_one(fd, pump, sink, REPLY, 0)
+    checks.append(("the first terminal attaches to the explicit Autonomous session", attached))
 
     # 5b. §6.4: "a second terminal attaches to the same session and sees
     #     contiguous live events". A SECOND `haider` process, on the same
@@ -511,7 +622,8 @@ try:
     checks.append(
         (
             "no run ever painted ERRORED on any surface",
-            b"ERRORED" not in sink[0]
+            b"ERRORED" not in launcher_sink[0]
+            and b"ERRORED" not in sink[0]
             and b"ERRORED" not in second_sink[0]
             and b"ERRORED" not in third_sink[0],
         )
@@ -609,6 +721,11 @@ finally:
     if cleanup_ok and not os.environ.get("LIVE_PROBE_PROFILE"):
         shutil.rmtree(profile, ignore_errors=True)
         shutil.rmtree(probe_runtime, ignore_errors=True)
+    if catalog_server is not None:
+        catalog_server.shutdown()
+        catalog_server.server_close()
+    if catalog_thread is not None:
+        catalog_thread.join(timeout=2)
 
 # The half of "exactly once" no terminal can show: the daemon's ledger. Keep
 # these as five separately reported facts. Menu facts are scoped to the
@@ -665,12 +782,13 @@ checks.append(
         True,
     )
 )
-checks.append(("no `sk-` key material in any frame", not re.search(rb"sk-[A-Za-z0-9_\-]{8,}", sink[0] + second_sink[0] + third_sink[0])))
+checks.append(("no `sk-` key material in any frame", not re.search(rb"sk-[A-Za-z0-9_\-]{8,}", launcher_sink[0] + sink[0] + second_sink[0] + third_sink[0])))
 
 child_clean = probelib.reap(pid) if pid is not None else False
 if os.environ.get("LIVE_PROBE_DUMP"):
     sys.stderr.write(f"journal={journal}\n")
     for label, captured in (
+        ("LAUNCHER", launcher_sink[0]),
         ("FIRST", sink[0]),
         ("SECOND", second_sink[0]),
         ("THIRD", third_sink[0]),
