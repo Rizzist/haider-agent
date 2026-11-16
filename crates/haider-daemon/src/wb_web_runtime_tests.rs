@@ -100,6 +100,7 @@ impl ProviderFactory for FixedProviderFactory {
             )
         })?;
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(provider) as Arc<dyn Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),

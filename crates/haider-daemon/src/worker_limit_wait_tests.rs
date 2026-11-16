@@ -15,6 +15,7 @@ impl ProviderFactory for LimitFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.0.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),
@@ -210,6 +211,7 @@ async fn recovered_unknown_reset_resume_gap_probes_instead_of_reparking_prefligh
 #[test]
 fn recovered_probe_preserves_changed_selection_and_known_reset_preflight() {
     let resolved = ResolvedTurnProvider {
+        model_catalog_key: None,
         provider: provider(1),
         provider_name: "fake".into(),
         model: "fake-model".into(),

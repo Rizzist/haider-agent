@@ -352,6 +352,7 @@ impl ProviderFactory for RecordingFactory {
             .get(&metadata.provider)
             .expect("recording provider");
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: provider.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),

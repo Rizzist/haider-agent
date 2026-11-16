@@ -77,6 +77,7 @@ impl ProviderFactory for NeverOpensFactory {
         metadata: &SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.provider.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),

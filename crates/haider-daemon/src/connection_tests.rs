@@ -2488,6 +2488,7 @@ impl crate::worker::ProviderFactory for PairedFakeFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
     ) -> Result<crate::worker::ResolvedTurnProvider, haider_protocol::error::HaiderError> {
         Ok(crate::worker::ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.provider.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),

@@ -23,6 +23,7 @@ impl crate::worker::ProviderFactory for ActiveBudgetFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
     ) -> Result<crate::worker::ResolvedTurnProvider, haider_protocol::error::HaiderError> {
         Ok(crate::worker::ResolvedTurnProvider {
+            model_catalog_key: None,
             quota_account: None,
             provider: Arc::new(haider_provider::FakeProvider::new(Vec::new())),
             provider_name: metadata.provider.clone(),

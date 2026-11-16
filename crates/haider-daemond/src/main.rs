@@ -391,6 +391,7 @@ impl ProviderFactory for FakeFactory {
             }
         };
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: fake,
             // Echo the SESSION's own provider: the worker rejects a
             // factory that returns a different provider than the session

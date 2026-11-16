@@ -284,6 +284,8 @@ pub(super) async fn wait_for_recovered_limit_reset(
         break (resume_cause, resolved, fresh, rebind_seq, ceiling);
     };
     provider_rebind::validate_resolved_provider(&metadata, &resolved)?;
+    provider_rebind::capture_quota_catalog_coordinate(store, run_id, &mut metadata, &resolved)
+        .await?;
     // Provider/policy resolution above can await while a cancellation commits.
     // The reset deadline must not win over that durable cancellation.
     if !recovered_limit_wait_is_active(store, device_id, event_ids, run_id, branch_id).await? {

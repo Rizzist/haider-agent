@@ -29,6 +29,7 @@ struct FixtureFactory;
 
 fn resolved(metadata: &SessionMetadataV1, provider: Arc<dyn Provider>) -> ResolvedTurnProvider {
     ResolvedTurnProvider {
+        model_catalog_key: None,
         provider,
         provider_name: metadata.provider.clone(),
         model: metadata.model.clone(),

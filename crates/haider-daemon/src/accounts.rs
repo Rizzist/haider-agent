@@ -13422,6 +13422,11 @@ impl AccountsProviderFactory {
         Some(blake3::hash(key.as_bytes()).to_hex().to_string())
     }
 
+    fn resolved_catalog_key(&self, descriptor: &CredentialDescriptor) -> Option<String> {
+        self.provider_profile_for_descriptor(descriptor)
+            .and_then(|profile| Self::descriptor_catalog_key(&profile, Some(descriptor)))
+    }
+
     fn automatic_model_selection(
         profile: &ProviderSummaryWire,
         model: &str,
@@ -14263,7 +14268,7 @@ impl AccountsProviderFactory {
         &self,
         metadata: &haider_protocol::session::SessionMetadataV1,
         tuning: &ProviderTuning,
-    ) -> Result<(ResolvedAccount, Arc<dyn Provider>, Option<[u8; 32]>, bool), HaiderError> {
+    ) -> Result<ResolvedAccountProvider, HaiderError> {
         // Enablement is configuration, independent of the serving account.
         // Reject it before credential resolution, including keyless profiles.
         let summary = self
@@ -14336,9 +14341,16 @@ impl AccountsProviderFactory {
                 let Some((resolved, credential)) = self.keyless_account(&metadata.provider) else {
                     return Err(error);
                 };
+                let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
                 let provider =
                     self.build_provider(&resolved.descriptor, credential, metadata, tuning)?;
-                return Ok((resolved, provider, None, true));
+                return Ok(ResolvedAccountProvider {
+                    account: resolved,
+                    provider,
+                    model_catalog_key,
+                    oauth_access_fingerprint: None,
+                    active_no_auth: true,
+                });
             }
             Err(error) => return Err(error),
         };
@@ -14350,8 +14362,15 @@ impl AccountsProviderFactory {
         // the resolve would make "Haider holds no Google credential" a comment
         // instead of a property of the code path.
         if agent_owned_credential(&resolved.descriptor) {
+            let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
             let provider = self.build_agent_owned_provider(&resolved.descriptor, metadata)?;
-            return Ok((resolved, provider, None, false));
+            return Ok(ResolvedAccountProvider {
+                account: resolved,
+                provider,
+                model_catalog_key,
+                oauth_access_fingerprint: None,
+                active_no_auth: false,
+            });
         }
         let credential = match self.resolve_secret(&resolved.descriptor).await {
             Ok(credential) => credential,
@@ -14381,8 +14400,15 @@ impl AccountsProviderFactory {
             KIMI_OAUTH_PROVIDER_NAME | OPENAI_OAUTH_PROVIDER_NAME | GROK_OAUTH_PROVIDER_NAME
         ) && resolved.descriptor.auth_method == AuthMethod::OAuth)
             .then(|| *blake3::hash(credential.expose_secret()).as_bytes());
+        let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
         let provider = self.build_provider(&resolved.descriptor, credential, metadata, tuning)?;
-        Ok((resolved, provider, oauth_access_fingerprint, false))
+        Ok(ResolvedAccountProvider {
+            account: resolved,
+            provider,
+            model_catalog_key,
+            oauth_access_fingerprint,
+            active_no_auth: false,
+        })
     }
 }
 
@@ -15071,6 +15097,14 @@ impl haider_core::ProviderAttemptResolver for AccountsAttemptResolver {
     }
 }
 
+struct ResolvedAccountProvider {
+    account: ResolvedAccount,
+    provider: Arc<dyn Provider>,
+    model_catalog_key: Option<String>,
+    oauth_access_fingerprint: Option<[u8; 32]>,
+    active_no_auth: bool,
+}
+
 impl AccountsProviderFactory {
     /// The one resolution body. `tuning` is the turn's explicit tuning —
     /// W-B's web-capability degrade is expressed there and nowhere else, so
@@ -15092,8 +15126,13 @@ impl AccountsProviderFactory {
             resolved_metadata.resolved_model = None;
         }
         let metadata = &resolved_metadata;
-        let (resolved, provider, oauth_access_fingerprint, active_no_auth) =
-            self.resolve_provider(metadata, &tuning).await?;
+        let ResolvedAccountProvider {
+            account: resolved,
+            provider,
+            model_catalog_key,
+            oauth_access_fingerprint,
+            active_no_auth,
+        } = self.resolve_provider(metadata, &tuning).await?;
         let rotation_budget_consumed = resolved.rotation.is_some();
         let context_window =
             self.resolved_model_context_window(&resolved.descriptor, &metadata.model);
@@ -15111,6 +15150,7 @@ impl AccountsProviderFactory {
                 .await
             };
         Ok(crate::worker::ResolvedTurnProvider {
+            model_catalog_key,
             provider,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),

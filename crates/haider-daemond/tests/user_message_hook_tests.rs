@@ -88,6 +88,7 @@ impl ProviderFactory for FakeFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
     ) -> Result<ResolvedTurnProvider, haider_protocol::error::HaiderError> {
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self.fake.clone(),
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),

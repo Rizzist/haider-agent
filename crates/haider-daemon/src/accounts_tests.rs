@@ -4659,7 +4659,11 @@ async fn auth_aware_factory_routes_sanctioned_oauth_descriptors_to_subscription_
         created_at_ms: 1,
         agent_type: None,
     };
-    let (_, _, openai_access_fingerprint, openai_keyless) = factory
+    let ResolvedAccountProvider {
+        oauth_access_fingerprint: openai_access_fingerprint,
+        active_no_auth: openai_keyless,
+        ..
+    } = factory
         .resolve_provider(
             &metadata(OPENAI_OAUTH_PROVIDER_NAME, "gpt-oauth"),
             &ProviderTuning::default(),
@@ -4671,7 +4675,11 @@ async fn auth_aware_factory_routes_sanctioned_oauth_descriptors_to_subscription_
         Some(*blake3::hash(b"OPENAI_FACTORY_ACCESS_SENTINEL_18a4").as_bytes())
     );
     assert!(!openai_keyless);
-    let (_, _, anthropic_access_fingerprint, anthropic_keyless) = factory
+    let ResolvedAccountProvider {
+        oauth_access_fingerprint: anthropic_access_fingerprint,
+        active_no_auth: anthropic_keyless,
+        ..
+    } = factory
         .resolve_provider(
             &metadata(ANTHROPIC_OAUTH_PROVIDER_NAME, "claude-oauth"),
             &ProviderTuning::default(),
@@ -17047,7 +17055,13 @@ async fn an_agent_owned_account_never_resolves_a_vault_secret_or_mints_a_placeho
         Arc::new(ProductionAccountBuilder::with_antigravity_root(root)),
     );
 
-    let (resolved, provider, fingerprint, keyless) = factory
+    let ResolvedAccountProvider {
+        account: resolved,
+        provider,
+        oauth_access_fingerprint: fingerprint,
+        active_no_auth: keyless,
+        ..
+    } = factory
         .resolve_provider(
             &antigravity_metadata("gemini-3.8-flash-high"),
             &ProviderTuning::default(),

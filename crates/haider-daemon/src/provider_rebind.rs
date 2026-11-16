@@ -72,6 +72,36 @@ pub(crate) fn limited_window_covers_model(window: &str, model: &str) -> bool {
     haider_accounts::limited_window_covers_model(Some(window), Some(model))
 }
 
+/// A newly admitted quota route owns the producer used to construct its adapter.
+/// Ordinary explicit budgets need not have saved a catalog coordinate. A prior
+/// quota admission without one remains unprovable and must refuse at dispatch.
+pub(super) async fn capture_quota_catalog_coordinate(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+    metadata: &mut SessionMetadataV1,
+    resolved: &ResolvedTurnProvider,
+) -> Result<(), HaiderError> {
+    if metadata.model_catalog_key.is_none() {
+        let pair = store
+            .hub()
+            .run_output_pair(store.session_id(), run_id)
+            .await?
+            .ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::RunNotActive,
+                    "quota wait has no admitted run",
+                    false,
+                )
+            })?;
+        if !pair.quota_budget_owned {
+            metadata
+                .model_catalog_key
+                .clone_from(&resolved.model_catalog_key);
+        }
+    }
+    Ok(())
+}
+
 /// A parked run keeps the trust authority that was frozen when it began.
 /// Called by both the live actor and the restart path before `run_resumed`.
 pub(crate) fn limit_resume_lockdown_changed(
@@ -514,152 +544,18 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
     }
 
     async fn revalidate_resume(&self) -> Result<(), HaiderError> {
-        if self.parked_selection_pending.load(Ordering::Acquire) {
-            let _selection = self
-                .store
-                .hub()
-                .lock_workflow_selection(self.store.session_id())
-                .await;
-            let mut fresh = self.active_metadata().await?;
-            let (rebind_seq, ceiling) =
-                budget_recovered_quota_selection(&self.store, &self.run_id, &mut fresh).await?;
-            let parked = self
-                .parked_limit
-                .lock()
-                .map_err(|_| {
-                    HaiderError::new(
-                        ErrorCode::Internal,
-                        "parked usage window is unavailable",
-                        false,
-                    )
-                })?
-                .clone();
-            let resolved = if self.parked_alternate_pending.load(Ordering::Acquire)
-                && let Some(parked) = parked
-            {
-                match self
-                    .factory
-                    .resolve_for_usage_resume(
-                        &fresh,
-                        self.web_degrade,
-                        parked.account.as_str(),
-                        &parked.limit,
-                    )
-                    .await
-                {
-                    Err(error) if error.retryable && error.code == ErrorCode::CredentialLimited => {
-                        self.parked_selection_pending
-                            .store(false, Ordering::Release);
-                        self.parked_alternate_pending
-                            .store(false, Ordering::Release);
-                        *self.parked_resolution.lock().await = None;
-                        return Err(error);
-                    }
-                    result => result?,
-                }
-            } else {
-                self.factory
-                    .resolve_for_turn_with_web(&fresh, self.web_degrade)
-                    .await?
-            };
-            validate_resolved_provider(&fresh, &resolved)?;
-            self.store
-                .hub()
-                .validate_quota_admission(&mut fresh, resolved.account_alias.as_deref(), ceiling)
-                .await?;
-            let policy = self
-                .store
-                .hub()
-                .provider_lockdown_policy_for_active(
-                    &resolved.provider_name,
-                    resolved.active_no_auth,
-                )
-                .map_err(hub_error)?;
-            let frozen = self
-                .store
-                .hub()
-                .bound_session_lockdown_blocking(self.store.session_id())
-                .await
-                .map_err(hub_error)?;
-            if frozen.is_none() {
-                return Err(HaiderError::new(
-                    ErrorCode::Busy,
-                    "provider rebind would change the active run's frozen provider trust",
-                    true,
-                ));
-            }
-            if limit_resume_lockdown_changed(frozen, &resolved.provider_name, policy) {
-                return Err(HaiderError::new(
-                    ErrorCode::PermissionDenied,
-                    "selected provider changes frozen trust while waiting for usage reset",
-                    false,
-                ));
-            }
-            let epoch = self
-                .store
-                .commit_quota_resolved_route(
-                    &self.run_id,
-                    &fresh,
-                    resolved.account_alias.as_deref(),
-                    rebind_seq,
-                    ceiling,
-                )
-                .await?;
-            fresh.selection_epoch = Some(epoch);
-            fresh
-                .resolved_route_alias
-                .clone_from(&resolved.account_alias);
-            fresh.resolved_route_seen = true;
-            self.quota_budget_owned.store(true, Ordering::Release);
-            *self.parked_resolution.lock().await = Some(AdmittedQuotaRoute {
-                metadata: fresh,
-                resolved,
-                rebind_seq,
-            });
-            return Ok(());
-        }
-        let provider = self.active_metadata().await?.provider;
-        let policy = self
+        // A deadline reset and a provider switch admit the same quota route.
+        // Resolve its actual producer before saving the admission coordinate.
+        self.parked_selection_pending.store(true, Ordering::Release);
+        let _selection = self
             .store
             .hub()
-            .provider_lockdown_policy_for_active(
-                &provider,
-                self.active_no_auth.load(Ordering::Acquire),
-            )
-            .map_err(hub_error)?;
-        if limit_resume_lockdown_changed(
-            self.store
-                .hub()
-                .bound_session_lockdown_blocking(self.store.session_id())
-                .await
-                .map_err(hub_error)?,
-            &provider,
-            policy,
-        ) {
-            return Err(HaiderError::new(
-                ErrorCode::PermissionDenied,
-                "provider lockdown changed while the run waited for a usage reset",
-                false,
-            ));
-        }
-        // A reset without a provider switch is also a quota admission. It
-        // must reach the same current-facts dispatch boundary as a choice.
-        let pair = self
-            .store
-            .hub()
-            .run_output_pair(self.store.session_id(), &self.run_id)
-            .await?
-            .ok_or_else(|| {
-                HaiderError::new(
-                    ErrorCode::RunNotActive,
-                    "quota wait has no active run",
-                    false,
-                )
-            })?;
-        let mut metadata = self.active_metadata().await?;
-        pair.restore_metadata(&mut metadata)?;
-        metadata.max_tokens = pair.budget_ceiling();
-        let parked_alias = self
+            .lock_workflow_selection(self.store.session_id())
+            .await;
+        let mut fresh = self.active_metadata().await?;
+        let (rebind_seq, ceiling) =
+            budget_recovered_quota_selection(&self.store, &self.run_id, &mut fresh).await?;
+        let parked = self
             .parked_limit
             .lock()
             .map_err(|_| {
@@ -669,23 +565,87 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                     false,
                 )
             })?
-            .as_ref()
-            .map(|parked| parked.account.as_str().to_owned());
-        let alias = metadata
-            .resolved_route_alias
-            .clone()
-            .or(parked_alias)
-            .or_else(|| metadata.account_alias.clone());
+            .clone();
+        let resolved = if self.parked_alternate_pending.load(Ordering::Acquire)
+            && let Some(parked) = parked
+        {
+            match self
+                .factory
+                .resolve_for_usage_resume(
+                    &fresh,
+                    self.web_degrade,
+                    parked.account.as_str(),
+                    &parked.limit,
+                )
+                .await
+            {
+                Err(error) if error.retryable && error.code == ErrorCode::CredentialLimited => {
+                    self.parked_selection_pending
+                        .store(false, Ordering::Release);
+                    self.parked_alternate_pending
+                        .store(false, Ordering::Release);
+                    *self.parked_resolution.lock().await = None;
+                    return Err(error);
+                }
+                result => result?,
+            }
+        } else {
+            self.factory
+                .resolve_for_turn_with_web(&fresh, self.web_degrade)
+                .await?
+        };
+        validate_resolved_provider(&fresh, &resolved)?;
+        capture_quota_catalog_coordinate(&self.store, &self.run_id, &mut fresh, &resolved).await?;
         self.store
+            .hub()
+            .validate_quota_admission(&mut fresh, resolved.account_alias.as_deref(), ceiling)
+            .await?;
+        let policy = self
+            .store
+            .hub()
+            .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
+            .map_err(hub_error)?;
+        let frozen = self
+            .store
+            .hub()
+            .bound_session_lockdown_blocking(self.store.session_id())
+            .await
+            .map_err(hub_error)?;
+        if frozen.is_none() {
+            return Err(HaiderError::new(
+                ErrorCode::Busy,
+                "provider rebind would change the active run's frozen provider trust",
+                true,
+            ));
+        }
+        if limit_resume_lockdown_changed(frozen, &resolved.provider_name, policy) {
+            return Err(HaiderError::new(
+                ErrorCode::PermissionDenied,
+                "selected provider changes frozen trust while waiting for usage reset",
+                false,
+            ));
+        }
+        let epoch = self
+            .store
             .commit_quota_resolved_route(
                 &self.run_id,
-                &metadata,
-                alias.as_deref(),
-                pair.latest_rebind_seq,
-                pair.budget_ceiling(),
+                &fresh,
+                resolved.account_alias.as_deref(),
+                rebind_seq,
+                ceiling,
             )
             .await?;
+        fresh.selection_epoch = Some(epoch);
+        fresh
+            .resolved_route_alias
+            .clone_from(&resolved.account_alias);
+        fresh.resolved_route_seen = true;
         self.quota_budget_owned.store(true, Ordering::Release);
+        *self.parked_resolution.lock().await = Some(AdmittedQuotaRoute {
+            metadata: fresh,
+            resolved,
+            rebind_seq,
+        });
         Ok(())
     }
 
@@ -877,6 +837,8 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             .await
             .map_err(hub_error)?;
         if parked_selection {
+            capture_quota_catalog_coordinate(&self.store, &self.run_id, &mut metadata, &resolved)
+                .await?;
             self.store
                 .hub()
                 .validate_quota_admission(

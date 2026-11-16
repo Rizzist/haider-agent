@@ -361,6 +361,7 @@ impl ProviderFactory for RoutingProviderFactory {
             })
         };
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: Arc::clone(provider) as Arc<dyn haider_provider::Provider>,
             provider_name: metadata.provider.clone(),
             model: metadata.model.clone(),

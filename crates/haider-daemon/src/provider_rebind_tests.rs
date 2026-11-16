@@ -117,6 +117,7 @@ impl ProviderFactory for RecordingRebindFactory {
             release.notified().await;
         }
         Ok(ResolvedTurnProvider {
+            model_catalog_key: None,
             provider: self
                 .provider
                 .clone()

@@ -734,6 +734,7 @@ async fn restart_recovery_keeps_interleaved_runs_on_their_accepted_branches() {
             metadata: &SessionMetadataV1,
         ) -> Result<ResolvedTurnProvider, haider_protocol::error::HaiderError> {
             Ok(ResolvedTurnProvider {
+                model_catalog_key: None,
                 provider: Arc::clone(&self.provider),
                 provider_name: metadata.provider.clone(),
                 model: metadata.model.clone(),

@@ -276,6 +276,8 @@ fn trace_windows_process_publish(kind: &str, run_id: &RunId) {
 
 /// A provider resolved and pinned for one logical turn (R6).
 pub struct ResolvedTurnProvider {
+    /// Catalog producer captured for the actual serving credential before construction.
+    pub model_catalog_key: Option<String>,
     pub provider: Arc<dyn Provider>,
     pub provider_name: String,
     pub model: String,
