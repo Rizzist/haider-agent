@@ -488,6 +488,31 @@ impl ModelSelectionAuthority {
             .or_else(|| self.remote_model_settings_catalog_key(provider, model))
     }
 
+    /// Quota dispatch needs current limits after endpoint/account scoping.
+    /// Explicit passthrough permission alone cannot supply a request budget.
+    pub(crate) fn quota_catalog_has_limits(&self, provider: &str, model: &str) -> bool {
+        let model = self.canonical_model(provider, model);
+        self.summaries
+            .iter()
+            .find(|summary| summary.provider == provider)
+            .is_some_and(|summary| {
+                summary.models.iter().any(|row| row == model)
+                    && summary.model_details.iter().any(|row| {
+                        row.name == model
+                            && row.max_output_tokens.is_some_and(|maximum| maximum > 0)
+                            && row.context_window.is_some_and(|window| window > 1)
+                            && matches!(
+                                row.max_output_tokens_source,
+                                None | Some(
+                                    haider_rpc::ModelOutputLimitSourceWire::Declared
+                                        | haider_rpc::ModelOutputLimitSourceWire::Static
+                                        | haider_rpc::ModelOutputLimitSourceWire::Unknown
+                                )
+                            )
+                    })
+            })
+    }
+
     /// A maintained name can survive unsupported discovery while its private
     /// limits disappear. It cannot replace facts owned by an admitted account.
     pub(crate) fn quota_catalog_facts_match(&self, provider: &str, model: &str, key: &str) -> bool {

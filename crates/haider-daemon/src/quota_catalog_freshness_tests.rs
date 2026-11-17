@@ -149,6 +149,142 @@ async fn publish_b(f: &Fixture) {
 }
 
 #[tokio::test]
+async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
+    let mut rows = 0;
+    let mut admission = None;
+    for update in [
+        Update::MissingContext,
+        Update::MissingOutput,
+        Update::MissingLimits,
+        Update::Missing,
+        Update::Hidden,
+        Update::Rejected,
+        Update::Unsupported,
+        Update::ZeroOutput,
+        Update::ZeroContext,
+        Update::Smaller,
+        Update::Grow,
+        Update::Same,
+    ] {
+        let mut f = Fixture::custom_with_recovery(vec![update.catalog()], None, true).await;
+        let refresh = f.begin_refresh_for("not-a-public-account").await;
+        f.discoverer.release.notify_one();
+        let _ = refresh.await.expect("current public catalog completion");
+        // An older public admission has no private account coordinate. Its
+        // current declared limits must still bound every quota request.
+        let mut metadata = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("metadata")
+            .expect("typed");
+        metadata.model = MODEL.into();
+        metadata.resolved_model = None;
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let view = facade.management.read().expect("view");
+        let summary = view
+            .providers
+            .iter()
+            .find(|row| row.provider == CUSTOM)
+            .expect("custom provider");
+        assert!(
+            !summary.catalog_is_account_scoped(),
+            "exercise the keyless shared catalog"
+        );
+        assert_eq!(
+            view.catalog_profiles
+                .get(CUSTOM)
+                .expect("profile")
+                .provenance,
+            crate::provider_registry::ProviderProvenance::Custom
+        );
+        println!(
+            "KEYLESS-CATALOG {update:?} catalog={:?} raw={:?}",
+            summary.catalog,
+            facade.management.catalog_inventory(CUSTOM)
+        );
+        if matches!(update, Update::Smaller) {
+            f.actor.shutdown().await;
+            let mut projected = facade.management.read().expect("published view");
+            let row = projected
+                .providers
+                .iter_mut()
+                .find(|row| row.provider == CUSTOM)
+                .expect("provider")
+                .model_details
+                .iter_mut()
+                .find(|row| row.name == MODEL)
+                .expect("limits");
+            row.max_output_tokens = Some(8192);
+            facade.management.publish(
+                projected.revision,
+                projected.descriptors,
+                projected.providers,
+                projected.catalog_owners,
+                projected.catalog_profiles,
+            );
+        }
+        let result = f.hub.quota_dispatch_budget(&metadata, None, 4096, 0).await;
+        match update.expected() {
+            Some(budget) => assert_eq!(
+                result.expect("current declared budget"),
+                budget,
+                "{update:?}"
+            ),
+            None => assert!(
+                result
+                    .expect_err("missing keyless facts must refuse before inference")
+                    .message
+                    .contains("catalog"),
+                "{update:?}"
+            ),
+        }
+        if matches!(update, Update::Same) {
+            let mut alias = metadata.clone();
+            alias.model = MODEL.to_ascii_uppercase();
+            assert_eq!(
+                f.hub
+                    .quota_dispatch_budget(&alias, None, 4096, 0)
+                    .await
+                    .expect("canonical shared model alias keeps its declared budget"),
+                4096
+            );
+            let mut other_endpoint = metadata.clone();
+            other_endpoint.provider_base_url = Some("http://127.0.0.1:42/v1".into());
+            assert!(
+                f.hub
+                    .quota_dispatch_budget(&other_endpoint, None, 4096, 0)
+                    .await
+                    .expect_err("another endpoint cannot lend its current limits")
+                    .message
+                    .contains("catalog")
+            );
+        }
+        admission = Some(metadata);
+        rows += 1;
+        f.close().await;
+    }
+    assert_eq!(rows, 12);
+    let root = tempfile::tempdir().expect("unavailable catalog root");
+    let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+        .await
+        .expect("hub without account authority");
+    assert!(hub.accounts().expect("facade state").is_none());
+    assert!(
+        hub.quota_dispatch_budget(&admission.expect("admitted metadata"), None, 4096, 0)
+            .await
+            .expect_err("missing authority refuses dispatch")
+            .message
+            .contains("catalog")
+    );
+    hub.shutdown().await.expect("shutdown unavailable hub");
+    store.close().await.expect("close unavailable store");
+    println!(
+        "QUOTA-DISPATCH keyless-custom rows={rows} no-authority=1 endpoint=1 alias=1 raw-gap=1"
+    );
+}
+
+#[tokio::test]
 async fn quota_dispatch_rebind_admits_the_new_catalog_and_keeps_the_run_ceiling() {
     let mut rows = 0;
     for mode in [
@@ -761,6 +897,7 @@ async fn astra_r14_current_catalog_at_route_commit() {
 #[tokio::test]
 async fn quota_dispatch_rechecks_current_facts_for_every_saved_route() {
     let mut rows = 0;
+    let mut publication_gaps = 0;
     for mode in [
         BoundaryMode::Native,
         BoundaryMode::Headless,
@@ -784,7 +921,7 @@ async fn quota_dispatch_rechecks_current_facts_for_every_saved_route() {
                         Update::ZeroOutput,
                         Update::ZeroContext,
                     ] {
-                        let (f, lease, initial) =
+                        let (mut f, lease, initial) =
                             fixture_mode(update, foreign, publish_a, mode).await;
                         let resolver =
                             quota_catalog_resolver(lease.clone(), initial.clone(), None, alternate)
@@ -802,6 +939,33 @@ async fn quota_dispatch_rechecks_current_facts_for_every_saved_route() {
                             crate::worker::provider_rebind::quota_choice_admission_tests::append_legacy_quota_clamp(&lease, &initial).await;
                         }
                         publish_b(&f).await;
+                        if !publish_a && matches!(update, Update::Smaller | Update::Context) {
+                            // Model the real interval after raw facts change but before
+                            // their summary is published. Preserve membership and identity.
+                            f.actor.shutdown().await;
+                            let facade = f.hub.accounts().expect("facade").expect("accounts");
+                            let mut view = facade.management.read().expect("B view");
+                            let summary = view
+                                .providers
+                                .iter_mut()
+                                .find(|row| row.provider == PROVIDER)
+                                .expect("B provider");
+                            let detail = summary
+                                .model_details
+                                .iter_mut()
+                                .find(|row| row.name == MODEL)
+                                .expect("B model limits");
+                            detail.max_output_tokens = Some(8192);
+                            detail.context_window = Some(32768);
+                            facade.management.publish(
+                                view.revision,
+                                view.descriptors,
+                                view.providers,
+                                view.catalog_owners,
+                                view.catalog_profiles,
+                            );
+                            publication_gaps += 1;
+                        }
                         if publish_a {
                             f.publish_a().await;
                         }
@@ -867,6 +1031,8 @@ async fn quota_dispatch_rechecks_current_facts_for_every_saved_route() {
             }
         }
     }
+    assert_eq!(publication_gaps, 24);
+    println!("QUOTA-DISPATCH raw-publication-gap rows={publication_gaps}");
     assert_eq!(rows, 312);
     println!("QUOTA-DISPATCH saved-route rows={rows}");
 }

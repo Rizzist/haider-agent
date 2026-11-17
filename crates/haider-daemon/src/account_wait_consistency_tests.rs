@@ -38,8 +38,8 @@ fn saved_account_provider_registry() -> ProviderRegistry<Box<dyn ProviderRegistr
                     .map(|slug| DiscoveredModel {
                         slug: slug.into(),
                         display_name: slug.into(),
-                        context_window: None,
-                        max_output_tokens: None,
+                        context_window: Some(32768),
+                        max_output_tokens: Some(8192),
                         description: None,
                         default_effort: None,
                         supported_efforts: Vec::new(),

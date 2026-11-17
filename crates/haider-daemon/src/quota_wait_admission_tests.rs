@@ -100,7 +100,11 @@ async fn quota_admission_refuses_wrong_provider_or_missing_binding_before_durabl
                             serde_json::from_value(serde_json::json!({
                                 "provider": provider, "api_family":"openai_chat_completions",
                                 "availability":"available", "enabled":true, "trust":"lockdown",
-                                "models":["initial-model", "quota-model"], "default_model":"initial-model"
+                                "models":["initial-model", "quota-model"], "default_model":"initial-model",
+                                "model_details":(["initial-model", "quota-model"].into_iter().map(|model|serde_json::json!({
+                                    "name":model,"context_window":1048576,"max_output_tokens":32768,
+                                    "max_output_tokens_source":"declared"
+                                })).collect::<Vec<_>>())
                             })).expect("changed policy")
                         }).collect();
                         hub.install_accounts(crate::accounts::AccountsFacade {

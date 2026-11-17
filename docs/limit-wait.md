@@ -90,6 +90,9 @@ matching durable catalog. Current refusals take priority over older cached model
 Missing or invalid limits, unsupported or rejected listing, removed or hidden
 models, and changed account identity or endpoint refuse dispatch with a refresh
 and reselect remedy. A maintained model name alone cannot replace admitted private
-limits. Refusals keep the same explanation after a restart. A growing or unchanged
-catalog cannot raise the original run ceiling. The separate next-turn choice
+limits. Keyless custom providers also need current declared output and context
+limits before a quota resume. An unlisted model or a missing limit refuses dispatch.
+If raw limits change before their model summary is published, dispatch honors the
+smaller bounds and keeps the summary's membership refusals. Refusals keep the same
+explanation after a restart. A growing or unchanged catalog cannot raise the original run ceiling. The separate next-turn choice
 remains independent.

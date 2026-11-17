@@ -3747,6 +3747,11 @@ async fn start_usage_limited_child_with_timing(
     .with_stream_barrier(2, 0);
     let provider = Arc::new(provider);
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    crate::worker::worker_limit_wait_tests::install_declared_quota_test_catalog(
+        &hub,
+        &["fake"],
+        &["fake-model"],
+    );
     let manager = WorkerManager::start(
         hub.clone(),
         WorkerDependencies {
@@ -4226,6 +4231,11 @@ async fn start_parked_child_with_wait_budgets(
     }
     let provider = Arc::new(FakeProvider::new(script));
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    crate::worker::worker_limit_wait_tests::install_declared_quota_test_catalog(
+        &hub,
+        &["fake"],
+        &["fake-model"],
+    );
     let manager = WorkerManager::start(
         hub.clone(),
         WorkerDependencies {

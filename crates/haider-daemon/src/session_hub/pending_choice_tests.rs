@@ -44,11 +44,10 @@ fn install_catalog_with_key(hub: &SessionHub, key: &str) {
             "catalog_scope":{"key":key},
             "models":["initial-model", "PUBLIC_ALIAS", "next-model", "small-model", "peer-model"],
             "default_model":"next-model",
-            "model_details":[
-                {"name":"small-model","max_output_tokens":2000,"max_output_tokens_source":"declared"},
-                {"name":"peer-model","max_output_tokens":30000,"max_output_tokens_source":"declared"},
-                {"name":"next-model","max_output_tokens":30000,"max_output_tokens_source":"declared"}
-            ]
+            "model_details": (["initial-model", "PUBLIC_ALIAS", "next-model", "small-model", "peer-model"].into_iter().map(|model|serde_json::json!({
+                "name":model,"max_output_tokens":if model=="small-model" {2000} else {30000},
+                "max_output_tokens_source":"declared","context_window":1048576
+            })).collect::<Vec<_>>())
         })).expect("catalog")
     }).collect();
     if let Some(accounts) = hub.inner.accounts.lock().expect("accounts lock").as_mut() {

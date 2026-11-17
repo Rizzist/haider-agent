@@ -6,6 +6,42 @@ use haider_core::{SessionCreateCommand, SqliteStoreHandle};
 use haider_protocol::ids::CredentialAlias;
 use haider_provider::{FakeProvider, FakeStep};
 
+// Positive transport fixtures publish explicit current limits. Missing catalog
+// authority is a dispatch refusal, so a FakeProvider alone is insufficient.
+pub(crate) fn install_declared_quota_test_catalog(
+    hub: &SessionHub,
+    providers: &[&str],
+    models: &[&str],
+) {
+    let profiles = providers
+        .iter()
+        .map(|provider| {
+            serde_json::from_value(serde_json::json!({
+                "provider":provider,"api_family":"openai_chat_completions",
+                "availability":"available","enabled":true,"trust":"full",
+                "catalog":"adapter","inventory":{"state":"static"},"models":models,
+                "model_details":models.iter().map(|model| serde_json::json!({
+                    "name":model,"context_window":1048576,"max_output_tokens":32768,
+                    "max_output_tokens_source":"declared"
+                })).collect::<Vec<_>>()
+            }))
+            .expect("declared fake catalog")
+        })
+        .collect();
+    hub.install_accounts(crate::accounts::AccountsFacade {
+        login: None,
+        oauth: None,
+        snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
+        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), profiles),
+        vault_supported: false,
+        discovery_disabled: true,
+        device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
+        sources: Arc::new(std::sync::Mutex::new(Vec::new())),
+        vault: None,
+    })
+    .expect("declared fake accounts");
+}
+
 struct LimitFactory(Arc<FakeProvider>, bool);
 
 #[async_trait]
@@ -45,6 +81,14 @@ fn manager_with_policy(
 }
 
 fn manager_with_factory(hub: &SessionHub, factory: Arc<dyn ProviderFactory>) -> WorkerManager {
+    if hub.accounts().expect("accounts facade").is_none() {
+        install_declared_quota_test_catalog(
+            hub,
+            &["fake", "openai", "anthropic", "haider-code", "openai-oauth"],
+            &["fake-model", "child-model", "selected-while-parked"],
+        );
+    }
+
     let manager = WorkerManager::start(
         hub.clone(),
         WorkerDependencies {
@@ -834,6 +878,7 @@ async fn parent_and_child_on_one_limited_account_both_park_and_resume() {
     let root = tempfile::tempdir().expect("profile");
     let store = SqliteStoreHandle::open(root.path()).await.expect("store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    install_declared_quota_test_catalog(&hub, &["fake"], &["fake-model", "child-model"]);
     let parent_provider = provider(4);
     let child_provider = provider(4);
     let manager = WorkerManager::start(
@@ -1540,6 +1585,7 @@ pub(crate) async fn exercise_saved_account_wait(
         .await
         .expect("session store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    install_declared_quota_test_catalog(&hub, &[provider_name], &[model]);
     let manager = manager_with_factory(&hub, factory);
     let (session, run) =
         start_with_model(&hub, &manager, root.path(), provider_name, None, model).await;
@@ -1978,6 +2024,8 @@ pub(crate) async fn exercise_confirmed_account_alternate(
     if let Some(catalog) = &catalog {
         hub.install_accounts(catalog.clone())
             .expect("quota catalog");
+    } else {
+        install_declared_quota_test_catalog(&hub, &[provider_name], &[model]);
     }
     if let Some(catalog) = &catalog {
         // Production stores account catalogs and runs in the same profile DB.
@@ -2030,6 +2078,8 @@ pub(crate) async fn exercise_confirmed_account_alternate(
     if let Some(catalog) = &catalog {
         hub.install_accounts(catalog.clone())
             .expect("recovered quota catalog");
+    } else {
+        install_declared_quota_test_catalog(&hub, &[provider_name], &[model]);
     }
     let second = manager_with_factory(&hub, factory.clone());
     recover(&store, &second).await;

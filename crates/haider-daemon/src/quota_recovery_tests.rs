@@ -1037,6 +1037,17 @@ async fn astra_r7_admitted_provider_transitions_survive_restart() {
             let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
                 .await
                 .expect("hub");
+            crate::worker::worker_limit_wait_tests::install_declared_quota_test_catalog(
+                &hub,
+                &["fake", "fake-next", "fake-third"],
+                &[
+                    "initial-model",
+                    "quota-model",
+                    "next-turn-model",
+                    "fallback-model",
+                    "switched-model",
+                ],
+            );
             let sid = SessionId::new("admitted-restart");
             let run = RunId::new("rebind-test-run");
             create_rebind_test_session(&hub, &sid).await;
@@ -1282,6 +1293,17 @@ async fn astra_r7_admitted_provider_transitions_survive_restart() {
             let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
                 .await
                 .expect("reopen");
+            crate::worker::worker_limit_wait_tests::install_declared_quota_test_catalog(
+                &hub,
+                &["fake", "fake-next", "fake-third"],
+                &[
+                    "initial-model",
+                    "quota-model",
+                    "next-turn-model",
+                    "fallback-model",
+                    "switched-model",
+                ],
+            );
             // The library fixture has no process-global lockdown manager.
             // Rehydrate the original frozen identity as the real daemon's
             // durable ledger does; the CLI restart gate exercises that ledger.
@@ -1817,9 +1839,9 @@ async fn astra_r7_quota_clamp_restores_only_the_original_user_budget() {
         let providers = ["fake", "fake-next"].into_iter().map(|provider| serde_json::from_value::<haider_rpc::ProviderSummaryWire>(serde_json::json!({
             "provider":provider,"api_family":"openai_responses","availability":"available","enabled":true,
             "models":["initial-model","small","large"],"model_details":[
-                {"name":"initial-model","max_output_tokens":8192,"max_output_tokens_source":"declared"},
-                {"name":"small","max_output_tokens":2048,"max_output_tokens_source":"declared"},
-                {"name":"large","max_output_tokens":16384,"max_output_tokens_source":"declared"}
+                {"name":"initial-model","max_output_tokens":8192,"max_output_tokens_source":"declared","context_window":1048576},
+                {"name":"small","max_output_tokens":2048,"max_output_tokens_source":"declared","context_window":1048576},
+                {"name":"large","max_output_tokens":16384,"max_output_tokens_source":"declared","context_window":1048576}
             ]
         })).expect("provider")).collect();
         hub.install_accounts(crate::accounts::AccountsFacade {

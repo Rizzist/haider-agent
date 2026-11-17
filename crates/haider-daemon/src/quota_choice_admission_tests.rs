@@ -52,7 +52,10 @@ fn install_models(hub: &SessionHub, fake_catalog: &str) {
                 "fake-next" => Some(serde_json::json!({"key":"next-catalog"})),
                 _ => None,
             },
-            "model_details":[{"name":"small-model","max_output_tokens":2000,"max_output_tokens_source":"declared"}]
+            "model_details":(["initial-model", "PUBLIC_ALIAS", "next-model", "claude-opus-4", "claude-sonnet-4", "small-model", "fallback-model"].into_iter().map(|model| serde_json::json!({
+                "name":model,"max_output_tokens":if model=="small-model" {2000} else {32768},
+                "max_output_tokens_source":"declared","context_window":1048576
+            })).collect::<Vec<_>>())
         })).expect("catalog")
     }).collect();
     hub.install_accounts(crate::accounts::AccountsFacade {

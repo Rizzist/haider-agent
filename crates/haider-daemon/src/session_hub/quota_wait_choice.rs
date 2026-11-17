@@ -7,6 +7,50 @@ struct QuotaCatalogSelection {
     account_scoped: bool,
 }
 
+fn catalog_has_model_limits(models: &[haider_provider::DiscoveredModel], selected: &str) -> bool {
+    models.iter().any(|model| {
+        model.slug == selected
+            && model.visible
+            && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
+            && model.context_window.is_some_and(|window| window > 1)
+    })
+}
+
+// Raw declarations and the published summary can straddle a publication.
+// Neither may widen the other's current bounds or restore lost membership.
+fn bound_projected_catalog_limits(
+    summary: &mut haider_rpc::ProviderSummaryWire,
+    selected: &str,
+    models: &[haider_provider::DiscoveredModel],
+) {
+    let Some(raw) = models.iter().find(|model| model.slug == selected) else {
+        return;
+    };
+    let Some(projected) = summary
+        .model_details
+        .iter_mut()
+        .find(|model| model.name == selected)
+    else {
+        return;
+    };
+    projected.max_output_tokens = projected
+        .max_output_tokens
+        .zip(raw.max_output_tokens)
+        .map(|(projected, raw)| projected.min(raw));
+    projected.context_window = projected
+        .context_window
+        .zip(raw.context_window)
+        .map(|(projected, raw)| projected.min(raw));
+}
+
+fn unavailable_catalog_limits() -> HaiderError {
+    HaiderError::new(
+        ErrorCode::ProviderError,
+        "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
+        false,
+    )
+}
+
 /// Only admission bound to this particular quota wait may change its route.
 /// Reconstruct the captured route, rather than combining its pair with a newer
 /// session route. Explicit rebinds and completed quota admissions are already
@@ -24,6 +68,9 @@ impl SessionHub {
         let alias = metadata.account_alias.as_deref();
         let key = view.catalog_key_for_account(provider, alias);
         view.scope_catalog_for_account(provider, alias);
+        let custom = view.catalog_profiles.get(provider).is_some_and(|profile| {
+            profile.provenance == crate::provider_registry::ProviderProvenance::Custom
+        });
         let negative = key
             .as_ref()
             .is_some_and(|key| view.has_negative_catalog_evidence(key));
@@ -37,6 +84,33 @@ impl SessionHub {
         let accounts = self
             .accounts()
             .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
+        if custom && !summary.catalog_is_account_scoped() {
+            // A keyless custom catalog is shared, but its limits are still
+            // declarations from this endpoint. It cannot borrow maintained
+            // limits for a similarly named model or an unlisted wire id.
+            let selected = summary
+                .canonical_model_selector(metadata.model_coordinate())
+                .to_owned();
+            let inventory = accounts
+                .as_ref()
+                .and_then(|accounts| accounts.management.catalog_inventory(provider));
+            let valid = inventory.as_ref().is_some_and(|inventory| match inventory {
+                crate::provider_registry::ProviderInventory::Fetched { models, .. }
+                | crate::provider_registry::ProviderInventory::Stale { models, .. } => {
+                    if !catalog_has_model_limits(models, &selected) {
+                        return false;
+                    }
+                    bound_projected_catalog_limits(summary, &selected, models);
+                    true
+                }
+                _ => false,
+            });
+            return if valid {
+                Ok(())
+            } else {
+                Err(unavailable_catalog_limits())
+            };
+        }
         // Account activation clears the shared live inventory. Its exact
         // producer's durable catalog remains usable unless rejected or unsupported.
         let cleared = !negative
@@ -127,18 +201,10 @@ impl SessionHub {
                 ));
             }
         };
-        if !models.iter().any(|model| {
-            model.slug == metadata.model_coordinate()
-                && model.visible
-                && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
-                && model.context_window.is_some_and(|window| window > 1)
-        }) {
-            return Err(HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
-                false,
-            ));
+        if !catalog_has_model_limits(models, metadata.model_coordinate()) {
+            return Err(unavailable_catalog_limits());
         }
+        bound_projected_catalog_limits(summary, metadata.model_coordinate(), models);
         // A B-owned projection already carries current membership and
         // visibility. Only rebuild a summary evicted by another account;
         // raw limits must never restore a model that this view removed.
@@ -250,28 +316,6 @@ impl SessionHub {
                 continue;
             }
             restored?;
-            if view.providers.iter().any(|provider| {
-                provider.provider == route.provider
-                    && provider.catalog_is_account_scoped()
-                    && !provider.model_details.iter().any(|model| {
-                        model.name == route.model_coordinate()
-                            && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
-                            && model.context_window.is_some_and(|window| window > 1)
-                            && matches!(
-                                model.max_output_tokens_source,
-                                None | Some(
-                                    haider_rpc::ModelOutputLimitSourceWire::Declared
-                                        | haider_rpc::ModelOutputLimitSourceWire::Unknown
-                                )
-                            )
-                    })
-            }) {
-                return Err(HaiderError::new(
-                    ErrorCode::ProviderError,
-                    "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
-                    false,
-                ));
-            }
             let account_scoped = view.providers.iter().any(|provider| {
                 provider.provider == route.provider && provider.catalog_is_account_scoped()
             });
@@ -283,6 +327,9 @@ impl SessionHub {
                 Some(view.providers),
             )
             .scoped_to_session_route(&route, &route.provider);
+            if !authority.quota_catalog_has_limits(&route.provider, route.model_coordinate()) {
+                return Err(unavailable_catalog_limits());
+            }
             if let Some(key) = route.model_catalog_key.as_deref()
                 && (!authority.catalog_key_is_current(&route.provider, key)
                     || !authority.quota_catalog_facts_match(
@@ -344,7 +391,11 @@ impl SessionHub {
             .quota_catalog_selection(metadata, resolved_alias)
             .await?
         else {
-            return Ok(ceiling);
+            return Err(HaiderError::new(
+                ErrorCode::ProviderError,
+                "quota wait account catalog is unavailable; refresh models and reselect",
+                true,
+            ));
         };
         // A private catalog needs both the serving account and its admitted
         // producer. An old record without that coordinate cannot authorize a
