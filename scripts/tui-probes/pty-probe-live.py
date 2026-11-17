@@ -297,29 +297,25 @@ try:
             child_pump(0.2)
         return seen(child_sink, needle, start)
 
-    def attach_row_one(child_fd, child_pump, child_sink, needle, start, tries=4):
-        """Digit-1 attach from the live launcher, retried until the session
+    def attach_autonomous(child_fd, child_pump, child_sink, needle, start, tries=4):
+        """Attach the seeded session by its durable ID, retried until the session
         surface PROVES it took (`needle` is content only that surface can
         paint).
 
-        The roster arrives asynchronously over `session.list`, and the digit
-        binding indexes the model's OWN session vector — a digit pressed
-        before the list lands attaches nothing. There is no paintable
-        readiness signal to wait on either: short frames SHED the launcher's
-        session rows, so the row is invisible at 90x10 while the model
-        already holds it. Hence retry, not a sleep. A digit that fell into
-        the composer instead is erased first, because the same binding
-        demands an EMPTY composer — one stray character would wedge every
-        later attempt.
+        The roster arrives asynchronously over `session.list`. Its ordering
+        can change independently in each terminal as attention state arrives;
+        row one need not be the Autonomous session. The real `/sessions <id>`
+        command selects the same durable identity on every surface. Retry if
+        the roster has not arrived yet, clearing any unfinished composer text.
         """
+        assert autonomous_session_id
         for _ in range(tries):
             if seen(child_sink, needle, start):
                 return True
-            write(child_fd, b"1")
+            write(child_fd, b"\x15")
+            write(child_fd, f"/sessions {autonomous_session_id}\r".encode())
             if wait_for(child_pump, child_sink, needle, 8.0, start):
                 return True
-            write(child_fd, b"\x7f")
-            child_pump(0.3)
         return False
 
     def repaint(child_fd, child_pump, child_sink):
@@ -517,12 +513,12 @@ try:
     assert autonomous_session_id, result
     print(f"live-probe: seeded Autonomous session {autonomous_session_id}")
     pid, fd, sink, pump = boot(cols, rows)
-    attached = attach_row_one(fd, pump, sink, REPLY, 0)
+    attached = attach_autonomous(fd, pump, sink, REPLY, 0)
     checks.append(("the first terminal attaches to the explicit Autonomous session", attached))
 
     # 5b. §6.4: "a second terminal attaches to the same session and sees
     #     contiguous live events". A SECOND `haider` process, on the same
-    #     profile, must list the session the first one created and — on
+    #     profile, must list the seeded Autonomous session and — on
     #     attaching — replay the same committed history.
     second_pid, second_fd, second_sink, second_pump = boot(cols, rows)
     checks.append(
@@ -531,7 +527,7 @@ try:
     checks.append(
         (
             "…and sees the SAME session's contiguous committed events",
-            attach_row_one(second_fd, second_pump, second_sink, REPLY, 0),
+            attach_autonomous(second_fd, second_pump, second_sink, REPLY, 0),
         )
     )
 
@@ -581,7 +577,7 @@ try:
     )
     checks.append((
         "the cold terminal reconstructs the automatic continuation from history",
-        attach_row_one(third_fd, third_pump, third_sink, RESUMED, 0),
+        attach_autonomous(third_fd, third_pump, third_sink, RESUMED, 0),
     ))
 
     # 8. Full repaints pair absence with continuation presence, so empty
