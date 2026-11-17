@@ -13,6 +13,8 @@ fn create_ordinal_session(store: &Store, id: &str) -> SessionId {
             cwd: "/tmp".into(),
             provider: "fake".into(),
             model: "fake-v1".into(),
+            resolved_model: None,
+            model_catalog_key: None,
             max_tokens: 4096,
             max_tokens_source: None,
             permission_overrides: None,
