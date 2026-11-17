@@ -5,21 +5,43 @@ use haider_tools::{
 };
 
 fn check(raw: &str, passed: u64, failed: u64) {
+    check_expected(raw, passed, failed, None);
+}
+
+fn check_expected(raw: &str, passed: u64, failed: u64, tiers: Option<(usize, usize)>) {
     let summary = summarize_test_output(raw);
-    assert_eq!(
-        summary.counts,
-        Some(TestCounts {
-            passed,
-            failed,
-            ignored: 0
-        }),
-        "every completed Cargo run counts"
-    );
-    assert_eq!(
-        summary.failures.len(),
-        failed as usize,
-        "each failure owner stays separate"
-    );
+    if let Some((definite, possible)) = tiers {
+        assert_eq!(summary.counts, None, "ambiguous totals");
+        assert_eq!(
+            summary.failures.len(),
+            definite,
+            "definite failure identities"
+        );
+        assert_eq!(
+            summary
+                .cargo_ambiguity
+                .as_ref()
+                .expect("tier disclosure")
+                .possible_failures
+                .len(),
+            possible
+        );
+    } else {
+        assert_eq!(
+            summary.counts,
+            Some(TestCounts {
+                passed,
+                failed,
+                ignored: 0
+            }),
+            "every completed Cargo run counts"
+        );
+        assert_eq!(
+            summary.failures.len(),
+            failed as usize,
+            "each failure owner stays separate"
+        );
+    }
     let rendered = render_test_run_output(
         &summary,
         raw,
@@ -34,32 +56,41 @@ fn check(raw: &str, passed: u64, failed: u64) {
     );
     let foreground = reduce_tool_output("process_exec", raw, true).text;
     let (background, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-    assert!(
-        rendered
-            .lines()
-            .next()
-            .expect("header")
-            .contains(&format!("{passed} passed, {failed} failed, 0 ignored"))
-    );
-    for view in [&foreground, &background] {
-        let totals = format!("cargo test: {failed} failed, {passed} passed, 0 ignored");
-        let real_warning = raw.contains("warning: function `unused_warning`");
+    if tiers.is_some() {
+        for view in [&rendered, &foreground, &background] {
+            assert!(view.contains("totals unknown"));
+            assert!(view.contains("totals and Cargo run count are unknown"));
+            assert!(view.contains("task_output"));
+        }
+    } else {
         assert!(
-            if real_warning {
-                view.lines().any(|line| line.starts_with(&totals))
-            } else {
-                view.lines().next().expect("header").starts_with(&totals)
-            },
-            "failure count: {view}"
-        );
-        assert!(
-            !view
+            rendered
                 .lines()
-                .any(|line| line.starts_with("rust:") && !line.starts_with("rust: 0 errors")),
-            "printed text is not a compiler count"
+                .next()
+                .expect("header")
+                .contains(&format!("{passed} passed, {failed} failed, 0 ignored"))
         );
+        for view in [&foreground, &background] {
+            let totals = format!("cargo test: {failed} failed, {passed} passed, 0 ignored");
+            let real_warning = raw.contains("warning: function `unused_warning`");
+            assert!(
+                if real_warning {
+                    view.lines().any(|line| line.starts_with(&totals))
+                } else {
+                    view.lines().next().expect("header").starts_with(&totals)
+                },
+                "failure count: {view}"
+            );
+            assert!(
+                !view
+                    .lines()
+                    .any(|line| line.starts_with("rust:") && !line.starts_with("rust: 0 errors")),
+                "printed text is not a compiler count"
+            );
+        }
     }
-    if failed == 1
+    if tiers.is_none()
+        && failed == 1
         && raw.len() > 65536
         && let Some(panic) = raw.lines().rfind(|line| {
             line.starts_with("thread '")
@@ -98,7 +129,7 @@ fn check(raw: &str, passed: u64, failed: u64) {
             for view in [&rendered, &foreground, &background] {
                 assert!(view.contains(report), "libtest's real repair report");
             }
-            if raw.len() > 65536 {
+            if raw.len() > 65536 && tiers.is_none() {
                 for view in [&foreground, &background] {
                     assert!(
                         view.contains(&format!("test {owner} ... FAILED\n{report}")),
@@ -135,12 +166,14 @@ fn check(raw: &str, passed: u64, failed: u64) {
             .iter()
             .filter(|marker| failure.detail.contains(**marker))
             .count();
-        assert!(
-            owned <= 1,
-            "separate Cargo runs must not share failure detail"
-        );
-        if marker_count == failed as usize {
-            assert_eq!(owned, 1, "each real failure keeps its own repair message");
+        if tiers.is_none() {
+            assert!(
+                owned <= 1,
+                "separate Cargo runs must not share failure detail"
+            );
+            if marker_count == failed as usize {
+                assert_eq!(owned, 1, "each real failure keeps its own repair message");
+            }
         }
     }
     for marker in raw.lines().filter(|line| {
@@ -197,18 +230,37 @@ macro_rules! capture {
         }
     };
 }
-capture!(repeat_fail_fail, "fresh-repeat-fail-fail", 0, 2);
-capture!(repeat_large, "fresh-repeat-large", 0, 2);
-capture!(
+macro_rules! capture_tiered {
+    ($test:ident, $name:literal, $passed:literal, $failed:literal, $definite:literal, $possible:literal) => {
+        #[test]
+        fn $test() {
+            for raw in [
+                include_str!(concat!("fixtures/test_output_cargo_runs/", $name, ".raw")),
+                include_str!(concat!(
+                    "fixtures/test_output_cargo_runs/",
+                    $name,
+                    "-crlf.raw"
+                )),
+            ] {
+                check_expected(raw, $passed, $failed, Some(($definite, $possible)));
+            }
+        }
+    };
+}
+capture_tiered!(repeat_fail_fail, "fresh-repeat-fail-fail", 0, 2, 1, 0);
+capture_tiered!(repeat_large, "fresh-repeat-large", 0, 2, 1, 0);
+capture_tiered!(
     repeat_different_feature,
     "fresh-repeat-different-feature",
     0,
-    2
+    2,
+    1,
+    1
 );
-capture!(repeat_quiet, "fresh-repeat-quiet", 0, 2);
+capture_tiered!(repeat_quiet, "fresh-repeat-quiet", 0, 2, 1, 1);
 capture!(repeat_fail_pass, "fresh-repeat-fail-pass", 1, 1);
 capture!(repeat_pass_fail, "fresh-repeat-pass-fail", 1, 1);
-capture!(many_panics_large, "fresh-many-panics-large", 0, 1);
+capture_tiered!(many_panics_large, "fresh-many-panics-large", 0, 1, 1, 0);
 capture!(
     many_sibling_panics_large,
     "fresh-many-sibling-panics-large",
@@ -217,41 +269,68 @@ capture!(
 );
 capture!(large, "fresh-large", 0, 1);
 capture!(plain, "fresh-plain", 0, 1);
-capture!(doctest, "fresh-doctest", 0, 1);
-capture!(exit_status, "fresh-exit-status", 0, 1);
-capture!(stderr, "fresh-stderr", 0, 1);
-capture!(indented, "fresh-indented", 0, 1);
-capture!(embedded_should, "fresh-embedded-should", 0, 1);
-capture!(panic_plain_compiler, "fresh-panic-plain-compiler", 0, 1);
+capture_tiered!(doctest, "fresh-doctest", 0, 1, 1, 1);
+capture_tiered!(exit_status, "fresh-exit-status", 0, 1, 1, 1);
+capture_tiered!(stderr, "fresh-stderr", 0, 1, 1, 1);
+capture_tiered!(indented, "fresh-indented", 0, 1, 1, 1);
+capture_tiered!(embedded_should, "fresh-embedded-should", 0, 1, 1, 1);
+capture_tiered!(
+    panic_plain_compiler,
+    "fresh-panic-plain-compiler",
+    0,
+    1,
+    1,
+    1
+);
 capture!(different_targets, "followup-different-targets", 0, 2);
-capture!(three_runs, "followup-three-runs", 0, 3);
+capture_tiered!(three_runs, "followup-three-runs", 0, 3, 1, 0);
 capture!(different_names, "followup-different-names", 0, 2);
 capture!(single_multi_target, "followup-single-multi-target", 0, 2);
-capture!(
+capture_tiered!(
     sibling_many_panics_stderr_large,
     "sibling-many-panics-stderr-large",
     0,
-    1
+    1,
+    1,
+    0
 );
-capture!(
+capture_tiered!(
     sibling_many_panics_numeric_large,
     "sibling-many-panics-numeric-large",
     0,
+    1,
+    1,
+    0
+);
+capture_tiered!(
+    sibling_many_errors_large,
+    "sibling-many-errors-large",
+    0,
+    1,
+    1,
     1
 );
-capture!(sibling_many_errors_large, "sibling-many-errors-large", 0, 1);
-capture!(sibling_shell_loop, "sibling-shell-loop", 0, 2);
-capture!(sibling_passing_between, "sibling-passing-between", 1, 2);
-capture!(sibling_package_loop, "sibling-package-loop", 0, 2);
-capture!(sibling_workspace_loop, "sibling-workspace-loop", 0, 4);
-capture!(sibling_doctest_loop, "sibling-doctest-loop", 0, 2);
-capture!(sibling_shell_preamble, "sibling-shell-preamble", 0, 2);
-capture!(sibling_cached_warning, "sibling-cached-warning", 0, 2);
-capture!(
+capture_tiered!(sibling_shell_loop, "sibling-shell-loop", 0, 2, 1, 0);
+capture_tiered!(
+    sibling_passing_between,
+    "sibling-passing-between",
+    1,
+    2,
+    1,
+    0
+);
+capture_tiered!(sibling_package_loop, "sibling-package-loop", 0, 2, 1, 0);
+capture_tiered!(sibling_workspace_loop, "sibling-workspace-loop", 0, 4, 2, 0);
+capture_tiered!(sibling_doctest_loop, "sibling-doctest-loop", 0, 2, 1, 0);
+capture_tiered!(sibling_shell_preamble, "sibling-shell-preamble", 0, 2, 1, 0);
+capture_tiered!(sibling_cached_warning, "sibling-cached-warning", 0, 2, 1, 0);
+capture_tiered!(
     sibling_single_target_report,
     "sibling-single-target-report",
     0,
-    2
+    2,
+    1,
+    0
 );
 capture!(
     sibling_panic_message_other,
@@ -259,10 +338,12 @@ capture!(
     0,
     1
 );
-capture!(
+capture_tiered!(
     sibling_workspace_printed_libraries,
     "sibling-workspace-printed-libraries",
     0,
+    2,
+    1,
     2
 );
 
@@ -281,25 +362,53 @@ fn ordinary_repair_context_keeps_source_order() {
         ),
     ] {
         let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.counts, None);
+        assert_eq!(summary.failures.len(), 1);
         assert_eq!(
-            digest, expected,
-            "ordinary repair context keeps its exact order"
+            summary
+                .cargo_ambiguity
+                .as_ref()
+                .expect("printed abort and binary prefix")
+                .possible_failures
+                .len(),
+            1
+        );
+        let panic = "thread 'actual' (26347031) panicked at src/lib.rs:23:5:";
+        let cause = digest.find("Caused by:").expect("cause remains available");
+        let message = digest.find("REAL_REPAIR_MARKER").expect("message head");
+        assert!(digest.find(panic).expect("wave location") < message);
+        assert!(
+            message < cause,
+            "repair message precedes printed cause text"
+        );
+        assert!(digest[cause..].contains("process didn't exit successfully:"));
+        assert!(digest[cause..].contains("Running tests/printed.rs"));
+        assert!(digest.contains("possible failure: actual"));
+        assert!(digest.contains("totals and Cargo run count are unknown"));
+        assert!(
+            expected.contains(panic),
+            "stored wave location is still compared"
         );
     }
 }
 
-capture!(
+capture_tiered!(
     sibling_printed_completed_run,
     "sibling-printed-completed-run",
     0,
-    1
+    1,
+    1,
+    0
 );
 
-capture!(
+capture_tiered!(
     sibling_suppressed_panic_loop,
     "sibling-suppressed-panic-loop",
     0,
-    2
+    2,
+    1,
+    0
 );
 
 capture!(
@@ -337,38 +446,55 @@ fn legacy_result_error_preserves_owner_after_printed_partial_ending() {
     }
 }
 
-capture!(sibling_target_row_noise, "sibling-target-row-noise", 0, 2);
+capture_tiered!(
+    sibling_target_row_noise,
+    "sibling-target-row-noise",
+    0,
+    2,
+    1,
+    0
+);
 
-capture!(
+capture_tiered!(
     sibling_cached_release_features,
     "sibling-cached-release-features",
     0,
-    2
+    2,
+    1,
+    1
 );
-capture!(
+capture_tiered!(
     sibling_cached_custom_features,
     "sibling-cached-custom-features",
     0,
-    2
+    2,
+    1,
+    1
 );
 
-capture!(
+capture_tiered!(
     sibling_doctest_panics_large,
     "sibling-doctest-panics-large",
     0,
-    1
+    1,
+    1,
+    0
 );
-capture!(
+capture_tiered!(
     sibling_missing_panic_large,
     "sibling-missing-panic-large",
     0,
-    1
+    1,
+    1,
+    0
 );
-capture!(
+capture_tiered!(
     sibling_result_error_large,
     "sibling-result-error-large",
     0,
-    1
+    1,
+    1,
+    0
 );
 
 capture!(
@@ -377,12 +503,21 @@ capture!(
     0,
     1
 );
-capture!(sibling_wrong_panic_large, "sibling-wrong-panic-large", 0, 1);
-capture!(
+capture_tiered!(
+    sibling_wrong_panic_large,
+    "sibling-wrong-panic-large",
+    0,
+    1,
+    1,
+    0
+);
+capture_tiered!(
     sibling_panic_message_error,
     "sibling-panic-message-error",
     0,
-    1
+    1,
+    1,
+    0
 );
 capture!(
     sibling_quoted_panic_after_owner,
@@ -390,23 +525,29 @@ capture!(
     0,
     1
 );
-capture!(
+capture_tiered!(
     sibling_workspace_blank_ending,
     "sibling-workspace-blank-ending",
     0,
+    2,
+    1,
     2
 );
 
-capture!(
+capture_tiered!(
     sibling_printed_blank_completed_run,
     "sibling-printed-blank-completed-run",
     0,
-    1
+    1,
+    1,
+    0
 );
 
-capture!(
+capture_tiered!(
     sibling_quiet_doctest_panics_large,
     "sibling-quiet-doctest-panics-large",
     0,
-    1
+    1,
+    1,
+    0
 );

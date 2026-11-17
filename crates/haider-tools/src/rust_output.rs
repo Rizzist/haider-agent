@@ -854,6 +854,37 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
     units
 }
 
+/// Assertion values and cause chains remain useful when the report location
+/// is uncertain. Select whole value excerpts before arbitrary printed text.
+pub(crate) fn failure_repair_fields(detail: &str, owner: &str) -> String {
+    let mut out = Vec::new();
+    let mut available = 2048;
+    let mut in_cause = false;
+    for unit in failure_units(detail, owner) {
+        let trimmed = unit.text.trim_start();
+        in_cause =
+            trimmed == "Caused by:" || in_cause && unit.text.starts_with(char::is_whitespace);
+        if in_cause
+            || trimmed.starts_with("left:")
+            || trimmed.starts_with("right:")
+            || trimmed.starts_with("panic message:")
+            || trimmed.starts_with("expected substring:")
+        {
+            let excerpt = failure_line_excerpt(&unit.text, 512);
+            let cost = joined_cost(&excerpt);
+            if cost <= available {
+                available -= cost;
+                out.push(excerpt);
+            }
+        }
+    }
+    if out.is_empty() {
+        String::new()
+    } else {
+        out.join("\n") + "\n"
+    }
+}
+
 fn omitted_repair_lines(count: usize) -> String {
     format!("[... {count} more repair lines for this failure; page with task_output ...]")
 }
@@ -1097,6 +1128,23 @@ fn compact_failures(
     bound_view(result.join("\n"), budget)
 }
 
+/// Compiler output before the first test suite cannot be captured test text.
+/// Both public summaries and compact views reserve it independently.
+pub(crate) fn compiler_before_tests(input: &str, budget: usize) -> Option<String> {
+    let stripped = crate::shell::strip_ansi(input);
+    let prefix = stripped
+        .lines()
+        .take_while(|line| {
+            !line.trim_start().starts_with("Running ")
+                && !line.trim_start().starts_with("Doc-tests ")
+                && !line.starts_with("running ")
+                && !line.starts_with("test ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    reduce_compiler_with_budget(&prefix, budget, false)
+}
+
 /// Cargo/libtest only. Other test frameworks keep their existing adapter.
 pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     if !input.lines().any(|line| {
@@ -1109,6 +1157,20 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         return None;
     }
     let parsed = parse_cargo(input)?;
+    if let Some(ambiguity) = crate::test_summary::cargo_ambiguity(input, &parsed) {
+        let compiler = compiler_before_tests(input, budget / 4);
+        let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
+        let mut view = crate::test_summary::render_cargo_ambiguity(
+            &ambiguity,
+            budget.saturating_sub(joined_cost(PAGE_HINT) + compiler_cost + 2),
+        );
+        if let Some(compiler) = compiler {
+            view.push_str(&compiler);
+            view.push('\n');
+        }
+        view.push_str(PAGE_HINT);
+        return Some(bound_view(view, budget));
+    }
     let counts = parsed.counts;
     let mut failed_lines = Vec::new();
     let mut important = Vec::new();

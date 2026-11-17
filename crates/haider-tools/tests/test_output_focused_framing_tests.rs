@@ -265,8 +265,13 @@ mod focused_mutation_checks {
                     )
                 }.replace('\n', newline);
                         let summary = summarize_test_output(&raw);
-                        assert!(summary.counts.is_some(), "known test tally must be present");
-                        assert_eq!(summary.counts.expect("native tallies").failed, 2);
+                        assert_eq!(summary.counts.is_some(), !large);
+                        if large {
+                            assert_eq!(summary.counts, None);
+                            assert!(summary.cargo_ambiguity.is_some());
+                        } else {
+                            assert_eq!(summary.counts.expect("native tallies").failed, 2);
+                        }
                         assert_eq!(
                             summary
                                 .failures
@@ -292,7 +297,11 @@ mod focused_mutation_checks {
                             task_completion_digest(raw.as_bytes(), true).expect("digest");
                         for view in [&foreground, &digest] {
                             assert!(
-                                view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                                if large {
+                                    view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
+                                } else {
+                                    view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
+                                },
                                 "{view}"
                             );
                             if large {
@@ -325,8 +334,9 @@ mod focused_mutation_checks {
                 "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
             ).replace('\n', newline);
                 let summary = summarize_test_output(&raw);
-                assert!(summary.counts.is_some(), "known test tally must be present");
-                assert_eq!(summary.counts.expect("mixed tally").failed, 3);
+                assert!(summary.counts.is_none());
+                assert_eq!(summary.counts, None);
+                assert!(summary.cargo_ambiguity.is_some());
                 assert_eq!(summary.failures.len(), 3);
                 assert_eq!(summary.failures[1].name, middle);
                 assert!(summary.failures[1].detail.contains(reason));
@@ -383,8 +393,12 @@ mod focused_mutation_checks {
                     "     Running tests/outer.rs\nrunning 2 tests\ntest {owner} ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- {owner} stdout ----\n\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling'{pid} panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    {owner}\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n"
                 ).replace('\n', newline);
                         let summary = summarize_test_output(&raw);
-                        assert!(summary.counts.is_some(), "known test tally must be present");
-                        assert_eq!(summary.counts.expect("outer tally").failed, 2);
+                        assert_eq!(summary.counts.is_some(), !large);
+                        if large {
+                            assert_eq!(summary.counts, None);
+                        } else {
+                            assert_eq!(summary.counts.expect("outer tally").failed, 2);
+                        }
                         assert_eq!(summary.failures.len(), 2);
                         assert_eq!(summary.failures[0].name, owner);
                         assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
@@ -394,7 +408,11 @@ mod focused_mutation_checks {
                             task_completion_digest(raw.as_bytes(), true).expect("digest");
                         for view in [&foreground, &digest] {
                             assert!(
-                                view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                                if large {
+                                    view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
+                                } else {
+                                    view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
+                                },
                                 "{view}"
                             );
                             assert!(view.contains("src/actual.rs:7:5:"), "{view}");
@@ -429,8 +447,12 @@ mod focused_mutation_checks {
                         panic.repeat(if large { 2000 } else { 1 })
                     ).replace('\n', newline);
                         let summary = summarize_test_output(&raw);
-                        assert!(summary.counts.is_some(), "known test tally must be present");
-                        assert_eq!(summary.counts.expect("outer tally").failed, 1);
+                        assert_eq!(summary.counts.is_some(), !large);
+                        if large {
+                            assert_eq!(summary.counts, None);
+                        } else {
+                            assert_eq!(summary.counts.expect("outer tally").failed, 1);
+                        }
                         assert_eq!(summary.failures.len(), 1);
                         assert!(summary.failures[0].detail.contains(printed));
                         assert!(summary.failures[0].detail.contains("after printed message"));
@@ -439,7 +461,11 @@ mod focused_mutation_checks {
                             task_completion_digest(raw.as_bytes(), true).expect("digest");
                         for view in [&foreground, &digest] {
                             assert!(
-                                view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                                if large {
+                                    view.starts_with("cargo test: 1 definite failures; 0 possible failures; totals unknown")
+                                } else {
+                                    view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored")
+                                },
                                 "{view}"
                             );
                             assert!(view.contains("src/actual.rs:7:5:"), "{view}");
@@ -531,7 +557,7 @@ mod focused_mutation_checks {
                                 let summary = summarize_test_output(&raw);
                                 assert_eq!(
                                     summary.counts,
-                                    Some(TestCounts {
+                                    (!large).then_some(TestCounts {
                                         passed: 0,
                                         failed: 2,
                                         ignored: 0

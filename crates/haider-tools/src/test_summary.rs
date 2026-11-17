@@ -95,6 +95,10 @@ pub struct TestRunSummary {
     /// counts are parsed, never inferred from exit codes or failure lists.
     pub counts: Option<TestCounts>,
     pub failures: Vec<TestFailure>,
+    /// Cargo text can admit several framings. Existing failure entries are
+    /// definite; uncertain identities are explicitly separate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cargo_ambiguity: Option<CargoAmbiguity>,
 }
 
 impl TestRunSummary {
@@ -104,8 +108,717 @@ impl TestRunSummary {
             format: TestOutputFormat::Unknown,
             counts: None,
             failures: Vec::new(),
+            cargo_ambiguity: None,
         }
     }
+}
+
+/// One identity, with repeated appearances counted rather than promoted to
+/// additional owners. The count describes the text, not an unknown run tally.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CargoFailureOccurrence {
+    pub binary: Option<String>,
+    pub failure: TestFailure,
+    pub occurrences: usize,
+    pub report_candidates: usize,
+    pub repair_candidates: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CargoAmbiguity {
+    pub definite_failures: Vec<CargoFailureOccurrence>,
+    pub possible_failures: Vec<CargoFailureOccurrence>,
+    pub disclosure: String,
+    pub printed_framing: Vec<String>,
+}
+
+fn cargo_excerpt(text: &str, bytes: usize) -> String {
+    text[..text.floor_char_boundary(bytes.min(text.len()))].to_owned()
+}
+
+pub(crate) const CARGO_DISCLOSURE: &str = "test output contains text that looks like Cargo/libtest framing, so totals and Cargo run count are unknown; see the full output (paging hint)";
+
+/// Keep the same report choices on every surface. A blank line before a
+/// framed thread report separates libtest's panic hook from captured output.
+/// That is a candidate, not proof: a message can print the same separator.
+/// The first textual report (the wave's choice) and last report remain too.
+fn cargo_report_candidates(detail: &str, name: &str, binary: Option<&str>) -> (usize, String) {
+    let lines: Vec<_> = detail.lines().collect();
+    let owner = if binary.map_or_else(
+        || name.contains(" (line "),
+        |binary| binary.trim_start().starts_with("Doc-tests "),
+    ) {
+        "main"
+    } else {
+        failure_key(name)
+    };
+    let mut quote = CargoValueQuoteState::default();
+    let mut candidates = Vec::new();
+    let mut wave_choice = None;
+    let mut thread_candidates = 0;
+    let mut last_thread = None;
+    for (n, line) in lines.iter().enumerate() {
+        let data = quote.quoted || quote.has_pending_value() || quote.value_label(line).is_some();
+        cargo_value_quote_state(line, &mut quote);
+        if !data && !quote.quoted {
+            if wave_choice.is_none()
+                && (cargo_panic_names(line).next().is_some()
+                    || line.trim_start().starts_with("Error:")
+                    || line.contains("test did not panic as expected"))
+            {
+                wave_choice = Some(n);
+            }
+            let thread = cargo_panic_matches(line, owner);
+            if thread {
+                thread_candidates += 1;
+                last_thread = Some(n);
+            }
+            if thread
+                || line.trim_start().starts_with("Error:")
+                || line
+                    .trim_start()
+                    .starts_with("note: test did not panic as expected")
+            {
+                candidates.push(n);
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return (0, String::new());
+    }
+    let mut selected = vec![wave_choice.unwrap_or(candidates[0]), candidates[0]];
+    if let Some(framed) = candidates
+        .iter()
+        .find(|n| **n > 0 && lines[**n - 1].trim().is_empty())
+        .or_else(|| candidates.first())
+    {
+        selected.push(*framed);
+    }
+    if let Some(last) = candidates.last() {
+        selected.push(*last);
+    }
+    if let Some(thread) = last_thread {
+        selected.push(thread);
+    }
+    let required_count = selected.len();
+    selected.extend(
+        candidates
+            .iter()
+            .copied()
+            .filter(|n| *n > 0 && lines[*n - 1].trim().is_empty())
+            .take(6),
+    );
+    let mut seen = HashSet::new();
+    let mut text = if candidates.len() > 1 {
+        format!(
+            "{} {} candidates; location and repair may be printed text; see full output\n",
+            candidates.len(),
+            if thread_candidates == candidates.len() {
+                "panic-report"
+            } else {
+                "failure-report"
+            }
+        )
+    } else {
+        String::new()
+    };
+    let mut fields_added = false;
+    for (order, n) in selected.into_iter().enumerate() {
+        if order == required_count {
+            fields_added = true;
+            text.push_str(&crate::rust_output::failure_repair_fields(detail, owner));
+        }
+        if seen.insert(n) {
+            text.push_str(&cargo_excerpt(lines[n], 256));
+            text.push('\n');
+            if let Some(message) = lines.get(n + 1) {
+                text.push_str(&cargo_excerpt(message, 256));
+                text.push('\n');
+            }
+        }
+    }
+    if !fields_added {
+        text.push_str(&crate::rust_output::failure_repair_fields(detail, owner));
+    }
+    (candidates.len(), text)
+}
+
+/// Compare the selected framing with framings in which a captured section
+/// remains open through a later compatible closing inventory. Every such
+/// interval can contain printed complete runs, including genuine sequential
+/// runs whose bytes are indistinguishable. Taking their union covers combined
+/// open sections without enumerating an exponential number of parses.
+///
+/// Counts and identity sets, rather than blank counts or report positions,
+/// decide whether the alternative matters. Quoted assertion values stay data.
+pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option<CargoAmbiguity> {
+    let lines: Vec<_> = output.lines().collect();
+    let fallback = CargoStatusNames::default();
+    let (_, headers) = cargo_detail_lines(&lines, &fallback);
+    let status_names = CargoStatusNames::new(&lines, &headers, &parsed.failure_name_lines);
+    let mut next_rerun = vec![None; lines.len()];
+    let mut rerun = None;
+    for (n, line) in lines.iter().enumerate().rev() {
+        if cargo_rerun_target(line).is_some() {
+            rerun = Some(*line);
+        } else if cargo_suite_start(line) {
+            rerun = None;
+        }
+        next_rerun[n] = rerun;
+    }
+    struct ClosingInventory<'a> {
+        start: usize,
+        rerun: Option<&'a str>,
+        total: Option<u64>,
+        counts: TestCounts,
+        names: HashSet<&'a str>,
+    }
+    let mut endings = Vec::new();
+    let mut inventories: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut list = None;
+    let mut names = Vec::new();
+    let mut quote = CargoValueQuoteState::default();
+    let mut quoted = vec![false; lines.len()];
+    for (n, line) in lines.iter().enumerate() {
+        quoted[n] = quote.quoted;
+        if !quote.quoted {
+            if *line == "failures:" {
+                list = Some(n);
+                names.clear();
+            } else if let Some(name) = cargo_failure_name(line) {
+                if list.is_some() {
+                    names.push(failure_key(name));
+                }
+            } else if let Some(counts) = cargo_summary_counts(line) {
+                if let Some(start) = list.take()
+                    && names.len() as u64 == counts.failed
+                {
+                    for name in &names {
+                        inventories.entry(name).or_default().push(endings.len());
+                    }
+                    endings.push(ClosingInventory {
+                        start,
+                        rerun: next_rerun[n],
+                        total: cargo_summary_running_total(line),
+                        counts,
+                        names: names.iter().copied().collect(),
+                    });
+                }
+            } else if !line.trim().is_empty() {
+                list = None;
+            }
+        }
+        if parsed.detail_lines[n] {
+            cargo_value_quote_state(line, &mut quote);
+        } else {
+            quote = CargoValueQuoteState::default();
+        }
+    }
+    let mut preceding_banners = Vec::with_capacity(lines.len());
+    let mut preceding_counts = Vec::with_capacity(lines.len());
+    let mut preceding_scope = Vec::with_capacity(lines.len());
+    let mut count = None;
+    let mut scope_start = 0;
+    let mut expected_names: HashMap<usize, HashSet<&str>> = HashMap::new();
+    let mut known_counts: HashMap<usize, TestCounts> = HashMap::new();
+    let mut banner = None;
+    let mut completions = vec![0_usize];
+    for (n, line) in lines.iter().enumerate() {
+        if !parsed.detail_lines[n] && cargo_binary_identity(line).is_some() {
+            banner = Some(*line);
+            count = None;
+            scope_start = n;
+        }
+        if !parsed.detail_lines[n]
+            && let Some(running) = cargo_running_count(line.trim_start())
+        {
+            if count.is_some() {
+                scope_start = n;
+            }
+            count = Some(running);
+        }
+        if !parsed.detail_lines[n]
+            && let Some(name) = line
+                .strip_prefix("test ")
+                .and_then(|line| line.strip_suffix(" ... FAILED"))
+        {
+            expected_names
+                .entry(scope_start)
+                .or_default()
+                .insert(failure_key(status_names.status_name(name)));
+        }
+        if !parsed.detail_lines[n] && line.starts_with("test ") {
+            let known = known_counts.entry(scope_start).or_default();
+            if line.ends_with(" ... ok") {
+                known.passed += 1;
+            } else if line.ends_with(" ... ignored") {
+                known.ignored += 1;
+            } else if line.ends_with(" ... FAILED") {
+                known.failed += 1;
+            }
+        }
+        preceding_banners.push(banner);
+        preceding_counts.push(count);
+        preceding_scope.push(scope_start);
+        completions.push(
+            completions[n]
+                + usize::from(
+                    !quoted[n]
+                        && !parsed.detail_lines[n]
+                        && (cargo_summary_counts(line).is_some()
+                            || cargo_suite_start(line)
+                            || *line == "failures:"
+                            || cargo_rerun_target(line).is_some()
+                            || cargo_failed_target_count(line).is_some()),
+                ),
+        );
+        if !parsed.detail_lines[n] && cargo_summary_counts(line).is_some() {
+            banner = None;
+            count = None;
+            scope_start = n + 1;
+        }
+    }
+    let mut header_positions: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (n, line) in lines.iter().enumerate() {
+        if !quoted[n]
+            && let Some(name) = cargo_detail_name(line)
+        {
+            header_positions
+                .entry(failure_key(name))
+                .or_default()
+                .push(n);
+        }
+    }
+    let compatible_closing = |n: usize, end: &ClosingInventory<'_>| {
+        end.start > n
+            && preceding_banners[n]
+                .zip(end.rerun)
+                .is_none_or(|(banner, rerun)| cargo_rerun_matches_binary(rerun, banner))
+            && preceding_counts[n]
+                .zip(end.total)
+                .is_none_or(|(declared, total)| declared == total)
+            && known_counts.get(&preceding_scope[n]).is_none_or(|known| {
+                end.counts.passed >= known.passed
+                    && end.counts.failed >= known.failed
+                    && end.counts.ignored >= known.ignored
+            })
+            && expected_names
+                .get(&preceding_scope[n])
+                .is_none_or(|expected| expected.is_subset(&end.names))
+            && end.names.iter().all(|name| {
+                header_positions.get(name).is_some_and(|positions| {
+                    positions
+                        .get(positions.partition_point(|position| *position < preceding_scope[n]))
+                        .is_some_and(|position| *position < end.start)
+                })
+            })
+    };
+    let mut alternative_details = parsed.detail_lines.clone();
+    let headers_for_candidates = headers.clone();
+    let mut alternative_headers = headers;
+    let mut alternative_names = parsed.failure_name_lines.clone();
+    let mut changed = false;
+    for (n, line) in lines.iter().enumerate() {
+        if quoted[n] || !alternative_headers[n] {
+            continue;
+        }
+        let Some(name) = cargo_detail_name(line) else {
+            continue;
+        };
+        let Some(end) = inventories.get(failure_key(name)).and_then(|ends| {
+            ends.iter()
+                .rev()
+                .map(|index| &endings[*index])
+                .find(|end| compatible_closing(n, end))
+                .map(|end| end.start)
+        }) else {
+            continue;
+        };
+        let inner_ending = inventories.get(failure_key(name)).is_some_and(|ends| {
+            ends.iter()
+                .map(|index| &endings[*index])
+                .any(|inner| inner.start < end && compatible_closing(n, inner))
+        });
+        let abort_prefix = (n + 1..end).any(|i| {
+            !quoted[i]
+                && lines[i]
+                    .trim_start()
+                    .starts_with("process didn't exit successfully: ")
+        });
+        if !inner_ending && !abort_prefix {
+            continue;
+        }
+        // Only competing selected boundaries affect the owner tiers. Ordinary
+        // sibling headers do not close a captured section by themselves.
+        let competes = completions[end] > completions[n + 1];
+        if !competes {
+            continue;
+        }
+        changed = true;
+        for i in n + 1..end {
+            alternative_details[i] = true;
+            alternative_headers[i] = false;
+            alternative_names[i] = false;
+        }
+    }
+    let alternative = changed
+        .then(|| {
+            parse_cargo_framed(
+                output,
+                &lines,
+                &status_names,
+                alternative_details,
+                alternative_headers,
+                alternative_names,
+            )
+        })
+        .flatten();
+    let key = |name: &str, binary: &Option<String>| {
+        (
+            binary
+                .as_ref()
+                .and_then(|binary| cargo_binary_identity(binary))
+                .and_then(|binary| binary.rsplit(['/', '\\']).next())
+                .map(str::to_owned),
+            failure_key(name).to_owned(),
+        )
+    };
+    // A complete-looking ending can also introduce a partial following run.
+    // Keep its framed identities as possible even when a later inconsistent
+    // inventory makes the selected parser retain them as printed text.
+    let mut candidate_endings = vec![false; lines.len()];
+    for (n, line) in lines
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| !quoted[*n] && headers_for_candidates[*n])
+    {
+        let Some(name) = cargo_detail_name(line) else {
+            continue;
+        };
+        if let Some(ends) = inventories.get(failure_key(name)) {
+            for end in ends
+                .iter()
+                .map(|index| &endings[*index])
+                .filter(|end| end.start > n)
+            {
+                if compatible_closing(n, end) {
+                    candidate_endings[end.start] = true;
+                }
+            }
+        }
+    }
+    let mut next_boundary = vec![lines.len(); lines.len()];
+    let mut following = lines.len();
+    for (n, line) in lines.iter().enumerate().rev() {
+        next_boundary[n] = following;
+        if !quoted[n]
+            && (cargo_detail_name(line).is_some()
+                || cargo_binary_identity(line).is_some()
+                || candidate_endings[n])
+        {
+            following = n;
+        }
+    }
+    let mut raw_candidates = std::collections::BTreeMap::new();
+    let mut candidate_binary = None;
+    let mut candidate_run = false;
+    let mut seen_in_run = HashSet::new();
+    for (n, line) in lines.iter().enumerate() {
+        // Quoting captured text does not authenticate an aborted child run.
+        // Keep those observed identities possible; the selected parser still
+        // treats assertion values as data for definite ownership.
+        if candidate_endings[n]
+            || parsed.detail_lines[n]
+                && line
+                    .trim_start()
+                    .starts_with("process didn't exit successfully: ")
+        {
+            candidate_run = true;
+            candidate_binary = None;
+            seen_in_run.clear();
+            continue;
+        }
+        if !candidate_run {
+            continue;
+        }
+        if parsed.detail_lines[n] && cargo_suite_start(line) {
+            changed = true;
+        }
+
+        if cargo_binary_identity(line).is_some() {
+            candidate_binary = Some((*line).to_owned());
+            seen_in_run.clear();
+        }
+        let header = cargo_detail_name(line);
+        let status = line
+            .strip_prefix("test ")
+            .and_then(|line| line.strip_suffix(" ... FAILED"))
+            .map(|name| status_names.status_name(name));
+        let Some(name) = header.or(status) else {
+            continue;
+        };
+        let identity = key(name, &candidate_binary);
+        let fresh = seen_in_run.insert(identity.clone());
+        let detail = header.map_or_else(String::new, |_| lines[n + 1..next_boundary[n]].join("\n"));
+        let entry: &mut (String, Option<String>, usize, String) = raw_candidates
+            .entry(identity)
+            .or_insert_with(|| (name.to_owned(), candidate_binary.clone(), 0, String::new()));
+        if fresh {
+            entry.2 += 1;
+        }
+        if !detail.is_empty() && !entry.3.contains(&detail) {
+            entry.3.push_str(&detail);
+            entry.3.push('\n');
+        }
+    }
+    let alternative_keys: HashSet<_> = alternative
+        .as_ref()
+        .map(|alt| {
+            alt.failures
+                .iter()
+                .zip(&alt.failure_binaries)
+                .map(|(failure, binary)| key(&failure.name, binary))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut entries: Vec<(bool, CargoFailureOccurrence)> = Vec::new();
+    let mut indexes: HashMap<(Option<String>, String), usize> = HashMap::new();
+    let mut original_details: Vec<Vec<&str>> = Vec::new();
+    let mut report_ambiguous = false;
+    for (source, framing) in
+        std::iter::once((0, parsed)).chain(alternative.as_ref().map(|alt| (1, alt)))
+    {
+        for (failure, binary) in framing.failures.iter().zip(&framing.failure_binaries) {
+            let identity = key(&failure.name, binary);
+            if let Some(index) = indexes.get(&identity).copied() {
+                let (_, entry): &mut (bool, CargoFailureOccurrence) = &mut entries[index];
+                if source == 0 {
+                    entry.occurrences += 1;
+                    original_details[index].push(&failure.detail);
+                } else if original_details[index]
+                    .iter()
+                    .all(|detail| failure.detail.contains(detail))
+                {
+                    // The open-section framing already contains these same
+                    // bytes. Replace the selection, rather than duplicating
+                    // reports and inflating the panic-candidate count.
+                    entry.failure.detail = format!(
+                        "{}{}",
+                        binary
+                            .as_ref()
+                            .map_or(String::new(), |binary| format!("{binary}\n")),
+                        failure.detail
+                    );
+                    continue;
+                }
+                if !entry.failure.detail.contains(&failure.detail) {
+                    entry
+                        .failure
+                        .detail
+                        .push_str(&format!("\n{}", failure.detail));
+                }
+                continue;
+            }
+            let definite = !changed
+                || alternative.is_none()
+                || source == 0 && alternative_keys.contains(&identity);
+            let (report_candidates, priority) =
+                cargo_report_candidates(&failure.detail, &failure.name, binary.as_deref());
+            report_ambiguous |= report_candidates > 1;
+            let detail = format!(
+                "{}{}",
+                binary
+                    .as_ref()
+                    .map_or(String::new(), |binary| format!("{binary}\n")),
+                failure.detail
+            );
+            indexes.insert(identity, entries.len());
+            original_details.push(vec![&failure.detail]);
+            entries.push((
+                definite,
+                CargoFailureOccurrence {
+                    binary: binary.clone(),
+                    failure: TestFailure {
+                        name: failure.name.clone(),
+                        detail,
+                    },
+                    occurrences: 1,
+                    report_candidates,
+                    repair_candidates: priority,
+                },
+            ));
+        }
+    }
+    let first_header = headers_for_candidates.iter().position(|header| *header);
+    for (identity, (name, binary, occurrences, detail)) in raw_candidates {
+        if let Some(index) = indexes.get(&identity).copied() {
+            let initial = first_header.is_some_and(|n| {
+                let binary = preceding_banners[n].map(str::to_owned);
+                let first = key(cargo_detail_name(lines[n]).unwrap_or_default(), &binary);
+                first == identity
+                    || first.0 == identity.0
+                        && expected_names
+                            .get(&preceding_scope[n])
+                            .is_some_and(|names| names.contains(identity.1.as_str()))
+            });
+            let appearances = occurrences + usize::from(initial);
+            if appearances > entries[index].1.occurrences {
+                changed = true;
+                entries[index].1.occurrences = appearances;
+            }
+        } else {
+            changed = true;
+            entries.push((
+                false,
+                CargoFailureOccurrence {
+                    binary: binary.clone(),
+                    failure: TestFailure {
+                        name,
+                        detail: format!(
+                            "{}{}",
+                            binary
+                                .as_ref()
+                                .map_or(String::new(), |binary| format!("{binary}\n")),
+                            detail
+                        ),
+                    },
+                    occurrences,
+                    report_candidates: 0,
+                    repair_candidates: String::new(),
+                },
+            ));
+        }
+    }
+    for (_, entry) in &mut entries {
+        let (count, priority) = cargo_report_candidates(
+            &entry.failure.detail,
+            &entry.failure.name,
+            entry.binary.as_deref(),
+        );
+        entry.report_candidates = count;
+        entry.repair_candidates = priority;
+        report_ambiguous |= count > 1;
+    }
+    if !changed && !report_ambiguous {
+        return None;
+    }
+    let (definite, possible): (Vec<_>, Vec<_>) =
+        entries.into_iter().partition(|(definite, _)| *definite);
+    Some(CargoAmbiguity {
+        definite_failures: definite.into_iter().map(|(_, entry)| entry).collect(),
+        possible_failures: possible.into_iter().map(|(_, entry)| entry).collect(),
+        disclosure: CARGO_DISCLOSURE.to_owned(),
+        printed_framing: {
+            let mut seen = HashSet::new();
+            lines
+                .iter()
+                .enumerate()
+                .filter(|(n, line)| {
+                    !quoted[*n]
+                        && (parsed.failure_name_lines[*n]
+                            || line.starts_with("test result: FAILED")
+                            || cargo_rerun_target(line).is_some())
+                        && seen.insert(**line)
+                })
+                .map(|(_, line)| (*line).to_owned())
+                .collect()
+        },
+    })
+}
+
+pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) -> String {
+    let mut out = format!(
+        "cargo test: {} definite failures; {} possible failures; totals unknown\n{}\n",
+        ambiguity.definite_failures.len(),
+        ambiguity.possible_failures.len(),
+        ambiguity.disclosure
+    );
+    let entries: Vec<_> = [
+        ("definite failure", &ambiguity.definite_failures),
+        ("possible failure", &ambiguity.possible_failures),
+    ]
+    .into_iter()
+    .flat_map(|(label, entries)| entries.iter().map(move |entry| (label, entry)))
+    .collect();
+    // Reserve every identity before selecting any captured text. Repair text
+    // can be paged; a possible owner must never disappear behind another body.
+    for (label, entry) in &entries {
+        let _ = writeln!(
+            out,
+            "{label}: {} ({} occurrences)",
+            entry.failure.name, entry.occurrences
+        );
+        if let Some(binary) = &entry.binary {
+            let _ = writeln!(out, "{binary}");
+        }
+    }
+    let mut printed = String::new();
+    let mut printed_available = (budget / 3).min(4096).saturating_sub(128);
+    let mut omitted = 0;
+    for line in &ambiguity.printed_framing {
+        let cost = crate::provider_request_text_projection_bytes(line) + 2;
+        if cost <= printed_available {
+            printed_available -= cost;
+            printed.push_str(line);
+            printed.push('\n');
+        } else {
+            omitted += 1;
+        }
+    }
+    if !printed.is_empty() {
+        printed = format!("printed test output (totals unknown):\n```text\n{printed}```\n");
+        if omitted > 0 {
+            let _ = writeln!(printed, "{omitted} more printed lines; see full output");
+        }
+    }
+    let mut available = budget.saturating_sub(
+        crate::provider_request_text_projection_bytes(&out)
+            + crate::provider_request_text_projection_bytes(&printed),
+    );
+    for (n, (label, entry)) in entries.iter().enumerate() {
+        let mut heading = format!("repair candidates for failure owner {}:\n", n + 1);
+        let mut text = if entry.repair_candidates.is_empty() {
+            entry.failure.detail.as_str()
+        } else {
+            entry.repair_candidates.as_str()
+        };
+        if entry.report_candidates > 1
+            && let Some((disclosure, reports)) = text.split_once('\n')
+        {
+            let _ = writeln!(heading, "{disclosure}");
+            text = reports;
+        }
+        if let Some(binary) = &entry.binary {
+            let _ = writeln!(heading, "{binary}");
+            text = text
+                .strip_prefix(binary)
+                .and_then(|text| text.strip_prefix('\n'))
+                .unwrap_or(text);
+        }
+        if *label == "definite failure" {
+            let _ = writeln!(heading, "test {} ... FAILED", entry.failure.name);
+        } else {
+            let _ = writeln!(heading, "possible failure: {}", entry.failure.name);
+        }
+        let heading_cost = crate::provider_request_text_projection_bytes(&heading);
+        let cap = available.saturating_sub(heading_cost) / (entries.len() - n);
+        let mut snippet = cargo_excerpt(text, cap.min(4096));
+        while crate::provider_request_text_projection_bytes(&snippet) + 2 > cap
+            && !snippet.is_empty()
+        {
+            snippet.truncate(snippet.floor_char_boundary(snippet.len() * 3 / 4));
+        }
+        if !snippet.is_empty() {
+            out.push_str(&heading);
+            out.push_str(&snippet);
+            out.push('\n');
+            available = available.saturating_sub(
+                heading_cost + crate::provider_request_text_projection_bytes(&snippet) + 2,
+            );
+        }
+    }
+    out.push_str(&printed);
+    out
 }
 
 pub(crate) struct ParsedTestOutput {
@@ -159,11 +872,27 @@ pub fn summarize_test_output(output: &str) -> TestRunSummary {
         if (spec.detect)(&stripped)
             && let Some(mut parsed) = (spec.parse)(&stripped)
         {
+            let cargo_ambiguity = (spec.format == TestOutputFormat::CargoTest)
+                .then(|| cargo_ambiguity(&stripped, &parsed))
+                .flatten();
+            if let Some(ambiguity) = cargo_ambiguity {
+                return TestRunSummary {
+                    format: spec.format,
+                    counts: None,
+                    failures: ambiguity
+                        .definite_failures
+                        .iter()
+                        .map(|entry| entry.failure.clone())
+                        .collect(),
+                    cargo_ambiguity: Some(ambiguity),
+                };
+            }
             add_public_failure_context(&mut parsed);
             return TestRunSummary {
                 format: spec.format,
                 counts: parsed.counts,
                 failures: parsed.failures,
+                cargo_ambiguity: None,
             };
         }
     }
@@ -1805,6 +2534,24 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     let status_names = CargoStatusNames::new(&lines, &rough_headers, &rough_names);
     let (detail_lines, detail_headers) = cargo_detail_lines(&lines, &status_names);
     let failure_name_lines = cargo_name_lines(&lines, &detail_lines, &status_names);
+    parse_cargo_framed(
+        output,
+        &lines,
+        &status_names,
+        detail_lines,
+        detail_headers,
+        failure_name_lines,
+    )
+}
+
+fn parse_cargo_framed(
+    output: &str,
+    lines: &[&str],
+    status_names: &CargoStatusNames<'_>,
+    detail_lines: Vec<bool>,
+    detail_headers: Vec<bool>,
+    failure_name_lines: Vec<bool>,
+) -> Option<ParsedTestOutput> {
     let mut counts = TestCounts::default();
     let mut any_summary = false;
     let mut counts_overflow = false;
@@ -2371,6 +3118,32 @@ pub fn render_test_run_output(
     safe_output: &str,
     context: &TestRunRenderContext<'_>,
 ) -> String {
+    if let Some(ambiguity) = &summary.cargo_ambiguity {
+        let compiler = crate::rust_output::compiler_before_tests(
+            safe_output,
+            TEST_RUN_FAILURE_DETAIL_MAX_BYTES / 4,
+        );
+        let compiler_cost = compiler.as_ref().map_or(0, |text| {
+            crate::provider_request_text_projection_bytes(text)
+        });
+        let mut out = render_cargo_ambiguity(
+            ambiguity,
+            TEST_RUN_FAILURE_DETAIL_MAX_BYTES.saturating_sub(compiler_cost + 512),
+        );
+        if let Some(compiler) = compiler {
+            out.push_str(&compiler);
+            out.push('\n');
+        }
+        if context.capture_retained {
+            out.push_str(&capture_paging_hint(
+                context.call_id,
+                context.output_bytes,
+                context.source_unavailable_bytes_at_least,
+            ));
+            out.push('\n');
+        }
+        return out;
+    }
     let mut out = String::new();
     let exit = context
         .exit_code
@@ -2482,4 +3255,41 @@ pub fn render_test_run_output(
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod ambiguity_contract_tests {
+    use super::{parse_cargo, summarize_test_output};
+
+    #[test]
+    fn quoted_test_output_keeps_the_shared_ownership_mask() {
+        let raw = include_str!("../tests/fixtures/test_output_ownership/quoted.raw");
+        let parsed = parse_cargo(raw).expect("Cargo capture");
+        assert_eq!(parsed.failures.len(), 1);
+        assert_eq!(parsed.failures[0].name, "actual");
+        let mut checked = 0;
+        for (n, line) in raw.lines().enumerate() {
+            if line.contains("process didn't exit successfully:")
+                || line.trim_start() == "Running tests/printed.rs"
+                || line == "test invented ... FAILED"
+            {
+                assert!(parsed.detail_lines[n], "captured line remains data: {line}");
+                assert!(!parsed.failure_name_lines[n]);
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 3);
+        let summary = summarize_test_output(raw);
+        assert_eq!(summary.counts, None);
+        assert_eq!(summary.failures.len(), 1);
+        assert!(
+            summary
+                .cargo_ambiguity
+                .expect("quoted text is untrusted invocation evidence")
+                .possible_failures
+                .iter()
+                .any(|entry| entry.failure.name == "invented")
+        );
+    }
 }

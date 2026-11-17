@@ -1,4 +1,19 @@
 #![allow(clippy::expect_used)]
+#[path = "support/cargo_ambiguity.rs"]
+mod ambiguity_expectations;
+
+fn ambiguous_legacy_fixture(mode: &str) -> bool {
+    matches!(
+        mode,
+        "extension-early-error"
+            | "extension-early-error-compiler-large"
+            | "extension-early-error-container"
+            | "footer-error"
+            | "footer-panic"
+            | "footer-message"
+            | "footer-compiler-large"
+    )
+}
 
 fn legacy_fixture(mode: &str) -> &'static str {
     match mode {
@@ -62,7 +77,7 @@ fn legacy_abort_output_keeps_real_owner() {
             let summary = summarize_test_output(&raw);
             assert_eq!(
                 summary.counts,
-                Some(TestCounts {
+                (!ambiguous_legacy_fixture(mode)).then_some(TestCounts {
                     passed: 0,
                     failed: 1,
                     ignored: 0
@@ -90,12 +105,18 @@ fn legacy_abort_output_keeps_real_owner() {
             let f = reduce_tool_output("process_exec", &raw, true).text;
             let (d, _) =
                 task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
-            assert!(r.starts_with(
+            assert!(r.starts_with(if ambiguous_legacy_fixture(mode) {
+                "cargo test: 1 definite failures;"
+            } else {
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
-            ));
+            }));
             for view in [&f, &d] {
                 assert!(
-                    view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                    view.starts_with(if ambiguous_legacy_fixture(mode) {
+                        "cargo test: 1 definite failures;"
+                    } else {
+                        "cargo test: 1 failed, 0 passed, 0 ignored"
+                    }),
                     "{mode}: {view}"
                 );
             }
@@ -146,7 +167,7 @@ fn legacy_returning_inventory_stays_owned() {
             let summary = summarize_test_output(&raw);
             assert_eq!(
                 summary.counts,
-                Some(TestCounts {
+                (!ambiguous_legacy_fixture(mode)).then_some(TestCounts {
                     passed: 0,
                     failed: 1,
                     ignored: 0
@@ -174,12 +195,18 @@ fn legacy_returning_inventory_stays_owned() {
             let f = reduce_tool_output("process_exec", &raw, true).text;
             let (d, _) =
                 task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
-            assert!(r.starts_with(
+            assert!(r.starts_with(if ambiguous_legacy_fixture(mode) {
+                "cargo test: 1 definite failures;"
+            } else {
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
-            ));
+            }));
             for view in [&f, &d] {
                 assert!(
-                    view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                    view.starts_with(if ambiguous_legacy_fixture(mode) {
+                        "cargo test: 1 definite failures;"
+                    } else {
+                        "cargo test: 1 failed, 0 passed, 0 ignored"
+                    }),
                     "{mode}: {view}"
                 );
             }
@@ -229,7 +256,7 @@ fn legacy_container_value_stays_owned() {
             let summary = summarize_test_output(&raw);
             assert_eq!(
                 summary.counts,
-                Some(TestCounts {
+                (!ambiguous_legacy_fixture(mode)).then_some(TestCounts {
                     passed: 0,
                     failed: 1,
                     ignored: 0
@@ -257,12 +284,18 @@ fn legacy_container_value_stays_owned() {
             let f = reduce_tool_output("process_exec", &raw, true).text;
             let (d, _) =
                 task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
-            assert!(r.starts_with(
+            assert!(r.starts_with(if ambiguous_legacy_fixture(mode) {
+                "cargo test: 1 definite failures;"
+            } else {
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
-            ));
+            }));
             for view in [&f, &d] {
                 assert!(
-                    view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                    view.starts_with(if ambiguous_legacy_fixture(mode) {
+                        "cargo test: 1 definite failures;"
+                    } else {
+                        "cargo test: 1 failed, 0 passed, 0 ignored"
+                    }),
                     "{mode}: {view}"
                 );
             }
@@ -309,15 +342,20 @@ fn legacy_footer_corroboration_keeps_owner() {
         for newline in ["\n", "\r\n"] {
             let raw = legacy.replace('\n', newline);
             let summary = summarize_test_output(&raw);
-            assert_eq!(
-                summary.counts,
-                Some(TestCounts {
-                    passed: 0,
-                    failed: 1,
-                    ignored: 0
-                }),
-                "{mode} {newline:?}: {summary:#?}"
-            );
+            if ambiguous_legacy_fixture(mode) {
+                assert_eq!(summary.counts, None);
+                assert!(summary.cargo_ambiguity.is_some());
+            } else {
+                assert_eq!(
+                    summary.counts,
+                    Some(TestCounts {
+                        passed: 0,
+                        failed: 1,
+                        ignored: 0
+                    }),
+                    "{mode} {newline:?}: {summary:#?}"
+                );
+            }
             assert_eq!(summary.failures.len(), 1, "{mode}: {summary:#?}");
             assert_eq!(summary.failures[0].name, "actual");
             assert!(
@@ -339,14 +377,30 @@ fn legacy_footer_corroboration_keeps_owner() {
             let f = reduce_tool_output("process_exec", &raw, true).text;
             let (d, _) =
                 task_completion_digest(raw.as_bytes(), true).expect("task completion digest");
-            assert!(r.starts_with(
-                "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
-            ));
+            if ambiguous_legacy_fixture(mode) {
+                assert!(r.contains("totals unknown"));
+                assert!(r.contains("task_output"));
+            } else {
+                assert!(r.starts_with(if ambiguous_legacy_fixture(mode) {
+                    "cargo test: 1 definite failures;"
+                } else {
+                    "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
+                }));
+            }
             for view in [&f, &d] {
-                assert!(
-                    view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
-                    "{mode}: {view}"
-                );
+                if ambiguous_legacy_fixture(mode) {
+                    assert!(view.contains("totals unknown"));
+                    assert!(view.contains("task_output"));
+                } else {
+                    assert!(
+                        view.starts_with(if ambiguous_legacy_fixture(mode) {
+                            "cargo test: 1 definite failures;"
+                        } else {
+                            "cargo test: 1 failed, 0 passed, 0 ignored"
+                        }),
+                        "{mode}: {view}"
+                    );
+                }
             }
             for view in [&r, &f, &d] {
                 assert!(view.contains("REAL_REPAIR_MARKER") && view.contains("src/lib.rs:"));
@@ -405,7 +459,7 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
         assert_eq!(summary.format.name(), "cargo_test");
         assert_eq!(
             summary.counts,
-            terminal.then_some(TestCounts {
+            (terminal && !ambiguous_legacy_fixture(mode)).then_some(TestCounts {
                 passed: 0,
                 failed: 1,
                 ignored: 0
@@ -433,26 +487,37 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
             assert!(!view.lines().any(|l| l.starts_with("rust:")));
         }
         if terminal {
-            assert!(r.starts_with(
+            assert!(r.starts_with(if ambiguous_legacy_fixture(mode) {
+                "cargo test: 1 definite failures;"
+            } else {
                 "test_run summary (format=cargo_test): 0 passed, 1 failed, 0 ignored"
-            ));
+            }));
             for view in [&f, &d] {
                 assert!(
-                    view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                    view.starts_with(if ambiguous_legacy_fixture(mode) {
+                        "cargo test: 1 definite failures;"
+                    } else {
+                        "cargo test: 1 failed, 0 passed, 0 ignored"
+                    }),
                     "{mode}: {view}"
                 );
             }
         } else {
-            assert!(
-                r.lines()
-                    .next()
-                    .expect("rendered test header")
-                    .contains("reports no aggregate counts")
-            );
+            assert!(r.lines().next().expect("rendered test header").contains(
+                if ambiguous_legacy_fixture(mode) {
+                    "totals unknown"
+                } else {
+                    "reports no aggregate counts"
+                }
+            ));
             for view in [&f, &d] {
                 let h = view.lines().next().expect("rendered test header");
                 assert!(
-                    h.contains("parsed 1 failing names") && h.contains("totals unknown"),
+                    (if ambiguous_legacy_fixture(mode) {
+                        h.contains("1 definite failures")
+                    } else {
+                        h.contains("parsed 1 failing names")
+                    }) && h.contains("totals unknown"),
                     "{mode}: {h}"
                 );
             }
@@ -714,6 +779,27 @@ fn returning_footers_with_matching_or_missing_opening_counts() {
                                 "count={opening_count} statuses={statuses} quoted={quoted} kind={kind} banner={banner} newline={newline:?}"
                             );
                             let summary = summarize_test_output(&raw);
+                            if !quoted {
+                                ambiguity_expectations::assert_ambiguous(
+                                    &raw,
+                                    &summary,
+                                    1,
+                                    usize::from(kind != "passing"),
+                                    if kind == "passing" {
+                                        &["actual"]
+                                    } else {
+                                        &["actual", "invented"]
+                                    },
+                                    &["src/actual.rs:7:5:", "repair actual"],
+                                );
+                                assert!(
+                                    summary.failures[0]
+                                        .detail
+                                        .contains("after printed transcript")
+                                );
+                                continue;
+                            }
+
                             assert_eq!(
                                 summary.counts,
                                 Some(TestCounts {

@@ -1,5 +1,8 @@
 #![allow(clippy::expect_used)]
 
+#[path = "support/cargo_ambiguity.rs"]
+mod ambiguity_expectations;
+
 use haider_tools::{
     TestCounts, provider_request_text_projection_bytes, reduce_tool_output, summarize_test_output,
     task_completion_digest,
@@ -66,6 +69,22 @@ fn interrupted_binary_details_keep_later_failures_separate() {
                             assert!(summary.failures[1].detail.starts_with(next_binary));
                             assert!(!summary.failures[0].detail.contains("src/second.rs"));
                             assert!(!summary.failures[1].detail.contains("src/first.rs"));
+                            if failure_kind == "test" {
+                                ambiguity_expectations::assert_ambiguous(
+                                    &raw,
+                                    &summary,
+                                    2,
+                                    0,
+                                    &["first", next_name],
+                                    &[
+                                        "src/first.rs:7:5:",
+                                        "src/second.rs:9:3:",
+                                        "repair first",
+                                        "repair second",
+                                    ],
+                                );
+                                continue;
+                            }
                             if closed_first {
                                 assert_eq!(summary.counts.expect("both tallies").failed, 2);
                             } else {
@@ -122,6 +141,22 @@ fn quoted_or_incomplete_abort_trailers_remain_owned_output() {
                         "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{message}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
                     ).replace('\n', newline);
                     let summary = summarize_test_output(&raw);
+                    if printed.lines().any(|line| {
+                        line.trim_start()
+                            .starts_with("process didn't exit successfully: ")
+                    }) {
+                        ambiguity_expectations::assert_ambiguous(
+                            &raw,
+                            &summary,
+                            1,
+                            1,
+                            &["actual", "invented"],
+                            &["src/actual.rs:7:5:", "repair actual"],
+                        );
+                        assert!(summary.failures[0].detail.contains(&printed));
+                        continue;
+                    }
+
                     assert_eq!(summary.counts.expect("outer tally").failed, 1);
                     assert_eq!(
                         summary.failures.len(),
@@ -631,7 +666,23 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     )
                 }.replace('\n', newline);
                     let summary = summarize_test_output(&raw);
-                    assert_eq!(summary.counts.expect("native tallies").failed, 2);
+                    if large {
+                        ambiguity_expectations::assert_ambiguous(
+                            &raw,
+                            &summary,
+                            2,
+                            0,
+                            &native_owners,
+                            &[
+                                "src/native_0.rs:7:5:",
+                                "src/native_1.rs:7:5:",
+                                "repair native 0",
+                                "repair native 1",
+                            ],
+                        );
+                    } else {
+                        assert_eq!(summary.counts.expect("native tallies").failed, 2);
+                    }
                     assert_eq!(
                         summary
                             .failures
@@ -656,7 +707,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
                     for view in [&foreground, &digest] {
                         assert!(
-                            view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                            if large {
+                                view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
+                            } else {
+                                view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
+                            },
                             "{view}"
                         );
                         if large {
@@ -689,7 +744,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                 "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
             ).replace('\n', newline);
             let summary = summarize_test_output(&raw);
-            assert_eq!(summary.counts.expect("mixed tally").failed, 3);
+            assert_eq!(
+                summary.counts, None,
+                "the first owner has 2,000 panic-report candidates"
+            );
+            assert!(summary.cargo_ambiguity.is_some());
             assert_eq!(summary.failures.len(), 3);
             assert_eq!(summary.failures[1].name, middle);
             assert!(summary.failures[1].detail.contains(reason));
@@ -744,7 +803,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     "     Running tests/outer.rs\nrunning 2 tests\ntest {owner} ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- {owner} stdout ----\n\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling'{pid} panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    {owner}\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n"
                 ).replace('\n', newline);
                     let summary = summarize_test_output(&raw);
-                    assert_eq!(summary.counts.expect("outer tally").failed, 2);
+                    if large {
+                        assert_eq!(summary.counts, None);
+                    } else {
+                        assert_eq!(summary.counts.expect("outer tally").failed, 2);
+                    }
                     assert_eq!(summary.failures.len(), 2);
                     assert_eq!(summary.failures[0].name, owner);
                     assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
@@ -753,7 +816,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
                     for view in [&foreground, &digest] {
                         assert!(
-                            view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                            if large {
+                                view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
+                            } else {
+                                view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
+                            },
                             "{view}"
                         );
                         assert!(view.contains("src/actual.rs:7:5:"), "{view}");
@@ -786,7 +853,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                         panic.repeat(if large { 2000 } else { 1 })
                     ).replace('\n', newline);
                     let summary = summarize_test_output(&raw);
-                    assert_eq!(summary.counts.expect("outer tally").failed, 1);
+                    if large {
+                        assert_eq!(summary.counts, None);
+                    } else {
+                        assert_eq!(summary.counts.expect("outer tally").failed, 1);
+                    }
                     assert_eq!(summary.failures.len(), 1);
                     assert!(summary.failures[0].detail.contains(printed));
                     assert!(summary.failures[0].detail.contains("after printed message"));
@@ -794,7 +865,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
                     for view in [&foreground, &digest] {
                         assert!(
-                            view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored"),
+                            if large {
+                                view.starts_with("cargo test: 1 definite failures; 0 possible failures; totals unknown")
+                            } else {
+                                view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored")
+                            },
                             "{view}"
                         );
                         assert!(view.contains("src/actual.rs:7:5:"), "{view}");
@@ -883,7 +958,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                             let summary = summarize_test_output(&raw);
                             assert_eq!(
                                 summary.counts,
-                                Some(TestCounts {
+                                (!large).then_some(TestCounts {
                                     passed: 0,
                                     failed: 2,
                                     ignored: 0
@@ -904,7 +979,13 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                                 task_completion_digest(raw.as_bytes(), true).expect("digest");
                             for view in [&foreground, &digest] {
                                 assert!(
-                                    view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
+                                    if large {
+                                        view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
+                                    } else {
+                                        view.starts_with(
+                                            "cargo test: 2 failed, 0 passed, 0 ignored",
+                                        )
+                                    },
                                     "{view}"
                                 );
                                 assert!(view.contains("src/actual.rs:7:5:"), "{delimiter}: {view}");
@@ -970,12 +1051,29 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
                             }
                             let raw = (first + &next).replace('\n', newline);
                             let summary = summarize_test_output(&raw);
-                            assert_eq!(summary.failures.len(), 2, "{raw}");
-                            if missing_tally || missing_last_footer {
-                                assert!(summary.counts.is_none(), "partial capture: {raw}");
-                            } else {
-                                assert_eq!(summary.counts.expect("both tallies").failed, 2);
+                            let owner_ambiguous =
+                                second == first_name && !missing_last_footer && !missing_tally;
+                            ambiguity_expectations::assert_ambiguous(
+                                &raw,
+                                &summary,
+                                if owner_ambiguous { 1 } else { 2 },
+                                usize::from(owner_ambiguous),
+                                &[first_name, second],
+                                &["src/a.rs:7:5:", "src/b.rs:9:5:", "repair a", "repair b"],
+                            );
+                            if owner_ambiguous {
+                                let possible = &summary
+                                    .cargo_ambiguity
+                                    .as_ref()
+                                    .expect("possible second owner")
+                                    .possible_failures[0];
+                                assert!(possible.failure.detail.contains("src/b.rs:9:5:"));
+                                assert!(!possible.failure.detail.contains("src/a.rs"));
+                                continue;
                             }
+
+                            assert_eq!(summary.failures.len(), 2, "{raw}");
+                            assert_eq!(summary.counts, None, "2,000 panic-report candidates");
                             assert!(
                                 summary.failures[0]
                                     .detail
@@ -1071,6 +1169,24 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
                                 raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{}{value}after printed transcript\n\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                                 let raw = raw.replace('\n', newline);
                                 let summary = summarize_test_output(&raw);
+                                if repeats > 1 {
+                                    ambiguity_expectations::assert_ambiguous(
+                                        &raw,
+                                        &summary,
+                                        1,
+                                        0,
+                                        &["actual"],
+                                        &["src/actual.rs:7:5:", "repair actual"],
+                                    );
+                                    assert!(summary.failures[0].detail.contains(&printed));
+                                    assert!(
+                                        summary.failures[0]
+                                            .detail
+                                            .starts_with("     Running tests/outer.rs\n")
+                                    );
+                                    continue;
+                                }
+
                                 assert_eq!(
                                     summary.counts,
                                     Some(TestCounts {
@@ -1147,6 +1263,27 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 second.push_str(&format!("failures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = (first.to_owned() + &second).replace('\n', newline);
                 let summary = summarize_test_output(&raw);
+                if second_name == "shared" {
+                    ambiguity_expectations::assert_ambiguous(
+                        &raw,
+                        &summary,
+                        1,
+                        1,
+                        &["shared"],
+                        if opening == "list-only" {
+                            &["src/first.rs:7:5:", "repair first"]
+                        } else {
+                            &[
+                                "src/first.rs:7:5:",
+                                "src/second.rs:9:3:",
+                                "repair first",
+                                "repair second",
+                            ]
+                        },
+                    );
+                    continue;
+                }
+
                 assert_eq!(
                     summary.counts.expect("both genuine tallies").failed,
                     2,
@@ -1197,7 +1334,19 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                     + &suite("second", second_name, true))
                     .replace('\n', newline);
                 let summary = summarize_test_output(&raw);
-                assert_eq!(summary.counts.expect("genuine suites").failed, 2, "{raw}");
+                ambiguity_expectations::assert_ambiguous(
+                    &raw,
+                    &summary,
+                    if second_name == "shared" { 1 } else { 2 },
+                    if second_name == "shared" { 2 } else { 1 },
+                    &["shared", second_name, "invented"],
+                    &["src/first.rs:7:5:", "src/second.rs:7:5:"],
+                );
+                if second_name == "shared" {
+                    continue;
+                }
+
+                assert_eq!(summary.counts, None);
                 assert_eq!(summary.failures.len(), 2, "{raw}");
                 assert_eq!(summary.failures[0].name, "shared");
                 assert_eq!(summary.failures[1].name, second_name);
@@ -1232,6 +1381,23 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 raw.push_str(&format!("\nfailures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = raw.replace('\n', newline);
                 let summary = summarize_test_output(&raw);
+                if second_name == "shared" {
+                    ambiguity_expectations::assert_ambiguous(
+                        &raw,
+                        &summary,
+                        1,
+                        1,
+                        &["shared"],
+                        &[
+                            "src/first.rs:7:5:",
+                            "src/second.rs:9:3:",
+                            "repair first",
+                            "worker join failed",
+                        ],
+                    );
+                    continue;
+                }
+
                 assert_eq!(
                     summary.counts.expect("genuine invocation tallies").failed,
                     2,
@@ -1276,22 +1442,19 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
             for repeats in [1, 2000] {
                 let raw = format!("     Running tests/first.rs\nrunning 1 test\ntest {first_name} ... FAILED\nfailures:\n\n---- {key} stdout ----\n{}\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n---- {key} stdout ----\nthread '{key}' panicked at src/second.rs:9:3:\nrepair second\n\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", format!("{diagnostic}\nrepair first\n").repeat(repeats)).replace('\n', newline);
                 let summary = summarize_test_output(&raw);
-                assert_eq!(summary.counts.expect("genuine tallies").failed, 2, "{raw}");
-                assert_eq!(summary.failures.len(), 2, "{raw}");
-                assert_eq!(summary.failures[0].name, first_name);
-                assert_eq!(summary.failures[1].name, key);
-                assert!(!summary.failures[0].detail.contains("src/second.rs"));
-                assert!(!summary.failures[1].detail.contains("src/first.rs"));
-                let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-                for view in [&foreground, &digest] {
-                    assert!(
-                        view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored"),
-                        "{view}"
-                    );
-                    assert!(view.contains("src/first.rs:7:5:"), "{view}");
-                    assert!(view.contains("src/second.rs:9:3:"), "{view}");
-                }
+                ambiguity_expectations::assert_ambiguous(
+                    &raw,
+                    &summary,
+                    1,
+                    1,
+                    &[first_name, key],
+                    &[
+                        "src/first.rs:7:5:",
+                        "src/second.rs:9:3:",
+                        "repair first",
+                        "repair second",
+                    ],
+                );
             }
         }
     }
@@ -1330,6 +1493,24 @@ fn incomplete_printed_suites_cannot_detach_the_owning_panic() {
                             raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{value}{}\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                             let raw = raw.replace('\n', newline);
                             let summary = summarize_test_output(&raw);
+                            if repeats > 1 {
+                                ambiguity_expectations::assert_ambiguous(
+                                    &raw,
+                                    &summary,
+                                    1,
+                                    0,
+                                    &["actual"],
+                                    &["src/actual.rs:7:5:", "repair actual"],
+                                );
+                                assert!(summary.failures[0].detail.contains(&printed));
+                                assert!(
+                                    summary.failures[0]
+                                        .detail
+                                        .starts_with("     Running tests/outer.rs\n")
+                                );
+                                continue;
+                            }
+
                             assert_eq!(
                                 summary.counts,
                                 Some(TestCounts {

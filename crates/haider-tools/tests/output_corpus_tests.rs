@@ -130,6 +130,7 @@ fn rust_output_corpus_recall_and_reduction() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/output_corpus");
     let mut totals: BTreeMap<String, (usize, usize, usize, usize)> = BTreeMap::new();
     let mut missing = Vec::new();
+    let mut ambiguous = 0;
     let mut real_raw = 0;
     let mut real_reduced = 0;
     println!(
@@ -138,6 +139,13 @@ fn rust_output_corpus_recall_and_reduction() {
     for entry in corpus() {
         let input = std::fs::read_to_string(root.join(&entry.file)).expect("corpus file");
         let safe = redacted(&input);
+        if haider_tools::summarize_test_output(&safe)
+            .cargo_ambiguity
+            .is_some()
+        {
+            ambiguous += 1;
+            println!("ambiguous_capture\t{}", entry.file);
+        }
         let first = reduce_tool_output("process_exec", &safe, entry.failed);
         let second = reduce_tool_output("process_exec", &safe, entry.failed);
         assert_eq!(first, second, "{} is nondeterministic", entry.file);
@@ -212,6 +220,7 @@ fn rust_output_corpus_recall_and_reduction() {
             duplicate_blocks
         );
     }
+    println!("ambiguous_captures\t{ambiguous}");
     println!("kind\traw_tokens\treduced_tokens\treduction_pct\tmust_recall");
     for (kind, (raw, reduced, must, retained)) in totals {
         println!(
