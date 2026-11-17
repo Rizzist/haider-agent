@@ -591,6 +591,4 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
     let status = helper.wait().unwrap();
     assert!(status.success(), "helper process: {status}");
     drop(connection);
-    bus.kill().unwrap();
-    bus.wait().unwrap();
 }
