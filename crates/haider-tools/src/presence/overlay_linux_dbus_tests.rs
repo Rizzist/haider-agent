@@ -588,7 +588,37 @@ async fn linux_real_helper_queues_stop_before_close_reply() {
     .expect("slow close must fail closed");
     assert!(failed.contains("timed out"), "{failed}");
     drop(helper.stdin.take());
-    let status = helper.wait().unwrap();
-    assert!(status.success(), "helper process: {status}");
+    let status = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(status) = helper.try_wait().unwrap() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("slow-close helper must finish bounded EOF cleanup");
+    // The server stays slow through EOF, so cleanup cannot certify retirement.
+    assert_eq!(
+        status.code(),
+        Some(70),
+        "slow-close EOF must refuse to certify cleanup"
+    );
+    let events = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut events = Vec::new();
+        while let Some(line) = rx.recv().await {
+            if let Ok(event) = serde_json::from_str::<PresenceEvent>(&line) {
+                events.push(event);
+            }
+        }
+        events
+    })
+    .await
+    .expect("slow-close helper must finish its event stream");
+    assert!(
+        events.iter().any(|event| matches!(event,
+            PresenceEvent::Error { message } if message.contains("close timed out"))),
+        "EOF cleanup must report the unverified notification close"
+    );
     drop(connection);
 }
