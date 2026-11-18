@@ -35,7 +35,7 @@ pub(super) async fn response_for(
 }
 
 pub(super) struct Fixture {
-    dir: tempfile::TempDir,
+    pub(super) dir: tempfile::TempDir,
     provider: &'static str,
     pub(super) store: SqliteStoreHandle,
     pub(super) actor: AccountActorHandle,
