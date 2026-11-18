@@ -52,6 +52,11 @@ impl Drop for HubShutdownGuard {
                 .map(JoinHandle::abort_handle),
         );
         tasks.extend(
+            recovering(&inner.usage_reset_tasks)
+                .iter()
+                .map(JoinHandle::abort_handle),
+        );
+        tasks.extend(
             recovering(&inner.session_close_tasks)
                 .iter()
                 .map(JoinHandle::abort_handle),
@@ -147,9 +152,15 @@ impl SessionHub {
             .await
             .map_err(|error| SessionHubError::Task(error.to_string()))?;
         self.begin_draining();
+        // Claim accepted resets under the registration lock after admission
+        // closes. Their existing actors remain alive until the effects finish.
+        let usage_reset_tasks = std::mem::take(&mut *lock(&self.inner.usage_reset_tasks)?);
+        let mut usage_reset_tasks =
+            OwnedTasks::new(usage_reset_tasks, Arc::clone(&self.inner.force_stop));
         if let Ok(peer) = self.peer_service() {
             peer.shutdown().await;
         }
+        let _ = usage_reset_tasks.join_all().await;
         // Install the abort-on-drop guards (each raises the forced-stop
         // fence before aborting — see OwnedTasks) plus the standalone fence
         // backstop, all before the first await. If the global drain deadline
@@ -193,7 +204,7 @@ impl SessionHub {
             armed: true,
         };
         self.inner.observer.observe(HubObservation::ShutdownGuarded);
-        // GRACE ORDER (P1-3): actors first, gracefully. `Stop` queues behind
+        // GRACE ORDER (P1-3): accepted resets finish, then actors stop. `Stop` queues behind
         // whatever already reached each actor, so an append or CAS inside its
         // store await commits AND publishes to receivers that are still
         // registered — never to orphaned senders. New commands were already
