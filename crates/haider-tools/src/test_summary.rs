@@ -1160,7 +1160,7 @@ fn cargo_failure_identity(label: &str, entry: &CargoFailureOccurrence) -> String
 
 /// Selected reports precede the possible-failure index. Printed framing stays
 /// in the full capture and cannot spend the definite failure's repair budget.
-fn cargo_definite_failure_body(entry: &CargoFailureOccurrence) -> String {
+fn cargo_definite_failure_body(entry: &CargoFailureOccurrence, budget: usize) -> String {
     if entry.repair_candidates.is_empty() {
         return cargo_failure_identity("definite failure", entry);
     }
@@ -1187,8 +1187,16 @@ fn cargo_definite_failure_body(entry: &CargoFailureOccurrence) -> String {
             .unwrap_or(text);
     }
     let _ = writeln!(out, "test {} ... FAILED", entry.failure.name);
-    let mut snippet = cargo_excerpt(text, 4096);
-    while crate::provider_request_text_projection_bytes(&snippet) > 4096 && !snippet.is_empty() {
+    let available = budget
+        .saturating_sub(
+            crate::provider_request_text_projection_bytes(&out)
+                + crate::provider_request_text_projection_bytes(CARGO_BODY_SHORTENED)
+                + 4,
+        )
+        .min(4096);
+    let mut snippet = cargo_excerpt(text, available);
+    while crate::provider_request_text_projection_bytes(&snippet) > available && !snippet.is_empty()
+    {
         snippet.truncate(snippet.floor_char_boundary(snippet.len() * 3 / 4));
     }
     out.push_str(&snippet);
@@ -1219,16 +1227,26 @@ fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget:
             .collect()
     };
     let mut retained_bodies = vec![false; ambiguity.definite_failures.len()];
-    for (n, entry) in ambiguity.definite_failures.iter().enumerate() {
-        let body = cargo_definite_failure_body(entry);
-        let after = [remaining[0] - 1, remaining[1]];
-        let cost = crate::provider_request_text_projection_bytes(&out)
-            + crate::provider_request_text_projection_bytes(&body)
-            + crate::provider_request_text_projection_bytes(&omissions(after));
-        if cost <= budget {
-            out.push_str(&body);
-            retained_bodies[n] = true;
-            remaining = after;
+    // Whole reports first, then shortened reports, then bare identities.
+    for shorten in [false, true] {
+        for (n, entry) in ambiguity.definite_failures.iter().enumerate() {
+            if retained_bodies[n] {
+                continue;
+            }
+            let after = [remaining[0] - 1, remaining[1]];
+            let reserved = crate::provider_request_text_projection_bytes(&out)
+                + crate::provider_request_text_projection_bytes(&omissions(after));
+            let body_budget = if shorten {
+                budget.saturating_sub(reserved)
+            } else {
+                usize::MAX
+            };
+            let body = cargo_definite_failure_body(entry, body_budget);
+            if reserved + crate::provider_request_text_projection_bytes(&body) <= budget {
+                out.push_str(&body);
+                retained_bodies[n] = true;
+                remaining = after;
+            }
         }
     }
     for (tier, (label, entries)) in tiers.iter().enumerate() {
@@ -1285,7 +1303,10 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
         .iter()
         .map(|entry| {
             // The normal view also adds a numbered repair heading.
-            crate::provider_request_text_projection_bytes(&cargo_definite_failure_body(entry)) + 64
+            crate::provider_request_text_projection_bytes(&cargo_definite_failure_body(
+                entry,
+                usize::MAX,
+            )) + 64
         })
         .sum::<usize>();
     if crate::provider_request_text_projection_bytes(&out) + definite_repair_reserve > budget {
