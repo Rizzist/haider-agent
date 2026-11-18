@@ -111,6 +111,7 @@ impl SessionHub {
     /// final marker is recorded and returns [`SessionHubShutdownOutcome::Forced`];
     /// it can never be mistaken for a graceful join.
     pub async fn shutdown(&self) -> Result<SessionHubShutdownOutcome, SessionHubError> {
+        self.inner.lockdown_saves.close();
         // A waiting caller owns no drain tasks yet. Cancelling that waiter
         // leaves the active owner's guarded shutdown in charge.
         let _shutdown_owner = self.inner.shutdown_serial.lock().await;
