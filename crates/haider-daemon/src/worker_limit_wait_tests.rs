@@ -1240,7 +1240,8 @@ impl crate::usage_report::UsageMeterHttp for NoFundingHttp {
         _: &haider_accounts::SecretHandle,
         _: &[(&'static str, &'static str)],
         _: Option<&str>,
-    ) -> Result<crate::usage_report::UsageMeterHttpResponse, haider_provider::MeterUnavailable> {
+    ) -> Result<crate::usage_report::UsageMeterHttpResponse, haider_provider::MeterUnavailable>
+    {
         panic!("funding wake must never fetch a meter or consume endpoint")
     }
 }
