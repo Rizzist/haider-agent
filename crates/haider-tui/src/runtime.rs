@@ -2581,6 +2581,7 @@ impl DemoDriver {
             // U2 live-only vocabulary: `/usage` in demo opens its honest
             // empty state (usage is daemon truth, never fabricated) and
             // the reducer's demo gate never pushes the read.
+            | AppRequest::UsageResetApply { .. }
             | AppRequest::UsageRefresh
             // 954: the heatmap window is daemon truth; demo never fetches.
             | AppRequest::UsageHistoryRefresh
@@ -3878,6 +3879,9 @@ fn copy_selection_effects(model: &mut AppModel, text: &str) {
 /// return the final plain rendering (the `--plain` path and the CI oracle).
 #[must_use]
 pub fn run_demo_plain(mut model: AppModel) -> String {
+    // 973: a model handed over ON `/usage` carries that screen's plain
+    // grammar too (the demo script never opens it; fixture harnesses do).
+    let on_usage = model.screen == crate::app::Screen::Usage;
     for payload in demo_script() {
         model.handle(AppEvent::Envelope(Box::new(payload)));
     }
@@ -3892,6 +3896,9 @@ pub fn run_demo_plain(mut model: AppModel) -> String {
         &model.tool_path_context(),
     );
     output.push_str(&crate::plain::agent_metrics_plain(&model));
+    if on_usage {
+        output.push_str(&crate::plain::usage_plain(&model));
+    }
     output
 }
 
@@ -4882,3 +4889,7 @@ mod input_split_dwell_tests;
 #[cfg(test)]
 #[path = "terminal_input_reply_tests.rs"]
 mod terminal_input_reply_tests;
+
+#[cfg(test)]
+#[path = "usage_input_tests.rs"]
+mod usage_input_tests;
