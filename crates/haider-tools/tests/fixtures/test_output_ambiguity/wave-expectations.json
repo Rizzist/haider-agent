@@ -3203,5 +3203,33 @@
     "wave_repairs": [],
     "F1": false,
     "F2": false
+  },
+  {
+    "name": "r18/own-native-doctest-name",
+    "raw": "test_output_ambiguity/own-native-doctest-name.raw",
+    "sha256": "c1b1926e70fb384e650897f8b9c48373fd6f1f640d3430978334b5d9cb3178cd",
+    "wave_names": [
+      "src/lib.rs - review (line 7)"
+    ],
+    "wave_repairs": [
+      "thread 'src/lib.rs - review (line 7)' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "r18/own-native-doctest-name-crlf",
+    "raw": "test_output_ambiguity/own-native-doctest-name-crlf.raw",
+    "sha256": "9f46705986e10c090783381f6929003253457f310ac39db548daf0763d0b14eb",
+    "wave_names": [
+      "src/lib.rs - review (line 7)"
+    ],
+    "wave_repairs": [
+      "thread 'src/lib.rs - review (line 7)' panicked at printed-before.rs:0:5:",
+      "printed message before"
+    ],
+    "F1": false,
+    "F2": false
   }
 ]

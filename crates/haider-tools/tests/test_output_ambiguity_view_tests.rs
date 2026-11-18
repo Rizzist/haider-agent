@@ -113,4 +113,69 @@ fn competing_panic_reports_keep_real_repair_and_first_and_last_candidates() {
             assert!(view.contains("task_output"));
         }
     }
+    let native = include_str!("fixtures/test_output_ambiguity/own-native-doctest-name.raw");
+    let native_crlf =
+        include_str!("fixtures/test_output_ambiguity/own-native-doctest-name-crlf.raw");
+    // A bannerless doctest can print native-name examples before its main
+    // report. Keep that report even when an example has a blank separator.
+    let quiet_doc = native
+        .lines()
+        .map(|line| {
+            if line.starts_with("thread '") && line.contains(" dynamic.rs:7:5:") {
+                line.replacen("src/lib.rs - review (line 7)", "main", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replacen("thread '", "\nthread '", 1);
+    let native_with_main_examples = native
+        .lines()
+        .map(|line| {
+            if line.starts_with("thread '") && !line.contains(" dynamic.rs:7:5:") {
+                line.replacen("src/lib.rs - review (line 7)", "main", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replacen("thread '", "\nthread '", 1);
+    for raw in [
+        native,
+        native_crlf,
+        quiet_doc.as_str(),
+        native_with_main_examples.as_str(),
+    ] {
+        let summary = summarize_test_output(raw);
+        assert_eq!(summary.counts, None);
+        assert_eq!(summary.failures.len(), 1);
+        let ambiguity = summary.cargo_ambiguity.expect("competing thread reports");
+        assert!(ambiguity.possible_failures.is_empty());
+        assert_eq!(ambiguity.definite_failures[0].report_candidates, 2080);
+        assert!(
+            ambiguity.definite_failures[0]
+                .repair_candidates
+                .contains("dynamic.rs:7:5:")
+        );
+        assert!(
+            ambiguity.definite_failures[0]
+                .repair_candidates
+                .contains("REAL_REPAIR_MARKER")
+        );
+        for view in presentations(raw) {
+            for required in [
+                "2080 panic-report candidates",
+                "printed-before.rs:0:5:",
+                "dynamic.rs:7:5:",
+                "REAL_REPAIR_MARKER",
+                "printed-after.rs:1999:5:",
+                "totals and Cargo run count are unknown",
+                "task_output",
+            ] {
+                assert!(view.contains(required), "missing {required}: {view}");
+            }
+        }
+    }
 }

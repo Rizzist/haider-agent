@@ -145,6 +145,10 @@ const CARGO_BODY_SHORTENED: &str = "failure body shortened; page with task_outpu
 /// The first textual report (the wave's choice) and last report remain too.
 fn cargo_report_candidates(detail: &str, name: &str, binary: Option<&str>) -> (usize, String) {
     let lines: Vec<_> = detail.lines().collect();
+    let native_owner = failure_key(name);
+    // Without a Cargo banner, a doctest-shaped name may also be a native
+    // libtest name. Both thread spellings can own a report in that capture.
+    let unknown_doctest = binary.is_none() && name.contains(" (line ");
     let owner = if binary.map_or_else(
         || name.contains(" (line "),
         |binary| binary.trim_start().starts_with("Doc-tests "),
@@ -158,6 +162,8 @@ fn cargo_report_candidates(detail: &str, name: &str, binary: Option<&str>) -> (u
     let mut wave_choice = None;
     let mut thread_candidates = 0;
     let mut last_thread = None;
+    let mut first_reports = [None; 2];
+    let mut first_framed_reports = [None; 2];
     for (n, line) in lines.iter().enumerate() {
         let data = quote.quoted || quote.has_pending_value() || quote.value_label(line).is_some();
         cargo_value_quote_state(line, &mut quote);
@@ -169,7 +175,17 @@ fn cargo_report_candidates(detail: &str, name: &str, binary: Option<&str>) -> (u
             {
                 wave_choice = Some(n);
             }
-            let thread = cargo_panic_matches(line, owner);
+            let primary_thread = cargo_panic_matches(line, owner);
+            let native_thread = unknown_doctest && cargo_panic_matches(line, native_owner);
+            for (kind, matches) in [primary_thread, native_thread].into_iter().enumerate() {
+                if matches {
+                    first_reports[kind].get_or_insert(n);
+                    if n > 0 && lines[n - 1].trim().is_empty() {
+                        first_framed_reports[kind].get_or_insert(n);
+                    }
+                }
+            }
+            let thread = primary_thread || native_thread;
             if thread {
                 thread_candidates += 1;
                 last_thread = Some(n);
@@ -188,6 +204,11 @@ fn cargo_report_candidates(detail: &str, name: &str, binary: Option<&str>) -> (u
         return (0, String::new());
     }
     let mut selected = vec![wave_choice.unwrap_or(candidates[0]), candidates[0]];
+    for (framed, first) in first_framed_reports.into_iter().zip(first_reports) {
+        if let Some(report) = framed.or(first) {
+            selected.push(report);
+        }
+    }
     if let Some(framed) = candidates
         .iter()
         .find(|n| **n > 0 && lines[**n - 1].trim().is_empty())

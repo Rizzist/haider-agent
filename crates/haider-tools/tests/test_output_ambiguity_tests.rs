@@ -140,7 +140,7 @@ fn stored_wave_differential_preserves_failure_identities_and_repair_choices() {
         }
     }
     assert!(
-        comparisons == 157,
+        comparisons == 159,
         "the stored wave comparison must execute"
     );
 }
