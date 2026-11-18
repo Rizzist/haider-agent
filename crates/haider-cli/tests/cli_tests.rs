@@ -3575,7 +3575,17 @@ fn run_jsonl_usage_limit_parks_resumes_and_records_final_wait() {
     ])
     .to_string();
     let out = haider_with_boot_retry(
-        &["run", "--provider", "fake", "--jsonl", "park and resume"],
+        &[
+            "run",
+            "--provider",
+            // The injected transport uses a maintained model's declared
+            // limits so quota dispatch has valid current catalog facts.
+            "openai-oauth",
+            "--model",
+            "gpt-5.6-sol",
+            "--jsonl",
+            "park and resume",
+        ],
         &[("HAIDER_TEST_FAKE_PROVIDER", &script)],
     );
     assert!(
@@ -3591,7 +3601,7 @@ fn run_jsonl_usage_limit_parks_resumes_and_records_final_wait() {
             _ => None,
         })
         .expect("parked event");
-    assert_eq!(parked.provider, "fake");
+    assert_eq!(parked.provider, "openai-oauth");
     assert!(parked.until_ms.is_some());
     assert!(parked.credit_offer);
     let resumed = envelopes

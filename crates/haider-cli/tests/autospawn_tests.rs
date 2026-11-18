@@ -70,7 +70,11 @@ fn usage_park_outlives_launcher_linger_and_retires_only_after_reset_completion()
         .args([
             "run",
             "--provider",
-            "fake",
+            // The fake transport still needs declared catalog limits at
+            // quota dispatch. Use this maintained model's catalog facts.
+            "openai-oauth",
+            "--model",
+            "gpt-5.6-sol",
             "--output",
             "jsonl",
             "-p",
