@@ -1229,6 +1229,41 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
             }
         }
     }
+    // Cargo may invoke the same executable with different test filters.
+    // Different failed names make these two completed runs unambiguous.
+    let banner = "     Running unittests src/lib.rs (target/debug/deps/shared-0123456789abcdef)";
+    let invocation = |name: &str| {
+        let suite = single_report_suite("shared", &[name]).replace(
+            "     Running tests/shared.rs (target/debug/deps/shared)",
+            banner,
+        );
+        format!(
+            "    Finished `test` profile [unoptimized] target(s) in 0.00s\n{suite}error: test failed, to rerun pass `--lib`\n"
+        )
+    };
+    for newline in ["\n", "\r\n"] {
+        let raw = (invocation("alpha") + &invocation("beta")).replace('\n', newline);
+        let summary = summarize_test_output(&raw);
+        assert!(summary.cargo_ambiguity.is_none());
+        assert_eq!(
+            summary.counts.expect("two unambiguous invocations").failed,
+            2
+        );
+        assert_eq!(summary.failures.len(), 2);
+        assert_eq!(summary.failures[0].name, "alpha");
+        assert_eq!(summary.failures[1].name, "beta");
+        let foreground = reduce_tool_output("process_exec", &raw, true).text;
+        let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+        for view in [&foreground, &digest] {
+            let view = view.replace("\r\n", "\n");
+            for name in ["alpha", "beta"] {
+                assert!(view.contains(&format!(
+                    "{banner}\ntest {name} ... FAILED\nthread '{name}' panicked at src/shared.rs:7:5:"
+                )), "unambiguous repeated executable lost {name}: {view}");
+                assert!(view.contains(&format!("repair shared {name}")));
+            }
+        }
+    }
 }
 
 #[test]
