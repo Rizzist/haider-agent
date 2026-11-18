@@ -418,7 +418,19 @@ mod focused_mutation_checks {
                             assert!(view.contains("src/actual.rs:7:5:"), "{view}");
                             assert!(view.contains("src/sibling.rs:9:3:"), "{view}");
                             if large {
-                                assert!(view.contains(&format!("test {owner} ... FAILED\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:")), "{view}");
+                                let wave = view
+                                    .find("thread 'sibling' panicked at printed.rs:1:1:")
+                                    .expect("wave report");
+                                let real = view
+                                    .find(&format!(
+                                        "thread '{owner}'{pid} panicked at src/actual.rs:7:5:"
+                                    ))
+                                    .expect("real report retained");
+                                assert!(
+                                    wave < real,
+                                    "the wave report and first owner report both remain"
+                                );
+                                assert!(view.contains("2001 panic-report candidates"));
                             }
                         }
                     }
@@ -548,6 +560,9 @@ mod focused_mutation_checks {
                                 } else {
                                     String::new()
                                 };
+                                let ambiguous = large
+                                    || (!quoted
+                                        && delimiter.contains("thread 'actual' panicked at "));
                                 let label = format!(
                                     "quoted={quoted} separator={label_separator:?} newline={newline:?} large={large} statuses={statuses}: {delimiter}"
                                 );
@@ -557,7 +572,7 @@ mod focused_mutation_checks {
                                 let summary = summarize_test_output(&raw);
                                 assert_eq!(
                                     summary.counts,
-                                    (!large).then_some(TestCounts {
+                                    (!ambiguous).then_some(TestCounts {
                                         passed: 0,
                                         failed: 2,
                                         ignored: 0
@@ -579,11 +594,21 @@ mod focused_mutation_checks {
                                     task_completion_digest(raw.as_bytes(), true).expect("digest");
                                 for view in [&foreground, &digest] {
                                     assert!(
-                                        view.starts_with(
-                                            "cargo test: 2 failed, 0 passed, 0 ignored"
-                                        ),
+                                        if ambiguous {
+                                            view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
+                                        } else {
+                                            view.starts_with(
+                                                "cargo test: 2 failed, 0 passed, 0 ignored",
+                                            )
+                                        },
                                         "{view}"
                                     );
+                                    if ambiguous && !large {
+                                        assert!(
+                                            view.contains("2 panic-report candidates"),
+                                            "{delimiter}: {view}"
+                                        );
+                                    }
                                     assert!(
                                         view.contains("src/actual.rs:7:5:"),
                                         "{delimiter}: {view}"
@@ -593,7 +618,24 @@ mod focused_mutation_checks {
                                         "{delimiter}: {view}"
                                     );
                                     if large {
-                                        assert!(view.contains("test actual ... FAILED\nthread 'actual' panicked at src/actual.rs:7:5:"), "{delimiter}: {view}");
+                                        if !quoted
+                                            && delimiter.contains(
+                                                "thread 'sibling' panicked at printed.rs:1:1:",
+                                            )
+                                        {
+                                            let wave = view
+                                                .find(
+                                                    "thread 'sibling' panicked at printed.rs:1:1:",
+                                                )
+                                                .expect("wave report");
+                                            let real = view.find("thread 'actual' panicked at src/actual.rs:7:5:").expect("real report retained");
+                                            assert!(
+                                                wave < real,
+                                                "the wave report stays before the owner report"
+                                            );
+                                        } else {
+                                            assert!(view.contains("test actual ... FAILED\nthread 'actual' panicked at src/actual.rs:7:5:"), "{delimiter}: {view}");
+                                        }
                                     }
                                     assert!(!view.contains(
                                         "Running tests/invented.rs\ntest actual ... FAILED"

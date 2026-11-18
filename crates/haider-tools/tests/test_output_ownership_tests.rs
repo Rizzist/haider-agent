@@ -5,9 +5,21 @@ use haider_tools::{
     summarize_test_output, task_completion_digest,
 };
 
-fn check(raw: &str, label: &str, unknown_counts: bool) {
+fn check_expected(raw: &str, label: &str, unknown_counts: bool, possible: Option<usize>) {
     let summary = summarize_test_output(raw);
-    if unknown_counts {
+    if let Some(possible) = possible {
+        assert_eq!(summary.counts, None, "{label}: ambiguous totals");
+        assert_eq!(
+            summary
+                .cargo_ambiguity
+                .as_ref()
+                .expect("competing child run framing")
+                .possible_failures
+                .len(),
+            possible,
+            "{label}: possible failure identities"
+        );
+    } else if unknown_counts {
         assert!(
             summary.counts.is_none()
                 || summary.counts
@@ -53,6 +65,24 @@ fn check(raw: &str, label: &str, unknown_counts: bool) {
         ("foreground", foreground),
         ("background", digest),
     ] {
+        if possible.is_some() {
+            assert!(
+                view.contains("totals and Cargo run count are unknown"),
+                "{label} {surface}"
+            );
+            assert!(view.contains("task_output"), "{label} {surface}");
+            for entry in &summary
+                .cargo_ambiguity
+                .as_ref()
+                .expect("tiers")
+                .possible_failures
+            {
+                assert!(
+                    view.contains(&format!("possible failure: {}", entry.failure.name)),
+                    "{label} {surface}: possible identity dropped"
+                );
+            }
+        }
         assert!(view.contains("src/lib.rs:26:5:"), "{label} {surface}");
         assert!(view.contains("REAL_REPAIR_MARKER"), "{label} {surface}");
         assert!(
@@ -77,14 +107,18 @@ fn check(raw: &str, label: &str, unknown_counts: bool) {
 // Keep LF and CRLF independently so line-ending changes cannot hide a defect.
 macro_rules! capture {
     ($name:ident, $mode:literal, $unknown:literal) => {
+        capture!($name, $mode, $unknown, None);
+    };
+    ($name:ident, $mode:literal, $unknown:literal, $possible:expr) => {
         #[test]
         fn $name() {
-            check(
+            check_expected(
                 include_str!(concat!("fixtures/test_output_ownership/", $mode, ".raw")),
                 $mode,
                 $unknown,
+                $possible,
             );
-            check(
+            check_expected(
                 include_str!(concat!(
                     "fixtures/test_output_ownership/",
                     $mode,
@@ -92,26 +126,28 @@ macro_rules! capture {
                 )),
                 concat!($mode, " CRLF"),
                 $unknown,
+                $possible,
             );
         }
     };
 }
-capture!(printed_abort_stdout, "complete", false);
-capture!(printed_abort_doctests, "complete-doc", false);
-capture!(printed_abort_stderr, "complete-stderr", false);
-capture!(printed_abort_large, "complete-large", false);
-capture!(printed_abort_banner, "complete-banner-only", false);
+capture!(printed_abort_stdout, "complete", false, Some(1));
+capture!(printed_abort_doctests, "complete-doc", false, Some(1));
+capture!(printed_abort_stderr, "complete-stderr", false, Some(1));
+capture!(printed_abort_large, "complete-large", false, Some(1));
+capture!(printed_abort_banner, "complete-banner-only", false, Some(0));
 capture!(
     printed_abort_banner_large,
     "complete-banner-only-large",
-    false
+    false,
+    Some(0)
 );
-capture!(printed_abort_container, "container", false);
+capture!(printed_abort_container, "container", false, Some(1));
 capture!(printed_compiler_plain, "compiler-large", false);
 capture!(printed_compiler_quoted, "compiler-quoted-large", false);
 capture!(ordinary_output_control, "control", false);
-capture!(incomplete_trailer_control, "incomplete", false);
-capture!(quoted_trailer_control, "quoted", false);
+capture!(incomplete_trailer_control, "incomplete", false, Some(1));
+capture!(quoted_trailer_control, "quoted", false, Some(1));
 capture!(unmatched_quote_control, "unclosed-quote", true);
 capture!(unmatched_quote_large_control, "unclosed-quote-large", true);
 
@@ -136,7 +172,7 @@ fn printed_trailers_without_a_later_named_panic_keep_the_owner() {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            check(&raw.replace('\n', newline), message, false);
+            check_expected(&raw.replace('\n', newline), message, false, Some(1));
         }
     }
 }
@@ -154,7 +190,12 @@ fn printed_abort_and_nested_detail_headers_keep_the_pending_owner() {
                     "test invented ... FAILED\n\nfailures:\n\n---- {name} stdout ----\nprinted nested test output\n{summary}"
                 );
                 let raw = raw.replace("test invented ... FAILED\n", &nested);
-                check(&raw.replace('\n', newline), name, false);
+                check_expected(
+                    &raw.replace('\n', newline),
+                    name,
+                    false,
+                    Some(if name == "actual" { 2 } else { 1 }),
+                );
             }
         }
     }

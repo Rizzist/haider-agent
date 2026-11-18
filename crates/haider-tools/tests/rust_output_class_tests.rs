@@ -1,4 +1,6 @@
 #![allow(clippy::expect_used)]
+#[path = "support/cargo_ambiguity.rs"]
+mod ambiguity_expectations;
 
 use haider_tools::{
     OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes,
@@ -315,7 +317,27 @@ fn repeated_test_names_keep_both_binary_contexts_and_panic_messages() {
     };
     let output = padded(&(suite("first", 3) + &suite("second", 9)));
     let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.starts_with("cargo test: 2 failed"));
+    let summary = haider_tools::summarize_test_output(&output);
+    ambiguity_expectations::assert_ambiguous(
+        &output,
+        &summary,
+        1,
+        1,
+        &["same_name"],
+        &[
+            "Running tests/first.rs",
+            "Running tests/second.rs",
+            "src/lib.rs:3:4",
+            "src/lib.rs:9:4",
+            "repair first",
+            "repair second",
+        ],
+    );
+    assert!(
+        reduced
+            .text
+            .starts_with("cargo test: 1 definite failures; 1 possible failures; totals unknown")
+    );
     for clue in [
         "Running tests/first.rs",
         "Running tests/second.rs",

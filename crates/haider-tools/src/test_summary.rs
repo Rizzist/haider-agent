@@ -137,6 +137,7 @@ fn cargo_excerpt(text: &str, bytes: usize) -> String {
 }
 
 pub(crate) const CARGO_DISCLOSURE: &str = "test output contains text that looks like Cargo/libtest framing, so totals and Cargo run count are unknown; see the full output (paging hint)";
+const CARGO_BODY_SHORTENED: &str = "failure body shortened; page with task_output\n";
 
 /// Keep the same report choices on every surface. A blank line before a
 /// framed thread report separates libtest's panic hook from captured output.
@@ -240,7 +241,62 @@ fn cargo_report_candidates(detail: &str, name: &str, binary: Option<&str>) -> (u
     if !fields_added {
         text.push_str(&crate::rust_output::failure_repair_fields(detail, owner));
     }
+    if text.len() < detail.len() {
+        text.push_str(CARGO_BODY_SHORTENED);
+    }
     (candidates.len(), text)
+}
+
+fn cargo_failure_binary(binary: &str) -> Option<(&'static str, String)> {
+    let binary = binary.trim_start();
+    let (kind, path) = if let Some(target) = binary.strip_prefix("Running ") {
+        let path = target
+            .rsplit_once(" (")
+            .and_then(|(_, path)| path.strip_suffix(')'))
+            .unwrap_or(target);
+        ("binary", path)
+    } else {
+        ("doctest", binary.strip_prefix("Doc-tests ")?)
+    };
+    let path = path.replace('\\', "/");
+    let mut path = path.trim_start_matches("./").to_owned();
+    if path.as_bytes().get(1) == Some(&b':') {
+        let drive = path[..1].to_ascii_uppercase();
+        path.replace_range(..1, &drive);
+    }
+    Some((kind, path))
+}
+
+fn cargo_binary_aliases(lines: &[&str]) -> HashMap<(&'static str, String), String> {
+    let paths: HashSet<_> = lines
+        .iter()
+        .filter_map(|line| cargo_failure_binary(line))
+        .collect();
+    let absolute = |path: &str| {
+        path.starts_with('/')
+            || path.as_bytes().get(1) == Some(&b':') && path.as_bytes().get(2) == Some(&b'/')
+    };
+    paths
+        .iter()
+        .map(|(kind, path)| {
+            // An explicit absolute path remains an identity. A relative
+            // spelling aliases it only when the capture has one match.
+            let canonical = if absolute(path) {
+                path.clone()
+            } else {
+                let suffix = format!("/{path}");
+                let mut matches = paths.iter().filter(|(other_kind, other)| {
+                    kind == other_kind && absolute(other) && other.ends_with(&suffix)
+                });
+                let first = matches.next();
+                match (first, matches.next()) {
+                    (Some((_, first)), None) => first.clone(),
+                    _ => path.clone(),
+                }
+            };
+            ((*kind, path.clone()), canonical)
+        })
+        .collect()
 }
 
 /// Compare the selected framing with framings in which a captured section
@@ -323,6 +379,7 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
     let mut known_counts: HashMap<usize, TestCounts> = HashMap::new();
     let mut banner = None;
     let mut completions = vec![0_usize];
+    let mut abort_prefixes = vec![0_usize];
     for (n, line) in lines.iter().enumerate() {
         if !parsed.detail_lines[n] && cargo_binary_identity(line).is_some() {
             banner = Some(*line);
@@ -360,6 +417,16 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
         preceding_banners.push(banner);
         preceding_counts.push(count);
         preceding_scope.push(scope_start);
+        // Count once instead of scanning every later line for each owner.
+        abort_prefixes.push(
+            abort_prefixes[n]
+                + usize::from(
+                    !quoted[n]
+                        && line
+                            .trim_start()
+                            .starts_with("process didn't exit successfully: "),
+                ),
+        );
         completions.push(
             completions[n]
                 + usize::from(
@@ -389,28 +456,43 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
                 .push(n);
         }
     }
-    let compatible_closing = |n: usize, end: &ClosingInventory<'_>| {
-        end.start > n
-            && preceding_banners[n]
-                .zip(end.rerun)
-                .is_none_or(|(banner, rerun)| cargo_rerun_matches_binary(rerun, banner))
-            && preceding_counts[n]
-                .zip(end.total)
-                .is_none_or(|(declared, total)| declared == total)
-            && known_counts.get(&preceding_scope[n]).is_none_or(|known| {
-                end.counts.passed >= known.passed
-                    && end.counts.failed >= known.failed
-                    && end.counts.ignored >= known.ignored
-            })
-            && expected_names
-                .get(&preceding_scope[n])
-                .is_none_or(|expected| expected.is_subset(&end.names))
-            && end.names.iter().all(|name| {
-                header_positions.get(name).is_some_and(|positions| {
-                    positions
-                        .get(positions.partition_point(|position| *position < preceding_scope[n]))
-                        .is_some_and(|position| *position < end.start)
-                })
+    let mut compatible_endings = HashMap::new();
+    let mut compatible_closing = |n: usize, end: &ClosingInventory<'_>| {
+        if end.start <= n {
+            return false;
+        }
+        *compatible_endings
+            .entry((
+                preceding_scope[n],
+                preceding_banners[n],
+                preceding_counts[n],
+                end.start,
+            ))
+            .or_insert_with(|| {
+                preceding_banners[n]
+                    .zip(end.rerun)
+                    .is_none_or(|(banner, rerun)| cargo_rerun_matches_binary(rerun, banner))
+                    && preceding_counts[n]
+                        .zip(end.total)
+                        .is_none_or(|(declared, total)| declared == total)
+                    && known_counts.get(&preceding_scope[n]).is_none_or(|known| {
+                        end.counts.passed >= known.passed
+                            && end.counts.failed >= known.failed
+                            && end.counts.ignored >= known.ignored
+                    })
+                    && expected_names
+                        .get(&preceding_scope[n])
+                        .is_none_or(|expected| expected.is_subset(&end.names))
+                    && end.names.iter().all(|name| {
+                        header_positions.get(name).is_some_and(|positions| {
+                            positions
+                                .get(
+                                    positions
+                                        .partition_point(|position| *position < preceding_scope[n]),
+                                )
+                                .is_some_and(|position| *position < end.start)
+                        })
+                    })
             })
     };
     let mut alternative_details = parsed.detail_lines.clone();
@@ -439,12 +521,7 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
                 .map(|index| &endings[*index])
                 .any(|inner| inner.start < end && compatible_closing(n, inner))
         });
-        let abort_prefix = (n + 1..end).any(|i| {
-            !quoted[i]
-                && lines[i]
-                    .trim_start()
-                    .starts_with("process didn't exit successfully: ")
-        });
+        let abort_prefix = abort_prefixes[end] > abort_prefixes[n + 1];
         if !inner_ending && !abort_prefix {
             continue;
         }
@@ -473,16 +550,49 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
             )
         })
         .flatten();
+    let binary_aliases = cargo_binary_aliases(&lines);
     let key = |name: &str, binary: &Option<String>| {
         (
             binary
-                .as_ref()
-                .and_then(|binary| cargo_binary_identity(binary))
-                .and_then(|binary| binary.rsplit(['/', '\\']).next())
-                .map(str::to_owned),
+                .as_deref()
+                .and_then(cargo_failure_binary)
+                .map(|(kind, path)| {
+                    let canonical = binary_aliases
+                        .get(&(kind, path.clone()))
+                        .cloned()
+                        .unwrap_or(path);
+                    format!("{kind}:{canonical}")
+                }),
             failure_key(name).to_owned(),
         )
     };
+    let mut observed_failures = HashMap::new();
+    let mut observed_binary = None;
+    for (n, line) in lines.iter().enumerate() {
+        if parsed.detail_lines[n] {
+            continue;
+        }
+        if !parsed.failure_name_lines[n] && cargo_binary_identity(line).is_some() {
+            observed_binary = Some((*line).to_owned());
+        }
+        let status = line
+            .strip_prefix("test ")
+            .and_then(|line| line.strip_suffix(" ... FAILED"))
+            .map(|name| status_names.status_name(name));
+        let listed = parsed.failure_name_lines[n]
+            .then(|| cargo_failure_name(line))
+            .flatten();
+        for (kind, name) in [(0, status), (1, listed)] {
+            if let Some(name) = name {
+                observed_failures
+                    .entry(key(name, &observed_binary))
+                    .or_insert([0_usize; 2])[kind] += 1;
+            }
+        }
+        if !parsed.failure_name_lines[n] && cargo_summary_counts(line).is_some() {
+            observed_binary = None;
+        }
+    }
     // A complete-looking ending can also introduce a partial following run.
     // Keep its framed identities as possible even when a later inconsistent
     // inventory makes the selected parser retain them as printed text.
@@ -690,6 +800,11 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
         }
     }
     for (_, entry) in &mut entries {
+        if let Some([statuses, listed]) =
+            observed_failures.get(&key(&entry.failure.name, &entry.binary))
+        {
+            entry.occurrences = entry.occurrences.max(*statuses).max(*listed);
+        }
         let (count, priority) = cargo_report_candidates(
             &entry.failure.detail,
             &entry.failure.name,
@@ -713,14 +828,30 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
             lines
                 .iter()
                 .enumerate()
-                .filter(|(n, line)| {
-                    !quoted[*n]
-                        && (parsed.failure_name_lines[*n]
+                .filter_map(|(n, line)| {
+                    let following_binary = cargo_detail_name(line).is_some()
+                        && lines
+                            .get(n + 1)
+                            .is_some_and(|next| cargo_binary_identity(next).is_some());
+                    if quoted[n]
+                        || !(parsed.failure_name_lines[n]
                             || line.starts_with("test result: FAILED")
-                            || cargo_rerun_target(line).is_some())
-                        && seen.insert(**line)
+                            || cargo_rerun_target(line).is_some()
+                            || following_binary)
+                    {
+                        return None;
+                    }
+                    let text = if following_binary {
+                        format!("{line}\n{}", lines[n + 1])
+                    } else {
+                        (*line).to_owned()
+                    };
+                    if seen.insert(text.clone()) {
+                        Some(text)
+                    } else {
+                        None
+                    }
                 })
-                .map(|(_, line)| (*line).to_owned())
                 .collect()
         },
     })
@@ -762,7 +893,7 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
             printed.push_str(line);
             printed.push('\n');
         } else {
-            omitted += 1;
+            omitted += line.lines().count();
         }
     }
     if !printed.is_empty() {
@@ -786,6 +917,10 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
             && let Some((disclosure, reports)) = text.split_once('\n')
         {
             let _ = writeln!(heading, "{disclosure}");
+            text = reports;
+        }
+        if let Some(reports) = text.strip_suffix(CARGO_BODY_SHORTENED) {
+            heading.push_str(CARGO_BODY_SHORTENED);
             text = reports;
         }
         if let Some(binary) = &entry.binary {

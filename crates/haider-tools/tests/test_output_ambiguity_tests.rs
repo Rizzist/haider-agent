@@ -206,6 +206,72 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
             assert_eq!(summary.failures.len(), first.len() + second.len());
         }
     }
+    let repeated = suite("duplicate", &["actual", "actual"]);
+    let summary = summarize_test_output(&repeated);
+    let ambiguity = summary
+        .cargo_ambiguity
+        .as_ref()
+        .expect("competing reports for one visible identity");
+    assert_eq!(summary.counts, None);
+    assert_eq!(summary.failures.len(), 1);
+    assert!(ambiguity.possible_failures.is_empty());
+    assert_eq!(ambiguity.definite_failures[0].occurrences, 2);
+    for view in views(&repeated).into_iter().skip(1) {
+        assert!(view.contains("definite failure: actual (2 occurrences)"));
+        assert!(view.contains("2 panic-report candidates"));
+    }
+    // Distinct paths stay separate; one matching relative spelling aliases its absolute path.
+    let path_suite = |binary: &str, location: &str| {
+        format!(
+            "     Running unittests src/lib.rs ({binary})\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at {location}:7:5:\nrepair {location}\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--lib`\n"
+        )
+    };
+    for (first, second, possible) in [
+        (
+            "/tmp/path-first/target/debug/deps/shared",
+            "/tmp/path-second/target/debug/deps/shared",
+            1,
+        ),
+        (
+            "/tmp/project/target/debug/deps/shared",
+            "target/debug/deps/shared",
+            0,
+        ),
+        (
+            "C:/path-first/target/debug/deps/shared",
+            "D:/path-second/target/debug/deps/shared",
+            1,
+        ),
+        (
+            "C:\\project\\target\\debug\\deps\\shared",
+            "c:/project/target/debug/deps/shared",
+            0,
+        ),
+    ] {
+        let raw = path_suite(first, "first") + &path_suite(second, "second");
+        let summary = summarize_test_output(&raw);
+        let ambiguity = summary
+            .cargo_ambiguity
+            .as_ref()
+            .expect("competing run framing");
+        assert_eq!(summary.counts, None);
+        assert_eq!(summary.failures.len(), 1);
+        assert_eq!(
+            ambiguity.possible_failures.len(),
+            possible,
+            "{first} vs {second}"
+        );
+        if possible == 0 {
+            assert_eq!(ambiguity.definite_failures[0].occurrences, 2);
+        }
+        for view in views(&raw).into_iter().skip(1) {
+            assert!(view.contains("first:7:5:") && view.contains("second:7:5:"));
+            if possible == 1 {
+                assert!(view.contains(first) && view.contains(second));
+                assert!(view.contains("possible failure: actual"));
+            }
+        }
+    }
 }
 
 #[test]

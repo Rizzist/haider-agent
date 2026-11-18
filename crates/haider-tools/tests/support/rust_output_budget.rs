@@ -1,4 +1,6 @@
 #![allow(clippy::expect_used)]
+#[path = "cargo_ambiguity.rs"]
+mod ambiguity_expectations;
 
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
@@ -200,23 +202,55 @@ fn repeated_headerless_suites_keep_equal_names_and_independent_bodies() {
     for newline in ["\n", "\r\n"] {
         let raw = (suite(10) + &suite(20)).replace('\n', newline);
         let summary = summarize_test_output(&raw);
-        assert_eq!(summary.counts.expect("two suites").failed, 2);
-        assert_eq!(summary.failures.len(), 2);
-        for (failure, line) in summary.failures.iter().zip([10, 20]) {
-            assert_eq!(failure.name, "same");
-            assert!(failure.detail.contains(&format!("repair {line}")));
-            assert_eq!(failure.detail.matches("panicked at").count(), 1);
-        }
+        ambiguity_expectations::assert_ambiguous(
+            &raw,
+            &summary,
+            1,
+            0,
+            &["same"],
+            &[
+                "src/lib.rs:10:5",
+                "src/lib.rs:20:5",
+                "repair 10",
+                "repair 20",
+            ],
+        );
+        assert_eq!(
+            summary
+                .cargo_ambiguity
+                .as_ref()
+                .expect("same headerless identity")
+                .definite_failures[0]
+                .occurrences,
+            2
+        );
+        assert!(summary.failures[0].detail.contains("repair 10"));
+        assert!(summary.failures[0].detail.contains("repair 20"));
         let raw = ("     Running unittests src/lib.rs (target/debug/deps/first)\n".to_owned()
             + &suite(10)
             + &suite(20))
             .replace('\n', newline);
         let summary = summarize_test_output(&raw);
-        assert_eq!(summary.failures.len(), 2);
-        for (failure, line) in summary.failures.iter().zip([10, 20]) {
-            assert!(failure.detail.contains(&format!("repair {line}")));
-            assert_eq!(failure.detail.matches("panicked at").count(), 1);
-        }
+        ambiguity_expectations::assert_ambiguous(
+            &raw,
+            &summary,
+            1,
+            1,
+            &["same"],
+            &[
+                "src/lib.rs:10:5",
+                "src/lib.rs:20:5",
+                "repair 10",
+                "repair 20",
+            ],
+        );
+        let possible = &summary
+            .cargo_ambiguity
+            .as_ref()
+            .expect("possible headerless run")
+            .possible_failures[0];
+        assert!(possible.failure.detail.contains("repair 20"));
+        assert!(!possible.failure.detail.contains("repair 10"));
         // A doctest function named `test` is part of one identity, not an
         // interleaved child status prefix.
         let name = "src/lib.rs - test (line 7)";
@@ -274,9 +308,22 @@ fn quoted_failure_status_and_binary_headers_do_not_change_outer_accounting() {
     let raw = fixture("n17-quoted-own-binary.log");
     let header = "     Running tests/a.rs (target/debug/deps/a-0123456789abcdef)";
     let summary = summarize_test_output(&raw);
-    assert_eq!(summary.failures.len(), 2);
+    ambiguity_expectations::assert_ambiguous(
+        &raw,
+        &summary,
+        1,
+        1,
+        &["same"],
+        &["repair a", "repair b"],
+    );
     assert_eq!(summary.failures[0].detail.matches(header).count(), 2);
-    assert!(!summary.failures[0].detail.contains("repair b"));
+    let possible = &summary
+        .cargo_ambiguity
+        .as_ref()
+        .expect("possible following binary")
+        .possible_failures[0];
+    assert!(possible.failure.detail.contains("repair b"));
+    assert!(!possible.failure.detail.contains("repair a"));
     let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("quoted digest");
     for view in [reduce_tool_output("process_exec", &raw, true).text, digest] {
         assert!(view.contains(&format!("---- same stdout ----\n{header}\n")));

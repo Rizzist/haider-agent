@@ -1006,11 +1006,11 @@ fn native_cargo_targets_keep_equal_names_separate() {
         ),
         (
             include_str!("fixtures/test_output_native_cargo/native-printed-two-quiet.raw"),
-            false,
+            true,
         ),
         (
             include_str!("fixtures/test_output_native_cargo/native-printed-two-quiet.crlf.raw"),
-            false,
+            true,
         ),
     ] {
         let summary = summarize_test_output(raw);
@@ -1090,6 +1090,12 @@ fn native_cargo_targets_keep_equal_names_separate() {
                 }
                 if compiler_warning {
                     assert!(view.contains("function `printed` is never used"));
+                    if quiet {
+                        assert!(
+                            view.contains("rustc total unknown"),
+                            "quiet output has no warning tally"
+                        );
+                    }
                 }
             }
         } else {
@@ -1117,7 +1123,12 @@ fn native_cargo_targets_keep_equal_names_separate() {
                 assert!(view.contains(marker), "{marker}: {view}");
             }
             assert!(!view.lines().any(|line| {
-                line.starts_with("rust:") && (!compiler_warning || line.contains(" error"))
+                line.starts_with("rust:")
+                    && if ambiguous && compiler_warning {
+                        !line.starts_with("rust: 0 errors,")
+                    } else {
+                        !compiler_warning || line.contains(" error")
+                    }
             }));
         }
     }
