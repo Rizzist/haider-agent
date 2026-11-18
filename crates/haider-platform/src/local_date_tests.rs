@@ -81,3 +81,24 @@ fn unrepresentable_reset_instant_has_an_explicit_offset_failure() {
         Err(super::CivilDateError::OffsetUnavailable)
     );
 }
+
+/// Windows (compile-only on the macOS dev host; executed only on native
+/// Windows): the per-instant offset resolves for instants on both sides of
+/// a northern and a southern DST season, and each answer is a plausible
+/// zone offset (within ±14h, whole quarter hours). The runner's zone may
+/// have no DST, so equal offsets are allowed.
+#[cfg(windows)]
+#[test]
+fn windows_resolves_plausible_per_instant_offsets() {
+    for instant in [
+        1_768_435_200, // 2026-01-15T00:00Z
+        1_784_073_600, // 2026-07-15T00:00Z
+        1_793_512_740, // 2026-11-01T05:59Z (US fall-back minus 1 min)
+        1_793_512_800, // 2026-11-01T06:00Z (US fall-back)
+        1_775_354_400, // 2026-04-05T02:00Z (AU fall-back)
+    ] {
+        let offset = super::local_utc_offset_seconds(instant).unwrap();
+        assert!(offset.abs() <= 14 * 3600, "{instant}: {offset}");
+        assert_eq!(offset % 900, 0, "{instant}: {offset}");
+    }
+}

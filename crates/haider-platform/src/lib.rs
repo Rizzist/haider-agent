@@ -80,7 +80,7 @@ pub use ipc::{
 };
 pub use local_date::{
     CivilDateError, CivilDateSample, civil_from_unix_days, local_offset_at_seconds,
-    sample_local_civil_date, sample_utc_civil_date, sample_with_offset,
+    local_utc_offset_seconds, sample_local_civil_date, sample_utc_civil_date, sample_with_offset,
 };
 pub use process::program_on_path;
 #[cfg(target_os = "macos")]
