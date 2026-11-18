@@ -136,6 +136,8 @@ async fn pending_intake_meter_cache(provider: &str, alias_field: &str, legacy: b
                 }],
                 basis_points: vec![10_000],
                 plan: None,
+                reset_credits: None,
+                previous_resets: vec![],
             }),
             fresh: false,
             token_identity: OpenAiTokenIdentity::default(),
@@ -228,6 +230,8 @@ async fn pending_intake_meter_cache(provider: &str, alias_field: &str, legacy: b
                 }],
                 basis_points: vec![10_000],
                 plan: None,
+                reset_credits: None,
+                previous_resets: vec![],
             }),
             fresh: false,
             token_identity: OpenAiTokenIdentity::default(),
@@ -831,6 +835,8 @@ async fn cached_meter_never_substitutes_another_models_weekly_reset() {
                 }],
                 basis_points: vec![10_000],
                 plan: None,
+                reset_credits: None,
+                previous_resets: vec![],
             }),
             fresh: false,
             token_identity: OpenAiTokenIdentity::default(),
@@ -920,6 +926,8 @@ async fn codex_custom_window_header_matches_cached_meter_duration_without_networ
                 }],
                 basis_points: vec![10_000],
                 plan: None,
+                reset_credits: None,
+                previous_resets: vec![],
             }),
             fresh: false,
             token_identity: OpenAiTokenIdentity::default(),
@@ -3645,6 +3653,8 @@ async fn cached_quota_meter_rejects_stale_and_overage_funded_snapshots() {
                         }],
                         basis_points: vec![10_000],
                         plan: None,
+                        reset_credits: None,
+                        previous_resets: vec![],
                     }),
                     fresh: false,
                     token_identity: OpenAiTokenIdentity::default(),
@@ -3872,6 +3882,8 @@ async fn astra_check_replaced_meter(provider: &str) {
                 }],
                 basis_points: vec![10_000],
                 plan: None,
+                reset_credits: None,
+                previous_resets: vec![],
             }),
             fresh: false,
             token_identity: OpenAiTokenIdentity::default(),
@@ -3997,11 +4009,15 @@ impl UsageMeterHttp for PendingIncarnationHttp {
         _: &SecretHandle,
         _: &[(&'static str, &'static str)],
         _: Option<&str>,
-    ) -> Result<(u16, Vec<u8>), MeterUnavailable> {
+    ) -> Result<super::UsageMeterHttpResponse, MeterUnavailable> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.entered.notify_one();
         self.release.notified().await;
-        Ok((200, ANTHROPIC_LIVE_BODY.as_bytes().to_vec()))
+        Ok(super::UsageMeterHttpResponse {
+            status: 200,
+            body: ANTHROPIC_LIVE_BODY.as_bytes().to_vec(),
+            retry_after: None,
+        })
     }
 }
 
