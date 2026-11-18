@@ -13,7 +13,7 @@ use crate::worker::provider_rebind::quota_choice_admission_tests::{
 use haider_core::ProviderRebindResolver as _;
 use haider_protocol::ids::RunId;
 use haider_protocol::session::SessionMetadataV1;
-use haider_rpc::CommandId;
+use haider_rpc::{CommandId, RequestBody};
 use std::future::Future;
 
 #[derive(Debug, Clone, Copy)]
