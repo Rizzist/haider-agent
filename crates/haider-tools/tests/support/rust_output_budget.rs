@@ -525,10 +525,25 @@ fn aggregate_repair_context_never_crowds_out_a_fitting_identity() {
             "long cause chain",
             one("LEFT-BEGIN short value LEFT-END".to_owned(), &causes),
         ),
+        (
+            "unambiguous cause chain",
+            one(
+                "LEFT-BEGIN short value LEFT-END".to_owned(),
+                causes
+                    .strip_prefix("Error: outer failure\n")
+                    .expect("cause chain"),
+            ),
+        ),
     ];
     for (label, failures) in variants {
         for newline in ["\n", "\r\n"] {
             let raw = generated_suite(&failures).replace('\n', newline);
+            if label == "unambiguous cause chain" {
+                let summary = summarize_test_output(&raw);
+                assert!(summary.cargo_ambiguity.is_none());
+                assert_eq!(summary.counts.expect("one unambiguous run").failed, 1);
+                assert_eq!(summary.failures.len(), 1);
+            }
             for view in capped_views(&raw) {
                 let view = view.replace("\r\n", "\n");
                 for needle in [

@@ -1153,6 +1153,82 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
             }
         }
     }
+    // One report per owner keeps this route unambiguous. Plain captured text
+    // still forces compact output, so binary attribution must stay correct
+    // outside the separate ambiguity renderer as well.
+    let single_report_suite = |binary: &str, names: &[&str]| {
+        let mut raw = format!(
+            "     Running tests/{binary}.rs (target/debug/deps/{binary})\nrunning {} tests\n",
+            names.len()
+        );
+        for name in names {
+            raw.push_str(&format!("test {name} ... FAILED\n"));
+        }
+        raw.push_str("\nfailures:\n\n");
+        for name in names {
+            raw.push_str(&format!("---- {name} stdout ----\n"));
+            for row in 0..2000 {
+                raw.push_str(&format!("ordinary captured line {row} in {binary}\n"));
+            }
+            raw.push_str(&format!(
+                "\nthread '{name}' panicked at src/{binary}.rs:7:5:\nrepair {binary} {name}\n\n"
+            ));
+        }
+        raw.push_str("\nfailures:\n");
+        for name in names {
+            raw.push_str(&format!("    {name}\n"));
+        }
+        raw.push_str(&format!(
+            "\ntest result: FAILED. 0 passed; {} failed; 0 ignored;\n",
+            names.len()
+        ));
+        raw
+    };
+    for second_names in [&["different"][..], &["actual", "sibling"][..]] {
+        for newline in ["\n", "\r\n"] {
+            // Different names, or incompatible declared counts, prevent the
+            // first section from closing at the second inventory.
+            let raw = (single_report_suite("a", &["actual"])
+                + &single_report_suite("b", second_names))
+                .replace('\n', newline);
+            let summary = summarize_test_output(&raw);
+            assert!(summary.cargo_ambiguity.is_none());
+            assert_eq!(
+                summary.counts.expect("unambiguous runs").failed as usize,
+                1 + second_names.len()
+            );
+            assert_eq!(summary.failures.len(), 1 + second_names.len());
+            for (n, failure) in summary.failures.iter().enumerate() {
+                let binary = if n == 0 { "a" } else { "b" };
+                let banner = format!("     Running tests/{binary}.rs (target/debug/deps/{binary})");
+                assert!(failure.detail.starts_with(&format!("{banner}\n")));
+                assert_eq!(failure.detail.matches(&banner).count(), 1);
+                let other = if binary == "a" { "b" } else { "a" };
+                assert!(
+                    !failure
+                        .detail
+                        .contains(&format!("Running tests/{other}.rs"))
+                );
+            }
+            let foreground = reduce_tool_output("process_exec", &raw, true).text;
+            let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
+            for view in [&foreground, &digest] {
+                let view = view.replace("\r\n", "\n");
+                for (binary, names) in [("a", &["actual"][..]), ("b", second_names)] {
+                    for name in names {
+                        let card = format!(
+                            "     Running tests/{binary}.rs (target/debug/deps/{binary})\ntest {name} ... FAILED\nthread '{name}' panicked at src/{binary}.rs:7:5:"
+                        );
+                        assert!(
+                            view.contains(&card),
+                            "unambiguous owner lost its binary: {view}"
+                        );
+                        assert!(view.contains(&format!("repair {binary} {name}")));
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
