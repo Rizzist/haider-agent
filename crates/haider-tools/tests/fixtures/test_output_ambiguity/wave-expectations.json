@@ -3231,5 +3231,57 @@
     ],
     "F1": false,
     "F2": false
+  },
+  {
+    "name": "r18/own-overlap-cargo",
+    "raw": "test_output_ambiguity/own-overlap-cargo.raw",
+    "sha256": "d00df1d21109c8a21be7a08e35f717827562c4670bd63bae1761650eaa2be9df",
+    "wave_names": [
+      "a",
+      "b",
+      "c"
+    ],
+    "wave_repairs": [
+      "thread 'a' (48066036) panicked at src/lib.rs:11:10:",
+      "REAL_A_REPAIR",
+      "thread 'b' (48066053) panicked at src/lib.rs:15:5:",
+      "REAL_B_REPAIR ",
+      "thread 'c' panicked at printed-c1.rs:7:5:",
+      "printed repair c1",
+      "thread 'a' panicked at printed-a2.rs:7:5:",
+      "printed repair a2",
+      "thread 'c' panicked at printed-c2.rs:7:5:",
+      "printed repair c2",
+      "thread 'b' panicked at printed-b2.rs:7:5:",
+      "printed repair b2"
+    ],
+    "F1": false,
+    "F2": false
+  },
+  {
+    "name": "r18/own-overlap-cargo-crlf",
+    "raw": "test_output_ambiguity/own-overlap-cargo-crlf.raw",
+    "sha256": "14e7834e1262d09e586034ebb5ed555af050095ec55ca580f5a04aa5e638a636",
+    "wave_names": [
+      "a",
+      "b",
+      "c"
+    ],
+    "wave_repairs": [
+      "thread 'a' (48066036) panicked at src/lib.rs:11:10:",
+      "REAL_A_REPAIR",
+      "thread 'b' (48066053) panicked at src/lib.rs:15:5:",
+      "REAL_B_REPAIR ",
+      "thread 'c' panicked at printed-c1.rs:7:5:",
+      "printed repair c1",
+      "thread 'a' panicked at printed-a2.rs:7:5:",
+      "printed repair a2",
+      "thread 'c' panicked at printed-c2.rs:7:5:",
+      "printed repair c2",
+      "thread 'b' panicked at printed-b2.rs:7:5:",
+      "printed repair b2"
+    ],
+    "F1": false,
+    "F2": false
   }
 ]

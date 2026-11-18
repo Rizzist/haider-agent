@@ -86,6 +86,35 @@ fn competing_panic_reports_keep_real_repair_and_first_and_last_candidates() {
             }
         }
     }
+    // The wave retains the first thread report even when earlier printed
+    // Error text is also a report candidate.
+    let base = include_str!("fixtures/test_output_ambiguity/class-large-message-panics.raw");
+    assert!(base.contains("---- actual stdout ----\n"));
+    let with_error = base.replacen(
+        "---- actual stdout ----\n",
+        "---- actual stdout ----\nError: printed prelude\nprinted error context\n",
+        1,
+    );
+    for newline in ["\n", "\r\n"] {
+        let raw = with_error.replace('\n', newline);
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.counts, None);
+        assert_eq!(summary.failures.len(), 1);
+        for view in presentations(&raw) {
+            for required in [
+                "2081 failure-report candidates",
+                "Error: printed prelude",
+                "printed error context",
+                "printed-before.rs:0:5:",
+                "src/lib.rs:10:9:",
+                "REAL_REPAIR_MARKER",
+                "printed-after.rs:1999:5:",
+                "task_output",
+            ] {
+                assert!(view.contains(required), "missing {required}: {view}");
+            }
+        }
+    }
     let nested = include_str!("fixtures/test_output_ambiguity/own-nested.raw");
     for view in presentations(nested) {
         assert!(view.contains("2080 panic-report candidates"));

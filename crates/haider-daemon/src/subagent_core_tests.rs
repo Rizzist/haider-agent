@@ -1078,6 +1078,7 @@ fn test_run_provider_output_is_byte_identical_across_sessions() {
     assert_eq!(value["test_summary"]["format"], "cargo_test");
     assert_eq!(value["test_summary"]["counts"]["failed"], 1);
     assert_eq!(value["test_summary"]["failing_tests"][0], "tests::boom");
+    assert!(value["test_summary"].get("cargo_ambiguity").is_none());
     assert_eq!(
         first.status,
         haider_protocol::tool::ToolResultStatus::Failed
@@ -1087,6 +1088,49 @@ fn test_run_provider_output_is_byte_identical_across_sessions() {
         Some("process exited with code 1"),
         "same failure semantics as process_exec"
     );
+}
+
+/// Structured callers receive the same separate owner tiers as rendered output.
+#[test]
+fn test_run_keeps_possible_failures_in_its_structured_summary() {
+    let raw = include_str!(
+        "../../haider-tools/tests/fixtures/test_output_ambiguity/class-different-binary.raw"
+    );
+    let mut input = process_accounting_fixture("public-tiers", raw, true);
+    input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+        "blake3:public-tiers",
+    ));
+    let result = crate::worker::test_run_result(input);
+    let value: serde_json::Value =
+        serde_json::from_str(result.payload_text()).expect("preview JSON");
+    let summary = &value["test_summary"];
+    assert!(summary["counts"].is_null());
+    assert_eq!(summary["failing_tests"], serde_json::json!(["actual"]));
+    let tiers: haider_tools::CargoAmbiguity =
+        serde_json::from_value(summary["cargo_ambiguity"].clone()).expect("owner tiers");
+    assert_eq!(tiers.definite_failures.len(), 1);
+    assert_eq!(tiers.possible_failures.len(), 1);
+    assert!(
+        tiers.definite_failures[0]
+            .binary
+            .as_deref()
+            .is_some_and(|binary| { binary.contains("astra_run_review-90ec6b711c751f12") })
+    );
+    let possible = &tiers.possible_failures[0];
+    assert_eq!(possible.failure.name, "actual");
+    assert!(
+        possible
+            .binary
+            .as_deref()
+            .is_some_and(|binary| { binary.contains("example-0123456789abcdef") })
+    );
+    assert_eq!(possible.occurrences, 1);
+    assert!(tiers.disclosure.contains("unknown"));
+    let output = value["output"].as_str().expect("output text");
+    assert!(output.contains("1 definite failure"), "{output}");
+    assert!(output.contains("1 possible failure"), "{output}");
+    assert!(output.contains("possible failure: actual"), "{output}");
+    assert!(output.contains("cap:fixture-public-tiers"), "{output}");
 }
 
 /// Honesty floor: unrecognized output must degrade to `unknown` with no

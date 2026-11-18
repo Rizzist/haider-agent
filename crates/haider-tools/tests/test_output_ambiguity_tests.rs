@@ -140,7 +140,7 @@ fn stored_wave_differential_preserves_failure_identities_and_repair_choices() {
         }
     }
     assert!(
-        comparisons == 159,
+        comparisons == 165,
         "the stored wave comparison must execute"
     );
 }
@@ -205,6 +205,171 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
             );
             assert_eq!(summary.failures.len(), first.len() + second.len());
         }
+    }
+    // Crossing openings must all be considered. A chosen outer section can
+    // hide the opening that supplies another consistent framing.
+    for (label, runs, definite, possible) in [
+        (
+            "crossed",
+            vec![
+                ("a", "a"),
+                ("b", "b"),
+                ("c", "c"),
+                ("a", "a"),
+                ("c", "c"),
+                ("b", "b"),
+            ],
+            vec!["a", "b"],
+            vec!["c"],
+        ),
+        (
+            "disjoint",
+            vec![
+                ("a", "a"),
+                ("z", "z"),
+                ("a", "a"),
+                ("b", "b"),
+                ("z", "z"),
+                ("b", "b"),
+            ],
+            vec!["a", "b"],
+            vec!["z"],
+        ),
+        (
+            "composed short closings",
+            vec![
+                ("a", "a"),
+                ("z", "z"),
+                ("a", "a"),
+                ("b", "b"),
+                ("a", "a"),
+                ("z", "z"),
+                ("b", "b"),
+                ("c", "c"),
+                ("b", "b"),
+                ("z", "z"),
+                ("c", "c"),
+                ("d", "d"),
+                ("c", "c"),
+                ("z", "z"),
+                ("d", "d"),
+            ],
+            vec!["a", "d"],
+            vec!["b", "c", "z"],
+        ),
+    ] {
+        let raw = runs
+            .iter()
+            .enumerate()
+            .map(|(n, (binary, owner))| {
+                suite(binary, &[*owner])
+                    .replace(&format!("src/{binary}.rs"), &format!("src/{binary}{n}.rs"))
+            })
+            .collect::<String>();
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.counts, None, "{label}");
+        let ambiguity = summary.cargo_ambiguity.as_ref().expect(label);
+        let mut actual_definite: Vec<_> = ambiguity
+            .definite_failures
+            .iter()
+            .map(|entry| entry.failure.name.as_str())
+            .collect();
+        let mut actual_possible: Vec<_> = ambiguity
+            .possible_failures
+            .iter()
+            .map(|entry| entry.failure.name.as_str())
+            .collect();
+        actual_definite.sort_unstable();
+        actual_possible.sort_unstable();
+        assert_eq!(actual_definite, definite, "{label}: definite owners");
+        assert_eq!(actual_possible, possible, "{label}: possible owners");
+        for view in views(&raw).into_iter().skip(1) {
+            assert!(
+                view.contains(&format!(
+                    "{} definite failures; {} possible failures",
+                    definite.len(),
+                    possible.len()
+                )),
+                "{label}: {view}"
+            );
+            for name in &possible {
+                assert!(
+                    view.contains(&format!("possible failure: {name}")),
+                    "{label}: {view}"
+                );
+            }
+            assert!(view.contains("totals and Cargo run count are unknown"));
+            assert!(view.contains("task_output"));
+        }
+        assert_eq!(views(&raw), views(&raw), "{label}: deterministic views");
+    }
+    for raw in [
+        include_str!("fixtures/test_output_ambiguity/own-overlap-cargo.raw"),
+        include_str!("fixtures/test_output_ambiguity/own-overlap-cargo-crlf.raw"),
+    ] {
+        let summary = summarize_test_output(raw);
+        assert_eq!(summary.counts, None);
+        let ambiguity = summary
+            .cargo_ambiguity
+            .as_ref()
+            .expect("crossed real Cargo runs");
+        assert_eq!(summary.failures.len(), 2);
+        assert_eq!(ambiguity.possible_failures.len(), 1);
+        assert_eq!(ambiguity.possible_failures[0].failure.name, "c");
+        assert!(summary.failures.iter().all(|failure| failure.name != "c"));
+        for view in views(raw) {
+            for required in ["REAL_A_REPAIR", "REAL_B_REPAIR", "totals", "unknown"] {
+                assert!(
+                    view.contains(required),
+                    "real crossed output lost {required}: {view}"
+                );
+            }
+        }
+        for view in views(raw).into_iter().skip(1) {
+            assert!(
+                view.contains("2 definite failures; 1 possible failures"),
+                "{view}"
+            );
+            assert!(view.contains("possible failure: c"), "{view}");
+            assert!(view.contains("task_output"));
+        }
+    }
+    // A shorter inventory can bind a failure name to the opening binary,
+    // even when the last compatible inventory has a different name.
+    let raw = suite("a", &["a", "b"]).replace("test b ... FAILED\n", "")
+        + &suite("c", &["a", "z"])
+        + &suite("d", &["a", "y"]);
+    let summary = summarize_test_output(&raw);
+    assert_eq!(summary.counts, None);
+    assert_eq!(summary.failures.len(), 1);
+    let ambiguity = summary.cargo_ambiguity.as_ref().expect("shorter inventory");
+    assert_eq!(ambiguity.possible_failures.len(), 7);
+    let introduced = ambiguity
+        .possible_failures
+        .iter()
+        .find(|entry| {
+            entry.failure.name == "z"
+                && entry
+                    .binary
+                    .as_deref()
+                    .is_some_and(|binary| binary.contains("/a-0123456789abcdef)"))
+        })
+        .expect("shorter framing introduces a:z");
+    for view in views(&raw).into_iter().skip(1) {
+        assert!(
+            view.contains("1 definite failures; 7 possible failures"),
+            "{view}"
+        );
+        let card = format!(
+            "possible failure: z ({} occurrences)\n{}",
+            introduced.occurrences,
+            introduced.binary.as_deref().expect("binary a")
+        );
+        assert!(
+            view.contains(&card),
+            "shorter framing identity dropped: {view}"
+        );
+        assert!(view.contains("task_output"));
     }
     let repeated = suite("duplicate", &["actual", "actual"]);
     let summary = summarize_test_output(&repeated);

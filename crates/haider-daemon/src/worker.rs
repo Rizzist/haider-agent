@@ -27052,6 +27052,38 @@ fn test_run_result_with_signal(
             limit_reached: limit_label,
         },
     );
+    let mut public_summary = serde_json::json!({
+        "format": summary.format,
+        "counts": summary.counts,
+        "failing_tests": summary
+            .failures
+            .iter()
+            .map(|failure| failure.name.as_str())
+            .collect::<Vec<_>>(),
+    });
+    if let Some(ambiguity) = &summary.cargo_ambiguity {
+        // The full failure bodies stay in the pageable capture. Structured
+        // callers get the same owner tiers and selected repair reports as
+        // the compact output, without duplicating the printed bodies.
+        let compact_owner = |entry: &haider_tools::CargoFailureOccurrence| {
+            serde_json::json!({
+                "binary": entry.binary,
+                "failure": {
+                    "name": entry.failure.name,
+                    "detail": entry.repair_candidates,
+                },
+                "occurrences": entry.occurrences,
+                "report_candidates": entry.report_candidates,
+                "repair_candidates": entry.repair_candidates,
+            })
+        };
+        public_summary["cargo_ambiguity"] = serde_json::json!({
+            "definite_failures": ambiguity.definite_failures.iter().map(compact_owner).collect::<Vec<_>>(),
+            "possible_failures": ambiguity.possible_failures.iter().map(compact_owner).collect::<Vec<_>>(),
+            "disclosure": ambiguity.disclosure,
+            "printed_framing": [],
+        });
+    }
     let preview = serde_json::json!({
         "status": result.status,
         "effect_id": result.effect,
@@ -27069,15 +27101,7 @@ fn test_run_result_with_signal(
         }),
         "output": output,
         "output_adapter": summary.format,
-        "test_summary": {
-            "format": summary.format,
-            "counts": summary.counts,
-            "failing_tests": summary
-                .failures
-                .iter()
-                .map(|failure| failure.name.as_str())
-                .collect::<Vec<_>>(),
-        },
+        "test_summary": public_summary,
         "artifact": result.artifact,
         "capture": surface_capture_handle(&result),
         "limit_reached": result.limit_reached,
