@@ -506,7 +506,8 @@ impl ProviderPairSwitchCommitter for DaemonProviderPairSwitchCommitter {
         let source_policy = self
             .store
             .hub()
-            .bound_lockdown_run(self.store.session_id(), &switch.run_id)
+            .bound_lockdown_run_blocking(self.store.session_id(), &switch.run_id)
+            .await
             .map_err(hub_error)?
             .map_or(live_source_policy, |(_, policy)| policy);
         let source_lockdown = source_policy.is_lockdown();
@@ -7536,6 +7537,10 @@ pub(crate) async fn perform_manual_compaction(
         |receipt| receipt.run_id.clone(),
     );
 
+    let save_guard = lease
+        .begin_lockdown_save(&boundary_run_id)
+        .map_err(hub_error)?;
+    let save = save_guard.permit();
     let delegation = dependencies.delegation.clone().ok_or_else(|| {
         HaiderError::new(
             ErrorCode::Internal,
@@ -7620,12 +7625,15 @@ pub(crate) async fn perform_manual_compaction(
     let resolved = match resolved {
         Ok(resolved) => resolved,
         Err(error) => {
-            if let Err(binding_error) = lease.hub().bind_lockdown_turn(
+            if let Err(binding_error) = bind_unknown_provider_boundary(
+                lease.hub(),
                 lease.session_id(),
                 &boundary_run_id,
                 &metadata.provider,
-                crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-            ) {
+                &save,
+            )
+            .await
+            {
                 tracing::warn!(
                     target: "haider.lockdown",
                     ?binding_error,
@@ -7636,12 +7644,14 @@ pub(crate) async fn perform_manual_compaction(
         }
     };
     if resolved.provider_name != metadata.provider {
-        let _ = lease.hub().bind_lockdown_turn(
+        let _ = bind_unknown_provider_boundary(
+            lease.hub(),
             lease.session_id(),
             &boundary_run_id,
             &metadata.provider,
-            crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-        );
+            &save,
+        )
+        .await;
         return Err(HaiderError::new(
             ErrorCode::ProviderError,
             "provider factory returned a different provider than the session",
@@ -7652,19 +7662,34 @@ pub(crate) async fn perform_manual_compaction(
         .hub()
         .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
         .map_err(hub_error)?;
-    let lockdown = haider_platform::phase_trace::sync(
+    let hub = lease.hub().clone();
+    let session_id = lease.session_id().clone();
+    let run_id = boundary_run_id.clone();
+    let provider = resolved.provider_name.clone();
+    let lockdown = haider_platform::phase_trace::measure(
         haider_platform::phase_trace::Phase::LockdownBindActivate,
-        || {
-            let lockdown = active_lockdown_turn_snapshot(
-                lease.hub(),
-                lease.session_id(),
-                &boundary_run_id,
-                &resolved.provider_name,
-                provider_policy,
-            )?;
-            Ok::<_, HaiderError>(lockdown)
+        async move {
+            crate::lockdown::on_blocking_pool_result(move || {
+                active_lockdown_turn_snapshot(
+                    &hub,
+                    &session_id,
+                    &run_id,
+                    &provider,
+                    provider_policy,
+                    &save,
+                )
+            })
+            .await
+            .map_err(|error| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    format!("lockdown binding task failed: {error}"),
+                    false,
+                )
+            })?
         },
-    )?;
+    )
+    .await?;
     let workspace_pending = crate::workspace::is_pending(metadata);
     let workspace_unavailable = crate::workspace::unavailable_for_metadata(metadata);
     if workspace_unavailable.is_some()
@@ -8911,6 +8936,10 @@ async fn start_turn(
         recovery_ready: _,
         recovering: _,
     } = pending;
+    let save_guard = lease
+        .begin_lockdown_save(&accepted.run_id)
+        .map_err(hub_error)?;
+    let save = save_guard.permit();
     let turn_trace = turn_trace_enabled().then(|| {
         registered_turn_trace(&accepted.session_id, &accepted.run_id).unwrap_or_else(|| {
             // Recovery and lost-response receipt paths can reach the worker
@@ -9355,12 +9384,15 @@ async fn start_turn(
     let resolved = match resolved {
         Ok(resolved) => resolved,
         Err(error) => {
-            if let Err(binding_error) = lease.hub().bind_lockdown_turn(
+            if let Err(binding_error) = bind_unknown_provider_boundary(
+                lease.hub(),
                 lease.session_id(),
                 &accepted.run_id,
                 &metadata.provider,
-                crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-            ) {
+                &save,
+            )
+            .await
+            {
                 tracing::warn!(
                     target: "haider.lockdown",
                     ?binding_error,
@@ -9371,12 +9403,14 @@ async fn start_turn(
         }
     };
     if resolved.provider_name != metadata.provider {
-        let _ = lease.hub().bind_lockdown_turn(
+        let _ = bind_unknown_provider_boundary(
+            lease.hub(),
             lease.session_id(),
             &accepted.run_id,
             &metadata.provider,
-            crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
-        );
+            &save,
+        )
+        .await;
         return Err(HaiderError::new(
             ErrorCode::ProviderError,
             "provider factory returned a different provider than the session",
@@ -9387,20 +9421,36 @@ async fn start_turn(
         .hub()
         .provider_lockdown_policy_for_active(&resolved.provider_name, resolved.active_no_auth)
         .map_err(hub_error)?;
-    let lockdown = haider_platform::phase_trace::sync(
+    let hub = lease.hub().clone();
+    let session_id = lease.session_id().clone();
+    let run_id = accepted.run_id.clone();
+    let provider = resolved.provider_name.clone();
+    let explicitly_rebound = metadata.provider_rebind_id.is_some();
+    let lockdown = haider_platform::phase_trace::measure(
         haider_platform::phase_trace::Phase::LockdownBindActivate,
-        || {
-            let lockdown = provider_rebind::rebound_active_turn_lockdown_snapshot(
-                lease.hub(),
-                lease.session_id(),
-                &accepted.run_id,
-                metadata.provider_rebind_id.is_some(),
-                &resolved.provider_name,
-                provider_policy,
-            )?;
-            Ok::<_, HaiderError>(lockdown)
+        async move {
+            crate::lockdown::on_blocking_pool_result(move || {
+                provider_rebind::rebound_active_turn_lockdown_snapshot_owned(
+                    &hub,
+                    &session_id,
+                    &run_id,
+                    explicitly_rebound,
+                    &provider,
+                    provider_policy,
+                    &save,
+                )
+            })
+            .await
+            .map_err(|error| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    format!("lockdown binding task failed: {error}"),
+                    false,
+                )
+            })?
         },
-    )?;
+    )
+    .await?;
     if lockdown.is_some() {
         // A task launched by an earlier Full turn must not remain a process
         // escape after this provider's next Lockdown boundary.
@@ -14708,6 +14758,7 @@ pub(crate) enum RegisteredToolRoute {
     Monitor,
     ListModels,
     SessionTranscript,
+    UsageResetApply,
     PeerList,
     PeerSend,
     SshList,
@@ -14746,6 +14797,7 @@ impl RegisteredToolRoute {
             | Self::TodoWrite
             | Self::TaskOutcome
             | Self::GraphEvidence
+            | Self::UsageResetApply
             | Self::Monitor => return None,
         })
     }
@@ -15225,6 +15277,13 @@ fn build_registered_tools() -> Vec<RegisteredTool> {
             RegisteredToolRoute::SessionTranscript,
         ),
         registered_manifest(
+            haider_tools::usage_reset_apply_manifest(),
+            // This remains Ask even in autonomous/auto-allow mode; the
+            // effective-default projection has an explicit exception too.
+            ToolPermissionDefault::Ask,
+            RegisteredToolRoute::UsageResetApply,
+        ),
+        registered_manifest(
             peer_list_manifest(),
             ToolPermissionDefault::Allow,
             RegisteredToolRoute::PeerList,
@@ -15288,6 +15347,7 @@ fn orchestration_route_name(route: RegisteredToolRoute) -> &'static str {
         RegisteredToolRoute::Monitor => "monitor",
         RegisteredToolRoute::ListModels => "list_models",
         RegisteredToolRoute::SessionTranscript => "session_transcript",
+        RegisteredToolRoute::UsageResetApply => "usage_reset_apply",
         RegisteredToolRoute::PeerList => "peer_list",
         RegisteredToolRoute::PeerSend => "peer_send",
         RegisteredToolRoute::SshList => "ssh_list",
@@ -15306,6 +15366,7 @@ fn orchestration_repeat_safe(route: RegisteredToolRoute) -> bool {
             | RegisteredToolRoute::WebSearch
             | RegisteredToolRoute::ListModels
             | RegisteredToolRoute::SessionTranscript
+            | RegisteredToolRoute::UsageResetApply
             | RegisteredToolRoute::PeerList
             | RegisteredToolRoute::SshList
     )
@@ -15697,6 +15758,7 @@ pub(crate) fn default_child_grant() -> Grant {
                         | RegisteredToolRoute::LoomRegister
                         | RegisteredToolRoute::Computer
                         | RegisteredToolRoute::Mobile
+                        | RegisteredToolRoute::UsageResetApply
                 )
             })
             .map(|entry| entry.manifest.name.clone())
@@ -15713,6 +15775,7 @@ pub(crate) fn default_child_grant() -> Grant {
                         | RegisteredToolRoute::LoomRegister
                         | RegisteredToolRoute::Computer
                         | RegisteredToolRoute::Mobile
+                        | RegisteredToolRoute::UsageResetApply
                 )
             })
             .flat_map(|entry| entry.manifest.effects.iter().cloned())
@@ -16919,9 +16982,10 @@ fn active_lockdown_turn_snapshot(
     run_id: &RunId,
     provider: &str,
     policy: crate::auto_hermetic::ProviderLockdownPolicy,
+    save: &crate::session_hub::lockdown_save::SavePermit,
 ) -> Result<Option<crate::lockdown::LockdownTurn>, HaiderError> {
     let bound_policy = hub
-        .bind_activate_lockdown_turn(session_id, run_id, provider, policy)
+        .bind_activate_lockdown_turn_owned(session_id, run_id, provider, policy, save)
         .map_err(hub_error)?;
     if !bound_policy.is_lockdown() {
         return Ok(None);
@@ -16931,6 +16995,39 @@ fn active_lockdown_turn_snapshot(
         .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
     crate::auto_hermetic::apply_to_turn(&mut turn, bound_policy);
     Ok(Some(turn))
+}
+
+async fn bind_unknown_provider_boundary(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    run_id: &RunId,
+    provider: &str,
+    save: &crate::session_hub::lockdown_save::SavePermit,
+) -> Result<(), HaiderError> {
+    let hub = hub.clone();
+    let session_id = session_id.clone();
+    let run_id = run_id.clone();
+    let provider = provider.to_owned();
+    let save = save.clone();
+    crate::lockdown::on_blocking_pool_result(move || {
+        hub.bind_lockdown_turn_owned(
+            &session_id,
+            &run_id,
+            &provider,
+            crate::auto_hermetic::ProviderLockdownPolicy::UnknownProvider,
+            &save,
+        )
+        .map(|_| ())
+    })
+    .await
+    .map_err(|error| {
+        HaiderError::new(
+            ErrorCode::Internal,
+            format!("lockdown binding task failed: {error}"),
+            false,
+        )
+    })?
+    .map_err(hub_error)
 }
 
 fn provider_lockdown_snapshot(
@@ -17463,47 +17560,12 @@ async fn create_broker_tool_dispatcher(
     broker
         .restore_freshness(durable_freshness.into_values())
         .map_err(tool_error)?;
-    let mut policy = PermissionPolicy::default();
-    for (class, default) in effective_permission_defaults(&context.metadata) {
-        match default {
-            ToolPermissionDefault::Allow => policy.allow(class),
-            ToolPermissionDefault::Ask => policy.ask(class),
-            ToolPermissionDefault::Deny => policy.deny(
-                class.clone(),
-                context
-                    .metadata
-                    .permission_overrides
-                    .filter(|overrides| overrides.read_only)
-                    .and_then(|_| read_only_denial_reason(&class))
-                    .unwrap_or("denied by explicit permission policy rule"),
-            ),
-            ToolPermissionDefault::NotApplicable => {}
-        }
-    }
+    let mut policy = initial_permission_policy(&context.metadata, context.lockdown.is_some());
     for grant in durable_grants
         .into_iter()
         .filter(|grant| crate::android_policy::effect_allowed(&grant.class))
     {
         policy.allow_session_grant(grant).map_err(tool_error)?;
-    }
-    if haider_core::InteractionResolutionPolicy::new(context.metadata.interaction_mode)
-        .resolve(haider_core::InteractionGate::EffectBrokerAsk)
-        == haider_core::InteractionResolution::AutoApprove
-    {
-        policy.auto_allow_asks();
-    }
-    if crate::android_policy::enabled() {
-        for class in crate::android_policy::HARD_DENIED_EFFECTS.iter().cloned() {
-            policy.hard_deny(class, "android-standalone platform ceiling");
-        }
-    }
-    if context.lockdown.is_some() {
-        for class in LOCKDOWN_HARD_DENIED_EFFECTS.iter().cloned() {
-            policy.hard_deny(
-                class,
-                "provider capability ceiling: lockdown cannot be lifted by user approval",
-            );
-        }
     }
     let output = HubCommandOutputContext {
         store: context.store.clone(),
@@ -17595,6 +17657,7 @@ const LOCKDOWN_HARD_DENIED_EFFECTS: &[EffectClass] = &[
     EffectClass::MobileControl,
     EffectClass::ReadSms,
     EffectClass::PeerMessage,
+    EffectClass::UsageResetApply,
 ];
 
 pub(crate) const READ_ONLY_WRITE_DENIAL: &str = "write denied: run is --read-only";
@@ -17605,6 +17668,7 @@ pub(crate) const READ_ONLY_COMPUTER_CONTROL_DENIAL: &str =
     "computer control denied: run is --read-only";
 pub(crate) const READ_ONLY_PEER_MESSAGE_DENIAL: &str = "peer message denied: run is --read-only";
 pub(crate) const READ_ONLY_REGISTRY_DENIAL: &str = "registry mutation denied: run is --read-only";
+pub(crate) const READ_ONLY_USAGE_RESET_DENIAL: &str = "usage reset denied: run is --read-only";
 const READ_ONLY_DENIED_EFFECTS: &[EffectClass] = &[
     EffectClass::FsWrite,
     EffectClass::ProcessExec,
@@ -17613,6 +17677,7 @@ const READ_ONLY_DENIED_EFFECTS: &[EffectClass] = &[
     EffectClass::GuiAct,
     EffectClass::ScreenControl,
     EffectClass::PeerMessage,
+    EffectClass::UsageResetApply,
 ];
 
 fn read_only_denial_reason(class: &EffectClass) -> Option<&'static str> {
@@ -17623,6 +17688,7 @@ fn read_only_denial_reason(class: &EffectClass) -> Option<&'static str> {
         EffectClass::GitOp => Some(READ_ONLY_GIT_DENIAL),
         EffectClass::GuiAct | EffectClass::ScreenControl => Some(READ_ONLY_COMPUTER_CONTROL_DENIAL),
         EffectClass::PeerMessage => Some(READ_ONLY_PEER_MESSAGE_DENIAL),
+        EffectClass::UsageResetApply => Some(READ_ONLY_USAGE_RESET_DENIAL),
         _ => None,
     }
 }
@@ -17636,6 +17702,7 @@ fn is_read_only_denial(reason: &str) -> bool {
         READ_ONLY_COMPUTER_CONTROL_DENIAL,
         READ_ONLY_PEER_MESSAGE_DENIAL,
         READ_ONLY_REGISTRY_DENIAL,
+        READ_ONLY_USAGE_RESET_DENIAL,
     ]
     .contains(&reason)
 }
@@ -17731,7 +17798,8 @@ pub(crate) fn effective_permission_defaults(
                 // TCC gate for computer actions remains independent, and every
                 // effect is still journaled. Autonomous sessions fail that OS
                 // gate closed instead of opening a blocking grant card.
-                let default = if (autonomous_permissions || overrides.auto_allow)
+                let default = if class != EffectClass::UsageResetApply
+                    && (autonomous_permissions || overrides.auto_allow)
                     && base == ToolPermissionDefault::Ask
                 {
                     ToolPermissionDefault::Allow
@@ -17753,6 +17821,50 @@ pub(crate) fn effective_permission_defaults(
         }
     }
     defaults
+}
+
+/// Session baseline shared by agent tools and direct control RPCs. Durable
+/// grants may add ordinary allows to a worker, but never lift these denies.
+pub(crate) fn initial_permission_policy(
+    metadata: &SessionMetadataV1,
+    lockdown: bool,
+) -> PermissionPolicy {
+    let mut policy = PermissionPolicy::default();
+    for (class, default) in effective_permission_defaults(metadata) {
+        match default {
+            ToolPermissionDefault::Allow => policy.allow(class),
+            ToolPermissionDefault::Ask => policy.ask(class),
+            ToolPermissionDefault::Deny => policy.deny(
+                class.clone(),
+                metadata
+                    .permission_overrides
+                    .filter(|overrides| overrides.read_only)
+                    .and_then(|_| read_only_denial_reason(&class))
+                    .unwrap_or("denied by explicit permission policy rule"),
+            ),
+            ToolPermissionDefault::NotApplicable => {}
+        }
+    }
+    if haider_core::InteractionResolutionPolicy::new(metadata.interaction_mode)
+        .resolve(haider_core::InteractionGate::EffectBrokerAsk)
+        == haider_core::InteractionResolution::AutoApprove
+    {
+        policy.auto_allow_asks();
+    }
+    if crate::android_policy::enabled() {
+        for class in crate::android_policy::HARD_DENIED_EFFECTS.iter().cloned() {
+            policy.hard_deny(class, "android-standalone platform ceiling");
+        }
+    }
+    if lockdown {
+        for class in LOCKDOWN_HARD_DENIED_EFFECTS.iter().cloned() {
+            policy.hard_deny(
+                class,
+                "provider capability ceiling: lockdown cannot be lifted by user approval",
+            );
+        }
+    }
+    policy
 }
 
 struct BrokerToolDispatcher {
@@ -21871,6 +21983,11 @@ impl ToolDispatcher for BrokerToolDispatcher {
                 .execute_tool_script(run_id, item_id, call_id, args.as_ref(), cancel)
                 .await;
         }
+        if route == RegisteredToolRoute::UsageResetApply {
+            return self
+                .execute_usage_reset_apply(run_id, call_id, args.as_ref())
+                .await;
+        }
         if self
             .metadata
             .permission_overrides
@@ -22034,9 +22151,16 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     return Err(tool_error(error));
                 }
             }
-            let status = match crate::lockdown::global().and_then(|manager| {
-                manager.write(&lockdown.provider, relative, operation.content.as_bytes())
-            }) {
+            let write_provider = lockdown.provider.clone();
+            let write_relative = relative.to_path_buf();
+            let write_content = operation.content.clone();
+            let status = match crate::lockdown::on_blocking_pool(move || {
+                crate::lockdown::global().and_then(|manager| {
+                    manager.write(&write_provider, &write_relative, write_content.as_bytes())
+                })
+            })
+            .await
+            {
                 Ok(status) => status,
                 Err(crate::lockdown::LockdownError::LockdownQuotaExceeded { used, limit }) => {
                     broker
@@ -22166,8 +22290,13 @@ impl ToolDispatcher for BrokerToolDispatcher {
                             false,
                         )
                     })?;
-                let bytes = match crate::lockdown::global()
-                    .and_then(|manager| manager.read(&lockdown.provider, relative))
+                let read_provider = lockdown.provider.clone();
+                let read_relative = relative.to_path_buf();
+                let bytes = match crate::lockdown::on_blocking_pool(move || {
+                    crate::lockdown::global()
+                        .and_then(|manager| manager.read(&read_provider, &read_relative))
+                })
+                .await
                 {
                     Ok(bytes) => bytes,
                     Err(error) => {
@@ -22759,8 +22888,19 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     )));
                 }
             };
-            let child_lockdown_snapshot =
-                provider_lockdown_snapshot(self.output.store.hub(), &child_metadata.provider)?;
+            let hub = self.output.store.hub().clone();
+            let child_provider = child_metadata.provider.clone();
+            let child_lockdown_snapshot = crate::lockdown::on_blocking_pool_result(move || {
+                provider_lockdown_snapshot(&hub, &child_provider)
+            })
+            .await
+            .map_err(|error| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    format!("lockdown binding task failed: {error}"),
+                    false,
+                )
+            })??;
             let child_lockdown = child_lockdown_snapshot.as_ref().map(|(turn, _)| turn);
             if !lockdown_child_provider_allowed(self.lockdown.is_some(), child_lockdown.is_some()) {
                 let Some(lockdown) = self.lockdown.as_ref() else {
@@ -24746,6 +24886,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
             | RegisteredToolRoute::Monitor
             | RegisteredToolRoute::ListModels
             | RegisteredToolRoute::SessionTranscript
+            | RegisteredToolRoute::UsageResetApply
             | RegisteredToolRoute::PeerList
             | RegisteredToolRoute::PeerSend
             | RegisteredToolRoute::SshList
@@ -27831,6 +27972,9 @@ fn computer_error(error: ComputerError) -> HaiderError {
 
 #[path = "provider_rebind.rs"]
 pub(crate) mod provider_rebind;
+
+#[path = "worker_usage_reset.rs"]
+mod usage_reset_tool;
 
 #[cfg(all(test, feature = "android-standalone"))]
 #[path = "android_inventory_tests.rs"]
