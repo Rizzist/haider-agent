@@ -1147,8 +1147,60 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
     })
 }
 
-/// Keep complete identities in tier order when their index exceeds the output
-/// cap. The caller reserves its paging hint; the disclosure is reserved here.
+fn cargo_failure_identity(label: &str, entry: &CargoFailureOccurrence) -> String {
+    let mut out = format!(
+        "{label}: {} ({} occurrences)\n",
+        entry.failure.name, entry.occurrences
+    );
+    if let Some(binary) = &entry.binary {
+        let _ = writeln!(out, "{binary}");
+    }
+    out
+}
+
+/// Selected reports precede the possible-failure index. Printed framing stays
+/// in the full capture and cannot spend the definite failure's repair budget.
+fn cargo_definite_failure_body(entry: &CargoFailureOccurrence) -> String {
+    if entry.repair_candidates.is_empty() {
+        return cargo_failure_identity("definite failure", entry);
+    }
+    let mut text = entry.repair_candidates.as_str();
+    let mut out = format!(
+        "definite failure: {} ({} occurrences)\n",
+        entry.failure.name, entry.occurrences
+    );
+    if entry.report_candidates > 1
+        && let Some((disclosure, reports)) = text.split_once('\n')
+    {
+        let _ = writeln!(out, "{disclosure}");
+        text = reports;
+    }
+    if let Some(reports) = text.strip_suffix(CARGO_BODY_SHORTENED) {
+        out.push_str(CARGO_BODY_SHORTENED);
+        text = reports;
+    }
+    if let Some(binary) = &entry.binary {
+        let _ = writeln!(out, "{binary}");
+        text = text
+            .strip_prefix(binary)
+            .and_then(|text| text.strip_prefix('\n'))
+            .unwrap_or(text);
+    }
+    let _ = writeln!(out, "test {} ... FAILED", entry.failure.name);
+    let mut snippet = cargo_excerpt(text, 4096);
+    while crate::provider_request_text_projection_bytes(&snippet) > 4096 && !snippet.is_empty() {
+        snippet.truncate(snippet.floor_char_boundary(snippet.len() * 3 / 4));
+    }
+    out.push_str(&snippet);
+    out.push('\n');
+    if snippet.len() < text.len() {
+        out.push_str(CARGO_BODY_SHORTENED);
+    }
+    out
+}
+
+/// Select definite repair bodies before bounded identity indexes. The caller
+/// reserves its paging hint; the disclosure and exact omissions are reserved here.
 fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget: usize) -> String {
     let mut out = header.to_owned();
     let tiers = [
@@ -1166,15 +1218,25 @@ fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget:
             })
             .collect()
     };
+    let mut retained_bodies = vec![false; ambiguity.definite_failures.len()];
+    for (n, entry) in ambiguity.definite_failures.iter().enumerate() {
+        let body = cargo_definite_failure_body(entry);
+        let after = [remaining[0] - 1, remaining[1]];
+        let cost = crate::provider_request_text_projection_bytes(&out)
+            + crate::provider_request_text_projection_bytes(&body)
+            + crate::provider_request_text_projection_bytes(&omissions(after));
+        if cost <= budget {
+            out.push_str(&body);
+            retained_bodies[n] = true;
+            remaining = after;
+        }
+    }
     for (tier, (label, entries)) in tiers.iter().enumerate() {
-        for entry in *entries {
-            let mut identity = format!(
-                "{label} failure: {} ({} occurrences)\n",
-                entry.failure.name, entry.occurrences
-            );
-            if let Some(binary) = &entry.binary {
-                let _ = writeln!(identity, "{binary}");
+        for (n, entry) in entries.iter().enumerate() {
+            if tier == 0 && retained_bodies[n] {
+                continue;
             }
+            let identity = cargo_failure_identity(&format!("{label} failure"), entry);
             let mut after = remaining;
             after[tier] -= 1;
             let cost = crate::provider_request_text_projection_bytes(&out)
@@ -1218,13 +1280,23 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
             let _ = writeln!(out, "{binary}");
         }
     }
-    if crate::provider_request_text_projection_bytes(&out) > budget {
+    let definite_repair_reserve = ambiguity
+        .definite_failures
+        .iter()
+        .map(|entry| {
+            // The normal view also adds a numbered repair heading.
+            crate::provider_request_text_projection_bytes(&cargo_definite_failure_body(entry)) + 64
+        })
+        .sum::<usize>();
+    if crate::provider_request_text_projection_bytes(&out) + definite_repair_reserve > budget {
         return bounded_cargo_failure_index(ambiguity, &out[..header_len], budget);
     }
     let mut printed = String::new();
     let mut printed_available = (budget / 3)
         .min(4096)
-        .min(budget.saturating_sub(crate::provider_request_text_projection_bytes(&out)))
+        .min(budget.saturating_sub(
+            crate::provider_request_text_projection_bytes(&out) + definite_repair_reserve,
+        ))
         .saturating_sub(128);
     let mut omitted = 0;
     for line in &ambiguity.printed_framing {
@@ -1277,7 +1349,11 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
             let _ = writeln!(heading, "possible failure: {}", entry.failure.name);
         }
         let heading_cost = crate::provider_request_text_projection_bytes(&heading);
-        let cap = available.saturating_sub(heading_cost) / (entries.len() - n);
+        let cap = if *label == "definite failure" {
+            available.saturating_sub(heading_cost).min(4096)
+        } else {
+            available.saturating_sub(heading_cost) / (entries.len() - n)
+        };
         let mut snippet = cargo_excerpt(text, cap.min(4096));
         while crate::provider_request_text_projection_bytes(&snippet) + 2 > cap
             && !snippet.is_empty()
@@ -3826,6 +3902,24 @@ mod ambiguity_contract_tests {
             include_str!("../tests/fixtures/test_output_cargo_runs/fresh-repeat-fail-fail.raw"),
             include_str!(
                 "../tests/fixtures/test_output_cargo_runs/fresh-repeat-different-feature.raw"
+            ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/fresh-repeat-fail-fail-crlf.raw"
+            ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/fresh-repeat-different-feature-crlf.raw"
+            ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/sibling-cached-release-features.raw"
+            ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/sibling-cached-release-features-crlf.raw"
+            ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/sibling-cached-custom-features.raw"
+            ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/sibling-cached-custom-features-crlf.raw"
             ),
         ] {
             let parsed = parse_cargo(raw).expect("real sequential Cargo runs");

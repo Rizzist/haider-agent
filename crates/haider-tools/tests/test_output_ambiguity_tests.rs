@@ -497,6 +497,10 @@ fn real_300_possible_failures_respect_every_output_cap() {
             "disclosure under cap {cap}"
         );
         assert!(view.contains("task_output"), "paging hint under cap {cap}");
+        assert!(
+            view.contains("REAL_REPAIR_MARKER only actual failed"),
+            "definite repair before possible names under cap {cap}"
+        );
         for (label, entries) in [
             ("definite", &ambiguity.definite_failures),
             ("possible", &ambiguity.possible_failures),
