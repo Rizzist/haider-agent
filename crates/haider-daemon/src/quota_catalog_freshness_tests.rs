@@ -1074,6 +1074,7 @@ async fn quota_dispatch_refuses_changed_account_identity_and_route() {
             if matches!(change, "identity" | "issuer" | "email") {
                 let identity = b.account_identity.get_or_insert(
                     haider_protocol::credential::AccountIdentity {
+                        subject_hash: None,
                         email: None,
                         display_name: None,
                         account_id: None,
