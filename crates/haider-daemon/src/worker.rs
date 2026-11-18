@@ -27004,6 +27004,114 @@ fn process_result_with_signal(
     bounded
 }
 
+// Leave room for the rendered test output, process accounting and paging hint
+// in the public response. Full bodies and identities remain in the capture.
+fn public_test_run_summary(summary: &haider_tools::TestRunSummary) -> serde_json::Value {
+    let mut public_summary = serde_json::json!({
+        "format": summary.format,
+        "counts": summary.counts,
+        "failing_tests": summary
+            .failures
+            .iter()
+            .map(|failure| failure.name.as_str())
+            .collect::<Vec<_>>(),
+    });
+    if let Some(ambiguity) = &summary.cargo_ambiguity {
+        // The full failure bodies stay in the pageable capture. Structured
+        // callers get the same owner tiers and selected repair reports as
+        // the compact output, without duplicating the printed bodies.
+        let compact_owner = |entry: &haider_tools::CargoFailureOccurrence| {
+            serde_json::json!({
+                "binary": entry.binary,
+                "failure": {
+                    "name": entry.failure.name,
+                    "detail": entry.repair_candidates,
+                },
+                "occurrences": entry.occurrences,
+                "report_candidates": entry.report_candidates,
+                "repair_candidates": entry.repair_candidates,
+            })
+        };
+        public_summary["cargo_ambiguity"] = serde_json::json!({
+            "definite_failures": ambiguity.definite_failures.iter().map(compact_owner).collect::<Vec<_>>(),
+            "possible_failures": ambiguity.possible_failures.iter().map(compact_owner).collect::<Vec<_>>(),
+            "disclosure": ambiguity.disclosure,
+            "printed_framing": [],
+        });
+    }
+    const SUMMARY_BUDGET: usize = 16 * 1024;
+    if haider_tools::provider_request_text_projection_bytes(&public_summary.to_string())
+        <= SUMMARY_BUDGET
+    {
+        return public_summary;
+    }
+    let Some(ambiguity) = &summary.cargo_ambiguity else {
+        return public_summary;
+    };
+    public_summary["failing_tests"] = serde_json::json!([]);
+    public_summary["cargo_ambiguity"] = serde_json::json!({
+        "definite_failures": [],
+        "possible_failures": [],
+        "definite_failures_omitted": ambiguity.definite_failures.len(),
+        "possible_failures_omitted": ambiguity.possible_failures.len(),
+        "disclosure": ambiguity.disclosure,
+        "printed_framing": [],
+    });
+    for (key, omitted_key, entries) in [
+        (
+            "definite_failures",
+            "definite_failures_omitted",
+            &ambiguity.definite_failures,
+        ),
+        (
+            "possible_failures",
+            "possible_failures_omitted",
+            &ambiguity.possible_failures,
+        ),
+    ] {
+        let mut shown = Vec::new();
+        for entry in entries {
+            // Retain whole identities before spending space on repair bodies.
+            shown.push(serde_json::json!({
+                "binary": entry.binary,
+                "failure": { "name": entry.failure.name, "detail": "" },
+                "occurrences": entry.occurrences,
+                "report_candidates": entry.report_candidates,
+                "repair_candidates": "",
+            }));
+            public_summary["cargo_ambiguity"][key] = serde_json::json!(shown);
+            public_summary["cargo_ambiguity"][omitted_key] =
+                serde_json::json!(entries.len() - shown.len());
+            if key == "definite_failures" {
+                public_summary["failing_tests"] = serde_json::json!(
+                    entries[..shown.len()]
+                        .iter()
+                        .map(|entry| &entry.failure.name)
+                        .collect::<Vec<_>>()
+                );
+            }
+            if haider_tools::provider_request_text_projection_bytes(&public_summary.to_string())
+                > SUMMARY_BUDGET
+            {
+                shown.pop();
+                public_summary["cargo_ambiguity"][key] = serde_json::json!(shown);
+                public_summary["cargo_ambiguity"][omitted_key] =
+                    serde_json::json!(entries.len() - shown.len());
+                if key == "definite_failures" {
+                    public_summary["failing_tests"] = serde_json::json!(
+                        entries[..shown.len()]
+                            .iter()
+                            .map(|entry| &entry.failure.name)
+                            .collect::<Vec<_>>()
+                    );
+                }
+                break;
+            }
+        }
+    }
+    public_summary
+}
+
 /// Builds the `test_run` result: the same durable process envelope as
 /// `process_exec` (status/effect/digests/capture for surfaces and replay)
 /// with the provider-facing `output` replaced by the deterministic test
@@ -27052,38 +27160,7 @@ fn test_run_result_with_signal(
             limit_reached: limit_label,
         },
     );
-    let mut public_summary = serde_json::json!({
-        "format": summary.format,
-        "counts": summary.counts,
-        "failing_tests": summary
-            .failures
-            .iter()
-            .map(|failure| failure.name.as_str())
-            .collect::<Vec<_>>(),
-    });
-    if let Some(ambiguity) = &summary.cargo_ambiguity {
-        // The full failure bodies stay in the pageable capture. Structured
-        // callers get the same owner tiers and selected repair reports as
-        // the compact output, without duplicating the printed bodies.
-        let compact_owner = |entry: &haider_tools::CargoFailureOccurrence| {
-            serde_json::json!({
-                "binary": entry.binary,
-                "failure": {
-                    "name": entry.failure.name,
-                    "detail": entry.repair_candidates,
-                },
-                "occurrences": entry.occurrences,
-                "report_candidates": entry.report_candidates,
-                "repair_candidates": entry.repair_candidates,
-            })
-        };
-        public_summary["cargo_ambiguity"] = serde_json::json!({
-            "definite_failures": ambiguity.definite_failures.iter().map(compact_owner).collect::<Vec<_>>(),
-            "possible_failures": ambiguity.possible_failures.iter().map(compact_owner).collect::<Vec<_>>(),
-            "disclosure": ambiguity.disclosure,
-            "printed_framing": [],
-        });
-    }
+    let public_summary = public_test_run_summary(&summary);
     let preview = serde_json::json!({
         "status": result.status,
         "effect_id": result.effect,

@@ -469,3 +469,85 @@ fn identical_collision_pairs_have_identical_tiers() {
         }
     }
 }
+
+// Real Cargo output: one failed owner printed 300 complete Cargo-shaped runs.
+// The full capture remains the authoritative paged output; compact indexes
+// disclose the exact number of complete identities omitted from each tier.
+#[test]
+fn real_300_possible_failures_respect_every_output_cap() {
+    let raw = include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw");
+    let summary = summarize_test_output(raw);
+    let ambiguity = summary.cargo_ambiguity.as_ref().expect("competing runs");
+    assert_eq!(ambiguity.definite_failures.len(), 1);
+    assert_eq!(ambiguity.possible_failures.len(), 300);
+    for entry in &ambiguity.possible_failures {
+        assert!(raw.contains(&format!("test {} ... FAILED", entry.failure.name)));
+        assert!(format!("{summary:#?}").contains(&entry.failure.name));
+    }
+    let rendered = views(raw);
+    for (view, cap) in rendered
+        .into_iter()
+        .skip(1)
+        .zip([12 * 1024, 64 * 1024, 4096])
+    {
+        assert!(view.len() <= cap, "output cap {cap}: {} bytes", view.len());
+        assert!(haider_tools::provider_request_text_projection_bytes(&view) <= cap);
+        assert!(
+            view.contains(&ambiguity.disclosure),
+            "disclosure under cap {cap}"
+        );
+        assert!(view.contains("task_output"), "paging hint under cap {cap}");
+        for (label, entries) in [
+            ("definite", &ambiguity.definite_failures),
+            ("possible", &ambiguity.possible_failures),
+        ] {
+            let prefix = format!("{label} failure: ");
+            let shown: Vec<_> = view
+                .lines()
+                .filter_map(|line| {
+                    line.strip_prefix(&prefix)
+                        .and_then(|rest| rest.split_once(" (").map(|(name, _)| name))
+                })
+                .collect();
+            // Repair headings may repeat the labelled name without occurrences.
+            let expected: Vec<_> = entries
+                .iter()
+                .map(|entry| entry.failure.name.as_str())
+                .collect();
+            assert!(
+                shown.len() <= expected.len(),
+                "wrong {label} tier under cap {cap}"
+            );
+            assert_eq!(
+                shown,
+                expected[..shown.len()],
+                "stable {label} index under cap {cap}"
+            );
+            let omitted = entries.len() - shown.len();
+            let omission_lines: Vec<_> = view
+                .lines()
+                .filter(|line| line.contains(&format!("more {label} failures omitted")))
+                .collect();
+            if omitted == 0 {
+                assert!(
+                    omission_lines.is_empty(),
+                    "no {label} omissions under cap {cap}"
+                );
+            } else {
+                assert_eq!(
+                    omission_lines,
+                    [format!(
+                        "{omitted} more {label} failures omitted; see full output"
+                    )]
+                );
+            }
+        }
+        for entry in &ambiguity.possible_failures {
+            assert!(!view.contains(&format!("definite failure: {} (", entry.failure.name)));
+            assert!(!view.contains(&format!("test {} ... FAILED", entry.failure.name)));
+        }
+        for entry in &ambiguity.definite_failures {
+            assert!(!view.contains(&format!("possible failure: {} (", entry.failure.name)));
+        }
+    }
+}

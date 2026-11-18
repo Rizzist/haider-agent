@@ -1147,6 +1147,50 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
     })
 }
 
+/// Keep complete identities in tier order when their index exceeds the output
+/// cap. The caller reserves its paging hint; the disclosure is reserved here.
+fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget: usize) -> String {
+    let mut out = header.to_owned();
+    let tiers = [
+        ("definite", &ambiguity.definite_failures),
+        ("possible", &ambiguity.possible_failures),
+    ];
+    let mut remaining = [tiers[0].1.len(), tiers[1].1.len()];
+    let omissions = |counts: [usize; 2]| -> String {
+        tiers
+            .iter()
+            .zip(counts)
+            .filter(|(_, count)| *count > 0)
+            .map(|((label, _), count)| {
+                format!("{count} more {label} failures omitted; see full output\n")
+            })
+            .collect()
+    };
+    for (tier, (label, entries)) in tiers.iter().enumerate() {
+        for entry in *entries {
+            let mut identity = format!(
+                "{label} failure: {} ({} occurrences)\n",
+                entry.failure.name, entry.occurrences
+            );
+            if let Some(binary) = &entry.binary {
+                let _ = writeln!(identity, "{binary}");
+            }
+            let mut after = remaining;
+            after[tier] -= 1;
+            let cost = crate::provider_request_text_projection_bytes(&out)
+                + crate::provider_request_text_projection_bytes(&identity)
+                + crate::provider_request_text_projection_bytes(&omissions(after));
+            if cost > budget {
+                break;
+            }
+            out.push_str(&identity);
+            remaining = after;
+        }
+    }
+    out.push_str(&omissions(remaining));
+    out
+}
+
 pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) -> String {
     let mut out = format!(
         "cargo test: {} definite failures; {} possible failures; totals unknown\n{}\n",
@@ -1154,6 +1198,7 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
         ambiguity.possible_failures.len(),
         ambiguity.disclosure
     );
+    let header_len = out.len();
     let entries: Vec<_> = [
         ("definite failure", &ambiguity.definite_failures),
         ("possible failure", &ambiguity.possible_failures),
@@ -1161,8 +1206,8 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
     .into_iter()
     .flat_map(|(label, entries)| entries.iter().map(move |entry| (label, entry)))
     .collect();
-    // Reserve every identity before selecting any captured text. Repair text
-    // can be paged; a possible owner must never disappear behind another body.
+    // Reserve the identity index before captured text. When it exceeds the
+    // output cap, retain whole entries and disclose exact omissions by tier.
     for (label, entry) in &entries {
         let _ = writeln!(
             out,
@@ -1173,8 +1218,14 @@ pub(crate) fn render_cargo_ambiguity(ambiguity: &CargoAmbiguity, budget: usize) 
             let _ = writeln!(out, "{binary}");
         }
     }
+    if crate::provider_request_text_projection_bytes(&out) > budget {
+        return bounded_cargo_failure_index(ambiguity, &out[..header_len], budget);
+    }
     let mut printed = String::new();
-    let mut printed_available = (budget / 3).min(4096).saturating_sub(128);
+    let mut printed_available = (budget / 3)
+        .min(4096)
+        .min(budget.saturating_sub(crate::provider_request_text_projection_bytes(&out)))
+        .saturating_sub(128);
     let mut omitted = 0;
     for line in &ambiguity.printed_framing {
         let cost = crate::provider_request_text_projection_bytes(line) + 2;
@@ -3765,6 +3816,55 @@ pub fn render_test_run_output(
 #[allow(clippy::expect_used)]
 mod ambiguity_contract_tests {
     use super::{parse_cargo, summarize_test_output};
+
+    #[test]
+    fn completed_cargo_runs_keep_independent_parsed_failures() {
+        // The ambiguity classifier needs all observed occurrences before it
+        // determines which identities are definite or possible. A later run's
+        // binary map or counted target report cannot consume an earlier run.
+        for raw in [
+            include_str!("../tests/fixtures/test_output_cargo_runs/fresh-repeat-fail-fail.raw"),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/fresh-repeat-different-feature.raw"
+            ),
+        ] {
+            let parsed = parse_cargo(raw).expect("real sequential Cargo runs");
+            assert_eq!(parsed.failures.len(), 2);
+            assert_eq!(parsed.counts.expect("observed tallies").failed, 2);
+            for failure in &parsed.failures {
+                assert_eq!(failure.detail.matches("thread '").count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn definite_failure_index_obeys_caps_and_exact_omission_counts() {
+        let raw = include_str!("../tests/fixtures/test_output_ambiguity/300-possible-failures.raw");
+        let mut ambiguity = summarize_test_output(raw).cargo_ambiguity.expect("tiers");
+        ambiguity
+            .definite_failures
+            .append(&mut ambiguity.possible_failures);
+        for budget in [512, 1024, 3072, 12 * 1024, 64 * 1024] {
+            let view = super::render_cargo_ambiguity(&ambiguity, budget);
+            assert!(crate::provider_request_text_projection_bytes(&view) <= budget);
+            assert!(view.contains(&ambiguity.disclosure));
+            let shown = view
+                .lines()
+                .filter(|line| {
+                    line.starts_with("definite failure: ") && line.ends_with(" occurrences)")
+                })
+                .count();
+            let omitted = ambiguity.definite_failures.len() - shown;
+            if omitted > 0 {
+                assert!(view.contains(&format!(
+                    "{omitted} more definite failures omitted; see full output"
+                )));
+            } else {
+                assert!(!view.contains("more definite failures omitted"));
+            }
+            assert!(!view.contains("possible failure:"));
+        }
+    }
 
     #[test]
     fn quoted_test_output_keeps_the_shared_ownership_mask() {

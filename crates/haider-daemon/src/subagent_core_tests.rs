@@ -1133,6 +1133,68 @@ fn test_run_keeps_possible_failures_in_its_structured_summary() {
     assert!(output.contains("cap:fixture-public-tiers"), "{output}");
 }
 
+#[test]
+fn test_run_300_possible_failures_keeps_bounded_structured_tiers_and_paging() {
+    let raw = include_str!(
+        "../../haider-tools/tests/fixtures/test_output_ambiguity/300-possible-failures.raw"
+    );
+    let expected = haider_tools::summarize_test_output(raw)
+        .cargo_ambiguity
+        .expect("full tiers");
+    let mut input = process_accounting_fixture("public-cap-tiers", raw, true);
+    input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+        "blake3:public-cap-tiers",
+    ));
+    let result = crate::worker::test_run_result(input);
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(result.payload_text()) <= 64 * 1024
+    );
+    let value: serde_json::Value =
+        serde_json::from_str(result.payload_text()).expect("whole preview JSON");
+    let summary = &value["test_summary"];
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(&summary.to_string()) <= 16 * 1024
+    );
+    assert!(summary["counts"].is_null());
+    assert_eq!(summary["failing_tests"], serde_json::json!(["actual"]));
+    let tiers = &summary["cargo_ambiguity"];
+    let definite = tiers["definite_failures"]
+        .as_array()
+        .expect("definite tier");
+    let possible = tiers["possible_failures"]
+        .as_array()
+        .expect("possible tier");
+    assert_eq!(definite.len(), 1);
+    assert_eq!(tiers["definite_failures_omitted"], 0);
+    assert!(!possible.is_empty());
+    assert_eq!(
+        possible.len()
+            + tiers["possible_failures_omitted"]
+                .as_u64()
+                .expect("exact omissions") as usize,
+        300
+    );
+    for (actual, expected) in possible.iter().zip(&expected.possible_failures) {
+        assert_eq!(actual["failure"]["name"], expected.failure.name);
+        assert_eq!(actual["binary"], serde_json::json!(expected.binary));
+        assert_ne!(actual["failure"]["name"], "actual");
+    }
+    assert_eq!(tiers["disclosure"], expected.disclosure);
+    let output = value["output"].as_str().expect("rendered test output");
+    assert!(output.len() <= 12 * 1024);
+    assert!(output.contains(&expected.disclosure));
+    assert!(output.contains("cap:fixture-public-cap-tiers"));
+    assert!(output.contains("task_output"));
+    let shown = output
+        .lines()
+        .filter(|line| line.starts_with("possible failure: "))
+        .count();
+    assert!(output.contains(&format!(
+        "{} more possible failures omitted; see full output",
+        300 - shown
+    )));
+}
+
 /// Honesty floor: unrecognized output must degrade to `unknown` with no
 /// counts, and a sub-window transcript embeds whole with no paging pointer.
 #[test]
