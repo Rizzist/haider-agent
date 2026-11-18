@@ -15,12 +15,12 @@ use haider_core::SqliteStoreHandle;
 use haider_protocol::ids::{DeviceId, EventId, SessionId};
 use haider_rpc::{AttachMode, Capability, CommandId, RequestBody};
 
-const PROVIDER: &str = OPENAI_OAUTH_PROVIDER_NAME;
-const MODEL: &str = "account-owned-model";
-const INITIAL_MODEL: &str = "gpt-6-sol";
-const CUSTOM: &str = "custom-catalog-ownership";
+pub(super) const PROVIDER: &str = OPENAI_OAUTH_PROVIDER_NAME;
+pub(super) const MODEL: &str = "account-owned-model";
+pub(super) const INITIAL_MODEL: &str = "gpt-6-sol";
+pub(super) const CUSTOM: &str = "custom-catalog-ownership";
 
-async fn response_for(
+pub(super) async fn response_for(
     frames: &mut mpsc::UnboundedReceiver<WireFrame>,
     expected: &str,
 ) -> ResponseBody {
@@ -34,20 +34,20 @@ async fn response_for(
     }
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     dir: tempfile::TempDir,
     provider: &'static str,
-    store: SqliteStoreHandle,
-    actor: AccountActorHandle,
-    hub: SessionHub,
-    connection: HubConnection,
-    frames: mpsc::UnboundedReceiver<WireFrame>,
-    discoverer: Arc<BlockingModelDiscoverer>,
-    session: SessionId,
+    pub(super) store: SqliteStoreHandle,
+    pub(super) actor: AccountActorHandle,
+    pub(super) hub: SessionHub,
+    pub(super) connection: HubConnection,
+    pub(super) frames: mpsc::UnboundedReceiver<WireFrame>,
+    pub(super) discoverer: Arc<BlockingModelDiscoverer>,
+    pub(super) session: SessionId,
     retired_a: Option<CredentialDescriptor>,
 }
 
-fn catalog(maximum: u64) -> DiscoveredCatalog {
+pub(super) fn catalog(maximum: u64) -> DiscoveredCatalog {
     DiscoveredCatalog {
         models: vec![DiscoveredModel {
             slug: MODEL.into(),
@@ -66,7 +66,7 @@ fn catalog(maximum: u64) -> DiscoveredCatalog {
     }
 }
 
-fn other_catalog() -> DiscoveredCatalog {
+pub(super) fn other_catalog() -> DiscoveredCatalog {
     let mut catalog = catalog(8192);
     catalog.models[0].slug = INITIAL_MODEL.into();
     catalog.models[0].display_name = INITIAL_MODEL.into();
@@ -74,7 +74,7 @@ fn other_catalog() -> DiscoveredCatalog {
 }
 
 impl Fixture {
-    async fn new(
+    pub(super) async fn new(
         results: Vec<Result<DiscoveredCatalog, CatalogError>>,
         pin: Option<&str>,
         foreign: bool,
@@ -95,7 +95,7 @@ impl Fixture {
         Self::custom_with_recovery(results, None, false).await
     }
 
-    async fn custom_with_recovery(
+    pub(super) async fn custom_with_recovery(
         results: Vec<Result<DiscoveredCatalog, CatalogError>>,
         recovery: Option<DiscoveredCatalog>,
         public: bool,
@@ -112,7 +112,9 @@ impl Fixture {
         .await
     }
 
-    fn custom_registry(public: bool) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
+    pub(super) fn custom_registry(
+        public: bool,
+    ) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
         let profile = ProviderProfileV1 {
             catalog_selection_key: None,
 
@@ -144,7 +146,7 @@ impl Fixture {
         .expect("custom registry")
     }
 
-    async fn start(
+    pub(super) async fn start(
         results: Vec<Result<DiscoveredCatalog, CatalogError>>,
         pin: Option<&str>,
         foreign: bool,
@@ -462,14 +464,14 @@ impl Fixture {
             .expect("rebind");
     }
 
-    async fn begin_refresh(
+    pub(super) async fn begin_refresh(
         &self,
     ) -> tokio::sync::oneshot::Receiver<Result<ProviderSummaryWire, ProviderModelsRefreshFailure>>
     {
         self.begin_refresh_for("a").await
     }
 
-    async fn begin_refresh_for(
+    pub(super) async fn begin_refresh_for(
         &self,
         alias: &str,
     ) -> tokio::sync::oneshot::Receiver<Result<ProviderSummaryWire, ProviderModelsRefreshFailure>>
@@ -493,13 +495,13 @@ impl Fixture {
         receiver
     }
 
-    async fn publish_a(&self) {
+    pub(super) async fn publish_a(&self) {
         let receiver = self.begin_refresh().await;
         self.discoverer.release.notify_one();
         receiver.await.expect("A completion").expect("A catalog");
     }
 
-    fn selection(&self, foreign: bool, budget: Option<u64>) -> RequestBody {
+    pub(super) fn selection(&self, foreign: bool, budget: Option<u64>) -> RequestBody {
         RequestBody::SessionSelectModel {
             expected_catalog_key: None,
             command_id: CommandId::new("select-owned"),
@@ -592,7 +594,7 @@ impl Fixture {
         response_for(&mut self.frames, "admit").await
     }
 
-    async fn admit(&mut self, request: RequestBody) -> ResponseBody {
+    pub(super) async fn admit(&mut self, request: RequestBody) -> ResponseBody {
         let selection = self.connection.request(RequestId::new("admit"), request);
         tokio::pin!(selection);
         tokio::select! {
@@ -616,7 +618,7 @@ impl Fixture {
         response_for(&mut self.frames, "admit").await
     }
 
-    async fn close(mut self) {
+    pub(super) async fn close(mut self) {
         self.connection.close().await.expect("connection close");
         self.hub.shutdown().await.expect("hub shutdown");
         self.actor.shutdown().await;
@@ -4599,6 +4601,3 @@ async fn astra_r13_current_b_facts_at_resolution() {
         "current B facts at adoption: {failures:?}"
     );
 }
-
-#[path = "quota_catalog_freshness_tests.rs"]
-mod quota_catalog_freshness;

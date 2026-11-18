@@ -1,5 +1,9 @@
 #![allow(clippy::expect_used)]
 //! Current account facts at the resume, cache and durable-read boundaries.
+use super::accounts_tests::TuningRecordingBuilder;
+use super::catalog_ownership::{
+    CUSTOM, Fixture, INITIAL_MODEL, MODEL, PROVIDER, catalog, other_catalog, response_for,
+};
 use super::*;
 use crate::session_hub::HubStoreHandle;
 use crate::worker::provider_rebind::automatic_switch_rebind_tests::BoundaryMode;
@@ -9,6 +13,7 @@ use crate::worker::provider_rebind::quota_choice_admission_tests::{
 use haider_core::ProviderRebindResolver as _;
 use haider_protocol::ids::RunId;
 use haider_protocol::session::SessionMetadataV1;
+use haider_rpc::CommandId;
 use std::future::Future;
 
 #[derive(Debug, Clone, Copy)]

@@ -17794,6 +17794,10 @@ mod account_receipt_publication_tests;
 mod catalog_ownership;
 
 #[cfg(test)]
+#[path = "quota_catalog_freshness_tests.rs"]
+mod quota_catalog_freshness;
+
+#[cfg(test)]
 #[path = "accounts_partial_write_tests.rs"]
 mod partial_write_tests;
 
