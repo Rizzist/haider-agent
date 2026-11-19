@@ -5,9 +5,47 @@ use crate::provider_registry::{AccountCatalogFacts, ProviderInventory};
 fn unavailable() -> HaiderError {
     HaiderError::new(
         ErrorCode::ProviderError,
-        "quota wait account catalog is unavailable or still updating; refresh models for the selected account",
+        "quota wait account catalog is unavailable; refresh models for the selected account",
         true,
     )
+}
+
+fn updating() -> HaiderError {
+    HaiderError::new(
+        ErrorCode::ProviderError,
+        "quota wait account catalog is being refreshed; refresh or reselect the account",
+        true,
+    )
+}
+
+pub(super) async fn begin_update(
+    store: &SqliteStoreHandle,
+    providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
+    scope: &str,
+) -> Result<(), HaiderError> {
+    providers.begin_catalog_update(scope);
+    store
+        .set_account_catalog_update_pending(scope.to_owned(), true)
+        .await
+}
+
+pub(super) async fn complete_update(
+    store: &SqliteStoreHandle,
+    providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
+    scope: &str,
+    management: Option<&ManagementSnapshot>,
+    inventory: ProviderInventory,
+) -> Result<(), HaiderError> {
+    // A poisoned management view cannot publish. Keep the durable record even
+    // though the publication API cannot report that failure to its caller.
+    if management.is_some_and(|snapshot| snapshot.inspect(|_| ()).is_none()) {
+        return Err(updating());
+    }
+    store
+        .set_account_catalog_update_pending(scope.to_owned(), false)
+        .await?;
+    providers.complete_catalog_update(scope, inventory);
+    Ok(())
 }
 
 pub(crate) enum AccountCatalogRead {
@@ -117,7 +155,7 @@ impl ManagementSnapshot {
                     )));
                 }
                 match evidence.facts.get(&scope) {
-                    Some(AccountCatalogFacts::Updating) => return Err(unavailable()),
+                    Some(AccountCatalogFacts::Updating) => return Err(updating()),
                     Some(AccountCatalogFacts::Ready(inventory)) => {
                         if matches!(inventory,
                             ProviderInventory::Fetched { owner, .. } | ProviderInventory::Stale { owner, .. }
@@ -133,6 +171,10 @@ impl ManagementSnapshot {
                     None => evidence.generation,
                 }
             };
+            let pending = store
+                .pending_account_catalog_updates()
+                .await?
+                .contains(&scope);
             let cached = store
                 .provider_models(producer.cache_key.clone().into())
                 .await?;
@@ -142,6 +184,12 @@ impl ManagementSnapshot {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if evidence.generation != generation {
                 continue;
+            }
+            if pending {
+                evidence
+                    .facts
+                    .insert(scope.clone(), AccountCatalogFacts::Updating);
+                return Err(updating());
             }
             let cached = cached.ok_or_else(unavailable)?;
             let inventory = ProviderInventory::Fetched {
@@ -232,4 +280,44 @@ pub(super) fn fail_catalog_deletion(key: &ProviderModelCacheKey) -> bool {
         .position(|candidate| candidate == key)
         .map(|index| failures.remove(index))
         .is_some()
+}
+
+#[cfg(test)]
+static UPDATE_PROBES: StdMutex<Vec<(ManagementSnapshot, Arc<PublicationProbe>)>> =
+    StdMutex::new(Vec::new());
+
+#[cfg(test)]
+pub(super) fn install_update_probe(
+    management: &ManagementSnapshot,
+    fail: bool,
+) -> Arc<PublicationProbe> {
+    let probe = Arc::new(PublicationProbe {
+        reached: Arc::new(tokio::sync::Notify::new()),
+        release: Arc::new(tokio::sync::Notify::new()),
+        fail,
+    });
+    UPDATE_PROBES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push((management.clone(), probe.clone()));
+    probe
+}
+
+#[cfg(test)]
+pub(super) async fn pause_catalog_update(management: &ManagementSnapshot) -> bool {
+    let probe = {
+        let mut probes = UPDATE_PROBES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        probes
+            .iter()
+            .position(|(candidate, _)| Arc::ptr_eq(&candidate.inner, &management.inner))
+            .map(|index| probes.remove(index).1)
+    };
+    if let Some(probe) = probe {
+        probe.reached.notify_one();
+        probe.release.notified().await;
+        return !probe.fail;
+    }
+    true
 }

@@ -884,12 +884,15 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if unsupported
-            && evidence
-                .negative
-                .get(scope)
-                .is_some_and(|row| row.provider == provider && !row.unsupported)
+            && let Some(stronger) = evidence.negative.get(scope)
+            && stronger.provider == provider
+            && !stronger.unsupported
         {
-            return Ok(());
+            // A stronger rejection may exist only in memory after a failed
+            // write. Retry its durable write before completing this update.
+            return self
+                .store
+                .set_catalog_evidence(scope, Some(stronger.clone()));
         }
         let next = CatalogEvidenceV1 {
             provider: provider.into(),

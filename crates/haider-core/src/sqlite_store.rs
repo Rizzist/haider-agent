@@ -2228,6 +2228,23 @@ impl SqliteStoreHandle {
         .await
     }
 
+    pub async fn pending_account_catalog_updates(&self) -> Result<Vec<String>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_catalog_updates)).await
+    }
+
+    pub async fn set_account_catalog_update_pending(
+        &self,
+        scope: String,
+        pending: bool,
+    ) -> Result<(), HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.set_account_catalog_update_pending(&scope, pending))
+        })
+        .await
+    }
+
     pub async fn provider_models(
         &self,
         provider: String,

@@ -1102,3 +1102,17 @@ The automatic selection fact also carries an optional `automatic_output_budget`
 when its target has an effective budget. Run recovery consumes it at the prepared
 switch boundary, before the later Core completion fact, under the same route
 ownership fence. Older readers ignore the additive key.
+
+
+### Schema 34: account catalog update pending
+
+`account_catalog_updates` records exact producer scopes in SQLite. An IMMEDIATE
+transaction commits the pending record before any catalog or negative-evidence
+write. Failed writes, failed publication and restart retain it. Only a completed
+durable update and publication retire it. Startup restores refusal and schedules
+a fresh refresh for each still-current account; conditional revalidation cannot
+reuse an unproven catalog. Old catalog rows and admission ceilings are unchanged.
+
+Schema 33 profiles migrate additively through migration 34. Schema 33 daemons
+refuse schema 34 profiles through the existing newer-schema check; they cannot
+safely enforce the durable pending rule. No automatic downgrade is supported.

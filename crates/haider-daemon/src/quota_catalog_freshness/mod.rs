@@ -2387,3 +2387,6 @@ async fn quota_primary_delegated_cross_provider_and_private_catalog_refuse_befor
         }
     }
 }
+
+#[path = "restart_tests.rs"]
+mod restart;

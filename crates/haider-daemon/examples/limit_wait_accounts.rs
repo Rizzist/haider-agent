@@ -83,6 +83,10 @@ impl haider_daemon::ProviderModelDiscoverer for FixtureCatalog {
             .and_then(|token| token.strip_prefix("synthetic-limit-wait-access-"))
             .filter(|alias| ["lw-a", "lw-b", "lw-c"].contains(alias))
             .ok_or(haider_provider::CatalogError::Unauthorized)?;
+        // A local barrier lets restart probes hold a scheduled synthetic refresh.
+        while path.with_extension("hold").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
         let bytes = std::fs::read(path).map_err(|error| unavailable(error.to_string()))?;
         let mut document: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|error| unavailable(error.to_string()))?;

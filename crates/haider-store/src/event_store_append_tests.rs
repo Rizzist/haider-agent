@@ -221,3 +221,72 @@ fn cancellation_intent_time_preserves_interrupt_timeout_precedence() {
     };
     assert!(!headless_deadline_won(&blocked));
 }
+
+#[test]
+fn account_catalog_update_pending_survives_reopen_and_failed_catalog_writes() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = Store::open(root.path()).expect("open");
+    store
+        .put_provider_models("account-b", "[]", Some("old"), 1)
+        .expect("old catalog");
+    store
+        .set_account_catalog_update_pending("exact-b", true)
+        .expect("commit pending");
+    store
+        .set_account_catalog_update_pending("exact-b", true)
+        .expect("idempotent begin");
+    let db = Connection::open(root.path().join("store.sqlite")).expect("database");
+    db.execute_batch("CREATE TRIGGER fail_catalog BEFORE UPDATE ON provider_models BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END;").expect("write obstacle");
+    assert!(
+        store
+            .put_provider_models("account-b", "[]", Some("new"), 2)
+            .is_err()
+    );
+    drop(store);
+    let store = Store::open(root.path()).expect("reopen");
+    assert_eq!(
+        store.pending_account_catalog_updates().expect("pending"),
+        ["exact-b"]
+    );
+    assert_eq!(
+        store
+            .provider_models("account-b")
+            .expect("read")
+            .expect("row")
+            .etag
+            .as_deref(),
+        Some("old")
+    );
+    store
+        .delete_provider_models("account-b")
+        .expect("catalog deletion does not retire pending");
+    assert_eq!(
+        store.pending_account_catalog_updates().expect("pending"),
+        ["exact-b"]
+    );
+    db.execute_batch("CREATE TRIGGER fail_clear BEFORE DELETE ON account_catalog_updates BEGIN SELECT RAISE(ABORT, 'synthetic pending clear failure'); END;").expect("clear obstacle");
+    assert!(
+        store
+            .set_account_catalog_update_pending("exact-b", false)
+            .is_err()
+    );
+    assert_eq!(
+        store
+            .pending_account_catalog_updates()
+            .expect("still pending"),
+        ["exact-b"]
+    );
+    db.execute_batch("DROP TRIGGER fail_clear;")
+        .expect("clear obstacle removed");
+    store
+        .set_account_catalog_update_pending("exact-b", false)
+        .expect("complete");
+    drop(store);
+    let store = Store::open(root.path()).expect("reopen completed");
+    assert!(
+        store
+            .pending_account_catalog_updates()
+            .expect("pending")
+            .is_empty()
+    );
+}

@@ -19,8 +19,8 @@ use crate::{StoreResult, now_ms, store_error, to_sqlite_integer};
 use haider_protocol::error::{ErrorCode, HaiderError};
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 33;
-const LATEST_SCHEMA_VERSION: u32 = 33;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 34;
+const LATEST_SCHEMA_VERSION: u32 = 34;
 
 struct Migration {
     version: u32,
@@ -978,6 +978,12 @@ const MIGRATIONS: &[Migration] = &[
             END;
         ",
     },
+    Migration {
+        version: 34,
+        sql: "CREATE TABLE account_catalog_updates (
+            scope TEXT PRIMARY KEY NOT NULL
+        );",
+    },
 ];
 
 // The direct schema for an empty profile. The equivalence pin in
@@ -1569,6 +1575,10 @@ CREATE TRIGGER sessions_authority_advanced
                 DELETE FROM session_projection_checkpoints
                  WHERE session_id = NEW.id;
             END;
+
+CREATE TABLE account_catalog_updates (
+            scope TEXT PRIMARY KEY NOT NULL
+        );
 
 INSERT OR IGNORE INTO profile_meta(singleton, worker_generation) VALUES (1, 0);
 "#;

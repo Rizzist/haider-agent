@@ -4525,8 +4525,25 @@ async fn finish_provider_models_refresh(
                 | CatalogError::Unauthorized))
     ) || matches!(&result, ProviderModelsRefreshResult::Discovery(Err(CatalogError::Empty)) if !haider_provider::has_subscription_static_catalog(&provider))
         || matches!(&result, ProviderModelsRefreshResult::Credential(error) if !error.retryable);
-    if catalog_update && let Some(scope) = evidence_scope.as_deref() {
-        providers.begin_catalog_update(scope);
+    if catalog_update
+        && let Some(scope) = evidence_scope.as_deref()
+        && let Err(error) = catalog_facts::begin_update(store, providers, scope).await
+    {
+        respond_model_refresh_error(
+            completed,
+            ERROR_CODE_PROVIDER_ERROR,
+            &error.message,
+            error.retryable,
+            None,
+        );
+        return;
+    }
+    #[cfg(test)]
+    if catalog_update
+        && evidence_scope.is_some()
+        && let Some(management) = management
+    {
+        catalog_facts::pause_catalog_update(management).await;
     }
     // An explicit account's own credential failure is reported to its caller
     // but must not mark the provider unavailable while another account works.
@@ -4609,11 +4626,23 @@ async fn finish_provider_models_refresh(
             && evidence_result.is_ok()
             && deletion_result.is_ok()
             && let Some(scope) = evidence_scope.as_deref()
-        {
-            providers.complete_catalog_update(
+            && let Err(error) = catalog_facts::complete_update(
+                store,
+                providers,
                 scope,
+                management,
                 providers.catalog_model_source().inventory(&provider),
+            )
+            .await
+        {
+            respond_model_refresh_error(
+                completed,
+                ERROR_CODE_PROVIDER_ERROR,
+                &error.message,
+                error.retryable,
+                None,
             );
+            return;
         }
         if let Err(error) = deletion_result {
             respond_model_refresh_error(
@@ -4728,11 +4757,24 @@ async fn finish_provider_models_refresh(
                     providers.catalog_profiles(),
                 );
             }
-            if let Some(scope) = evidence_scope.as_deref() {
-                providers.complete_catalog_update(
+            if let Some(scope) = evidence_scope.as_deref()
+                && let Err(error) = catalog_facts::complete_update(
+                    store,
+                    providers,
                     scope,
+                    management,
                     providers.catalog_model_source().inventory(&provider),
+                )
+                .await
+            {
+                respond_model_refresh_error(
+                    completed,
+                    ERROR_CODE_PROVIDER_ERROR,
+                    &error.message,
+                    error.retryable,
+                    None,
                 );
+                return;
             }
             completed.complete(ResponseBody::ProviderModelsRefresh {
                 provider: summary,
@@ -4848,11 +4890,24 @@ async fn finish_provider_models_refresh(
                     providers.catalog_profiles(),
                 );
             }
-            if let Some(scope) = evidence_scope.as_deref() {
-                providers.complete_catalog_update(
+            if let Some(scope) = evidence_scope.as_deref()
+                && let Err(error) = catalog_facts::complete_update(
+                    store,
+                    providers,
                     scope,
+                    management,
                     providers.catalog_model_source().inventory(&provider),
+                )
+                .await
+            {
+                respond_model_refresh_error(
+                    completed,
+                    ERROR_CODE_PROVIDER_ERROR,
+                    &error.message,
+                    error.retryable,
+                    None,
                 );
+                return;
             }
             completed.complete(ResponseBody::ProviderModelsRefresh {
                 provider: summary,
@@ -8344,8 +8399,11 @@ async fn handle_provider_configure(
         crate::accounts::catalog_producer(profile_id, &profile.provider_id, accounts, providers)
             .map(|producer| catalog_evidence_scope(&producer))
     });
-    if let Some(scope) = update_scope.as_deref() {
-        providers.begin_catalog_update(scope);
+    if let Some(scope) = update_scope.as_deref()
+        && let Err(error) = catalog_facts::begin_update(store, providers, scope).await
+    {
+        respond_management_error(&job.route, &error);
+        return;
     }
     if discovered_catalog.is_some()
         && !can_bind_catalog
@@ -8442,13 +8500,20 @@ async fn handle_provider_configure(
             providers.catalog_profiles(),
         );
     }
-    if let Some(scope) = update_scope.as_deref() {
-        providers.complete_catalog_update(
+    if let Some(scope) = update_scope.as_deref()
+        && let Err(error) = catalog_facts::complete_update(
+            store,
+            providers,
             scope,
+            management,
             providers
                 .catalog_model_source()
                 .inventory(&profile.provider_id),
-        );
+        )
+        .await
+    {
+        respond_management_error(&job.route, &error);
+        return;
     }
     if discover_after_commit
         && matches!(profile.auth_requirement, ProviderAuthRequirementWire::None)
@@ -17695,6 +17760,27 @@ impl AccountsRuntime {
                 startup_catalog_discoveries.insert(provider.to_owned());
             }
         }
+        // Restore pending scopes before any positive catalog can be hydrated.
+        // Include inactive exact accounts; a provider-wide refresh could choose
+        // another account and leave this producer permanently unproven.
+        let pending = store.pending_account_catalog_updates().await?;
+        for scope in &pending {
+            providers.begin_catalog_update(scope);
+        }
+        let mut pending_catalog_discoveries = std::collections::BTreeMap::new();
+        for profile in providers.catalog_profiles().into_values() {
+            for descriptor in std::iter::once(None).chain(accounts.list().iter().map(Some)) {
+                if let Some(producer) =
+                    catalog_producer_for_profile(profile_id, &profile, descriptor)
+                    && pending.contains(&catalog_evidence_scope(&producer))
+                {
+                    pending_catalog_discoveries.insert(
+                        catalog_evidence_scope(&producer),
+                        (producer.provider, producer.alias),
+                    );
+                }
+            }
+        }
         let startup_catalog_discoveries = if discovery_disabled {
             Vec::new()
         } else {
@@ -17845,11 +17931,15 @@ impl AccountsRuntime {
                     Arc::new(StrictNoNativeCredentialStore),
                 )?;
                 let commands = actor.commands();
-                for provider in startup_catalog_discoveries {
+                for (provider, account_alias) in startup_catalog_discoveries
+                    .into_iter()
+                    .map(|provider| (provider, None))
+                    .chain(pending_catalog_discoveries.into_values())
+                {
                     let _ = commands
                         .send(AccountCommand::RefreshProviderModels {
                             provider,
-                            account_alias: None,
+                            account_alias,
                             completed: ProviderModelsRefreshCompletion::Automatic,
                         })
                         .await;
@@ -17879,11 +17969,15 @@ impl AccountsRuntime {
             VaultProvision::Unsupported => {
                 let actor = start_account_actor(actor_config);
                 let commands = actor.commands();
-                for provider in startup_catalog_discoveries {
+                for (provider, account_alias) in startup_catalog_discoveries
+                    .into_iter()
+                    .map(|provider| (provider, None))
+                    .chain(pending_catalog_discoveries.into_values())
+                {
                     let _ = commands
                         .send(AccountCommand::RefreshProviderModels {
                             provider,
-                            account_alias: None,
+                            account_alias,
                             completed: ProviderModelsRefreshCompletion::Automatic,
                         })
                         .await;
@@ -17932,7 +18026,7 @@ mod account_receipt_publication_tests;
 mod catalog_ownership;
 
 #[cfg(test)]
-#[path = "quota_catalog_freshness_tests.rs"]
+#[path = "quota_catalog_freshness/mod.rs"]
 mod quota_catalog_freshness;
 
 #[cfg(test)]

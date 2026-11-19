@@ -4665,6 +4665,43 @@ impl Store {
         })
     }
 
+    /// Exact producer scopes whose catalog update has not finished publication.
+    /// This is independent of catalog deletion and management revisions: a failed
+    /// follow-up transaction must leave the earlier pending record committed.
+    pub fn pending_account_catalog_updates(&self) -> StoreResult<Vec<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare("SELECT scope FROM account_catalog_updates ORDER BY scope")
+            .map_err(map_sqlite_error)?;
+        statement
+            .query_map([], |row| row.get(0))
+            .map_err(map_sqlite_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_sqlite_error)
+    }
+
+    pub fn set_account_catalog_update_pending(
+        &self,
+        scope: &str,
+        pending: bool,
+    ) -> StoreResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        transaction
+            .execute(
+                if pending {
+                    "INSERT OR IGNORE INTO account_catalog_updates(scope) VALUES (?1)"
+                } else {
+                    "DELETE FROM account_catalog_updates WHERE scope = ?1"
+                },
+                [scope],
+            )
+            .map_err(map_sqlite_error)?;
+        transaction.commit().map_err(map_sqlite_error)
+    }
+
     /// Reads a provider's last-known model catalog.
     pub fn provider_models(&self, provider: &str) -> StoreResult<Option<CachedModels>> {
         let connection = self.connection()?;
@@ -30069,7 +30106,7 @@ mod run_head_projection_tests {
 
     /// MUTATION CHECK: remove one projected run from `expected` or change its
     /// state. Expected runtime failure on both passes: exact equality proves
-    /// v23's run-head backfill remains untouched through v33 and reopen.
+    /// v23's run-head backfill remains untouched through v34 and reopen.
     #[test]
     fn store_open_migrates_and_backfills_a_v22_journal_idempotently() {
         let root = tempfile::tempdir().expect("profile");
@@ -30115,6 +30152,7 @@ mod run_head_projection_tests {
              DROP TABLE provider_view_session_cursors;
              DROP TABLE run_heads;
              DROP TABLE run_head_sessions;
+             DROP TABLE account_catalog_updates;
              DELETE FROM schema_migrations WHERE version >= 23;
              PRAGMA user_version = 22;",
         )
@@ -30123,7 +30161,7 @@ mod run_head_projection_tests {
 
         for pass in 0..2 {
             let store = Store::open(root.path()).expect("migrate v22 store");
-            assert_eq!(store.schema_version().expect("schema version"), 33);
+            assert_eq!(store.schema_version().expect("schema version"), 34);
             let connection = store.connection().expect("migrated journal connection");
             assert_eq!(
                 load_projected_run_heads(&connection, &SessionId::new("run-head-session"))
