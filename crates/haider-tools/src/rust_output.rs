@@ -1128,6 +1128,22 @@ fn compact_failures(
     bound_view(result.join("\n"), budget)
 }
 
+fn compiler_has_failure(input: &str) -> bool {
+    let mut lines = input.lines().peekable();
+    while let Some(line) = lines.next() {
+        let span_next = lines.peek().is_some_and(|next| {
+            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+        });
+        if headline(line, span_next) == Some(Level::Error)
+            || line.trim_start().starts_with("error: could not compile")
+            || line.trim_start().starts_with("error: aborting due to ")
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Compiler diagnostics use test ownership independently of failure rendering.
 /// Ambiguous test ownership never cuts off later Cargo output.
 pub(crate) fn compiler_for_test_output(input: &str, budget: usize) -> Option<String> {
@@ -1151,7 +1167,11 @@ pub(crate) fn compiler_for_test_output(input: &str, budget: usize) -> Option<Str
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let possible_label = "possible compiler failure (test output ownership is ambiguous; excluded from definite compiler counts):\n";
+    let possible_label = if compiler_has_failure(&possible) {
+        "possible compiler failure (test output ownership is ambiguous; excluded from definite compiler counts):\n"
+    } else {
+        "possible compiler warning (test output ownership is ambiguous; excluded from definite compiler counts):\n"
+    };
     let possible = reduce_compiler_with_budget(
         &possible,
         budget.saturating_sub(joined_cost(possible_label)) / 2,

@@ -382,3 +382,38 @@ fn definite_and_possible_compiler_failures_keep_separate_counts() {
         );
     }
 }
+
+#[test]
+fn possible_compiler_warnings_are_not_labelled_failures() {
+    for raw in [
+        include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning.raw"),
+        include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning-crlf.raw"),
+    ] {
+        for (view, text) in VIEWS.iter().zip(views(raw)) {
+            let disclosure = "possible compiler warning (test output ownership is ambiguous; excluded from definite compiler counts):";
+            assert!(
+                text.contains(disclosure),
+                "a warning is not a compiler failure: {view}\n{text}"
+            );
+            let (_, possible) = text.split_once(disclosure).expect("warning disclosure");
+            assert!(
+                possible.contains("0 errors") && possible.contains("warning"),
+                "{view}: warning-only compiler summary"
+            );
+            assert!(
+                possible.contains("unused_warning") && possible.contains("src/lib.rs:28:4"),
+                "{view}: possible warning identity"
+            );
+            assert!(
+                !text.contains("possible compiler failure ("),
+                "{view}: warning mislabelled as failure"
+            );
+            assert!(
+                !text
+                    .lines()
+                    .any(|line| line.starts_with("rust: ") && !line.starts_with("rust: 0 errors,")),
+                "{view}: no definite compiler error"
+            );
+        }
+    }
+}
