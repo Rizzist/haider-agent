@@ -51,14 +51,19 @@ fn install_catalog_with_key(hub: &SessionHub, key: &str) {
         })).expect("catalog")
     }).collect();
     if let Some(accounts) = hub.inner.accounts.lock().expect("accounts lock").as_mut() {
-        accounts.management = crate::accounts::ManagementSnapshot::new(2, Vec::new(), profiles);
+        accounts.management =
+            crate::accounts::ManagementSnapshot::with_declared_catalogs(2, Vec::new(), profiles);
         return;
     }
     hub.install_accounts(crate::accounts::AccountsFacade {
         login: None,
         oauth: None,
         snapshot: Arc::new(Mutex::new(Vec::new())),
-        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), profiles),
+        management: crate::accounts::ManagementSnapshot::with_declared_catalogs(
+            1,
+            Vec::new(),
+            profiles,
+        ),
         vault_supported: false,
         discovery_disabled: true,
         device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
@@ -754,7 +759,11 @@ async fn astra_pending_provider_continuation_keeps_original_request_after_defaul
                 .expect("accounts lock")
                 .as_mut()
                 .expect("facade")
-                .management = crate::accounts::ManagementSnapshot::new(2, Vec::new(), providers);
+                .management = crate::accounts::ManagementSnapshot::with_declared_catalogs(
+                2,
+                Vec::new(),
+                providers,
+            );
             let (connection, capture) = connect(&hub, &sid).await;
             let response = if menu {
                 execute(
@@ -855,7 +864,8 @@ fn update_provider_default(hub: &SessionHub, change: &str) {
         .expect("accounts lock")
         .as_mut()
         .expect("facade")
-        .management = crate::accounts::ManagementSnapshot::new(2, Vec::new(), providers);
+        .management =
+        crate::accounts::ManagementSnapshot::with_declared_catalogs(2, Vec::new(), providers);
 }
 
 #[tokio::test]

@@ -80,6 +80,7 @@ use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 mod catalog_accounts;
+pub(crate) mod catalog_facts;
 use catalog_accounts::{
     catalog_auth_failure_message, catalog_credential_failure_message,
     catalog_discovery_failure_message, discover_models_with_account, model_refresh_candidates,
@@ -995,6 +996,7 @@ pub(crate) struct ManagementSnapshot {
     /// occasionally re-list.
     changes: watch::Sender<u64>,
     catalog_evidence: Arc<StdMutex<Option<CatalogEvidenceContext>>>,
+    #[cfg(test)]
     catalog_models:
         Arc<StdMutex<Option<Arc<dyn crate::provider_registry::ProviderModelSourceLike>>>>,
 }
@@ -1023,6 +1025,7 @@ impl CatalogEvidenceContext {
                     catalog_producer_for_profile(&self.profile, profile, Some(descriptor))?;
                 producer.alias.as_ref()?;
                 let row = evidence
+                    .negative
                     .get(&catalog_evidence_scope(&producer))
                     .filter(|row| row.is_for_provider(&descriptor.provider))?
                     .clone();
@@ -1043,6 +1046,8 @@ pub(crate) struct ManagementView {
     /// Registry configuration rebuilds the entire summary after foreign
     /// catalog removal, including defaults, availability and configured rows.
     pub catalog_profiles: HashMap<String, ProviderProfileV1>,
+    /// Exact-facts generation used by a quota read; absent on management reads.
+    pub(crate) catalog_generation: Option<u64>,
     /// Exact producer's negative evidence, frozen at this revision.
     catalog_evidence: HashMap<ProviderModelCacheKey, crate::provider_registry::CatalogEvidenceV1>,
 }
@@ -1053,6 +1058,7 @@ pub(crate) struct ManagementView {
 pub(crate) struct ManagementPublication {
     snapshot: Option<ManagementSnapshot>,
     publication: u64,
+    catalog_generation: Option<u64>,
 }
 
 impl std::fmt::Debug for ManagementPublication {
@@ -1068,6 +1074,9 @@ impl ManagementPublication {
     pub(crate) fn is_current(&self) -> bool {
         self.snapshot.as_ref().is_none_or(|snapshot| {
             snapshot.inspect(|view| view.publication == self.publication) == Some(true)
+                && self
+                    .catalog_generation
+                    .is_none_or(|generation| snapshot.catalog_generation() == Some(generation))
         })
     }
 }
@@ -1100,6 +1109,7 @@ impl ManagementView {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn has_negative_catalog_evidence(&self, key: &ProviderModelCacheKey) -> bool {
         self.catalog_evidence.contains_key(key)
     }
@@ -1260,19 +1270,24 @@ impl ManagementSnapshot {
                 catalog_owners: HashMap::new(),
                 catalog_profiles: HashMap::new(),
                 catalog_evidence: HashMap::new(),
+                catalog_generation: None,
             })),
             changes: watch::Sender::new(revision),
             catalog_evidence: Arc::new(StdMutex::new(None)),
+            #[cfg(test)]
             catalog_models: Arc::new(StdMutex::new(None)),
         }
     }
 
     fn bind_catalog_evidence(&self, config: &AccountActorConfig) {
-        *self
-            .catalog_models
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some(config.providers.catalog_model_source());
+        #[cfg(test)]
+        {
+            *self
+                .catalog_models
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(config.providers.catalog_model_source());
+        }
         *self
             .catalog_evidence
             .lock()
@@ -1324,6 +1339,7 @@ impl ManagementSnapshot {
 
     /// Raw catalog facts retain whether the account actually declared a limit;
     /// public management rows may fill missing values from maintained tables.
+    #[cfg(test)]
     pub(crate) fn catalog_inventory(
         &self,
         provider: &str,
@@ -1336,11 +1352,17 @@ impl ManagementSnapshot {
         ManagementPublication {
             snapshot: Some(self.clone()),
             publication: view.publication,
+            catalog_generation: view
+                .catalog_generation
+                .or_else(|| self.catalog_generation()),
         }
     }
 
     pub(crate) fn is_current(&self, snapshot: &ManagementView) -> bool {
         self.inspect(|view| view.publication == snapshot.publication) == Some(true)
+            && snapshot
+                .catalog_generation
+                .is_none_or(|generation| self.catalog_generation() == Some(generation))
     }
 
     pub(crate) fn inspect<T>(&self, read: impl FnOnce(&ManagementView) -> T) -> Option<T> {
@@ -1376,6 +1398,7 @@ impl ManagementSnapshot {
                 catalog_owners,
                 catalog_profiles,
                 catalog_evidence,
+                catalog_generation: None,
             };
         }
         self.changes.send_replace(revision);
@@ -4285,7 +4308,19 @@ async fn begin_provider_models_refresh(
             }
         }
     }
-    let mut cached = match store.provider_models(cache_key.clone().into()).await {
+    let catalog_evidence = providers.catalog_evidence_cache();
+    let can_revalidate = {
+        let evidence = catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        evidence.can_revalidate(&catalog_evidence_scope(&task_producer))
+    };
+    let cached_read = if can_revalidate {
+        store.provider_models(cache_key.clone().into()).await
+    } else {
+        Ok(None)
+    };
+    let mut cached = match cached_read {
         Ok(cached) => cached,
         Err(error) => {
             providers.models_unavailable(&provider, error.message.clone());
@@ -4324,7 +4359,18 @@ async fn begin_provider_models_refresh(
                 task_producer.incarnation = Some(descriptor.incarnation);
                 task_producer.cache_key = attempt_key.clone();
                 if attempt_key != task_cache_key {
-                    cached = match store.provider_models(attempt_key.clone().into()).await {
+                    let can_revalidate = {
+                        let evidence = catalog_evidence
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        evidence.can_revalidate(&catalog_evidence_scope(&task_producer))
+                    };
+                    let cached_read = if can_revalidate {
+                        store.provider_models(attempt_key.clone().into()).await
+                    } else {
+                        Ok(None)
+                    };
+                    cached = match cached_read {
                         Ok(cached) => cached,
                         Err(error) => {
                             final_result = ProviderModelsRefreshResult::Credential(error);
@@ -4469,6 +4515,19 @@ async fn finish_provider_models_refresh(
             &error.message,
         )),
     };
+    // Fence current facts before the first durable await. Transient failures
+    // retain their prior catalog, but every definitive catalog result replaces it.
+    let catalog_update = matches!(
+        &result,
+        ProviderModelsRefreshResult::Discovery(Ok(_))
+            | ProviderModelsRefreshResult::Discovery(Err(CatalogError::NotModified
+                | CatalogError::Unsupported { .. }
+                | CatalogError::Unauthorized))
+    ) || matches!(&result, ProviderModelsRefreshResult::Discovery(Err(CatalogError::Empty)) if !haider_provider::has_subscription_static_catalog(&provider))
+        || matches!(&result, ProviderModelsRefreshResult::Credential(error) if !error.retryable);
+    if catalog_update && let Some(scope) = evidence_scope.as_deref() {
+        providers.begin_catalog_update(scope);
+    }
     // An explicit account's own credential failure is reported to its caller
     // but must not mark the provider unavailable while another account works.
     let live_owner = providers.catalog_owners().get(&provider).cloned();
@@ -4519,44 +4578,53 @@ async fn finish_provider_models_refresh(
             ProviderModelsRefreshResult::Discovery(Err(CatalogError::Empty))
         ) && !haider_provider::has_subscription_static_catalog(&provider))
             || matches!(&result, ProviderModelsRefreshResult::Credential(error) if !error.retryable);
-        let evidence_result = if preserve_global_inventory {
-            if owns_live_catalog && !unsupported && !rejected {
-                // This producer's transient failure may stale its own rows;
-                // their owner still keeps them out of the other account's view.
-                providers.models_unavailable(&provider, reason.clone());
-            }
-            if rejected {
-                let _ = store.delete_provider_models(cache_key.clone().into()).await;
-            }
-            if let Some(scope) = evidence_scope.as_deref()
-                && (unsupported || rejected)
-            {
-                providers.persist_catalog_evidence(&provider, scope, reason, unsupported)
-            } else {
-                Ok(())
-            }
-        } else if unsupported {
-            if let Some(scope) = evidence_scope.as_deref() {
-                providers.record_catalog_unsupported(&provider, scope, reason)
-            } else {
-                providers.models_unsupported(&provider, reason);
-                Ok(())
-            }
-        } else if rejected {
-            // Retire durable positive evidence too: a restart cannot resurrect
-            // a listing whose credential was explicitly rejected.
-            let _ = store.delete_provider_models(cache_key.clone().into()).await;
-            if let Some(scope) = evidence_scope.as_deref() {
-                providers.record_catalog_rejection(&provider, scope, reason)
-            } else {
-                providers.models_rejected(&provider, reason);
-                Ok(())
-            }
+        // Write exact-account negative evidence first, including when a foreign
+        // account owns the shared raw inventory. It outranks every positive row.
+        let evidence_result = if (unsupported || rejected)
+            && let Some(scope) = evidence_scope.as_deref()
+        {
+            providers.persist_catalog_evidence(&provider, scope, reason.clone(), unsupported)
         } else {
-            providers.models_unavailable(&provider, reason);
             Ok(())
         };
-        publish_inventory_states(store, management, accounts, providers).await;
+        let deletion_result = if rejected {
+            delete_rejected_catalog(store, cache_key.clone()).await
+        } else {
+            Ok(())
+        };
+        if preserve_global_inventory {
+            if owns_live_catalog && !unsupported && !rejected {
+                providers.models_unavailable(&provider, reason);
+            }
+        } else if unsupported {
+            providers.models_unsupported(&provider, reason);
+        } else if rejected {
+            providers.models_rejected(&provider, reason);
+        } else {
+            providers.models_unavailable(&provider, reason);
+        }
+        let published = publish_inventory_states(store, management, accounts, providers).await;
+        if catalog_update
+            && published
+            && evidence_result.is_ok()
+            && deletion_result.is_ok()
+            && let Some(scope) = evidence_scope.as_deref()
+        {
+            providers.complete_catalog_update(
+                scope,
+                providers.catalog_model_source().inventory(&provider),
+            );
+        }
+        if let Err(error) = deletion_result {
+            respond_model_refresh_error(
+                completed,
+                ERROR_CODE_PROVIDER_ERROR,
+                &error.message,
+                error.retryable,
+                None,
+            );
+            return;
+        }
         if let Err(error) = evidence_result {
             respond_model_refresh_error(
                 completed,
@@ -4641,12 +4709,29 @@ async fn finish_provider_models_refresh(
                 return;
             };
             if let Some(management) = management {
+                #[cfg(test)]
+                if !catalog_facts::pause_catalog_publication(management).await {
+                    respond_model_refresh_error(
+                        completed,
+                        ERROR_CODE_PROVIDER_ERROR,
+                        "synthetic catalog publication failure",
+                        false,
+                        None,
+                    );
+                    return;
+                }
                 management.publish(
                     revision,
                     accounts.list().to_vec(),
                     summaries,
                     providers.catalog_owners(),
                     providers.catalog_profiles(),
+                );
+            }
+            if let Some(scope) = evidence_scope.as_deref() {
+                providers.complete_catalog_update(
+                    scope,
+                    providers.catalog_model_source().inventory(&provider),
                 );
             }
             completed.complete(ResponseBody::ProviderModelsRefresh {
@@ -4744,12 +4829,29 @@ async fn finish_provider_models_refresh(
                 return;
             };
             if let Some(management) = management {
+                #[cfg(test)]
+                if !catalog_facts::pause_catalog_publication(management).await {
+                    respond_model_refresh_error(
+                        completed,
+                        ERROR_CODE_PROVIDER_ERROR,
+                        "synthetic catalog publication failure",
+                        false,
+                        None,
+                    );
+                    return;
+                }
                 management.publish(
                     revision,
                     accounts.list().to_vec(),
                     summaries,
                     providers.catalog_owners(),
                     providers.catalog_profiles(),
+                );
+            }
+            if let Some(scope) = evidence_scope.as_deref() {
+                providers.complete_catalog_update(
+                    scope,
+                    providers.catalog_model_source().inventory(&provider),
                 );
             }
             completed.complete(ResponseBody::ProviderModelsRefresh {
@@ -4889,6 +4991,21 @@ async fn finish_provider_models_refresh(
     }
 }
 
+async fn delete_rejected_catalog(
+    store: &SqliteStoreHandle,
+    key: ProviderModelCacheKey,
+) -> Result<(), HaiderError> {
+    #[cfg(test)]
+    if catalog_facts::fail_catalog_deletion(&key) {
+        return Err(HaiderError::new(
+            ErrorCode::Internal,
+            "synthetic catalog deletion failure",
+            false,
+        ));
+    }
+    store.delete_provider_models(key.into()).await
+}
+
 /// Publish failed discovery independently of credential status. Successful
 /// fetches already published their durable revision; avoid another write.
 async fn publish_inventory_states(
@@ -4896,9 +5013,9 @@ async fn publish_inventory_states(
     management: Option<&ManagementSnapshot>,
     accounts: &AccountStore<Box<dyn StoreLike>>,
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
-) {
+) -> bool {
     let Some(management) = management else {
-        return;
+        return true;
     };
     let summaries = catalog_summaries(accounts, providers);
     let profiles = providers.catalog_profiles();
@@ -4910,9 +5027,13 @@ async fn publish_inventory_states(
             && view.catalog_evidence == evidence
     }) == Some(true)
     {
-        return;
+        return true;
     }
     if let Ok(revision) = store.advance_management_revision().await {
+        #[cfg(test)]
+        if !catalog_facts::pause_catalog_publication(management).await {
+            return false;
+        }
         management.publish(
             revision,
             accounts.list().to_vec(),
@@ -4920,7 +5041,9 @@ async fn publish_inventory_states(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+        return true;
     }
+    false
 }
 
 fn custom_probe_error_data(
@@ -5200,7 +5323,7 @@ fn catalog_selection_key_for_descriptor(
     ))
 }
 
-fn catalog_scope_for_descriptor(
+pub(crate) fn catalog_scope_for_descriptor(
     profile: &ProviderProfileV1,
     descriptor: Option<&CredentialDescriptor>,
 ) -> Option<haider_rpc::ProviderCatalogScopeWire> {
@@ -8217,6 +8340,13 @@ async fn handle_provider_configure(
             haider_provider::provider_catalog_definition(&profile.provider_id),
             haider_provider::ProviderCatalogDefinition::Public { .. }
         );
+    let update_scope = discovered_catalog.as_ref().and_then(|_| {
+        crate::accounts::catalog_producer(profile_id, &profile.provider_id, accounts, providers)
+            .map(|producer| catalog_evidence_scope(&producer))
+    });
+    if let Some(scope) = update_scope.as_deref() {
+        providers.begin_catalog_update(scope);
+    }
     if discovered_catalog.is_some()
         && !can_bind_catalog
         && catalog_is_account_scoped(&profile.provider_id, providers)
@@ -8310,6 +8440,14 @@ async fn handle_provider_configure(
             catalog_summaries(accounts, providers),
             providers.catalog_owners(),
             providers.catalog_profiles(),
+        );
+    }
+    if let Some(scope) = update_scope.as_deref() {
+        providers.complete_catalog_update(
+            scope,
+            providers
+                .catalog_model_source()
+                .inventory(&profile.provider_id),
         );
     }
     if discover_after_commit

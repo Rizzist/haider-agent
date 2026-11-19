@@ -16,33 +16,6 @@ fn catalog_has_model_limits(models: &[haider_provider::DiscoveredModel], selecte
     })
 }
 
-// Raw declarations and the published summary can straddle a publication.
-// Neither may widen the other's current bounds or restore lost membership.
-fn bound_projected_catalog_limits(
-    summary: &mut haider_rpc::ProviderSummaryWire,
-    selected: &str,
-    models: &[haider_provider::DiscoveredModel],
-) {
-    let Some(raw) = models.iter().find(|model| model.slug == selected) else {
-        return;
-    };
-    let Some(projected) = summary
-        .model_details
-        .iter_mut()
-        .find(|model| model.name == selected)
-    else {
-        return;
-    };
-    projected.max_output_tokens = projected
-        .max_output_tokens
-        .zip(raw.max_output_tokens)
-        .map(|(projected, raw)| projected.min(raw));
-    projected.context_window = projected
-        .context_window
-        .zip(raw.context_window)
-        .map(|(projected, raw)| projected.min(raw));
-}
-
 fn unavailable_catalog_limits() -> HaiderError {
     HaiderError::new(
         ErrorCode::ProviderError,
@@ -56,9 +29,8 @@ fn unavailable_catalog_limits() -> HaiderError {
 /// session route. Explicit rebinds and completed quota admissions are already
 /// represented by the active pair.
 impl SessionHub {
-    /// A foreign publication can evict the selected account's live summary.
-    /// Its durable catalog is keyed by descriptor identity and survives restart.
-    /// Restore only that owner's facts; current rejection evidence takes priority.
+    /// Rebuild catalog facts from the exact admitted account, never from the
+    /// published model summary. Identity/configuration stay revision-fenced.
     pub(crate) async fn restore_quota_account_catalog(
         &self,
         view: &mut crate::accounts::ManagementView,
@@ -66,174 +38,71 @@ impl SessionHub {
     ) -> Result<(), HaiderError> {
         let provider = &metadata.provider;
         let alias = metadata.account_alias.as_deref();
-        let key = view.catalog_key_for_account(provider, alias);
         view.scope_catalog_for_account(provider, alias);
-        let custom = view.catalog_profiles.get(provider).is_some_and(|profile| {
-            profile.provenance == crate::provider_registry::ProviderProvenance::Custom
-        });
-        let negative = key
-            .as_ref()
-            .is_some_and(|key| view.has_negative_catalog_evidence(key));
-        let Some(summary) = view
-            .providers
-            .iter_mut()
-            .find(|row| row.provider == *provider)
+        let accounts = self
+            .accounts()
+            .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?
+            .ok_or_else(unavailable_catalog_limits)?;
+        let Some(facts) = accounts
+            .management
+            .account_catalog(view, provider, alias, &self.inner.store)
+            .await?
         else {
             return Ok(());
         };
-        let accounts = self
-            .accounts()
-            .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
-        if custom && !summary.catalog_is_account_scoped() {
-            // A keyless custom catalog is shared, but its limits are still
-            // declarations from this endpoint. It cannot borrow maintained
-            // limits for a similarly named model or an unlisted wire id.
-            let selected = summary
-                .canonical_model_selector(metadata.model_coordinate())
-                .to_owned();
-            let inventory = accounts
-                .as_ref()
-                .and_then(|accounts| accounts.management.catalog_inventory(provider));
-            let valid = inventory.as_ref().is_some_and(|inventory| match inventory {
-                crate::provider_registry::ProviderInventory::Fetched { models, .. }
-                | crate::provider_registry::ProviderInventory::Stale { models, .. } => {
-                    if !catalog_has_model_limits(models, &selected) {
-                        return false;
-                    }
-                    bound_projected_catalog_limits(summary, &selected, models);
-                    true
-                }
-                _ => false,
-            });
-            return if valid {
-                Ok(())
-            } else {
-                Err(unavailable_catalog_limits())
-            };
-        }
-        // Account activation clears the shared live inventory. Its exact
-        // producer's durable catalog remains usable unless rejected or unsupported.
-        let cleared = !negative
-            && matches!(summary.inventory, haider_rpc::ModelInventoryWire::Static)
-            && accounts
-                .as_ref()
-                .and_then(|accounts| accounts.management.catalog_inventory(provider))
-                .is_some_and(|inventory| {
-                    matches!(
-                        inventory,
-                        crate::provider_registry::ProviderInventory::NeverFetched
-                    )
-                });
-        // Negative evidence remains authoritative. An admitted coordinate
-        // cannot be relabelled with a replacement account or endpoint.
-        if !summary.catalog_is_account_scoped()
-            || !(cleared
-                || matches!(
-                    summary.inventory,
-                    haider_rpc::ModelInventoryWire::NeverFetched
-                        | haider_rpc::ModelInventoryWire::Fetched { .. }
-                        | haider_rpc::ModelInventoryWire::Stale { .. }
-                ))
-            || metadata.model_catalog_key.as_ref().is_some_and(|admitted| {
-                summary
-                    .catalog_scope
-                    .as_ref()
-                    .is_none_or(|scope| &scope.key != admitted)
-            })
-        {
-            return Ok(());
-        }
-        let Some(key) = key else {
-            return Err(HaiderError::new(
-                ErrorCode::ProviderError,
-                "quota wait account catalog is unavailable; refresh models for the selected account",
-                true,
-            ));
-        };
-        let Some(profile) = view.catalog_profiles.get(provider) else {
-            return Ok(());
-        };
-        let owned_live = || {
-            let inventory = accounts.as_ref()?.management.catalog_inventory(provider)?;
-            let owned = match &inventory {
-                crate::provider_registry::ProviderInventory::Fetched { owner, .. }
-                | crate::provider_registry::ProviderInventory::Stale { owner, .. } => {
-                    owner.as_ref() == Some(&key)
-                }
-                _ => false,
-            };
-            owned.then_some(inventory)
-        };
-        // Keep durable restoration behind a foreign publication. Re-read the
-        // live source after that await so a newer B catalog always wins.
-        let durable = if matches!(
-            summary.inventory,
-            haider_rpc::ModelInventoryWire::NeverFetched
-        ) || owned_live().is_none()
-        {
-            match self.inner.store.provider_models(key.clone().into()).await? {
-                Some(cached) => Some(crate::provider_registry::ProviderInventory::Fetched {
-                    owner: Some(key.clone()),
-                    models: serde_json::from_str(&cached.models_json).map_err(|error| {
-                        HaiderError::new(
-                            ErrorCode::StoreCorrupt,
-                            format!("quota wait account catalog is invalid: {error}"),
-                            false,
-                        )
-                    })?,
-                    fetched_at_ms: cached.fetched_at_ms,
-                }),
-                None => None,
+        #[cfg(not(test))]
+        let crate::accounts::catalog_facts::AccountCatalogRead::Inventory(inventory, generation) =
+            facts;
+        #[cfg(test)]
+        let (inventory, generation) = match facts {
+            crate::accounts::catalog_facts::AccountCatalogRead::Inventory(
+                inventory,
+                generation,
+            ) => (inventory, generation),
+            #[cfg(test)]
+            crate::accounts::catalog_facts::AccountCatalogRead::Declared(summary, generation) => {
+                view.catalog_generation = Some(generation);
+                *view
+                    .providers
+                    .iter_mut()
+                    .find(|row| row.provider == *provider)
+                    .ok_or_else(unavailable_catalog_limits)? = *summary;
+                return Ok(());
             }
-        } else {
-            None
         };
-        let inventory = owned_live().or(durable).ok_or_else(|| HaiderError::new(ErrorCode::ProviderError,
-            "quota wait account catalog is unavailable; refresh models for the selected account", true))?;
+        view.catalog_generation = Some(generation);
         let models = match &inventory {
             crate::provider_registry::ProviderInventory::Fetched { models, .. }
             | crate::provider_registry::ProviderInventory::Stale { models, .. } => models,
-            _ => {
-                return Err(HaiderError::new(
-                    ErrorCode::ProviderError,
-                    "quota wait account catalog is unavailable",
-                    true,
-                ));
-            }
+            _ => return Err(unavailable_catalog_limits()),
         };
-        if !catalog_has_model_limits(models, metadata.model_coordinate()) {
-            return Err(unavailable_catalog_limits());
-        }
-        bound_projected_catalog_limits(summary, metadata.model_coordinate(), models);
-        // A B-owned projection already carries current membership and
-        // visibility. Only rebuild a summary evicted by another account;
-        // raw limits must never restore a model that this view removed.
-        if !cleared
-            && !matches!(
-                summary.inventory,
-                haider_rpc::ModelInventoryWire::NeverFetched
-            )
-        {
-            return Ok(());
-        }
-        let scope = summary.catalog_scope.clone();
-        let ready = view.descriptors.iter().any(|row| {
+        let profile = view
+            .catalog_profiles
+            .get(provider)
+            .ok_or_else(unavailable_catalog_limits)?;
+        let descriptor = view.descriptors.iter().find(|row| {
             row.provider == *provider
                 && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
-                && matches!(
-                    row.status,
-                    haider_protocol::credential::CredentialStatus::Ok
-                        | haider_protocol::credential::CredentialStatus::Limited { .. }
-                )
         });
-        *summary = crate::provider_registry::project_inventory_summary(profile, inventory, ready);
-        summary.catalog_scope = scope;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| {
-                u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-            });
-        summary.project_inventory_at_time(now, &view.descriptors);
+        let ready = descriptor.is_some_and(|row| {
+            matches!(
+                row.status,
+                haider_protocol::credential::CredentialStatus::Ok
+                    | haider_protocol::credential::CredentialStatus::Limited { .. }
+            )
+        });
+        let mut summary =
+            crate::provider_registry::project_inventory_summary(profile, inventory.clone(), ready);
+        let selected = summary.canonical_model_selector(metadata.model_coordinate());
+        if !catalog_has_model_limits(models, selected) {
+            return Err(unavailable_catalog_limits());
+        }
+        summary.catalog_scope = crate::accounts::catalog_scope_for_descriptor(profile, descriptor);
+        *view
+            .providers
+            .iter_mut()
+            .find(|row| row.provider == *provider)
+            .ok_or_else(unavailable_catalog_limits)? = summary;
         Ok(())
     }
 

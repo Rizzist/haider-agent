@@ -53,6 +53,9 @@ mod orchestration_runtime_tests;
 #[path = "pair_switch_runtime_tests.rs"]
 mod pair_switch_runtime_tests;
 #[cfg(test)]
+#[path = "quota_compaction_test_support.rs"]
+pub(crate) mod quota_compaction_test_support;
+#[cfg(test)]
 #[path = "session_transcript_runtime_tests.rs"]
 mod session_transcript_runtime_tests;
 #[cfg(test)]

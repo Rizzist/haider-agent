@@ -4012,14 +4012,33 @@ async fn quota_catalog_missing_or_corrupt_owned_cache_refuses_without_foreign_bu
     for corrupt in [false, true] {
         let f = quota_catalog_fixture(false).await;
         f.publish_a().await;
-        let view = f
-            .hub
-            .accounts()
-            .expect("facade")
-            .expect("accounts")
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let view = facade.management.read().expect("view");
+        // A restarted/cold reader has no hydrated positive facts. A's
+        // publication cannot stand in for B's missing or corrupt durable row.
+        let context = facade
             .management
-            .read()
-            .expect("view");
+            .catalog_evidence
+            .lock()
+            .expect("context")
+            .clone()
+            .expect("bound facts");
+        let descriptor = view
+            .descriptors
+            .iter()
+            .find(|row| row.alias.as_str() == "b")
+            .expect("B descriptor");
+        let producer = catalog_producer_for_profile(
+            &context.profile,
+            view.catalog_profiles.get(PROVIDER).expect("profile"),
+            Some(descriptor),
+        )
+        .expect("B producer");
+        {
+            let mut evidence = context.cache.lock().expect("facts");
+            evidence.facts.remove(&catalog_evidence_scope(&producer));
+            evidence.generation = evidence.generation.wrapping_add(1);
+        }
         let key = view.catalog_key_for_account(PROVIDER, None).expect("B key");
         if corrupt {
             f.store
@@ -4108,10 +4127,18 @@ async fn quota_catalog_descriptor_and_endpoint_changes_cannot_reuse_admitted_fac
             .validate_quota_resolved_catalog(&metadata, Some(actual_alias))
             .expect_err("resolved account must own admitted catalog");
         assert!(error.message.contains("quota wait resolved account"));
-        f.hub
+        let scoped = f
+            .hub
             .restore_quota_account_catalog(&mut view, &metadata)
-            .await
-            .expect("scope only");
+            .await;
+        if variant == "alternate" {
+            scoped.expect("the alternate has its own current catalog");
+        } else {
+            assert!(
+                scoped.is_err(),
+                "{variant} has no current facts for the retired producer"
+            );
+        }
         let authority =
             crate::model_select::ModelSelectionAuthority::new(None, Some(view.providers));
         assert!(
@@ -4127,47 +4154,78 @@ async fn quota_catalog_descriptor_and_endpoint_changes_cannot_reuse_admitted_fac
 
 #[tokio::test]
 async fn quota_catalog_owned_newer_inventory_is_never_replaced_by_old_cache() {
-    let f = quota_catalog_fixture(false).await;
-    let facade = f.hub.accounts().expect("facade").expect("accounts");
-    let metadata = f
-        .hub
-        .session_metadata(&f.session)
-        .await
-        .expect("read")
-        .expect("metadata");
     for state in ["rejected", "unsupported", "missing", "hidden"] {
-        let mut view = facade.management.read().expect("view");
-        let summary = view
-            .providers
-            .iter_mut()
-            .find(|p| p.provider == PROVIDER)
-            .expect("provider");
-        match state {
-            "rejected" | "unsupported" => {
-                summary.inventory = haider_rpc::ModelInventoryWire::Unavailable {
-                    reason: state.into(),
-                }
-            }
+        let f = quota_catalog_fixture(false).await;
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let metadata = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("read")
+            .expect("metadata");
+        let mut old_view = facade.management.read().expect("old positive view");
+        let key = old_view
+            .catalog_key_for_account(PROVIDER, Some("b"))
+            .expect("B key");
+        let cached = f
+            .store
+            .provider_models(key.clone().into())
+            .await
+            .expect("read")
+            .expect("old positive cache");
+        let source = facade
+            .management
+            .catalog_models
+            .lock()
+            .expect("source")
+            .clone()
+            .expect("bound source");
+        let old_raw = source.inventory(PROVIDER);
+        let result = match state {
+            "rejected" => Err(CatalogError::Unauthorized),
+            "unsupported" => Err(CatalogError::Unsupported {
+                reason: "synthetic unsupported listing".into(),
+            }),
             "missing" => {
-                summary.models.clear();
-                summary.model_details.clear();
+                let mut next = catalog(2048);
+                next.models.clear();
+                Ok(next)
             }
             "hidden" => {
-                summary.models.clear();
+                let mut next = catalog(2048);
+                next.models[0].visible = false;
+                Ok(next)
             }
             _ => unreachable!(),
-        }
-        let before = view.providers.clone();
-        f.hub
-            .restore_quota_account_catalog(&mut view, &metadata)
+        };
+        // The real actor writes current exact-account facts. Then deliberately
+        // make raw, durable and summary positives disagree with that authority.
+        f.discoverer
+            .results
+            .lock()
+            .expect("results")
+            .push_front(ModelDiscoveryFixture::Return(result));
+        let refreshed = f.begin_refresh_for("b").await;
+        f.discoverer.release.notify_one();
+        let _ = refreshed.await.expect("current B completion");
+        source.replace(PROVIDER.into(), old_raw);
+        f.store
+            .put_provider_models(
+                key.into(),
+                cached.models_json,
+                cached.etag,
+                cached.fetched_at_ms,
+            )
             .await
-            .expect("current evidence");
-        assert_eq!(
-            view.providers, before,
-            "{state}: current B evidence wins over old positive cache"
-        );
+            .expect("older positive cache");
+        let error = f
+            .hub
+            .restore_quota_account_catalog(&mut old_view, &metadata)
+            .await
+            .expect_err("current negative account facts refuse older positives");
+        assert!(error.message.contains("catalog"), "{state}: {error:?}");
+        f.close().await;
     }
-    f.close().await;
 }
 
 #[tokio::test]

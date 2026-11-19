@@ -62,7 +62,11 @@ fn install_models(hub: &SessionHub, fake_catalog: &str) {
         login: None,
         oauth: None,
         snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
-        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), profiles),
+        management: crate::accounts::ManagementSnapshot::with_declared_catalogs(
+            1,
+            Vec::new(),
+            profiles,
+        ),
         vault_supported: false,
         discovery_disabled: true,
         device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),

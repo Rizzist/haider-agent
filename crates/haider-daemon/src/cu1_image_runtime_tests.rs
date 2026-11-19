@@ -126,7 +126,7 @@ fn png_fixture() -> Vec<u8> {
     encoded.into_inner()
 }
 
-async fn seed_compaction_run(
+pub(super) async fn seed_compaction_run(
     lease: &HubStoreHandle,
     device_id: &DeviceId,
     run_id: &RunId,

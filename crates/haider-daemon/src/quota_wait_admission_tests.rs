@@ -111,7 +111,7 @@ async fn quota_admission_refuses_wrong_provider_or_missing_binding_before_durabl
                             login: None,
                             oauth: None,
                             snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
-                            management: crate::accounts::ManagementSnapshot::new(
+                            management: crate::accounts::ManagementSnapshot::with_declared_catalogs(
                                 1,
                                 Vec::new(),
                                 profiles,

@@ -650,7 +650,33 @@ impl ProviderModelSourceLike for CachedProviderModelSource {
     }
 }
 
-pub(crate) type CatalogEvidenceCache = Arc<std::sync::Mutex<BTreeMap<String, CatalogEvidenceV1>>>;
+/// Current exact-producer facts. The actor fences a completion here before
+/// changing durable rows or the provider-wide management projection.
+#[derive(Default)]
+pub(crate) struct CatalogEvidenceState {
+    pub(crate) negative: BTreeMap<String, CatalogEvidenceV1>,
+    pub(crate) facts: HashMap<String, AccountCatalogFacts>,
+    pub(crate) generation: u64,
+    #[cfg(test)]
+    pub(crate) declared: HashMap<String, ProviderSummaryWire>,
+}
+
+impl CatalogEvidenceState {
+    /// A conditional response cannot validate a row retired by negative
+    /// evidence or an incomplete update. Recovery needs a fresh catalog.
+    pub(crate) fn can_revalidate(&self, scope: &str) -> bool {
+        !self.negative.contains_key(scope)
+            && !matches!(self.facts.get(scope), Some(AccountCatalogFacts::Updating))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum AccountCatalogFacts {
+    Updating,
+    Ready(ProviderInventory),
+}
+
+pub(crate) type CatalogEvidenceCache = Arc<std::sync::Mutex<CatalogEvidenceState>>;
 
 #[allow(dead_code)]
 pub(crate) struct ProviderRegistry<S> {
@@ -738,7 +764,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             store,
             profiles,
             model_source,
-            catalog_evidence: Arc::new(std::sync::Mutex::new(document.catalog_evidence)),
+            catalog_evidence: Arc::new(std::sync::Mutex::new(CatalogEvidenceState {
+                negative: document.catalog_evidence,
+                ..Default::default()
+            })),
             resilience,
             injected_providers: std::collections::BTreeSet::new(),
         })
@@ -815,6 +844,7 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             .replace(provider.to_owned(), ProviderInventory::Rejected { reason });
     }
 
+    #[cfg(test)]
     pub(crate) fn record_catalog_rejection(
         &self,
         provider: &str,
@@ -825,6 +855,7 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         self.persist_catalog_evidence(provider, scope, reason, false)
     }
 
+    #[cfg(test)]
     pub(crate) fn record_catalog_unsupported(
         &self,
         provider: &str,
@@ -854,6 +885,7 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if unsupported
             && evidence
+                .negative
                 .get(scope)
                 .is_some_and(|row| row.provider == provider && !row.unsupported)
         {
@@ -867,7 +899,8 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         // Network evidence is authoritative in this process even when the
         // durable write fails. Publishing an older, weaker fact would allow a
         // credential just rejected by the endpoint to serve new admissions.
-        evidence.insert(scope.to_owned(), next.clone());
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence.negative.insert(scope.to_owned(), next.clone());
         self.store.set_catalog_evidence(scope, Some(next))
     }
 
@@ -880,7 +913,11 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             .catalog_evidence
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(evidence) = evidence.get(scope).filter(|row| row.provider == provider) else {
+        let Some(evidence) = evidence
+            .negative
+            .get(scope)
+            .filter(|row| row.provider == provider)
+        else {
             return Ok(false);
         };
         if evidence.unsupported {
@@ -897,8 +934,33 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.store.set_catalog_evidence(scope, None)?;
-        evidence.remove(scope);
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence.negative.remove(scope);
         Ok(())
+    }
+
+    pub(crate) fn begin_catalog_update(&self, scope: &str) {
+        let mut evidence = self
+            .catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence
+            .facts
+            .insert(scope.to_owned(), AccountCatalogFacts::Updating);
+    }
+
+    /// Called only after durable work and summary publication both completed.
+    /// An error leaves Updating in place; an older positive can never recover it.
+    pub(crate) fn complete_catalog_update(&self, scope: &str, inventory: ProviderInventory) {
+        let mut evidence = self
+            .catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        evidence.generation = evidence.generation.wrapping_add(1);
+        evidence
+            .facts
+            .insert(scope.to_owned(), AccountCatalogFacts::Ready(inventory));
     }
 
     #[cfg(test)]

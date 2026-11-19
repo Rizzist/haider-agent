@@ -8490,7 +8490,11 @@ fn install_child_selection_test_catalog(hub: &SessionHub, limit: u64) {
         login: None,
         oauth: None,
         snapshot: Arc::new(std::sync::Mutex::new(Vec::new())),
-        management: crate::accounts::ManagementSnapshot::new(1, Vec::new(), profiles),
+        management: crate::accounts::ManagementSnapshot::with_declared_catalogs(
+            1,
+            Vec::new(),
+            profiles,
+        ),
         vault_supported: false,
         discovery_disabled: true,
         device_discovery: crate::accounts::DeviceDiscoverySnapshot::new(true),
