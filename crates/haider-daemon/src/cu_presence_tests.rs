@@ -58,9 +58,10 @@ fn presence_with_idle_timeout(
     capturable: bool,
     idle_timeout: Duration,
 ) -> (Arc<CuPresence>, Arc<Recorded>) {
-    // Only the idle-expiry probe uses a short real idle timer. Other fixtures
-    // keep scheduler delay independent of the presence behavior they exercise.
+    // In-process receipts use the same clock as their timers, including in
+    // paused-time tests. Real pipe fixtures below keep the production clock.
     let presence = CuPresence::new(idle_timeout, Duration::from_millis(20));
+    presence.set_clock_for_test();
     let recorded = Arc::new(Recorded::default());
     let factory_record = Arc::clone(&recorded);
     presence.register_renderer(
@@ -199,7 +200,7 @@ async fn idle_expiry_hides_the_overlay_and_the_next_action_reshows_it() {
         false,
         Duration::from_millis(200),
     );
-    presence.set_idle_clock_for_test();
+    presence.set_clock_for_test();
     let (stop, _) = counting_hook();
     let lease = PresenceLease::new(Arc::clone(&presence), "s/idle".into(), stop);
     let cancel = haider_tools::ComputerCancelToken::new();
@@ -625,6 +626,16 @@ async fn first_capture_is_concealed_before_the_helper_reports_ready() {
     let reveal = text.find("\"op\":\"reveal\"").expect("reveal sent");
     assert!(show < conceal && conceal < reveal, "{text}");
     lease.end(false);
+    // Keep the log directory alive until the helper has processed its queued
+    // Hide/EOF or the owned reaper has confirmed its exit.
+    let mut wait = presence.capture_wait(PresenceSurface::Screen).unwrap();
+    assert!(wait.retired_at.is_some() || !wait.retiring.is_empty());
+    for retired in &mut wait.retiring {
+        tokio::time::timeout(Duration::from_secs(10), retired.wait_for(|at| at.is_some()))
+            .await
+            .expect("logged helper exits before its directory is removed")
+            .unwrap();
+    }
 }
 
 #[tokio::test]
@@ -1583,11 +1594,177 @@ fn blocked_stdin_writer_does_not_hold_the_presence_state_lock() {
     reader.join().unwrap();
 }
 
+struct ReadyGeneration {
+    ready: Arc<overlay::ReadyState>,
+    commands: std::sync::mpsc::Receiver<PresenceCommand>,
+    sink: EventSink,
+}
+
+struct ClockedReadiness {
+    presence: Arc<CuPresence>,
+    generations: Arc<StdMutex<Vec<ReadyGeneration>>>,
+}
+
+impl ClockedReadiness {
+    fn new() -> Self {
+        let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+        presence.set_clock_for_test();
+        let generations = Arc::new(StdMutex::new(Vec::new()));
+        presence.register_renderer(PresenceSurface::Screen, {
+            let generations = Arc::clone(&generations);
+            Arc::new(move |sink| {
+                let ready = Arc::new(overlay::ReadyState::default());
+                let (sender, commands) = std::sync::mpsc::channel();
+                lock(&generations).push(ReadyGeneration {
+                    ready: Arc::clone(&ready),
+                    commands,
+                    sink,
+                });
+                Some(Box::new(
+                    overlay::OverlayProcess::with_ready_state_for_test(sender, ready),
+                ))
+            })
+        });
+        Self {
+            presence,
+            generations,
+        }
+    }
+
+    fn ready(&self) {
+        lock(&self.generations)
+            .last()
+            .unwrap()
+            .ready
+            .record_at_for_test(
+                &PresenceEvent::Ready {
+                    platform: "clocked".into(),
+                    capture_excluded: false,
+                },
+                self.presence.now(),
+            );
+    }
+
+    fn ack(&self) {
+        let (sink, seq) = {
+            let generations = lock(&self.generations);
+            let current = generations.last().unwrap();
+            let seq = current
+                .commands
+                .try_iter()
+                .filter_map(|command| match command {
+                    PresenceCommand::Conceal { seq, .. } => Some(seq),
+                    _ => None,
+                })
+                .last()
+                .expect("current helper received Conceal");
+            (Arc::clone(&current.sink), seq)
+        };
+        sink(PresenceEvent::Ack { seq });
+    }
+
+    fn recreate(&self, stop: &StopHook) {
+        lock(&self.presence.state)
+            .renderers
+            .get_mut(&PresenceSurface::Screen)
+            .unwrap()
+            .close();
+        for _ in 0..2 {
+            self.presence
+                .begin(
+                    "replacement-action",
+                    PresenceSurface::Screen,
+                    PresenceMark::Observe,
+                    None,
+                    Arc::clone(stop),
+                    Arc::clone(stop),
+                    None,
+                )
+                .unwrap();
+        }
+        assert_eq!(lock(&self.generations).len(), 2);
+    }
+}
+
+async fn clocked_capture_windows(recreate: bool) {
+    // These are receipt times, not promises about scheduling a shell, sed,
+    // or a pipe-reader thread within the production deadline. In particular,
+    // buffered on-time receipts still count when the waiter resumes late.
+    for (ready_ms, ack_ms, resume_ms, buffered, expect_ok) in [
+        (Some(850), 300, 0, false, true),
+        (Some(0), 0, 0, false, true),
+        (Some(0), 200, 1100, true, true),
+        (Some(0), 850, 1100, true, false),
+        (Some(850), 600, 0, true, true),
+        (Some(850), 601, 0, true, false),
+        (Some(2000), 600, 0, true, true),
+        (Some(2001), 0, 0, true, false),
+        (None, 0, 0, true, false),
+        (Some(850), 300, 2000, true, true),
+    ] {
+        let fixture = ClockedReadiness::new();
+        let (stop, _) = counting_hook();
+        let lease = PresenceLease::new(
+            Arc::clone(&fixture.presence),
+            "clocked-capture".into(),
+            Arc::clone(&stop),
+        );
+        let action = lease
+            .begin_computer(
+                &ComputerAction::Screenshot,
+                None,
+                &haider_tools::ComputerCancelToken::new(),
+            )
+            .await
+            .unwrap();
+        if recreate {
+            fixture.ready();
+        }
+        let capture = lease.conceal_for_capture();
+        tokio::pin!(capture);
+        assert!(poll_once(capture.as_mut()));
+        if recreate {
+            fixture.recreate(&stop);
+        }
+        if let Some(delay) = ready_ms {
+            tokio::time::advance(Duration::from_millis(delay)).await;
+            fixture.ready();
+            if !buffered {
+                assert!(
+                    poll_once(capture.as_mut()),
+                    "Ready alone cannot verify conceal"
+                );
+            }
+        }
+        tokio::time::advance(Duration::from_millis(ack_ms)).await;
+        fixture.ack();
+        tokio::time::advance(Duration::from_millis(resume_ms)).await;
+        let capture = capture.await;
+        assert_eq!(
+            capture.is_ok(),
+            expect_ok,
+            "recreate={recreate}, ready={ready_ms:?}, ack={ack_ms}, resume={resume_ms}"
+        );
+        drop(capture);
+        assert_eq!(fixture.presence.capture_holders(PresenceSurface::Screen), 0);
+        drop(action);
+        fixture
+            .presence
+            .end("replacement-action", PresenceEndReason::RunEnded);
+        lease.end(false);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn helper_startup_has_its_own_bound_and_conceal_wait_starts_at_ready() {
+    clocked_capture_windows(false).await;
+}
+
 #[cfg(unix)]
 #[tokio::test]
-async fn helper_startup_has_its_own_bound_and_conceal_wait_starts_at_ready() {
-    // 850 ms cold startup exceeds the old 600 ms capture deadline. The
-    // separate ack delay also proves it is a fresh deadline after Ready.
+async fn real_pipe_startup_and_conceal_ack_transport() {
+    // Exercise the real shell, writer, reader, cold startup and buffered
+    // events. The controlled-clock matrix above pins the exact policy.
     for (startup, ack_delay, emits_ready, expect_ok, block_waiter) in [
         (0.85, 0.30, true, true, false),
         (0.0, 0.0, true, true, false),
@@ -1605,6 +1782,12 @@ async fn helper_startup_has_its_own_bound_and_conceal_wait_starts_at_ready() {
             }
         );
         let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+        if expect_ok {
+            // Test transport separately from the exact deadline policy above.
+            // Negative real-reader controls retain both production bounds.
+            presence.set_startup_timeout_for_test(haider_platform::TEST_WAIT_TIMEOUT);
+            presence.set_conceal_ack_timeout_for_test(haider_platform::TEST_WAIT_TIMEOUT);
+        }
         presence.register_renderer(
             PresenceSurface::Screen,
             Arc::new(move |sink| {
@@ -1666,9 +1849,18 @@ fn duplicate_ready_cannot_extend_a_capture_verification_window() {
 }
 
 #[cfg(unix)]
-async fn renderer_recreation_probe(startup: f64, ready: bool, ack_delay: f64) -> bool {
+async fn renderer_recreation_probe(
+    startup: f64,
+    ready: bool,
+    ack_delay: f64,
+    fixture_timeout: Option<Duration>,
+) -> bool {
     let generation = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    if let Some(timeout) = fixture_timeout {
+        presence.set_startup_timeout_for_test(timeout);
+        presence.set_conceal_ack_timeout_for_test(timeout);
+    }
     presence.register_renderer(
         PresenceSurface::Screen,
         Arc::new(move |sink| {
@@ -1753,17 +1945,24 @@ async fn renderer_recreation_probe(startup: f64, ready: bool, ack_delay: f64) ->
 #[tokio::test]
 async fn renderer_recreation_never_reuses_a_retired_helpers_ready() {
     assert!(
-        !renderer_recreation_probe(0.0, false, 0.0).await,
+        !renderer_recreation_probe(0.0, false, 0.0, None).await,
         "retired Ready cannot authorize a replacement helper that never becomes Ready"
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn renderer_recreation_gives_the_current_helper_its_cold_start_allowance() {
+    clocked_capture_windows(true).await;
+}
+
 #[cfg(unix)]
 #[tokio::test]
-async fn renderer_recreation_gives_the_current_helper_its_cold_start_allowance() {
+async fn real_pipe_recreation_receives_the_replacement_helpers_ready_and_ack() {
+    let verified =
+        renderer_recreation_probe(0.85, true, 0.30, Some(haider_platform::TEST_WAIT_TIMEOUT)).await;
     assert!(
-        renderer_recreation_probe(0.85, true, 0.30).await,
-        "a replacement helper gets readiness allowance and its own post-Ready ack deadline"
+        verified,
+        "the real replacement helper's Ready and Conceal Ack reach the controller"
     );
 }
 
@@ -1934,25 +2133,16 @@ async fn renderer_recreation_with_excluded_ui_does_not_inherit_retired_failure()
     );
 }
 
-#[cfg(unix)]
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn older_capture_restart_budget_does_not_fail_a_later_holder() {
-    let generation = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
-    presence.register_renderer(
-        PresenceSurface::Screen,
-        Arc::new(move |sink| {
-            let script = if generation.fetch_add(1, Ordering::SeqCst) == 0 {
-                "while IFS= read -r line; do :; done"
-            } else {
-                "sleep 0.85; printf '%s\\n' '{\"event\":\"ready\",\"platform\":\"fake\",\"capture_excluded\":false}'; while IFS= read -r line; do case \"$line\" in *'\"op\":\"conceal\"'*) sleep 0.30; seq=$(printf '%s' \"$line\" | sed -E 's/.*\"seq\":([0-9]+).*/\\1/'); printf '{\"event\":\"ack\",\"seq\":%s}\\n' \"$seq\";; esac; done"
-            };
-            overlay::spawn_program(std::path::Path::new("/bin/sh"), &["-c".into(), script.into()], sink)
-                .map(|renderer| Box::new(renderer) as Box<dyn PresenceRenderer>)
-        }),
-    );
+    let fixture = ClockedReadiness::new();
+    let presence = Arc::clone(&fixture.presence);
     let (stop, _) = counting_hook();
-    let lease = PresenceLease::new(presence.clone(), "restart-budgets".into(), stop.clone());
+    let lease = PresenceLease::new(
+        Arc::clone(&presence),
+        "restart-budgets".into(),
+        Arc::clone(&stop),
+    );
     let action = lease
         .begin_computer(
             &ComputerAction::Screenshot,
@@ -1963,45 +2153,31 @@ async fn older_capture_restart_budget_does_not_fail_a_later_holder() {
         .unwrap();
     let older = lease.conceal_for_capture();
     tokio::pin!(older);
-    std::future::poll_fn(|context| {
-        assert!(std::future::Future::poll(older.as_mut(), context).is_pending());
-        std::task::Poll::Ready(())
-    })
-    .await;
-    // Leave the older waiter unpolled across its first helper's startup
-    // deadline. Replacement's Ready must fall past its total allowance,
-    // while the later holder still has a fresh allowance to verify it.
-    tokio::time::sleep(PRESENCE_STARTUP_TIMEOUT + Duration::from_millis(200)).await;
-    lock(&presence.state)
-        .renderers
-        .get_mut(&PresenceSurface::Screen)
-        .unwrap()
-        .close();
-    for _ in 0..2 {
-        presence
-            .begin(
-                "replacement-action",
-                PresenceSurface::Screen,
-                PresenceMark::Observe,
-                None,
-                stop.clone(),
-                stop.clone(),
-                None,
-            )
-            .unwrap();
-    }
+    assert!(poll_once(older.as_mut()));
+    // The replacement's Ready falls after the older caller's total budget,
+    // while the later holder still has its own startup and Ack allowance.
+    tokio::time::advance(PRESENCE_STARTUP_TIMEOUT + Duration::from_millis(200)).await;
+    let replacement_started = presence.now();
+    fixture.recreate(&stop);
     let later = lease.conceal_for_capture();
     tokio::pin!(later);
-    std::future::poll_fn(|context| {
-        assert!(std::future::Future::poll(later.as_mut(), context).is_pending());
-        std::task::Poll::Ready(())
-    })
-    .await;
+    assert!(poll_once(later.as_mut()));
     assert!(
         older.await.is_err(),
         "recreation cannot keep the older capture alive indefinitely"
     );
     assert_eq!(presence.capture_holders(PresenceSurface::Screen), 1);
+    assert!(!lock(&presence.state).captures[&PresenceSurface::Screen].failed);
+    let ready_at = replacement_started + Duration::from_millis(850);
+    assert!(
+        presence.now() < ready_at,
+        "the older budget ends before Ready"
+    );
+    tokio::time::advance(ready_at - presence.now()).await;
+    fixture.ready();
+    assert!(poll_once(later.as_mut()));
+    tokio::time::advance(Duration::from_millis(300)).await;
+    fixture.ack();
     let later = later.await.expect("the older holder's exhausted allowance must not fail the current helper for the later holder");
     drop(later);
     assert_eq!(presence.capture_holders(PresenceSurface::Screen), 0);
@@ -2037,7 +2213,7 @@ fn duplicate_ready_cannot_reclassify_the_current_helpers_capture_exclusion() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn older_capture_ack_budget_does_not_fail_a_later_holder() {
     // These renderers are synchronously ready. The older holder must expire
     // in the new request's Ack wait, independently of the startup-wait case.
@@ -2059,6 +2235,7 @@ async fn older_capture_ack_budget_does_not_fail_a_later_holder() {
     }
     let recorded = Arc::new(Recorded::default());
     let presence = CuPresence::new(Duration::from_secs(30), Duration::from_secs(1));
+    presence.set_clock_for_test();
     let factory_recorded = recorded.clone();
     presence.register_renderer(
         PresenceSurface::Screen,
@@ -2095,10 +2272,12 @@ async fn older_capture_ack_budget_does_not_fail_a_later_holder() {
     .await;
     // Keep the older waiter unpolled across its retired request's deadline.
     // The replacement still has Ack time left when the older total budget
-    // expires. No fake clock or changed production deadline is used.
-    tokio::time::sleep(PRESENCE_STARTUP_TIMEOUT + CONCEAL_ACK_TIMEOUT - Duration::from_millis(250))
-        .await;
-    let replacement_started = Instant::now();
+    // expires. Advance the fixture clock without changing either deadline.
+    tokio::time::advance(
+        PRESENCE_STARTUP_TIMEOUT + CONCEAL_ACK_TIMEOUT - Duration::from_millis(250),
+    )
+    .await;
+    let replacement_started = presence.now();
     lock(&presence.state)
         .renderers
         .get_mut(&PresenceSurface::Screen)
@@ -2136,7 +2315,7 @@ async fn older_capture_ack_budget_does_not_fail_a_later_holder() {
     assert!(older.await.is_err());
     assert_eq!(presence.capture_holders(PresenceSurface::Screen), 1);
     assert!(
-        Instant::now() + Duration::from_millis(10) < replacement_started + CONCEAL_ACK_TIMEOUT,
+        presence.now() < replacement_started + CONCEAL_ACK_TIMEOUT,
         "fixture must still deliver an on-time Ack for the replacement"
     );
     let sink = recorded.sink.lock().unwrap().clone().unwrap();

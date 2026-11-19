@@ -178,7 +178,9 @@ pub(crate) struct CuPresence {
     #[cfg(test)]
     fixture_conceal_ack_timeout: StdMutex<Option<Duration>>,
     #[cfg(test)]
-    fixture_idle_clock: StdMutex<Option<(Instant, tokio::time::Instant)>>,
+    fixture_startup_timeout: StdMutex<Option<Duration>>,
+    #[cfg(test)]
+    fixture_clock: AtomicBool,
     me: Weak<CuPresence>,
 }
 
@@ -204,23 +206,33 @@ impl CuPresence {
             #[cfg(test)]
             fixture_conceal_ack_timeout: StdMutex::new(None),
             #[cfg(test)]
-            fixture_idle_clock: StdMutex::new(None),
+            fixture_startup_timeout: StdMutex::new(None),
+            #[cfg(test)]
+            fixture_clock: AtomicBool::new(false),
             me: me.clone(),
         })
     }
 
     fn now(&self) -> Instant {
         #[cfg(test)]
-        if let Some((wall, monotonic)) = *lock(&self.fixture_idle_clock) {
-            return wall + tokio::time::Instant::now().saturating_duration_since(monotonic);
+        if self.fixture_clock.load(Ordering::Relaxed) {
+            return tokio::time::Instant::now().into_std();
         }
         Instant::now()
     }
 
-    /// Pair the presence machine's standard clock with paused Tokio timers.
+    /// Pair controller receipts and deadlines with paused Tokio timers.
+    /// In-process fixtures deliver their events on this same runtime;
+    /// real pipe readers retain the production standard clock.
     #[cfg(test)]
-    pub(crate) fn set_idle_clock_for_test(&self) {
-        *lock(&self.fixture_idle_clock) = Some((Instant::now(), tokio::time::Instant::now()));
+    pub(crate) fn set_clock_for_test(&self) {
+        self.fixture_clock.store(true, Ordering::Relaxed);
+    }
+
+    /// Keep real pipe setup separate from the controlled startup policy tests.
+    #[cfg(all(test, unix))]
+    pub(crate) fn set_startup_timeout_for_test(&self, timeout: Duration) {
+        *lock(&self.fixture_startup_timeout) = Some(timeout);
     }
 
     /// Delays every Stop hook's turn cancellation (tests only).
@@ -383,7 +395,7 @@ impl CuPresence {
                 })
             })
             .unwrap_or(CONCEAL_ACK_SEQ_START);
-        let sent_at = Instant::now();
+        let sent_at = self.now();
         let sent = state
             .renderers
             .get_mut(&surface)
@@ -560,7 +572,7 @@ impl CuPresence {
                 self.stop(surface);
             }
             PresenceEvent::Ack { seq } => {
-                let received_at = Instant::now();
+                let received_at = self.now();
                 let mut state = lock(&self.state);
                 if state
                     .acks
@@ -915,12 +927,16 @@ impl PresenceLease {
     /// drops the guard and the indicator is revealed (unless another capture
     /// still holds the surface).
     pub(crate) async fn conceal_for_capture(&self) -> Result<RevealGuard, String> {
-        let started_at = Instant::now();
+        let started_at = self.presence.now();
+        let startup_timeout = PRESENCE_STARTUP_TIMEOUT;
+        #[cfg(test)]
+        let startup_timeout =
+            lock(&self.presence.fixture_startup_timeout).unwrap_or(startup_timeout);
         let ack_timeout = CONCEAL_ACK_TIMEOUT;
         #[cfg(test)]
         let ack_timeout = lock(&self.presence.fixture_conceal_ack_timeout).unwrap_or(ack_timeout);
         // Recreation can rebind readiness, but cannot extend this call forever.
-        let limit = started_at + PRESENCE_STARTUP_TIMEOUT + ack_timeout;
+        let limit = started_at + startup_timeout + ack_timeout;
         let _ = self.presence.begin_capture(PresenceSurface::Screen);
         let guard = RevealGuard {
             presence: Arc::clone(&self.presence),
@@ -947,9 +963,9 @@ impl PresenceLease {
                 }
             }
             let sent_at = wait.request.map_or(started_at, |(_, sent_at)| sent_at);
-            let startup_deadline = (sent_at + PRESENCE_STARTUP_TIMEOUT).min(limit);
+            let startup_deadline = (sent_at + startup_timeout).min(limit);
             let ready_at = match wait.ready.as_mut() {
-                Some(ready) if Instant::now() >= limit => match *ready.borrow() {
+                Some(ready) if self.presence.now() >= limit => match *ready.borrow() {
                     Some(at) if at <= startup_deadline => Some(at),
                     _ => break,
                 },
@@ -962,7 +978,7 @@ impl PresenceLease {
                         // resumes after a late Ready has already been buffered.
                         Ok(Ok(at)) if at.is_some_and(|at| at <= startup_deadline) => *at,
                         _ => {
-                            if Instant::now() >= limit {
+                            if self.presence.now() >= limit {
                                 break;
                             }
                             if self.presence.fail_capture_wait(PresenceSurface::Screen, wait.request) {
@@ -984,16 +1000,16 @@ impl PresenceLease {
                 limit,
             ) {
                 Some(true) => return Ok(guard),
-                None if Instant::now() >= limit => break,
+                None if self.presence.now() >= limit => break,
                 None => continue,
                 Some(false) => {}
             }
             // This caller's restart budget must not fail another holder
             // whose later capture still has time to verify the new helper.
-            if Instant::now() >= limit {
+            if self.presence.now() >= limit {
                 break;
             }
-            if Instant::now() >= deadline {
+            if self.presence.now() >= deadline {
                 if self
                     .presence
                     .fail_capture_wait(PresenceSurface::Screen, wait.request)
@@ -1136,6 +1152,15 @@ mod overlay {
 
     impl ReadyState {
         pub(super) fn record(&self, event: &PresenceEvent) {
+            self.record_using_clock(event, Instant::now);
+        }
+
+        #[cfg(test)]
+        pub(super) fn record_at_for_test(&self, event: &PresenceEvent, at: Instant) {
+            self.record_using_clock(event, || at);
+        }
+
+        fn record_using_clock(&self, event: &PresenceEvent, now: impl FnOnce() -> Instant) {
             if let PresenceEvent::Ready {
                 capture_excluded, ..
             } = event
@@ -1152,7 +1177,7 @@ mod overlay {
                     // Ready describes this helper once. A duplicate cannot
                     // change capture exclusion after a hold was admitted.
                     self.exclusion.store(state, Ordering::Release);
-                    *ready = Some(Instant::now());
+                    *ready = Some(now());
                     true
                 });
             }
@@ -1177,10 +1202,17 @@ mod overlay {
     #[cfg(test)]
     impl OverlayProcess {
         pub(super) fn with_sender(sender: std::sync::mpsc::Sender<PresenceCommand>) -> Self {
+            Self::with_ready_state_for_test(sender, Arc::new(ReadyState::default()))
+        }
+
+        pub(super) fn with_ready_state_for_test(
+            sender: std::sync::mpsc::Sender<PresenceCommand>,
+            ready: Arc<ReadyState>,
+        ) -> Self {
             Self {
                 child: None,
                 stdin: Some(sender),
-                ready: Arc::new(ReadyState::default()),
+                ready,
                 retired: None,
             }
         }
