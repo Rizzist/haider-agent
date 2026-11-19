@@ -2232,7 +2232,7 @@ pub(crate) async fn signal_group_for_sweep(
 
 /// The caller keeps the original leader unreaped until this returns. On macOS,
 /// successful SIGKILL delivery also requires a positive group-cleanup witness.
-async fn kill_group_for_sweep(
+pub(crate) async fn kill_group_for_sweep(
     group: ProcessGroup,
     pid: Pid,
     leader_is_zombie: bool,

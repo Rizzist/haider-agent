@@ -16,9 +16,9 @@
 use crate::broker::{EffectBroker, EffectOperation, PermissionPolicy};
 use crate::process::{
     Captured, PreparedProcessExec, ProcessBounds, ProcessExec, begin_group_termination,
-    observe_process_leader_exit, platform_group_exists, process_arguments, process_group_exists,
-    read_output, reap_process_leader, set_anchored_current_dir, shell_command, signal_group,
-    signal_group_for_sweep, signal_platform_group_for_sweep,
+    kill_group_for_sweep, observe_process_leader_exit, platform_group_exists, process_arguments,
+    process_group_exists, read_output, reap_process_leader, set_anchored_current_dir,
+    shell_command, signal_group, signal_group_for_sweep,
 };
 use crate::workspace_receipt::WorkspaceReceiptLease;
 use crate::{ToolError, ToolResult};
@@ -997,12 +997,7 @@ async fn supervise_background_with_exit_observation(
                     }
                     Ok(true) => {
                         if let Err(error) =
-                            signal_platform_group_for_sweep(
-                                group,
-                                pid,
-                                Signal::KILL,
-                                leader_is_zombie,
-                            ).await
+                            kill_group_for_sweep(group, pid, leader_is_zombie).await
                         {
                             escalation_notes.push(format!(
                                 "SIGKILL escalation failed for background task group {}: {error}",

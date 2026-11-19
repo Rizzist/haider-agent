@@ -546,3 +546,62 @@ async fn autobackground_background_owner_drop_before_supervision_kills_group() {
 async fn autobackground_background_owner_abort_before_reap_kills_group() {
     verify_abandoned_background_owner(true).await;
 }
+
+/// Terminal background observations require the same completed group cleanup
+/// as foreground handoff failures, including successful SIGKILL delivery.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn autobackground_background_kill_completion_waits_for_group_cleanup() {
+    for _ in 0..16 {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let (mut broker, _) = broker(workspace.path());
+        // The finite fixture also expires if a mutation abandons supervision.
+        let spawn = broker
+            .process_exec_background(
+                &background(
+                    "background-kill-cleanup",
+                    "trap '' TERM; (: > cleanup-ready; exec sleep 10) & wait",
+                ),
+                &exec_policy(),
+            )
+            .await
+            .expect("background spawn");
+        let pid = spawn.pid;
+        let (kill, signal) = task_kill_channel();
+        let mut supervision = tokio::spawn(supervise_background(
+            spawn,
+            signal,
+            shared_task_output(1024, 128),
+            Duration::from_millis(20),
+        ));
+        let ready = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+            while !workspace.path().join("cleanup-ready").exists() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .is_ok();
+        kill.kill();
+        let result =
+            tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, &mut supervision).await;
+        let dead_at_completion = probe_group_liveness(pid) == PidLiveness::Dead;
+        if result.is_err() {
+            supervision.abort();
+            let _ = supervision.await;
+        }
+        // Record the boundary first, then finish fixture cleanup before asserting.
+        let cleanup_done = background_owner_group_exits_within(pid, Duration::from_secs(20)).await;
+        let closed = broker.close().await;
+        assert!(cleanup_done, "the finite owned group must finish cleanup");
+        let status = result
+            .expect("supervision completes")
+            .expect("supervisor joins");
+        assert!(ready, "the original group was running before cancellation");
+        assert!(status.killed && status.fault.is_none(), "{status:?}");
+        assert!(closed.expect("broker closes").leaked_processes.is_empty());
+        assert!(
+            dead_at_completion,
+            "background completion must await the original group's cleanup"
+        );
+    }
+}
