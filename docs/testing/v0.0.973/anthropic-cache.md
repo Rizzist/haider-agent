@@ -30,7 +30,7 @@ the marked position. Empty text is ineligible as a cache endpoint. Retaining
 the prior history endpoint protects reuse beyond the lookback window; removing
 it merely to match another client's marker count would need further evidence.
 Source: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
-(checked 2026-10-12).
+(checked 2026-11-16).
 
 Capture reproduction (run every Cargo command through runtime/build-slot.sh,
 with a private worktree-local target and at least 6 GiB free):
@@ -80,7 +80,32 @@ real Anthropic HTTP adapter, all against the same loopback recording fake.
 Scenarios: the AHRB eight-request task (17 reads in batches 5/5/3/1/1/1/1),
 eight short turns, four long tool-loop turns (each longer than the 20-block
 lookback), forty turns with one manual compaction after turn 20 and a restart
-after turn 30, and a fast-mode session that crosses the structural-trim tier.
+after turn 30, and a fast-mode session that crosses the structural-trim tier and restarts
+after a trim, requiring no extra history rewrite on recovery. A second
+fast-mode case seeds 36 old tool pairs, then reads 30 more files in one active
+turn; it requires both structural tiers and one rewrite per trim. Its 66
+separate fixture paths repeat the same five file sizes.
+
+Structural trims declare a provider-view epoch from the persisted removal
+selection and conversation operation number. Repeated selections declare new
+epochs, while tool-output savings and restart preserve the current one. Summary
+compaction keeps its existing epoch. Retry and new-nudge cache boundaries
+follow the trimmed message coordinates. Exact prefix validation stays enabled.
+
+Restored prompt checkpoints retain only a journal suffix. Tree-head lookup
+rebuilds the resident ancestry from the revision-checked journal once, so an
+omitted parent is not mistaken for corrupt history. Later resident lookups
+avoid a complete replay through idle cleanup. Compiled prefixes survive only
+when both the journal revision and mutation generation still match the rebuilt
+index; a concurrent rewrite cannot restore stale prompt text. A genuinely
+absent durable parent remains an error.
+The 40-turn cases require every read and exactly 81 requests with the manual
+summary, or 80 requests in fast mode. The active-loop case requires all 30 reads.
+
+Each marker keeps its own backward lookup window, ending at that marker.
+Later tool blocks cannot extend an earlier marker's read range. Adjacent
+same-role messages preserve consecutive tool-call and tool-result grouping;
+separate tool rounds remain separate positions.
 
 The fake also reports `ideal` (the longest previously written entry that is a
 prefix of the request, ignoring markers and lookback) and per-message unit

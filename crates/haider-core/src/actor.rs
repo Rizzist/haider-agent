@@ -6087,7 +6087,8 @@ impl HarnessActor {
             let newest_volatile_history_start = messages.len();
             messages.extend(std::mem::take(&mut self.pending_nudges));
             let wake_remap = wake::normalize_tail(&mut messages);
-            let newest_volatile_history_start = wake_remap.boundary(newest_volatile_history_start);
+            let mut newest_volatile_history_start =
+                wake_remap.boundary(newest_volatile_history_start);
             stable_history_end = wake_remap.boundary(stable_history_end);
             current_turn_start = wake_remap.boundary(current_turn_start);
             latest_compaction_summary_end =
@@ -6095,6 +6096,7 @@ impl HarnessActor {
             logical_request_cacheable_history_end =
                 wake_remap.boundary(logical_request_cacheable_history_end);
             let switch_ordinal_before_context = provider_pair_switch_ordinal;
+            let message_count_before_context = messages.len();
             let request_projection_compacted = match self
                 .enforce_context_policy(
                     &run_id,
@@ -6131,6 +6133,13 @@ impl HarnessActor {
                         .await;
                 }
             };
+            if !request_projection_compacted {
+                remap_cache_boundaries_after_trim(
+                    message_count_before_context.saturating_sub(messages.len()),
+                    &mut newest_volatile_history_start,
+                    &mut logical_request_cacheable_history_end,
+                );
+            }
             if request_projection_compacted {
                 cache_rewarm_pending = Some(CacheRewarmReasonV1::PlannedCompaction);
             }
@@ -6312,9 +6321,12 @@ impl HarnessActor {
                             .await;
                     }
                 };
-            let request_view_snapshot = combine_provider_view_epochs(
-                volatile_context_epoch.as_deref(),
-                request_image_projection_epoch.as_deref(),
+            let request_view_snapshot = with_structural_trim_view_epoch(
+                combine_provider_view_epochs(
+                    volatile_context_epoch.as_deref(),
+                    request_image_projection_epoch.as_deref(),
+                ),
+                &self.config.context_economy,
             );
             // Cache metadata must exist before provider preparation, so this
             // is the last provider-neutral request-send boundary available to
@@ -16924,6 +16936,18 @@ fn structural_trim_batch(retained_pairs: usize) -> usize {
     (retained_pairs / 2).max(1)
 }
 
+/// A trim removes only messages before the accepted current user. Keep the
+/// immutable request end before any newly queued nudge, including on retries.
+fn remap_cache_boundaries_after_trim(
+    removed_messages: usize,
+    newest_volatile_history_start: &mut usize,
+    logical_request_cacheable_history_end: &mut usize,
+) {
+    *newest_volatile_history_start = newest_volatile_history_start.saturating_sub(removed_messages);
+    *logical_request_cacheable_history_end =
+        logical_request_cacheable_history_end.saturating_sub(removed_messages);
+}
+
 /// The stale-pair trim, leaving history untouched until at least
 /// `retained_pairs + batch` stale pairs are eligible, then trims back down to
 /// exactly `retained_pairs`. A batch of one is the unbatched rule.
@@ -18018,6 +18042,36 @@ fn combine_provider_view_epochs(volatile: Option<&str>, images: Option<&str>) ->
         (None, Some(images)) => Some(images.to_owned()),
         (Some(volatile), Some(images)) => Some(digest_json(&(volatile, images))),
     }
+}
+
+/// The last structural selection survives restart. Output savings preserve
+/// that conversation event, so ordinary tool output cannot rotate this epoch.
+/// Summary compaction already declares its own epoch in cache metadata.
+fn with_structural_trim_view_epoch(
+    epoch: Option<String>,
+    economy: &ContextEconomy,
+) -> Option<String> {
+    let Some(event) = economy.last_event.as_ref() else {
+        return epoch;
+    };
+    let Some((tier, removed)) = event.conversation() else {
+        return epoch;
+    };
+    if removed.is_empty()
+        || !matches!(
+            tier,
+            ContextCompactionTier::StructuralTrim24 | ContextCompactionTier::StructuralTrim12
+        )
+    {
+        return epoch;
+    }
+    Some(digest_json(&(
+        epoch,
+        "structural_trim",
+        event.session_operation_count,
+        tier,
+        removed,
+    )))
 }
 
 /// E2 normalization point: every tool result passes through the actor before

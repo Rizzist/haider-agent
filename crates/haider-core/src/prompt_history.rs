@@ -1045,37 +1045,54 @@ impl PromptHistoryCache {
             branch_id: branch_id.cloned(),
             agent_id: agent_id.cloned(),
         };
-        let resolved: Result<Option<Option<NodeId>>, HaiderError> =
-            async {
-                if cached.bodies_evicted
-                    || cached.revision.is_none()
-                    || cached
-                        .checkpoint_base
-                        .as_ref()
-                        .is_some_and(|base| base.timeline != timeline)
-                {
-                    return Ok(None);
-                }
-                if advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached)
-                    .await?
-                    .is_none()
-                {
-                    return Ok(None);
-                }
-                if legacy_journal_only(&cached.envelopes, branch_id, agent_id) {
-                    return Ok(Some(None));
-                }
-                let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
-                cached
-                    .tree_index
-                    .latest_ancestry(&cached.envelopes, &lineage, agent_id, lineage.head.as_ref())
-                    .map(|ancestry| {
-                        Some(ancestry.and_then(|ancestry| {
-                            ancestry.last().map(|entry| entry.node.node.clone())
-                        }))
-                    })
+        let resolved: Result<Option<Option<NodeId>>, HaiderError> = async {
+            if cached.bodies_evicted
+                || cached.revision.is_none()
+                || cached
+                    .checkpoint_base
+                    .as_ref()
+                    .is_some_and(|base| base.timeline != timeline)
+            {
+                return Ok(None);
             }
-            .await;
+            if advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
+            if cached.checkpoint_base.is_some() {
+                // A restored checkpoint omits ancestor nodes. Rebuild
+                // their resident index once, rather than treating the
+                // omitted parent as corruption or replaying every actor.
+                let mut rebuilt = replay_cached_session(store, session_id, cached.head_seq).await?;
+                if rebuilt.revision == cached.revision
+                    && rebuilt.mutation_generation == cached.mutation_generation
+                {
+                    // Keep the validated prefix through idle compaction.
+                    // A concurrent journal rewrite must discard it.
+                    rebuilt.projections = std::mem::take(&mut cached.projections);
+                    rebuilt.append_prefixes = std::mem::take(&mut cached.append_prefixes);
+                    rebuilt.saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
+                }
+                cached = rebuilt;
+            }
+            if legacy_journal_only(&cached.envelopes, branch_id, agent_id) {
+                return Ok(Some(None));
+            }
+            let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
+            cached
+                .tree_index
+                .latest_ancestry(&cached.envelopes, &lineage, agent_id, lineage.head.as_ref())
+                .map(|ancestry| {
+                    Some(
+                        ancestry.and_then(|ancestry| {
+                            ancestry.last().map(|entry| entry.node.node.clone())
+                        }),
+                    )
+                })
+        }
+        .await;
         self.install(session_id.clone(), cached).await;
         resolved
     }

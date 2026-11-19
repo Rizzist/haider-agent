@@ -70,6 +70,8 @@ impl PrefixCache {
         // block, except that consecutive tool blocks share a position).
         let mut blocks: Vec<(String, u64)> = Vec::new();
         let mut positions: Vec<usize> = Vec::new();
+        // Save each marker's lookback before a later tool block can replace
+        // its group's position. A marker can never read content after itself.
         let mut candidates = Vec::new();
         // Units at the end of tools+system and after each whole message.
         let mut header_units = 0_u64;
@@ -93,24 +95,32 @@ impl PrefixCache {
             if section == "messages" {
                 header_units = blocks.last().map_or(1, |(_, units)| *units);
             }
+            let mut previous_role = None;
+            let mut previous_type = None;
             for block in section_blocks {
                 if section == "messages" {
-                    let mut previous_type = None;
+                    if previous_role.as_ref() != Some(&block["role"]) {
+                        previous_type = None;
+                    }
+                    previous_role = Some(block["role"].clone());
                     for content in block["content"].as_array().expect("content blocks") {
                         push(
                             json!({"section":section, "role":block["role"], "block":neutral_block(content)}),
                             &mut blocks,
                         );
-                        let kind = content["type"].as_str();
-                        if kind == previous_type && matches!(kind, Some("tool_use" | "tool_result"))
-                        {
+                        let kind = match content["type"].as_str() {
+                            Some("tool_use") => Some("tool_use"),
+                            Some("tool_result") => Some("tool_result"),
+                            _ => None,
+                        };
+                        if kind.is_some() && kind == previous_type {
                             positions.pop();
                         }
                         positions.push(blocks.len() - 1);
                         previous_type = kind;
                         if content.get("cache_control").is_some() {
                             candidates.push((
-                                positions.len(),
+                                positions[positions.len().saturating_sub(20)..].to_vec(),
                                 blocks.len() - 1,
                                 content["cache_control"].clone(),
                             ));
@@ -125,7 +135,7 @@ impl PrefixCache {
                     positions.push(blocks.len() - 1);
                     if block.get("cache_control").is_some() {
                         candidates.push((
-                            positions.len(),
+                            positions[positions.len().saturating_sub(20)..].to_vec(),
                             blocks.len() - 1,
                             block["cache_control"].clone(),
                         ));
@@ -145,7 +155,7 @@ impl PrefixCache {
         let mut one_hour = false;
         let mut writes = Vec::new();
         if controls_valid && candidates.len() <= 4 {
-            for (end, block, control) in candidates {
+            for (lookup_positions, block, control) in candidates {
                 if control["type"] != "ephemeral"
                     || !matches!(control["ttl"].as_str(), Some("5m" | "1h"))
                 {
@@ -156,8 +166,8 @@ impl PrefixCache {
                     continue;
                 }
                 // A cold request must never read an entry it creates itself.
-                for position in &positions[end.saturating_sub(20)..end] {
-                    if let Some(cached) = self.entries.get(&blocks[*position].0) {
+                for position in lookup_positions {
+                    if let Some(cached) = self.entries.get(&blocks[position].0) {
                         read = read.max(*cached);
                     }
                 }

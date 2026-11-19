@@ -1,10 +1,12 @@
 #![allow(clippy::expect_used)]
 
 use super::{
-    Block, ContextCompactionTier, HarnessConfig, ImageBlockRef, Message, context_accounting,
-    estimate_provider_request_input_tokens, structural_trim_batch, trim_stale_tool_pairs,
-    trim_stale_tool_pairs_in_batches,
+    Block, ContextCompactionTier, ContextEconomy, HarnessConfig, ImageBlockRef, Message,
+    context_accounting, estimate_provider_request_input_tokens, remap_cache_boundaries_after_trim,
+    structural_trim_batch, trim_stale_tool_pairs, trim_stale_tool_pairs_in_batches,
+    with_structural_trim_view_epoch,
 };
+use haider_protocol::context::OutputSavings;
 use haider_protocol::ids::{ArtifactRef, DeviceId, SessionId};
 
 fn tool_call(call_id: &str) -> Message {
@@ -22,6 +24,127 @@ fn tool_result(call_id: &str, images: Vec<ImageBlockRef>) -> Message {
         false,
         images,
     )
+}
+
+#[test]
+fn structural_trim_epoch_survives_restart_and_output_savings() {
+    let output = || OutputSavings::from_provider_request_bytes("fixture", 100, 40, 60, true);
+    for prior in [None, Some("snapshot-and-images".to_owned())] {
+        let economy = ContextEconomy::default();
+        assert_eq!(
+            with_structural_trim_view_epoch(prior.clone(), &economy),
+            prior
+        );
+        let (economy, _) = economy.record_tool_output(output());
+        assert_eq!(
+            with_structural_trim_view_epoch(prior.clone(), &economy),
+            prior
+        );
+        let (economy, _) = economy.record_with_removed_tool_calls(
+            ContextCompactionTier::StructuralTrim24,
+            100,
+            60,
+            vec!["old-1".into()],
+        );
+        let epoch = with_structural_trim_view_epoch(prior.clone(), &economy);
+        assert_ne!(epoch, prior, "a changed history needs its own view epoch");
+        let restarted: ContextEconomy =
+            serde_json::from_value(serde_json::to_value(&economy).expect("persist economy"))
+                .expect("restore economy");
+        assert_eq!(
+            with_structural_trim_view_epoch(prior.clone(), &restarted),
+            epoch
+        );
+        let (economy, _) = restarted.record_tool_output(output());
+        assert_eq!(
+            with_structural_trim_view_epoch(prior.clone(), &economy),
+            epoch
+        );
+        // Providers may reuse call IDs after those old pairs were removed.
+        let (economy, _) = economy.record_with_removed_tool_calls(
+            ContextCompactionTier::StructuralTrim24,
+            100,
+            60,
+            vec!["old-1".into()],
+        );
+        let repeated = with_structural_trim_view_epoch(prior.clone(), &economy);
+        assert_ne!(repeated, epoch, "each trim declares a distinct operation");
+        let (economy, _) = economy.record_tool_output(output());
+        assert_eq!(
+            with_structural_trim_view_epoch(prior.clone(), &economy),
+            repeated
+        );
+        let (economy, _) = economy.record_with_removed_tool_calls(
+            ContextCompactionTier::StructuralTrim12,
+            60,
+            30,
+            vec!["old-2".into()],
+        );
+        assert_ne!(
+            with_structural_trim_view_epoch(prior.clone(), &economy),
+            repeated
+        );
+        let (economy, _) = economy.record(ContextCompactionTier::Summarize, 30, 10);
+        assert_eq!(
+            with_structural_trim_view_epoch(prior.clone(), &economy),
+            prior
+        );
+        let (economy, _) = economy.record(ContextCompactionTier::StructuralTrim24, 10, 10);
+        assert_eq!(
+            with_structural_trim_view_epoch(prior.clone(), &economy),
+            prior
+        );
+    }
+}
+
+#[test]
+fn structural_trim_remaps_retry_and_nudge_boundaries() {
+    let mut messages = Vec::new();
+    for index in 0..36 {
+        let call_id = format!("stale-{index}");
+        messages.push(tool_call(&call_id));
+        messages.push(tool_result(&call_id, Vec::new()));
+    }
+    let protected = messages.len();
+    messages.push(Message::user_text("accepted current user"));
+    messages.push(tool_call("active-1"));
+    messages.push(tool_result("active-1", Vec::new()));
+    let mut retry_end = messages.len();
+    messages.push(tool_call("active-2"));
+    messages.push(tool_result("active-2", Vec::new()));
+    let mut nudge_start = messages.len();
+    messages.push(Message::user_text("new uncached nudge"));
+    let before = messages.len();
+    let trimmed = trim_stale_tool_pairs_in_batches(&mut messages, protected, 24, 12);
+    assert_eq!(trimmed.removed_pairs, 12);
+    remap_cache_boundaries_after_trim(before - messages.len(), &mut nudge_start, &mut retry_end);
+    let active_two = messages
+        .iter()
+        .position(|message| {
+            message.blocks.iter().any(
+                |block| matches!(block, Block::ToolCall { call_id, .. } if call_id == "active-2"),
+            )
+        })
+        .expect("second active call preserved");
+    let nudge = messages
+        .iter()
+        .position(|message| {
+            message
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Text { text } if text == "new uncached nudge"))
+        })
+        .expect("nudge preserved");
+    assert_eq!(retry_end, active_two, "retry excludes later completed work");
+    assert_eq!(
+        nudge_start, nudge,
+        "newest cacheable end excludes the new nudge"
+    );
+    for id in ["active-1", "active-2"] {
+        assert_eq!(messages.iter().flat_map(|message| &message.blocks).filter(
+            |block| matches!(block, Block::ToolCall { call_id, .. } | Block::ToolResult { call_id, .. } if call_id == id),
+        ).count(), 2);
+    }
 }
 
 #[test]

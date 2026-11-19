@@ -33,7 +33,7 @@ use haider_protocol::error::{ErrorCode, HaiderError};
 use haider_protocol::ids::{CredentialAlias, DeviceId, EventId, RunId, SessionId};
 use haider_protocol::session::SessionMetadataV1;
 use haider_protocol::state::RunState;
-use haider_provider::prompt_cache_fake::{FakeReply, RecordingCacheHttp};
+use haider_provider::prompt_cache_fake::{self as fake, FakeReply, RecordingCacheHttp};
 use haider_provider::{AnthropicProvider, Provider};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -127,10 +127,12 @@ fn responder(
             .iter()
             .any(|text| text.contains(COMPACTION_INSTRUCTION_PREFIX))
         {
-            return FakeReply::Text(
-                "Synthetic compaction summary: every earlier turn read its fixture files and finished."
-                    .into(),
-            );
+            // Different covered histories produce different summaries, so
+            // repeated compactions cannot gain accidental identical-text hits.
+            let digest = fake::hash(&fake::neutral(body));
+            return FakeReply::Text(format!(
+                "Synthetic compaction summary for {digest}: earlier turns read fixture files and finished."
+            ));
         }
         let Some(turn) = latest_turn(&messages) else {
             return FakeReply::Text("untagged".into());
@@ -172,15 +174,21 @@ struct CacheWorld {
     marks: Vec<(usize, String)>,
 }
 
-fn seed_files(workspace: &Path) -> Vec<PathBuf> {
+fn seed_files(workspace: &Path, count: usize) -> Vec<PathBuf> {
     // AHRB economy-shaped seeds: five context files of growing size.
-    ["alpha", "bravo", "charlie", "delta", "echo"]
-        .iter()
-        .enumerate()
-        .map(|(index, name)| {
-            let path = workspace.join(format!("context-{name}.txt"));
+    let names = ["alpha", "bravo", "charlie", "delta", "echo"];
+    (0..count)
+        .map(|index| {
+            let name = names[index % names.len()];
+            let filename = if count == names.len() {
+                format!("context-{name}.txt")
+            } else {
+                format!("context-{index:03}-{name}.txt")
+            };
+            let path = workspace.join(filename);
             let line = format!("{name} architecture notes, constraints and expected outputs\n");
-            std::fs::write(&path, line.repeat(12 + index * 10)).expect("seed fixture");
+            std::fs::write(&path, line.repeat(12 + (index % names.len()) * 10))
+                .expect("seed fixture");
             std::fs::canonicalize(path).expect("canonical fixture")
         })
         .collect()
@@ -211,9 +219,13 @@ impl CacheWorld {
     }
 
     async fn boot_with(label: &str, plan: TurnPlan, fast: bool) -> Self {
+        Self::boot_with_files(label, plan, fast, 5).await
+    }
+
+    async fn boot_with_files(label: &str, plan: TurnPlan, fast: bool, files: usize) -> Self {
         let root = tempfile::tempdir().expect("profile");
         let workspace = tempfile::tempdir().expect("workspace");
-        let files = seed_files(workspace.path());
+        let files = seed_files(workspace.path(), files);
         let fake = RecordingCacheHttp::start_responding(responder(files, plan)).await;
         let vault = MemoryVault::new();
         let alias = CredentialAlias::new("synthetic-cache-runtime");
@@ -237,6 +249,7 @@ impl CacheWorld {
         let session_id = SessionId::new(format!("{label}-session"));
         let device_id = DeviceId::new(format!("{label}-device"));
         hub.create_internal_session(SessionCreateCommand {
+            resolved_model: None,
             command_id: format!("create-{label}"),
             request_digest: format!("create-{label}-digest"),
             request_json: format!(r#"{{"session":"{label}"}}"#),
@@ -246,6 +259,7 @@ impl CacheWorld {
                 .to_string_lossy()
                 .into_owned(),
             provider: "anthropic".into(),
+            model_catalog_key: None,
             model: MODEL.into(),
             max_tokens: 1024,
             max_tokens_source: None,
@@ -284,6 +298,11 @@ impl CacheWorld {
 
     async fn run_turn(&mut self, turn: usize, text: &str) {
         self.mark(format!("turn-{turn}"));
+        let after_seq = self
+            .store()
+            .latest_seq(&self.session_id)
+            .await
+            .expect("journal head");
         let run_id = RunId::new(format!("cache-turn-{turn}"));
         let accepted = self
             .hub()
@@ -314,17 +333,21 @@ impl CacheWorld {
                 .await
                 .expect("submit turn");
         }
-        self.await_terminal(&run_id, &disposition).await;
+        self.await_terminal(&run_id, &disposition, after_seq).await;
     }
 
-    async fn await_terminal(&self, run_id: &RunId, disposition: &str) {
+    async fn await_terminal(&self, run_id: &RunId, disposition: &str, after_seq: u64) {
         let state = timeout(Duration::from_secs(60), async {
+            let mut cursor = after_seq;
             loop {
                 let events = self
                     .store()
-                    .read(&self.session_id, 0, JOURNAL_PAGE)
+                    .read(&self.session_id, cursor, JOURNAL_PAGE)
                     .await
                     .expect("read journal");
+                if let Some(last) = events.last() {
+                    cursor = last.seq;
+                }
                 let terminal = events.iter().rev().find_map(|event| {
                     if event.run_id.as_ref() != Some(run_id) {
                         return None;
@@ -347,9 +370,10 @@ impl CacheWorld {
             return;
         }
         // Keep the requests and the run's journal tail for diagnosis.
-        report(&format!("failed-{run_id}"), self);
+        let label = format!("failed-{}-{run_id}", self.session_id);
+        report(&label, self);
         let tail = self.run_events(run_id).await;
-        save(&format!("failed-{run_id}-events.json"), &json!(tail));
+        save(&format!("{label}-events.json"), &json!(tail));
         panic!("run {run_id} (admission {disposition}) ended {state:?}; journal tail: {tail:#?}");
     }
 
@@ -379,6 +403,11 @@ impl CacheWorld {
 
     async fn compact(&mut self, label: &str) {
         self.mark(format!("compaction-{label}"));
+        let after_seq = self
+            .store()
+            .latest_seq(&self.session_id)
+            .await
+            .expect("journal head");
         let mut attempt = 0;
         loop {
             match self
@@ -404,12 +433,16 @@ impl CacheWorld {
         }
         // Wait for the summary request and the committed summary node.
         timeout(Duration::from_secs(60), async {
+            let mut cursor = after_seq;
             loop {
                 let events = self
                     .store()
-                    .read(&self.session_id, 0, JOURNAL_PAGE)
+                    .read(&self.session_id, cursor, JOURNAL_PAGE)
                     .await
                     .expect("read journal");
+                if let Some(last) = events.last() {
+                    cursor = last.seq;
+                }
                 if events.iter().any(|event| {
                     event.payload.decode_event().is_ok_and(|payload| {
                         matches!(
@@ -570,6 +603,20 @@ fn units_at(usage: &Value, end: usize) -> u64 {
         .expect("message units")
 }
 
+fn completed_read_ids(records: &[Value], turn: usize) -> std::collections::HashSet<&str> {
+    let prefix = format!("toolu_t{turn}_");
+    records
+        .iter()
+        .filter_map(|record| record["body"]["messages"].as_array())
+        .flatten()
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .filter(|block| block["type"] == "tool_result")
+        .filter_map(|block| block["tool_use_id"].as_str())
+        .filter(|call_id| call_id.starts_with(prefix.as_str()))
+        .collect()
+}
+
 /// What the classifier keeps from the preceding request.
 struct PreviousRequest {
     /// Request body without cache controls.
@@ -596,12 +643,25 @@ fn tabulate(records: &[Value], marks: &[(usize, String)]) -> Summary {
         let write = usage["write"].as_u64().expect("write");
         let ideal = usage["ideal"].as_u64().expect("ideal");
         let logical = usage["logical"].as_u64().expect("logical");
-        let body = haider_provider::prompt_cache_fake::neutral(&record["body"]);
+        let body = fake::neutral(&record["body"]);
         let messages = body["messages"].as_array().cloned().unwrap_or_default();
         let raw_messages = record["body"]["messages"]
             .as_array()
             .cloned()
             .unwrap_or_default();
+        let tool_results = messages
+            .iter()
+            .filter_map(|message| message["content"].as_array())
+            .flatten()
+            .filter(|block| block["type"] == "tool_result")
+            .collect::<Vec<_>>();
+        let tool_errors = tool_results
+            .iter()
+            .filter(|block| block["is_error"] == true)
+            .count();
+        let fixture_read = tool_results
+            .iter()
+            .any(|block| block["content"].to_string().contains("architecture notes"));
         let snapshot = snapshot_index(&messages);
         let marker_end = newest_marker_end(&raw_messages);
         let (mut rewrite, mut bust) = (false, false);
@@ -668,6 +728,8 @@ fn tabulate(records: &[Value], marks: &[(usize, String)]) -> Summary {
             "messages": messages.len(),
             "snapshot_index": snapshot,
             "markers": markers,
+            "tool_errors": tool_errors,
+            "fixture_read": fixture_read,
             "logical": logical,
             "read": read,
             "ideal": ideal,
@@ -721,6 +783,7 @@ fn report(name: &str, world: &CacheWorld) -> Summary {
         &json!({
             "scenario": name,
             "requests": summary.rows.len(),
+            "marks": &world.marks,
             "busts": &summary.busts,
             "rewrites": &summary.rewrites,
             "missed": &summary.missed,
@@ -739,6 +802,14 @@ fn report(name: &str, world: &CacheWorld) -> Summary {
 }
 
 fn assert_no_unchanged_busts(summary: &Summary) {
+    assert!(
+        summary.rows.iter().all(|row| row["tool_errors"] == 0),
+        "fixture tools must succeed"
+    );
+    assert!(
+        summary.rows.iter().any(|row| row["fixture_read"] == true),
+        "actual fixture contents must reach the provider"
+    );
     assert!(
         summary.missed.is_empty(),
         "missed reads at {:?}",
@@ -852,6 +923,11 @@ async fn anthropic_cache_forty_turn_session_busts_once_per_compaction() {
     }
     let summary = report("forty-turn-session", &world);
     world.fake.task.abort();
+    assert_eq!(summary.rows.len(), 40 * 2 + 1);
+    let records = world.records();
+    for turn in 0..40 {
+        assert_eq!(completed_read_ids(&records, turn).len(), 1, "turn {turn}");
+    }
     assert_cold_then_warm(&summary.rows);
     assert_no_unchanged_busts(&summary);
     assert_eq!(
@@ -875,6 +951,7 @@ async fn anthropic_cache_forty_turn_session_busts_once_per_compaction() {
 async fn anthropic_cache_fast_mode_structural_trim_accounting() {
     let mut world = CacheWorld::boot_with("trim40", Arc::new(|_| vec![1]), true).await;
     let mut trim_from = None;
+    let mut restart_at = None;
     for turn in 0..40 {
         if turn == 27 {
             // Size the window from the daemon's own estimate so the 60%
@@ -888,14 +965,32 @@ async fn anthropic_cache_fast_mode_structural_trim_accounting() {
             trim_from = Some(world.request_count());
             world.mark("window-set");
         }
+        if turn == 36 {
+            restart_at = Some(world.request_count());
+            world.restart("after-structural-trim").await;
+        }
         world
             .run_turn(turn, &format!("Continue the fast task, step {turn}."))
             .await;
     }
     let summary = report("fast-structural-trim-session", &world);
     world.fake.task.abort();
+    assert_eq!(summary.rows.len(), 40 * 2);
+    let records = world.records();
+    for turn in 0..40 {
+        assert_eq!(completed_read_ids(&records, turn).len(), 1, "turn {turn}");
+    }
     assert_cold_then_warm(&summary.rows);
     assert_no_unchanged_busts(&summary);
+    let restart_at = restart_at.expect("restart after trim");
+    assert!(
+        summary.rewrites.iter().any(|ordinal| *ordinal < restart_at),
+        "the restart must follow an actual structural rewrite"
+    );
+    assert!(
+        !summary.rewrites.contains(&restart_at),
+        "reopening the trimmed journal must not rewrite history again"
+    );
     let trim_from = trim_from.expect("window set");
     assert!(
         summary.rewrites.iter().all(|ordinal| *ordinal >= trim_from),
@@ -911,3 +1006,6 @@ async fn anthropic_cache_fast_mode_structural_trim_accounting() {
         summary.rewrites
     );
 }
+
+#[path = "anthropic_cache_trim_runtime_tests.rs"]
+mod structural_trim_tests;

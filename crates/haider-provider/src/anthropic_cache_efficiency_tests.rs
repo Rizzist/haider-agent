@@ -407,6 +407,142 @@ fn oracle_lookback_is_twenty_positions_and_never_reads_its_own_writes() {
 }
 
 #[test]
+fn oracle_never_reads_past_a_marker_inside_a_tool_group() {
+    for kind in ["tool_use", "tool_result"] {
+        let mut cache = fake::PrefixCache::default();
+        let mut body = json!({
+            "model":"synthetic",
+            "system":[{"type":"text","text":"stable".repeat(1024)}],
+            "messages":[
+                {"role":"assistant","content":[
+                    {"type":"tool_use","id":"first","name":"read","input":{}},
+                    {"type":"tool_use","id":"second","name":"read","input":{}}
+                ]},
+                {"role":"user","content":[
+                    {"type":"tool_result","tool_use_id":"first","content":"first"},
+                    {"type":"tool_result","tool_use_id":"second","content":"second"}
+                ]}
+            ]
+        });
+        let message = usize::from(kind == "tool_result");
+        body["messages"][message]["content"][1]["cache_control"] =
+            json!({"type":"ephemeral","ttl":"5m"});
+        let cold = cache.observe(&body, "a", true);
+        assert_eq!(cold["read"], 0);
+        body["messages"][message]["content"][1]
+            .as_object_mut()
+            .expect("block")
+            .remove("cache_control");
+        body["messages"][message]["content"][0]["cache_control"] =
+            json!({"type":"ephemeral","ttl":"5m"});
+        let earlier = cache.observe(&body, "a", true);
+        assert_eq!(
+            earlier["read"], 0,
+            "{kind}: the only entry ends after the marker"
+        );
+        assert!(earlier["write"].as_u64().expect("write") > 0);
+        // An unchanged retry may read exactly the newly written earlier entry.
+        assert_eq!(cache.observe(&body, "a", true)["read"], earlier["write"]);
+    }
+}
+
+#[test]
+fn oracle_groups_parallel_tools_across_adjacent_same_role_messages() {
+    for separate_kind in ["tool_use", "tool_result"] {
+        for separate_rounds in [false, true] {
+            let mut cache = fake::PrefixCache::default();
+            let mut body = json!({"model":"synthetic","system":[{
+                "type":"text","text":"stable".repeat(1024),
+                "cache_control":{"type":"ephemeral","ttl":"5m"}
+            }],"messages":[]});
+            let cold = cache.observe(&body, "a", true);
+            body["system"][0]
+                .as_object_mut()
+                .expect("system")
+                .remove("cache_control");
+            let calls = (0..80)
+                .map(|i| {
+                    json!({
+                        "type":"tool_use","id":format!("call-{i}"),"name":"read","input":{}
+                    })
+                })
+                .collect::<Vec<_>>();
+            let results = (0..80)
+                .map(|i| {
+                    json!({
+                        "type":"tool_result","tool_use_id":format!("call-{i}"),"content":"result"
+                    })
+                })
+                .collect::<Vec<_>>();
+            let mut messages = if !separate_rounds && separate_kind == "tool_result" {
+                vec![json!({"role":"assistant","content":calls})]
+            } else {
+                Vec::new()
+            };
+            for (call, result) in calls.iter().zip(&results) {
+                if separate_rounds || separate_kind == "tool_use" {
+                    messages.push(json!({"role":"assistant","content":[call]}));
+                }
+                if separate_rounds || separate_kind == "tool_result" {
+                    messages.push(json!({"role":"user","content":[result]}));
+                }
+            }
+            if !separate_rounds && separate_kind == "tool_use" {
+                messages.push(json!({"role":"user","content":results}));
+            }
+            let last = messages.last_mut().expect("last")["content"]
+                .as_array_mut()
+                .expect("blocks")
+                .last_mut()
+                .expect("last block");
+            last["cache_control"] = json!({"type":"ephemeral","ttl":"5m"});
+            body["messages"] = json!(messages);
+            let grown = cache.observe(&body, "a", true);
+            if separate_rounds {
+                assert_eq!(
+                    grown["read"], 0,
+                    "separate rounds remain separate lookup positions"
+                );
+            } else {
+                assert_eq!(
+                    grown["read"], cold["write"],
+                    "parallel {separate_kind} blocks occupy two lookup positions"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn oracle_keeps_model_and_account_domains_isolated() {
+    let mut cache = fake::PrefixCache::default();
+    let mut body = json!({
+        "model":"model-a",
+        "system":[{"type":"text","text":"stable".repeat(1024),
+            "cache_control":{"type":"ephemeral","ttl":"5m"}}],
+        "messages":[{"role":"user","content":[{"type":"text","text":"Hello"}]}]
+    });
+    for account in ["account-a", "account-b"] {
+        for model in ["model-a", "model-b"] {
+            body["model"] = json!(model);
+            let cold = cache.observe(&body, account, true);
+            assert_eq!(cold["read"], 0, "{account}/{model} starts cold");
+            assert!(cold["write"].as_u64().expect("write") > 0);
+            let warm = cache.observe(&body, account, true);
+            assert_eq!(warm["read"], cold["write"]);
+            assert_eq!(warm["write"], 0);
+        }
+    }
+    body["model"] = json!("model-a");
+    let original = cache.observe(&body, "account-a", true);
+    assert!(original["read"].as_u64().expect("read") > 0);
+    assert_eq!(
+        original["write"], 0,
+        "other domains must not evict the original entry"
+    );
+}
+
+#[test]
 fn previous_history_endpoint_bridges_growth_beyond_the_lookback_window() {
     for growth in [19, 20, 21, 80] {
         let adapter = provider("http://127.0.0.1:1/v1/messages", false);
