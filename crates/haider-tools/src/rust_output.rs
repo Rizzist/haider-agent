@@ -1145,6 +1145,57 @@ pub(crate) fn compiler_before_tests(input: &str, budget: usize) -> Option<String
     reduce_compiler_with_budget(&prefix, budget, false)
 }
 
+fn compiler_outside_test_reports(
+    input: &str,
+    parsed: &crate::test_summary::ParsedTestOutput,
+) -> String {
+    // Compiler output can precede tests or follow a completed suite when
+    // Cargo is building another target. Failure stdout remains libtest-owned.
+    let mut in_tests = false;
+    let mut compiler_lines = Vec::new();
+    let mut source_lines = input
+        .lines()
+        .zip(&parsed.detail_lines)
+        .zip(&parsed.failure_name_lines)
+        .map(|((line, detail), name)| (line, *detail || *name))
+        .peekable();
+    while let Some((line, in_failure_detail)) = source_lines.next() {
+        if !in_failure_detail
+            && (line.trim_start().starts_with("Running ")
+                || line.trim_start().starts_with("Doc-tests ")
+                || line.starts_with("running "))
+        {
+            in_tests = true;
+        }
+        let span_next = source_lines.peek().is_some_and(|(next, _)| {
+            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+        });
+        let diagnostic = !in_failure_detail && headline(line, span_next).is_some();
+        if !in_failure_detail
+            && (diagnostic
+                || line.trim_start() == "Caused by:"
+                || line.trim_start().starts_with("error: could not compile")
+                || line.trim_start().starts_with("error: aborting due to "))
+        {
+            in_tests = false;
+        }
+        if !in_tests
+            && !in_failure_detail
+            && (diagnostic
+                || (!cargo_targets_failed(line)
+                    && !line.starts_with("error: test failed, to rerun pass")
+                    && !line.starts_with("error: doctest failed, to rerun pass")))
+        {
+            compiler_lines.push(line);
+        }
+        if !in_failure_detail && line.starts_with("test result:") {
+            in_tests = false;
+        }
+    }
+    // Owned test output is data, even when it contains a complete rustc example.
+    compiler_lines.join("\n")
+}
+
 /// Cargo/libtest only. Other test frameworks keep their existing adapter.
 pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     if !input.lines().any(|line| {
@@ -1269,51 +1320,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         )
     };
     let mut lines = vec![summary];
-    // Compiler output can precede tests or follow a completed suite when
-    // Cargo is building another target. Failure stdout remains libtest-owned.
-    let mut in_tests = false;
-    let mut compiler_lines = Vec::new();
-    let mut source_lines = input
-        .lines()
-        .zip(&parsed.detail_lines)
-        .zip(&parsed.failure_name_lines)
-        .map(|((line, detail), name)| (line, *detail || *name))
-        .peekable();
-    while let Some((line, in_failure_detail)) = source_lines.next() {
-        if !in_failure_detail
-            && (line.trim_start().starts_with("Running ")
-                || line.trim_start().starts_with("Doc-tests ")
-                || line.starts_with("running "))
-        {
-            in_tests = true;
-        }
-        let span_next = source_lines.peek().is_some_and(|(next, _)| {
-            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-        });
-        let diagnostic = !in_failure_detail && headline(line, span_next).is_some();
-        if !in_failure_detail
-            && (diagnostic
-                || line.trim_start() == "Caused by:"
-                || line.trim_start().starts_with("error: could not compile")
-                || line.trim_start().starts_with("error: aborting due to "))
-        {
-            in_tests = false;
-        }
-        if !in_tests
-            && !in_failure_detail
-            && (diagnostic
-                || (!cargo_targets_failed(line)
-                    && !line.starts_with("error: test failed, to rerun pass")
-                    && !line.starts_with("error: doctest failed, to rerun pass")))
-        {
-            compiler_lines.push(line);
-        }
-        if !in_failure_detail && line.starts_with("test result:") {
-            in_tests = false;
-        }
-    }
-    // Owned test output is data, even when it contains a complete rustc example.
-    let compiler_output = compiler_lines.join("\n");
+    let compiler_output = compiler_outside_test_reports(input, &parsed);
     let compiler_budget = if parsed.failures.is_empty() {
         budget.saturating_sub(512)
     } else {
@@ -1458,6 +1465,43 @@ fn combine_test_compiler(test: String, compiler: Option<&str>) -> String {
         format!("{header}\n{compiler}")
     } else {
         format!("{header}\n{compiler}\n{rest}")
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod ownership_tests {
+    use super::*;
+
+    #[test]
+    fn compiler_examples_in_test_output_stay_in_the_failure_report() {
+        for newline in ["\n", "\r\n"] {
+            let raw = concat!(
+                "error[E0001]: BEFORE_TEST_COMPILER_MARKER\n",
+                "  --> before.rs:1:1\n",
+                "running 1 test\ntest actual ... FAILED\n\nfailures:\n\n",
+                "---- actual stdout ----\n",
+                "error[E0425]: PRINTED_COMPILER_MARKER\n",
+                "  --> printed.rs:99:5\n",
+                "thread 'actual' panicked at src/lib.rs:7:5:\nREAL_REPAIR_MARKER\n\n",
+                "failures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+                "error[E0002]: AFTER_TEST_COMPILER_MARKER\n",
+                "  --> after.rs:2:2\n",
+            )
+            .replace('\n', newline);
+            let parsed = parse_cargo(&raw).expect("libtest report");
+            assert_eq!(parsed.failures.len(), 1);
+            assert!(
+                parsed.failures[0]
+                    .detail
+                    .contains("PRINTED_COMPILER_MARKER")
+            );
+            let compiler = compiler_outside_test_reports(&raw, &parsed);
+            assert!(compiler.contains("BEFORE_TEST_COMPILER_MARKER"));
+            assert!(compiler.contains("AFTER_TEST_COMPILER_MARKER"));
+            assert!(!compiler.contains("PRINTED_COMPILER_MARKER"));
+            assert!(!compiler.contains("REAL_REPAIR_MARKER"));
+        }
     }
 }
 

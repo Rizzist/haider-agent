@@ -3942,12 +3942,189 @@ mod ambiguity_contract_tests {
             include_str!(
                 "../tests/fixtures/test_output_cargo_runs/sibling-cached-custom-features-crlf.raw"
             ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/sibling-workspace-blank-ending.raw"
+            ),
+            include_str!(
+                "../tests/fixtures/test_output_cargo_runs/sibling-workspace-blank-ending-crlf.raw"
+            ),
         ] {
             let parsed = parse_cargo(raw).expect("real sequential Cargo runs");
             assert_eq!(parsed.failures.len(), 2);
             assert_eq!(parsed.counts.expect("observed tallies").failed, 2);
             for failure in &parsed.failures {
                 assert_eq!(failure.detail.matches("thread '").count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn selected_failure_reports_preserve_their_ending_and_repair_context() {
+        // These normalized legacy inputs come from the existing ownership
+        // tests. Selected reports must remain intact before the separate
+        // ambiguity classifier compares possible framings of the same bytes.
+        for (label, raw, headerless) in [
+            (
+                "completed before headerless",
+                include_str!(
+                    "../tests/fixtures/test_output_selected_framing/completed-before-headerless.raw"
+                ),
+                true,
+            ),
+            (
+                "pending container",
+                include_str!(
+                    "../tests/fixtures/test_output_selected_framing/pending-container.raw"
+                ),
+                false,
+            ),
+            (
+                "printed abort",
+                include_str!("../tests/fixtures/test_output_selected_framing/printed-abort.raw"),
+                false,
+            ),
+            (
+                "returning footer",
+                include_str!("../tests/fixtures/test_output_selected_framing/returning-footer.raw"),
+                false,
+            ),
+            (
+                "returning inventory",
+                include_str!(
+                    "../tests/fixtures/test_output_selected_framing/returning-inventory.raw"
+                ),
+                false,
+            ),
+            (
+                "terminal tally",
+                include_str!("../tests/fixtures/test_output_selected_framing/terminal-tally.raw"),
+                false,
+            ),
+            (
+                "printed blank ending",
+                include_str!(
+                    "../tests/fixtures/test_output_cargo_runs/sibling-printed-blank-completed-run.raw"
+                ),
+                false,
+            ),
+            (
+                "printed unseparated ending",
+                include_str!(
+                    "../tests/fixtures/test_output_cargo_runs/sibling-printed-completed-run.raw"
+                ),
+                false,
+            ),
+        ] {
+            for newline in ["\n", "\r\n"] {
+                let raw = raw.replace('\n', newline);
+                let parsed = parse_cargo(&raw).expect("libtest report");
+                assert_eq!(
+                    parsed.counts,
+                    Some(super::TestCounts {
+                        passed: 0,
+                        failed: 1,
+                        ignored: 0
+                    }),
+                    "{label} {newline:?}"
+                );
+                assert_eq!(parsed.failures.len(), 1, "{label} {newline:?}");
+                let failure = &parsed.failures[0];
+                assert_eq!(failure.name, "actual", "{label}");
+                assert_eq!(failure.detail.matches("thread '").count(), 1, "{label}");
+                assert_eq!(
+                    failure.detail.matches("REAL_REPAIR_MARKER").count(),
+                    1,
+                    "{label}"
+                );
+                assert_eq!(parsed.failure_binaries.len(), 1, "{label}");
+                assert_eq!(parsed.failure_binaries[0].is_none(), headerless, "{label}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_headerless_report_does_not_reopen_the_completed_report() {
+        // Synthetic partial legacy output: a completed report followed by a
+        // second report whose Cargo banner and opening count were lost.
+        let raw = include_str!(
+            "../tests/fixtures/test_output_selected_framing/headerless-after-completed.raw"
+        );
+        for newline in ["\n", "\r\n"] {
+            let raw = raw.replace('\n', newline);
+            let parsed = parse_cargo(&raw).expect("two observed reports");
+            assert_eq!(
+                parsed.counts,
+                Some(super::TestCounts {
+                    passed: 0,
+                    failed: 2,
+                    ignored: 0
+                })
+            );
+            assert_eq!(parsed.failures.len(), 2);
+            assert_eq!(parsed.failure_binaries.len(), 2);
+            assert!(parsed.failure_binaries[0].is_some());
+            assert!(parsed.failure_binaries[1].is_none());
+            for (failure, own, other) in [
+                (
+                    &parsed.failures[0],
+                    "FIRST_REPAIR_MARKER",
+                    "FOLLOWING_REPAIR_MARKER",
+                ),
+                (
+                    &parsed.failures[1],
+                    "FOLLOWING_REPAIR_MARKER",
+                    "FIRST_REPAIR_MARKER",
+                ),
+            ] {
+                assert_eq!(failure.name, "actual");
+                assert_eq!(failure.detail.matches("thread '").count(), 1);
+                assert!(failure.detail.contains(own));
+                assert!(!failure.detail.contains(other));
+            }
+        }
+    }
+
+    #[test]
+    fn later_binary_reports_keep_their_own_repair_context() {
+        // Derived from returning_footer_detection_keeps_independent_binary_inventories:
+        // the second binary also prints a nested libtest example.
+        let raw =
+            include_str!("../tests/fixtures/test_output_selected_framing/later-binary-reports.raw");
+        for newline in ["\n", "\r\n"] {
+            let raw = raw.replace('\n', newline);
+            let parsed = parse_cargo(&raw).expect("two binary reports");
+            assert_eq!(
+                parsed.counts,
+                Some(super::TestCounts {
+                    passed: 0,
+                    failed: 2,
+                    ignored: 0
+                })
+            );
+            assert_eq!(parsed.failures.len(), 2);
+            assert_eq!(parsed.failure_binaries.len(), 2);
+            for (n, own, other, binary) in [
+                (
+                    0,
+                    "src/first.rs:7:5:",
+                    "src/second.rs:7:5:",
+                    "Running tests/first.rs",
+                ),
+                (
+                    1,
+                    "src/second.rs:7:5:",
+                    "src/first.rs:7:5:",
+                    "Running tests/second.rs",
+                ),
+            ] {
+                assert_eq!(parsed.failures[n].name, "shared");
+                assert!(parsed.failures[n].detail.contains(own));
+                assert!(!parsed.failures[n].detail.contains(other));
+                assert!(
+                    parsed.failure_binaries[n]
+                        .as_deref()
+                        .is_some_and(|value| value.trim() == binary)
+                );
             }
         }
     }
