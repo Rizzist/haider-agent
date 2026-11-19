@@ -1863,12 +1863,7 @@ async fn supervise_process_with_exit_observation(
                     }
                     Ok(true) => {
                         if let Err(error) =
-                            signal_platform_group_for_sweep(
-                                group,
-                                pid,
-                                Signal::KILL,
-                                leader_is_zombie,
-                            ).await
+                            kill_group_for_sweep(group, pid, leader_is_zombie).await
                         {
                             let note = format!(
                                 "SIGKILL escalation failed for process group {}: {error}",
@@ -2235,6 +2230,26 @@ pub(crate) async fn signal_group_for_sweep(
     signal_platform_group_for_sweep(group, pid, signal, leader_is_zombie).await
 }
 
+/// The caller keeps the original leader unreaped until this returns. On macOS,
+/// successful SIGKILL delivery also requires a positive group-cleanup witness.
+async fn kill_group_for_sweep(
+    group: ProcessGroup,
+    pid: Pid,
+    leader_is_zombie: bool,
+) -> ToolResult<()> {
+    signal_platform_group_for_sweep(group, pid, Signal::KILL, leader_is_zombie).await?;
+    #[cfg(target_os = "macos")]
+    if !confirm_macos_group_swept(group, pid, leader_is_zombie).await {
+        return Err(ToolError::Runtime {
+            message: format!(
+                "process group {} cleanup was not confirmed after SIGKILL",
+                pid.as_raw_nonzero()
+            ),
+        });
+    }
+    Ok(())
+}
+
 pub(crate) async fn signal_platform_group_for_sweep(
     group: ProcessGroup,
     pid: Pid,
@@ -2302,13 +2317,7 @@ async fn sweep_permission_means_only_zombie(
         // retain the Child/PGID and allow that transition to finish. Requiring
         // the pinned zombie to be the ONLY member also preserves a real denial
         // for live (including foreign-uid) descendants of an exited leader.
-        confirm_swept_group(|| {
-            if !leader_is_zombie && !haider_platform::process_leader_exited(pid)? {
-                return Ok(false);
-            }
-            haider_platform::process_group_contains_only_leader(group, pid)
-        })
-        .await
+        confirm_macos_group_swept(group, pid, leader_is_zombie).await
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -2318,10 +2327,20 @@ async fn sweep_permission_means_only_zombie(
 }
 
 #[cfg(target_os = "macos")]
+async fn confirm_macos_group_swept(group: ProcessGroup, pid: Pid, leader_is_zombie: bool) -> bool {
+    confirm_swept_group(|| {
+        if !leader_is_zombie && !haider_platform::process_leader_exited(pid)? {
+            return Ok(false);
+        }
+        haider_platform::process_group_contains_only_leader(group, pid)
+    })
+    .await
+}
+
+#[cfg(target_os = "macos")]
 async fn confirm_swept_group(mut probe: impl FnMut() -> std::io::Result<bool>) -> bool {
-    // A bounded confirmation after a failed signal, independent of a caller's
-    // possibly tiny TERM grace. Expiry/inspection failure retains the original
-    // signal error; this never turns an uncertain group into successful cleanup.
+    // Confirmation is bounded independently of a caller's TERM grace. Expiry
+    // or inspection failure never turns uncertain cleanup into success.
     tokio::time::timeout(Duration::from_secs(1), async {
         loop {
             match probe() {
