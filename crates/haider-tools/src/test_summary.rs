@@ -3942,6 +3942,21 @@ mod ambiguity_contract_tests {
             include_str!(
                 "../tests/fixtures/test_output_cargo_runs/sibling-cached-custom-features-crlf.raw"
             ),
+        ] {
+            let parsed = parse_cargo(raw).expect("real sequential Cargo runs");
+            assert_eq!(parsed.failures.len(), 2);
+            assert_eq!(parsed.counts.expect("observed tallies").failed, 2);
+            for failure in &parsed.failures {
+                assert_eq!(failure.detail.matches("thread '").count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn completed_workspace_runs_keep_independent_parsed_failures() {
+        // These workspace captures include a printed Cargo transcript. Each
+        // real run still contributes one intact observed failure report.
+        for raw in [
             include_str!(
                 "../tests/fixtures/test_output_cargo_runs/sibling-workspace-blank-ending.raw"
             ),
