@@ -1760,8 +1760,11 @@ pub struct UsageState {
     pub revealed: bool,
     /// F2b scroll discipline: RENDER is the single scroll authority — the
     /// frame writes the true max and reconciles this offset against it.
-    pub scroll: std::cell::Cell<u16>,
-    pub scroll_max: std::cell::Cell<u16>,
+    /// Published detail records are not capped by terminal coordinates.
+    pub scroll: std::cell::Cell<usize>,
+    pub scroll_max: std::cell::Cell<usize>,
+    /// The frame's paging stride, with overlap for the pinned summary.
+    pub scroll_page: std::cell::Cell<usize>,
     /// Armed by a cursor move: the next frame scrolls the cursor's group
     /// header into view, then clears the latch.
     pub follow_cursor: std::cell::Cell<bool>,
@@ -1787,9 +1790,21 @@ pub struct UsageState {
     pub today_error: Option<String>,
     /// Models range; `r` cycles today → 7d → 30d → all-time.
     pub model_range: UsageModelRange,
+    /// 973: the frame reset instants render in — local time beside UTC.
+    /// Defaults to UTC-only (deterministic); the live TUI binary sets the
+    /// host zone at boot.
+    pub time_zone: crate::usage_time::UsageTimeZone,
+    pub reset_apply: crate::usage_apply::UsageApplyState,
 }
 
 impl UsageState {
+    fn page_step(&self) -> usize {
+        match self.scroll_page.get() {
+            0 => 8, // Preserve the existing stride before the first frame.
+            rows => rows,
+        }
+    }
+
     /// Install a committed `usage.report` snapshot. The ONLY writer of
     /// `report`; clears the in-flight mark and any stale error.
     pub fn apply_report(&mut self, report: haider_protocol::usage::UsageReportV1) {
@@ -1884,6 +1899,67 @@ impl UsageState {
             .copied()
             .unwrap_or(0)
             .min(group.accounts.len().saturating_sub(1))
+    }
+
+    /// 973 — the ONE on-screen account order for the list scopes (calendar
+    /// and global): the filtered groups flattened, group by group, each in
+    /// report order. Every list scope renders in this order and the arrow
+    /// keys step through exactly this order, so navigation can never jump
+    /// between rows the way the report-index order did.
+    #[must_use]
+    pub fn display_order(&self) -> Vec<usize> {
+        self.groups()
+            .into_iter()
+            .flat_map(|group| group.accounts)
+            .collect()
+    }
+
+    /// The selected account's report index: the cursor's group at its
+    /// selected tab. `None` when no account is shown.
+    #[must_use]
+    pub fn selected_slot(&self) -> Option<usize> {
+        let groups = self.groups();
+        let group = groups.get(self.cursor.min(groups.len().saturating_sub(1)))?;
+        group.accounts.get(self.selected_tab(group)).copied()
+    }
+
+    /// Select the account at report index `slot` (cursor + its group's tab),
+    /// so every scope agrees on the selection. Returns false when `slot` is
+    /// not shown.
+    pub fn select_slot(&mut self, slot: usize) -> bool {
+        let groups = self.groups();
+        for (index, group) in groups.iter().enumerate() {
+            if let Some(tab) = group
+                .accounts
+                .iter()
+                .position(|&candidate| candidate == slot)
+            {
+                self.cursor = index;
+                self.tabs.insert(group.provider.clone(), tab);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Step the selection one row through [`Self::display_order`]:
+    /// `forward` moves down the list. Clamps at both ends (no wrap), so the
+    /// selection only ever moves to the visually adjacent row.
+    pub fn step_selection(&mut self, forward: bool) -> bool {
+        let order = self.display_order();
+        let current = self
+            .selected_slot()
+            .and_then(|slot| order.iter().position(|&candidate| candidate == slot))
+            .unwrap_or(0);
+        let next = if forward {
+            (current + 1).min(order.len().saturating_sub(1))
+        } else {
+            current.saturating_sub(1)
+        };
+        order
+            .get(next)
+            .copied()
+            .is_some_and(|slot| self.select_slot(slot))
     }
 }
 
@@ -4208,6 +4284,11 @@ pub enum AppRequest {
     /// pushed on screen entry and by `r`, live-only vocabulary: the demo
     /// opens an honest empty state and never fabricates a meter.
     UsageRefresh,
+    /// Requests the daemon's existing deferred approval; never spends directly.
+    UsageResetApply {
+        session: SessionId,
+        account: haider_protocol::ids::CredentialAlias,
+    },
     /// 954: the bounded heatmap read (`usage.history_range`).
     UsageHistoryRefresh,
     /// 954 Models scope: today's full day read (`usage.history_day`).
@@ -8634,6 +8715,9 @@ impl AppModel {
                     // demo/mock twin, whose prompts have no durable
                     // sequence. Recording one would fabricate a fork cut.
                     self.record_prompt(crate::session::PromptEntry::local(text.clone()));
+                }
+                if let Some(session) = &self.active_session {
+                    self.usage.reset_apply.observe(session, &payload);
                 }
                 self.handle_envelope(&payload);
             }
@@ -14987,6 +15071,74 @@ impl AppModel {
                     .set(self.usage.scroll.get().saturating_sub(1));
                 self.dirty = true;
             }
+            // 973 (owner diagnosis): the list scopes show ONE flat account
+            // list, so every arrow steps exactly one on-screen row —
+            // ↑/←/shift-tab/< up, ↓/→/tab/> down.
+            KeyCode::Up
+            | KeyCode::Char('k')
+            | KeyCode::Down
+            | KeyCode::Char('j')
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Char('<')
+            | KeyCode::Char('>')
+                if matches!(self.usage.scope, UsageScope::Calendar | UsageScope::Global) =>
+            {
+                let forward = matches!(
+                    code,
+                    KeyCode::Down
+                        | KeyCode::Char('j')
+                        | KeyCode::Right
+                        | KeyCode::Tab
+                        | KeyCode::Char('>')
+                );
+                if self.usage.step_selection(forward) {
+                    self.usage.follow_cursor.set(true);
+                    self.dirty = true;
+                }
+            }
+            KeyCode::Char('b') if self.usage.scope == UsageScope::Calendar => {
+                if let Some(account) = self
+                    .usage
+                    .selected_slot()
+                    .and_then(|slot| self.usage.report.as_ref()?.accounts.get(slot))
+                {
+                    let alias = account.alias.clone();
+                    let action = crate::usage_detail::account_extras(account).action;
+                    if let Some(note) =
+                        crate::usage_detail::banked_reset_unavailable_note(alias.as_str(), &action)
+                    {
+                        self.flash = Some(note);
+                    } else if self.mode.fabricates_locally() {
+                        self.flash =
+                            Some("reset approval requires a connected daemon session".into());
+                    } else if let Some(session) = self.active_session.clone() {
+                        // The existing session card is the sole answer path.
+                        // Preserve the user's draft; a nonempty draft keeps
+                        // the card hidden until the user clears it.
+                        if let Some(owner) = self.usage.reset_apply.pending_session(&alias) {
+                            self.flash = Some(format!(
+                                "reset request unresolved for {alias} · open session {owner}"
+                            ));
+                            if owner == &session {
+                                self.switch_surface(Screen::Session);
+                            }
+                        } else {
+                            self.switch_surface(Screen::Session);
+                            self.requests.push(AppRequest::UsageResetApply {
+                                session,
+                                account: alias,
+                            });
+                        }
+                        self.retire_spend_card_navigation();
+                    } else {
+                        self.flash = Some("open a session before requesting reset approval".into());
+                    }
+                    self.dirty = true;
+                }
+            }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.usage.cursor = self.usage.cursor.saturating_sub(1);
                 self.usage.follow_cursor.set(true);
@@ -15076,16 +15228,23 @@ impl AppModel {
             // F2b: page keys move the viewport and clamp at the true
             // frame-written range.
             KeyCode::PageUp => {
-                self.usage
-                    .scroll
-                    .set(self.usage.scroll.get().saturating_sub(8));
+                self.usage.scroll.set(
+                    self.usage
+                        .scroll
+                        .get()
+                        .saturating_sub(self.usage.page_step()),
+                );
                 self.dirty = true;
             }
             KeyCode::PageDown => {
                 let max = self.usage.scroll_max.get();
-                self.usage
-                    .scroll
-                    .set(self.usage.scroll.get().saturating_add(8).min(max));
+                self.usage.scroll.set(
+                    self.usage
+                        .scroll
+                        .get()
+                        .saturating_add(self.usage.page_step())
+                        .min(max),
+                );
                 self.dirty = true;
             }
             KeyCode::Home => {
@@ -21110,6 +21269,11 @@ impl AppModel {
         };
         match outcome {
             RawOutcome::Applied => {
+                if let Ok(payload) = envelope.payload.decode_event() {
+                    self.usage
+                        .reset_apply
+                        .observe(&envelope.session_id, &payload);
+                }
                 // A wheel may acknowledge already-presented activity. Its
                 // nonvisual journal echo is not an outside input change.
                 // The daemon sets render.ui even on this bookkeeping fact;
