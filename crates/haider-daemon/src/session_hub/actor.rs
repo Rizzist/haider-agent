@@ -1870,7 +1870,10 @@ pub(super) async fn run_session_actor(
                         session_id: session_id.clone(),
                         through_seq: head,
                     });
-                    if !matches!(menu.kind, MenuKind::GraphHumanConfirm { .. })
+                    if !matches!(
+                        menu.kind,
+                        MenuKind::GraphHumanConfirm { .. } | MenuKind::DeferredApproval { .. }
+                    )
                         // A delegated menu is durable in the parent so its
                         // user can answer it, but the answer belongs to the
                         // child's parked harness. The delegation collector
@@ -1936,13 +1939,19 @@ pub(super) async fn run_session_actor(
             }
             ActorCommand::AcquireWorkerLease {
                 lease_id,
+                settings_save_live,
                 cancellation_wake,
                 completed,
             } => {
+                if let Some(current) = worker.as_ref() {
+                    current.settings_save_live.store(false, Ordering::Release);
+                }
+                hooks.lockdown_saves.fence(Some(&session_id), None);
                 // Replacement revokes the old token in this serialized step
                 // before the successor can append or register a wake target.
                 worker = Some(RegisteredWorker {
                     lease_id,
+                    settings_save_live,
                     harness: None,
                     cancellation_wake,
                 });
@@ -1995,6 +2004,10 @@ pub(super) async fn run_session_actor(
                     .as_ref()
                     .is_some_and(|current| current.lease_id == lease_id)
                 {
+                    if let Some(current) = worker.as_ref() {
+                        current.settings_save_live.store(false, Ordering::Release);
+                    }
+                    hooks.lockdown_saves.fence(Some(&session_id), None);
                     worker = None;
                 }
                 let _ = completed.send(());
@@ -2476,7 +2489,9 @@ fn payload_preserves_conversation_tree(payload: &serde_json::Value) -> bool {
             | EventPayload::GraphFinalizationDeferred(_)
             | EventPayload::ProcessSignalRecorded(_)
             | EventPayload::MenuOpened(Menu {
-                kind: MenuKind::GraphHumanConfirm { .. } | MenuKind::GraphAbandonConfirm { .. },
+                kind: MenuKind::GraphHumanConfirm { .. }
+                    | MenuKind::GraphAbandonConfirm { .. }
+                    | MenuKind::DeferredApproval { .. },
                 ..
             })
             | EventPayload::MenuAnswered(_)

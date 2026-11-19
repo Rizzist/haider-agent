@@ -65,6 +65,35 @@ pub fn sample_utc_civil_date() -> Result<CivilDateSample, CivilDateError> {
     Ok(sample_with_offset(utc_ms, 0))
 }
 
+/// The OS local offset (seconds east of UTC) in effect AT `unix_seconds`.
+///
+/// The zone's rule for THAT instant is used, so a daylight-saving
+/// transition between now and the instant is honoured:
+/// - Unix: `localtime_r` for the instant;
+/// - Windows: `chrono::Local`, which resolves the zone's DST rules for the
+///   instant's year through kernel32 (not the current wall-clock offset
+///   that [`sample_local_civil_date`] uses for "now").
+///
+/// An unresolvable (none/ambiguous) result is
+/// [`CivilDateError::OffsetUnavailable`], never a silent UTC.
+pub fn local_utc_offset_seconds(unix_seconds: u64) -> Result<i32, CivilDateError> {
+    #[cfg(unix)]
+    {
+        local_offset_seconds(unix_seconds)
+    }
+    #[cfg(windows)]
+    {
+        use chrono::TimeZone as _;
+        let seconds = i64::try_from(unix_seconds).map_err(|_| CivilDateError::OffsetUnavailable)?;
+        match chrono::Local.timestamp_opt(seconds, 0) {
+            chrono::LocalResult::Single(at) => Ok(at.offset().local_minus_utc()),
+            chrono::LocalResult::Ambiguous(..) | chrono::LocalResult::None => {
+                Err(CivilDateError::OffsetUnavailable)
+            }
+        }
+    }
+}
+
 fn unix_millis_now() -> Result<u64, CivilDateError> {
     let elapsed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
