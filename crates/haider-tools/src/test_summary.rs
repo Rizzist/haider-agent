@@ -286,7 +286,9 @@ fn cargo_report_candidate_parts(
     if !fields_added {
         text.push_str(&crate::rust_output::failure_repair_fields(&detail, owner));
     }
-    if text.len() < detail.len() {
+    let shortened = text.len() < detail.len();
+    text.push_str(&crate::rust_output::test_output_compiler_index(&detail));
+    if shortened {
         text.push_str(CARGO_BODY_SHORTENED);
     }
     (candidates.len(), text)
@@ -354,6 +356,34 @@ fn cargo_binary_aliases(lines: &[&str]) -> HashMap<(&'static str, String), Strin
 /// Counts and identity sets, rather than blank counts or report positions,
 /// decide whether the alternative matters. Quoted assertion values stay data.
 pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option<CargoAmbiguity> {
+    analyze_cargo_ambiguity(output, parsed, None)
+}
+
+/// Test ownership across the same consistent framings used for failure tiers.
+/// A line can be compiler output only when at least one framing leaves it
+/// outside a test body. It is definite only when every framing does so.
+pub(crate) struct CargoCompilerRegions {
+    pub(crate) definite_test: Vec<bool>,
+    pub(crate) possible_test: Vec<bool>,
+}
+
+pub(crate) fn cargo_compiler_regions(
+    output: &str,
+    parsed: &ParsedTestOutput,
+) -> CargoCompilerRegions {
+    let mut regions = CargoCompilerRegions {
+        definite_test: parsed.detail_lines.clone(),
+        possible_test: parsed.detail_lines.clone(),
+    };
+    let _ = analyze_cargo_ambiguity(output, parsed, Some(&mut regions));
+    regions
+}
+
+fn analyze_cargo_ambiguity(
+    output: &str,
+    parsed: &ParsedTestOutput,
+    compiler_regions: Option<&mut CargoCompilerRegions>,
+) -> Option<CargoAmbiguity> {
     let lines: Vec<_> = output.lines().collect();
     let fallback = CargoStatusNames::default();
     let (_, headers) = cargo_detail_lines(&lines, &fallback);
@@ -1059,6 +1089,49 @@ pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option
                     repair_candidates: String::new(),
                 },
             ));
+        }
+    }
+    if let Some(regions) = compiler_regions {
+        // Union the possible body ranges without repeatedly walking overlapping
+        // alternatives. The selected framing alone is not ownership proof.
+        let mut starts = vec![0_usize; lines.len() + 1];
+        let mut finishes = vec![0_usize; lines.len() + 1];
+        for ranges in body_ranges.values() {
+            for (start, finish) in ranges {
+                starts[*start] += 1;
+                finishes[*finish] += 1;
+            }
+        }
+        let mut depth = 0;
+        for n in 0..lines.len() {
+            depth += starts[n];
+            depth -= finishes[n];
+            regions.possible_test[n] |= depth > 0;
+        }
+        // A compatible closing inventory can leave Cargo-level output before
+        // the next suite even when the selected framing keeps that text in a
+        // longer test body. Such diagnostics are possible, never definite.
+        let mut cargo_starts = vec![false; lines.len() + 1];
+        for ending in &endings {
+            if candidate_endings[ending.start] {
+                cargo_starts[ending.finish] = true;
+            }
+        }
+        let mut in_cargo = false;
+        for (n, line) in lines.iter().enumerate() {
+            in_cargo |= cargo_starts[n]
+                || parsed.detail_lines[n]
+                    && line
+                        .trim_start()
+                        .starts_with("process didn't exit successfully: ");
+            // A later suite banner is still outside a captured test body.
+            // Only its actual failure section re-establishes test ownership.
+            if !quoted[n] && cargo_detail_name(line).is_some() {
+                in_cargo = false;
+            }
+            if in_cargo {
+                regions.definite_test[n] = false;
+            }
         }
     }
     let mut offsets = vec![0];
@@ -3771,7 +3844,7 @@ pub fn render_test_run_output(
     context: &TestRunRenderContext<'_>,
 ) -> String {
     if let Some(ambiguity) = &summary.cargo_ambiguity {
-        let compiler = crate::rust_output::compiler_before_tests(
+        let compiler = crate::rust_output::compiler_for_test_output(
             safe_output,
             TEST_RUN_FAILURE_DETAIL_MAX_BYTES / 4,
         );

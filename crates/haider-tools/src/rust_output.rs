@@ -1128,35 +1128,111 @@ fn compact_failures(
     bound_view(result.join("\n"), budget)
 }
 
-/// Compiler output before the first test suite cannot be captured test text.
-/// Both public summaries and compact views reserve it independently.
-pub(crate) fn compiler_before_tests(input: &str, budget: usize) -> Option<String> {
+/// Compiler diagnostics use test ownership independently of failure rendering.
+/// Ambiguous test ownership never cuts off later Cargo output.
+pub(crate) fn compiler_for_test_output(input: &str, budget: usize) -> Option<String> {
     let stripped = crate::shell::strip_ansi(input);
-    let prefix = stripped
+    let parsed = parse_cargo(&stripped)?;
+    let regions = crate::test_summary::cargo_compiler_regions(&stripped, &parsed);
+    let definite = compiler_outside_test_lines(
+        &stripped,
+        &regions.possible_test,
+        &parsed.failure_name_lines,
+    );
+    let possible = stripped
         .lines()
-        .take_while(|line| {
-            !line.trim_start().starts_with("Running ")
-                && !line.trim_start().starts_with("Doc-tests ")
-                && !line.starts_with("running ")
-                && !line.starts_with("test ")
+        .enumerate()
+        .map(|(n, line)| {
+            if regions.possible_test[n] && !regions.definite_test[n] {
+                line
+            } else {
+                ""
+            }
         })
         .collect::<Vec<_>>()
         .join("\n");
-    reduce_compiler_with_budget(&prefix, budget, false)
+    let possible_label = "possible compiler failure (test output ownership is ambiguous; excluded from definite compiler counts):\n";
+    let possible = reduce_compiler_with_budget(
+        &possible,
+        budget.saturating_sub(joined_cost(possible_label)) / 2,
+        false,
+    )
+    .map(|text| text.replacen("rust: ", "possible compiler summary: ", 1));
+    let possible_cost = possible
+        .as_ref()
+        .map_or(0, |text| joined_cost(text) + joined_cost(possible_label));
+    let definite =
+        reduce_compiler_with_budget(&definite, budget.saturating_sub(possible_cost), false);
+    match (definite, possible) {
+        (Some(definite), Some(possible)) => Some(format!("{definite}\n{possible_label}{possible}")),
+        (Some(definite), None) => Some(definite),
+        (None, Some(possible)) => Some(format!("{possible_label}{possible}")),
+        (None, None) => None,
+    }
+    .map(|view| bound_view(view, budget))
+}
+
+/// Compiler identities printed by a test remain test output. Keep their
+/// index with the selected panic reports without contributing compiler counts.
+pub(crate) fn test_output_compiler_index(input: &str) -> String {
+    let mut lines = input.lines().peekable();
+    let mut selected = Vec::new();
+    let mut seen = HashSet::new();
+    let mut available = 2048;
+    let mut omitted = 0;
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        let span_next = lines.peek().is_some_and(|next| {
+            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+        });
+        if !(headline(line, span_next).is_some()
+            || trimmed.starts_with("-->")
+            || trimmed.starts_with(":::")
+            || trimmed.starts_with("error: could not compile")
+            || trimmed.starts_with("error: aborting due to "))
+            || !seen.insert(line)
+        {
+            continue;
+        }
+        let cost = joined_cost(line);
+        if cost <= available {
+            available -= cost;
+            selected.push(line);
+        } else {
+            omitted += 1;
+        }
+    }
+    if selected.is_empty() && omitted == 0 {
+        return String::new();
+    }
+    let mut out = format!(
+        "test output (compiler counts unchanged):\n{}\n",
+        selected.join("\n")
+    );
+    if omitted > 0 {
+        out.push_str(&format!(
+            "{omitted} more lines of test output omitted; see full output\n"
+        ));
+    }
+    out
 }
 
 fn compiler_outside_test_reports(
     input: &str,
     parsed: &crate::test_summary::ParsedTestOutput,
 ) -> String {
+    compiler_outside_test_lines(input, &parsed.detail_lines, &parsed.failure_name_lines)
+}
+
+fn compiler_outside_test_lines(input: &str, details: &[bool], names: &[bool]) -> String {
     // Compiler output can precede tests or follow a completed suite when
     // Cargo is building another target. Failure stdout remains libtest-owned.
     let mut in_tests = false;
     let mut compiler_lines = Vec::new();
     let mut source_lines = input
         .lines()
-        .zip(&parsed.detail_lines)
-        .zip(&parsed.failure_name_lines)
+        .zip(details)
+        .zip(names)
         .map(|((line, detail), name)| (line, *detail || *name))
         .peekable();
     while let Some((line, in_failure_detail)) = source_lines.next() {
@@ -1208,8 +1284,25 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         return None;
     }
     let parsed = parse_cargo(input)?;
-    if let Some(ambiguity) = crate::test_summary::cargo_ambiguity(input, &parsed) {
-        let compiler = compiler_before_tests(input, budget / 4);
+    let ambiguity = crate::test_summary::cargo_ambiguity(input, &parsed);
+    let compiler_output = compiler_outside_test_reports(input, &parsed);
+    let compiler_budget = if parsed.failures.is_empty() {
+        budget.saturating_sub(512)
+    } else if ambiguity.is_some() {
+        // The definite and possible compiler sections have separate indexes.
+        // Reserve enough for both before allocating captured test text.
+        budget / 2
+    } else {
+        budget / 4
+    };
+    // Both test renderers pass through the compiler stage. Ambiguity changes
+    // test ownership, not whether the rest of the Cargo output is processed.
+    let compiler = if ambiguity.is_some() {
+        compiler_for_test_output(input, compiler_budget)
+    } else {
+        reduce_compiler_with_budget(&compiler_output, compiler_budget, false)
+    };
+    if let Some(ambiguity) = ambiguity {
         let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
         let mut view = crate::test_summary::render_cargo_ambiguity(
             &ambiguity,
@@ -1320,13 +1413,6 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         )
     };
     let mut lines = vec![summary];
-    let compiler_output = compiler_outside_test_reports(input, &parsed);
-    let compiler_budget = if parsed.failures.is_empty() {
-        budget.saturating_sub(512)
-    } else {
-        budget / 4
-    };
-    let compiler = reduce_compiler_with_budget(&compiler_output, compiler_budget, false);
     let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
     let test_budget = budget.saturating_sub(compiler_cost);
     let mut controls = lines.clone();
