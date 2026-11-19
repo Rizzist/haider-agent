@@ -1121,6 +1121,7 @@ fn analyze_cargo_ambiguity(
         for (n, line) in lines.iter().enumerate() {
             in_cargo |= cargo_starts[n]
                 || parsed.detail_lines[n]
+                    && !quoted[n]
                     && line
                         .trim_start()
                         .starts_with("process didn't exit successfully: ");

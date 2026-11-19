@@ -24,3 +24,5 @@ wave 62cba66432d6bd08b08e2c2cef1d02d601019fad. It covers all 279 earlier fixture
 plus the 28 Astra r5 captures. Every recorded identity must survive in that same
 candidate view, whether definite or explicitly possible. The differential's
 negative test proves every view is actually checked.
+
+The `sibling-quoted-abort` LF capture was produced by a real local Cargo test in `quoted-probe/` during r20 self-review. Its CRLF fixture is a byte conversion. The quoted abort line and compiler example stay test output, even when panic report ownership is ambiguous. The probe on 5a66 incorrectly disclosed a possible compiler failure in all three views.

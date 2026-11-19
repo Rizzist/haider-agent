@@ -417,3 +417,34 @@ fn possible_compiler_warnings_are_not_labelled_failures() {
         }
     }
 }
+
+#[test]
+fn quoted_abort_lines_keep_compiler_examples_in_test_output() {
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_compiler_ambiguity");
+    for suffix in ["", "-crlf"] {
+        let raw =
+            std::fs::read_to_string(fixtures.join(format!("sibling-quoted-abort{suffix}.raw")))
+                .expect("real quoted abort capture");
+        assert!(summarize_test_output(&raw).cargo_ambiguity.is_some());
+        for (view, text) in VIEWS.iter().zip(views(&raw)) {
+            assert!(
+                !text.contains("possible compiler failure (")
+                    && !text.contains("possible compiler warning (")
+                    && !text.contains("rust: "),
+                "quoted compiler example is test output: {view}\n{text}"
+            );
+            for marker in [
+                "error[E0999]",
+                "printed-quoted.rs:40:2",
+                "could not compile `printed_example`",
+                "R20_REAL_REPAIR",
+            ] {
+                assert!(
+                    text.contains(marker),
+                    "{view}: retained test output {marker}\n{text}"
+                );
+            }
+        }
+    }
+}
