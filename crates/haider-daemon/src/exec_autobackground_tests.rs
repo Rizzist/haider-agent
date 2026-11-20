@@ -1,7 +1,22 @@
 //! Class: an omitted wall never ends a productive local command.
-use super::*;
-use crate::tasks::TEST_OBSERVATION;
+#![allow(clippy::expect_used)]
+
+use crate::session_hub::{SessionHub, SessionHubConfig};
+use crate::tasks::{TEST_OBSERVATION, TaskFacade};
+use crate::tasks_runtime_tests::{
+    create_task_session, dispatch, pgid_dead, prepare_tool_run, read_all, started_fact,
+    task_dispatcher, task_dispatcher_with_grant, task_dispatcher_with_grant_and_deadline,
+    task_facts, wait_for_completed, wait_for_pgid_death, workspace,
+};
+use haider_core::{CancelToken, SqliteStoreHandle, ToolDispatchResult, ToolDispatcher};
+use haider_protocol::envelope::PromptRender;
+use haider_protocol::ids::{ItemId, RunId, SessionId, TaskId};
+use haider_protocol::state::RunState;
+use haider_protocol::task::{TaskCompletionDelivery, TaskEventPayload, TaskTerminalState};
+use haider_protocol::{DeliveryMode, EventPayload};
 use sha2::Digest;
+use std::sync::Arc;
+use tokio::time::{Duration, timeout};
 
 async fn fixture(
     label: &str,

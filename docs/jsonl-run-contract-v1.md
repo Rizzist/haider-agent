@@ -775,4 +775,4 @@ local desktop auto-backgrounding.
 
 Task polling keeps the existing loop-guard allowance described above. Repeated
 identical no-progress `task_output` calls can still trigger the result guard;
-productive polling within the allowance works. For long waits use `task_output(wait_ms=…)` instead of repeatedly reading an unchanged tail. Task-source monitors are a separate subagent-wait integration point; this base does not yet advertise them.
+productive polling within the allowance works. For long waits use `task_output(wait_ms=…)` instead of repeatedly reading an unchanged tail. Task-source monitors watch a background task by `task_id` and report its completion digest.
