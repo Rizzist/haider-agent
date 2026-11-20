@@ -314,3 +314,31 @@ fn ordinary_and_closed_values_keep_their_exact_failure_counts() {
     }
     assert_eq!(cases, 12);
 }
+
+#[test]
+fn empty_printed_values_keep_the_next_failure_owner() {
+    let quoted = "src/has\"quote.rs - doctest (line 7)";
+    for newline in ["\n", "\r\n"] {
+        for separator in [" ", "\n", "\n    ", "\n\n"] {
+            let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n  left:{separator}\n right:{separator}\n\n---- {quoted} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
+            let summary = summarize_test_output(&raw);
+            assert_eq!(
+                summary
+                    .counts
+                    .map(|counts| (counts.passed, counts.failed, counts.ignored)),
+                Some((0, 2, 0)),
+                "empty printed values: {separator:?} {newline:?}"
+            );
+            assert!(summary.cargo_ambiguity.is_none());
+            assert_eq!(summary.failures.len(), 2);
+            assert_eq!(summary.failures[1].name, quoted);
+            assert!(!summary.failures[0].detail.contains("src/quoted.rs"));
+            for (view, text) in VIEWS.into_iter().zip(views_from_summary(&raw, &summary)) {
+                assert!(
+                    text.contains("src/actual.rs:7:5:") && text.contains("src/quoted.rs:9:3:"),
+                    "{view}: both owners' repair locations"
+                );
+            }
+        }
+    }
+}

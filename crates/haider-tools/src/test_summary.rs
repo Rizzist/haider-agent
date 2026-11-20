@@ -417,9 +417,11 @@ fn analyze_cargo_ambiguity(
             continue;
         }
         let end = start
-            + parsed.detail_lines[start..]
+            + 1
+            + parsed.detail_lines[start + 1..]
                 .iter()
-                .take_while(|detail| **detail)
+                .zip(&headers[start + 1..])
+                .take_while(|(detail, header)| **detail && !**header)
                 .count();
         // A printed value cannot authenticate ownership past this section.
         // Unclosed values leave both inventory readings available below.
@@ -1769,7 +1771,9 @@ pub(crate) fn cargo_closed_value_lines(lines: &[&str]) -> (Vec<bool>, bool) {
         data[n] = pending || state.value_label(line).is_some();
         cargo_value_quote_state(line, &mut state);
     }
-    let unclosed = state.quoted || state.has_pending_value();
+    // Custom Debug values can be empty. A label awaiting a value is not an
+    // unclosed delimiter and cannot borrow a later owner's quoted name.
+    let unclosed = state.quoted || !state.containers.is_empty();
     if unclosed {
         data[start..].fill(false);
     }
