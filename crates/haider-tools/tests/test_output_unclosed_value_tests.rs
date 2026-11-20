@@ -237,7 +237,7 @@ fn generated_differential_rejects_a_missing_comparison_on_each_view() {
         "views": {"foreground": ["error[E0425]"], "digest": ["error[E0425]"], "test-run": ["error[E0425]"]},
         "view_owners": {"foreground": ["second_failure"], "digest": ["second_failure"], "test-run": ["second_failure"]}
     });
-    for missing in 0..VIEWS.len() {
+    for (missing, view) in VIEWS.into_iter().enumerate() {
         let actual = std::array::from_fn(|n| {
             if n == missing {
                 String::new()
@@ -248,7 +248,7 @@ fn generated_differential_rejects_a_missing_comparison_on_each_view() {
         assert!(
             std::panic::catch_unwind(|| compare_views(&actual, &row, "missing view")).is_err(),
             "missing {} comparison",
-            VIEWS[missing]
+            view
         );
     }
 }
