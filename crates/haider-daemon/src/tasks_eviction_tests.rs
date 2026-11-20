@@ -267,6 +267,126 @@ fn durable_staging_keeps_running_tasks_killable() {
 }
 
 #[tokio::test]
+async fn task_ownership_reads_named_starts_while_recovery_is_pending() {
+    let profile = tempfile::tempdir().expect("ownership profile");
+    let store = SqliteStoreHandle::open(profile.path())
+        .await
+        .expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let facade = TaskFacade::new(hub.clone());
+    let registry = hub.task_registry();
+    let session = SessionId::new("task-owner");
+    let other = SessionId::new("other-task-owner");
+    for owner in [&session, &other] {
+        hub.create_internal_session(haider_core::SessionCreateCommand {
+            resolved_model: None,
+            command_id: format!("{owner}-create"),
+            request_digest: format!("{owner}-digest"),
+            request_json: "{}".into(),
+            session_id: owner.clone(),
+            cwd: profile.path().to_string_lossy().into_owned(),
+            provider: "fake".into(),
+            model_catalog_key: None,
+            model: "fake-model".into(),
+            max_tokens: 4096,
+            max_tokens_source: None,
+            permission_overrides: None,
+            effort: None,
+            fast: false,
+            cache_policy: Default::default(),
+            system_prompt_version: crate::worker::SystemPromptBuilder::VERSION.into(),
+            event_id: EventId::new(format!("{owner}-created")),
+            device_id: hub.device_id(),
+        })
+        .await
+        .expect("durable session");
+        assert!(registry.begin_adoption(owner));
+    }
+    let run = RunId::new("task-owner-run");
+    for (owner, name, started, completed) in [
+        (&session, "live", true, false),
+        (&session, "terminal", true, true),
+        (&other, "foreign", true, true),
+        (&session, "no-start", false, true),
+    ] {
+        let task = TaskId::new(name);
+        let mut facts = Vec::new();
+        if started {
+            facts.push(
+                TaskStarted {
+                    task: task.clone(),
+                    name: name.into(),
+                    command: "fixture".into(),
+                    pid: i32::MAX,
+                    started_at_ms: 1,
+                }
+                .to_payload_value()
+                .expect("start payload"),
+            );
+        }
+        if completed {
+            facts.push(
+                TaskCompleted {
+                    completion_consumer: None,
+                    task,
+                    name: name.into(),
+                    state: TaskTerminalState::Completed { exit_code: Some(0) },
+                    elapsed_ms: 1,
+                    output_bytes: 0,
+                    output_sha256: None,
+                    tail: String::new(),
+                    output_digest: None,
+                    output_digest_complete: false,
+                    artifact: None,
+                    full_output_unavailable: false,
+                    truncated: false,
+                    delivery: TaskCompletionDelivery::DeliveredQueued,
+                    workspace_mutation: None,
+                }
+                .to_payload_value()
+                .expect("completion payload"),
+            );
+        }
+        let mut envelopes = facts
+            .into_iter()
+            .enumerate()
+            .map(|(index, payload)| {
+                facade.task_fact_envelope(
+                    owner,
+                    &run,
+                    None,
+                    None,
+                    &format!("ownership-{name}-{index}"),
+                    payload,
+                    PromptRender::Omit,
+                )
+            })
+            .collect::<Vec<_>>();
+        hub.append(&mut envelopes)
+            .await
+            .expect("durable task facts");
+    }
+    for (name, expected) in [
+        ("live", true),
+        ("terminal", true),
+        ("foreign", false),
+        ("no-start", false),
+        ("missing", false),
+    ] {
+        let task = TaskId::new(name);
+        assert!(registry.get(&session, &task).is_none());
+        assert_eq!(
+            facade.owns_task(&session, &task).await.expect("ownership"),
+            expected,
+            "named task {name} while recovery is pending"
+        );
+        assert!(registry.get(&session, &task).is_none());
+    }
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("store close");
+}
+
+#[tokio::test]
 async fn toolshape_task_output_original_hash_survives_completion_eviction_and_adoption() {
     let profile = tempfile::tempdir().expect("profile");
     let store = SqliteStoreHandle::open(profile.path())

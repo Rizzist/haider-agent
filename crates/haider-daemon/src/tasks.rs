@@ -215,17 +215,6 @@ impl TaskRegistry {
             .cloned()
     }
 
-    /// The monitor sees only a task owned by this session and its durable
-    /// terminal digest. It never reads a process or an output side-effect file.
-    pub(crate) fn monitor_completion(
-        &self,
-        session_id: &SessionId,
-        task: &TaskId,
-    ) -> Option<TaskCompleted> {
-        self.get(session_id, task)
-            .and_then(|entry| entry.terminal_fact)
-    }
-
     fn known(&self, session_id: &SessionId, task: &TaskId) -> bool {
         self.lock()
             .get(session_id)
@@ -435,8 +424,8 @@ impl TaskFacade {
             .await
     }
 
-    /// Ownership survives an adoption already in progress: its registry
-    /// marker is set before the scan has restored every completed task.
+    /// Ownership survives completion, cache eviction and adoption already
+    /// in progress. A named durable start is independent of live recovery.
     pub(crate) async fn owns_task(
         &self,
         session_id: &SessionId,
@@ -447,10 +436,32 @@ impl TaskFacade {
             return Ok(true);
         }
         Ok(self
-            .scan_session_tasks(session_id)
+            .hub
+            .task_started_fact(session_id, task_id)
             .await?
-            .started
-            .contains_key(task_id))
+            .is_some())
+    }
+
+    /// Read one requested terminal digest without restoring historical tasks.
+    pub(crate) async fn monitor_completion(
+        &self,
+        session_id: &SessionId,
+        task_id: &TaskId,
+    ) -> Result<Option<TaskCompleted>, HaiderError> {
+        if let Some(entry) = self.hub.task_registry().get(session_id, task_id) {
+            return Ok(entry.terminal_fact);
+        }
+        Ok(self
+            .hub
+            .task_terminal_facts(session_id, task_id)
+            .await?
+            .into_iter()
+            .find_map(
+                |envelope| match TaskEventPayload::from_payload_value(&envelope.payload) {
+                    Some(TaskEventPayload::TaskCompleted(completed)) => Some(completed),
+                    _ => None,
+                },
+            ))
     }
 
     /// Supervisor startup must admit recovery before spawning it. Otherwise

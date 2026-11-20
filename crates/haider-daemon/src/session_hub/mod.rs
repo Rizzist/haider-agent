@@ -5014,6 +5014,14 @@ impl SessionHub {
         self.inner.store.task_adoption_facts(session).await
     }
 
+    pub(crate) async fn task_started_fact(
+        &self,
+        session: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Option<RawEnvelope>, HaiderError> {
+        self.inner.store.task_started_fact(session, task).await
+    }
+
     pub(crate) async fn task_terminal_facts(
         &self,
         session: &SessionId,

@@ -407,6 +407,18 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.task_adoption_facts(&session_id))).await
     }
 
+    pub async fn task_started_fact(
+        &self,
+        session_id: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Option<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let task = task.clone();
+        run_blocking(move || owner.with_store(|store| store.task_started_fact(&session_id, &task)))
+            .await
+    }
+
     pub async fn task_terminal_facts(
         &self,
         session_id: &SessionId,

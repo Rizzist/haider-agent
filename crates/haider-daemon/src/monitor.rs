@@ -6300,7 +6300,7 @@ async fn watch_handle_completion(
             return;
         };
         let poll = match &registration.source {
-            MonitorSource::Task { task_id } => task_completion(&hub, registration, task_id),
+            MonitorSource::Task { task_id } => task_completion(&hub, registration, task_id).await,
             MonitorSource::Agent { agent_id } => {
                 agent_completion(&hub, registration, agent_id).await
             }
@@ -6320,16 +6320,21 @@ async fn watch_handle_completion(
     }
 }
 
-fn task_completion(
+async fn task_completion(
     hub: &SessionHub,
     registration: &MonitorRegistration,
     task_id: &str,
 ) -> HandlePoll {
-    let Some(completed) = hub
-        .task_registry()
+    let completed = match crate::tasks::TaskFacade::new(hub.clone())
         .monitor_completion(&registration.owner_session_id, &TaskId::new(task_id))
-    else {
-        return HandlePoll::Pending;
+        .await
+    {
+        Ok(Some(completed)) => completed,
+        Ok(None) => return HandlePoll::Pending,
+        Err(error) => {
+            tracing::warn!(monitor = %registration.monitor_id, %error, "task monitor could not read completion");
+            return HandlePoll::Pending;
+        }
     };
     let payload = serde_json::to_string(&completed)
         .unwrap_or_else(|_| "task completed without an encodable digest".into());

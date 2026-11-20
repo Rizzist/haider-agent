@@ -26,6 +26,29 @@ impl Store {
         )
     }
 
+    /// Identity belongs to the session after a durable start, independently
+    /// of completion or the live recovery cache. Decode only that start.
+    pub fn task_started_fact(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+    ) -> StoreResult<Option<RawEnvelope>> {
+        let connection = self.connection()?;
+        backfill_event_scopes(&connection)?;
+        Ok(read_task_facts(
+            &connection,
+            session,
+            "SELECT p.start_seq, e.envelope_json, e.event_id,
+                e.committed_at_ms, p.task_id, 0
+             FROM task_fact_heads AS p
+             LEFT JOIN events AS e ON e.session_id = p.session_id AND e.seq = p.start_seq
+             WHERE p.session_id = ?1 AND p.task_id = ?2 AND p.start_seq IS NOT NULL",
+            params![session.as_str(), task.as_str()],
+        )?
+        .into_iter()
+        .next())
+    }
+
     pub fn task_terminal_facts(
         &self,
         session: &SessionId,

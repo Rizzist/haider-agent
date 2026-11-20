@@ -1404,6 +1404,37 @@ fn task_adoption_and_terminal_reads_decode_only_selected_facts() {
                 2,
                 "{terminal_tasks} historical tasks must not inflate adoption"
             );
+            for (task, expected_seq) in [
+                ("past-0", 1),
+                ("live-a", last_start),
+                ("live-b", second_start),
+                ("reuse", reused_start),
+            ] {
+                task_projection::TASK_FACT_ROWS.with(|count| count.set(0));
+                let started = selected
+                    .task_started_fact(&session, &TaskId::new(task))
+                    .expect("named task identity")
+                    .expect("durable task start");
+                assert_eq!(
+                    task_projection::TASK_FACT_ROWS.with(std::cell::Cell::get),
+                    1,
+                    "{terminal_tasks} historical tasks must not inflate named ownership"
+                );
+                assert_eq!(started.seq, expected_seq);
+            }
+            for task in ["never-started", "malformed", "absent"] {
+                task_projection::TASK_FACT_ROWS.with(|count| count.set(0));
+                assert!(
+                    selected
+                        .task_started_fact(&session, &TaskId::new(task))
+                        .expect("task without a durable start")
+                        .is_none()
+                );
+                assert_eq!(
+                    task_projection::TASK_FACT_ROWS.with(std::cell::Cell::get),
+                    0
+                );
+            }
             task_projection::TASK_FACT_ROWS.with(|count| count.set(0));
             let terminal = selected
                 .task_terminal_facts(&session, &TaskId::new("past-0"))
@@ -1432,6 +1463,12 @@ fn task_adoption_and_terminal_reads_decode_only_selected_facts() {
                 );
             }
             let absent = SessionId::new("absent-session");
+            assert!(
+                selected
+                    .task_started_fact(&absent, &TaskId::new("past-0"))
+                    .expect("task from another session")
+                    .is_none()
+            );
             assert!(
                 selected
                     .task_adoption_facts(&absent)
@@ -1554,6 +1591,13 @@ fn task_projection_upgrade_repairs_indexes_and_rejects_wrong_fact_roles() {
         upgraded
             .task_terminal_facts(&session, &task)
             .expect_err("wrong role")
+            .code,
+        ErrorCode::StoreCorrupt
+    );
+    assert_eq!(
+        upgraded
+            .task_started_fact(&session, &task)
+            .expect_err("task ownership must validate the start role")
             .code,
         ErrorCode::StoreCorrupt
     );
