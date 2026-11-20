@@ -1800,7 +1800,7 @@ async fn real_pipe_startup_and_conceal_ack_transport() {
             }),
         );
         let (stop, _) = counting_hook();
-        let lease = PresenceLease::new(presence, "startup".into(), stop);
+        let lease = PresenceLease::new(Arc::clone(&presence), "startup".into(), stop);
         let action = lease
             .begin_computer(
                 &ComputerAction::Screenshot,
@@ -1809,6 +1809,24 @@ async fn real_pipe_startup_and_conceal_ack_transport() {
             )
             .await
             .unwrap();
+        // Late-Ack controls start only after the reader has received Ready.
+        // A delayed reader can otherwise timestamp buffered Ready and Ack
+        // together, so the helper's emission delay is not a receipt bound.
+        if emits_ready && !expect_ok {
+            let mut ready = lock(&presence.state)
+                .renderers
+                .get(&PresenceSurface::Screen)
+                .expect("late-Ack fixture has a renderer")
+                .readiness()
+                .expect("late-Ack fixture has a Ready watch");
+            tokio::time::timeout(
+                haider_platform::TEST_WAIT_TIMEOUT,
+                ready.wait_for(|at| at.is_some()),
+            )
+            .await
+            .expect("late-Ack fixture receives Ready before Conceal")
+            .expect("late-Ack Ready watch stays open");
+        }
         let capture = lease.conceal_for_capture();
         tokio::pin!(capture);
         if block_waiter {
