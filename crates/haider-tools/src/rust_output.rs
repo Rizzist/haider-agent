@@ -806,7 +806,12 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
     let mut in_panic_message = false;
     let mut quoted_value = CargoValueQuoteState::default();
     let mut in_diagnostic = false;
-    for line in detail.lines() {
+    let lines: Vec<_> = detail.lines().collect();
+    let (value_data, _) = crate::test_summary::cargo_closed_value_lines(&lines);
+    for (n, line) in lines.iter().copied().enumerate() {
+        if !value_data[n] {
+            quoted_value = CargoValueQuoteState::default();
+        }
         let diagnostic = failure_diagnostic_line(line, &mut in_diagnostic);
         if line.trim().is_empty() {
             continue;

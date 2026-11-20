@@ -177,7 +177,10 @@ fn cargo_report_candidate_parts(
     } else {
         failure_key(name)
     };
-    let mut quote = CargoValueQuoteState::default();
+    let mut value_data = Vec::new();
+    for part in parts {
+        value_data.extend(cargo_closed_value_lines(&part.lines().collect::<Vec<_>>()).0);
+    }
     let mut candidates = Vec::new();
     let mut wave_choice = None;
     let mut wave_thread = None;
@@ -186,12 +189,7 @@ fn cargo_report_candidate_parts(
     let mut first_reports = [None; 2];
     let mut first_framed_reports = [None; 2];
     for (n, line) in lines.iter().enumerate() {
-        if starts.contains(&n) {
-            quote = CargoValueQuoteState::default();
-        }
-        let data = quote.quoted || quote.has_pending_value() || quote.value_label(line).is_some();
-        cargo_value_quote_state(line, &mut quote);
-        if !data && !quote.quoted {
+        if !value_data[n] {
             if wave_thread.is_none() && cargo_panic_names(line).next().is_some() {
                 wave_thread = Some(n);
             }
@@ -354,7 +352,7 @@ fn cargo_binary_aliases(lines: &[&str]) -> HashMap<(&'static str, String), Strin
 /// owner rather than letting one maximal opening hide another choice.
 ///
 /// Counts and identity sets, rather than blank counts or report positions,
-/// decide whether the alternative matters. Quoted assertion values stay data.
+/// decide whether the alternative matters. Closed assertion values stay data.
 pub(crate) fn cargo_ambiguity(output: &str, parsed: &ParsedTestOutput) -> Option<CargoAmbiguity> {
     analyze_cargo_ambiguity(output, parsed, None)
 }
@@ -410,11 +408,28 @@ fn analyze_cargo_ambiguity(
     let mut inventories: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut list = None;
     let mut names = Vec::new();
-    let mut quote = CargoValueQuoteState::default();
     let mut quoted = vec![false; lines.len()];
+    let mut unclosed_value = false;
+    let mut start = 0;
+    while start < lines.len() {
+        if !parsed.detail_lines[start] {
+            start += 1;
+            continue;
+        }
+        let end = start
+            + parsed.detail_lines[start..]
+                .iter()
+                .take_while(|detail| **detail)
+                .count();
+        // A printed value cannot authenticate ownership past this section.
+        // Unclosed values leave both inventory readings available below.
+        let (closed, unclosed) = cargo_closed_value_lines(&lines[start..end]);
+        quoted[start..end].copy_from_slice(&closed);
+        unclosed_value |= unclosed;
+        start = end;
+    }
     for (n, line) in lines.iter().enumerate() {
-        quoted[n] = quote.quoted;
-        if !quote.quoted {
+        if !quoted[n] {
             if *line == "failures:" {
                 list = Some(n);
                 names.clear();
@@ -441,11 +456,6 @@ fn analyze_cargo_ambiguity(
             } else if !line.trim().is_empty() {
                 list = None;
             }
-        }
-        if parsed.detail_lines[n] {
-            cargo_value_quote_state(line, &mut quote);
-        } else {
-            quote = CargoValueQuoteState::default();
         }
     }
     let mut preceding_banners = Vec::with_capacity(lines.len());
@@ -982,7 +992,7 @@ fn analyze_cargo_ambiguity(
     let mut entries: Vec<(bool, CargoFailureOccurrence)> = Vec::new();
     let mut indexes: HashMap<(Option<String>, String), usize> = HashMap::new();
     let mut original_details: Vec<Vec<&str>> = Vec::new();
-    let mut report_ambiguous = false;
+    let mut report_ambiguous = unclosed_value;
     for (source, framing) in std::iter::once((0, parsed))
         .chain(alternative.as_ref().map(|alt| (1, alt)))
         .chain(witnesses.iter().map(|witness| (2, witness)))
@@ -1743,6 +1753,27 @@ impl CargoValueQuoteState {
             .strip_prefix("left:")
             .or_else(|| trimmed.strip_prefix("right:"))
     }
+}
+
+/// Only a closed printed value can hide framing or a failure report. An
+/// unfinished value ends with its captured section and admits both readings.
+pub(crate) fn cargo_closed_value_lines(lines: &[&str]) -> (Vec<bool>, bool) {
+    let mut state = CargoValueQuoteState::default();
+    let mut data = vec![false; lines.len()];
+    let mut start = 0;
+    for (n, line) in lines.iter().enumerate() {
+        let pending = state.quoted || state.has_pending_value();
+        if !pending {
+            start = n;
+        }
+        data[n] = pending || state.value_label(line).is_some();
+        cargo_value_quote_state(line, &mut state);
+    }
+    let unclosed = state.quoted || state.has_pending_value();
+    if unclosed {
+        data[start..].fill(false);
+    }
+    (data, unclosed)
 }
 
 // Character Debug values may contain quotes or container delimiters. Consume
@@ -3030,6 +3061,25 @@ fn cargo_detail_lines(
             abort_trailer = CargoAbortTrailer::default();
             quoted_value = CargoValueQuoteState::default();
             unmatched_exit = false;
+        }
+        let corroborated_closing = closing == Some(n)
+            && list_totals
+                .get(&n)
+                .copied()
+                .flatten()
+                .is_some_and(|total| declared_count.is_none_or(|declared| declared == total))
+            && list_reruns.get(&n).is_some_and(|next| {
+                binary_banner.map_or_else(
+                    || cargo_rerun_target(next).is_some(),
+                    |banner| cargo_rerun_matches_binary(next, banner),
+                ) || cargo_suite_start(next)
+                    || next.trim_start().starts_with("Compiling ")
+                    || next.trim_start().starts_with("Checking ")
+            });
+        if owner.is_some() && corroborated_closing {
+            // The binary's inventory, tally and Cargo ending bound its test
+            // output even when a printed quote or container never closes.
+            quoted_value = CargoValueQuoteState::default();
         }
         if owner.is_some()
             && (quoted_value.quoted || quoted_value.has_pending_value())
