@@ -190,6 +190,14 @@ fn generated_unclosed_values_never_lose_wave_identities_in_any_view() {
         if !(name.starts_with("class-ordinary-") || name.starts_with("class-closed-string-")) {
             continue;
         }
+        // Every generated input adds an unclosed value. Its compiler and
+        // failure identities must remain visible in every text view, even
+        // when the original public view omitted a compiler failure.
+        let mut expected = row.clone();
+        for view in VIEWS {
+            expected["views"][view] = row["views"]["foreground"].clone();
+            expected["view_owners"][view] = row["owners"].clone();
+        }
         // Read bytes directly so LF and CRLF inputs stay distinct.
         let raw = std::fs::read_to_string(fixtures().join(name)).expect("real capture");
         let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" };
@@ -218,7 +226,7 @@ fn generated_unclosed_values_never_lose_wave_identities_in_any_view() {
                     let case = format!("{name} owner={owner} form={form} position={position}");
                     let summary = compare_owners(&generated, &row, &case);
                     compared +=
-                        compare_views(&views_from_summary(&generated, &summary), &row, &case);
+                        compare_views(&views_from_summary(&generated, &summary), &expected, &case);
                     cases += 1;
                 }
             }
