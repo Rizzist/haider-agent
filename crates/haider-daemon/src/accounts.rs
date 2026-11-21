@@ -1123,16 +1123,14 @@ impl ManagementView {
         self.catalog_evidence.contains_key(key)
     }
 
-    pub(crate) fn catalog_key_for_account(
-        &self,
-        provider: &str,
-        account_alias: Option<&str>,
-    ) -> Option<ProviderModelCacheKey> {
+    /// Fact ownership comes from the configured catalog source. A shared
+    /// catalog can still bind a serving incarnation in its admission scope.
+    fn catalog_uses_account_facts(&self, provider: &str) -> Option<bool> {
         let summary = self
             .providers
             .iter()
             .find(|summary| summary.provider == provider)?;
-        let account_scoped = self.catalog_profiles.get(provider).map_or_else(
+        Some(self.catalog_profiles.get(provider).map_or_else(
             || summary.catalog_is_account_scoped(),
             |profile| {
                 crate::provider_registry::catalog_source_for_profile(profile).is_some_and(
@@ -1145,8 +1143,15 @@ impl ManagementView {
                     },
                 )
             },
-        );
-        if !account_scoped {
+        ))
+    }
+
+    pub(crate) fn catalog_key_for_account(
+        &self,
+        provider: &str,
+        account_alias: Option<&str>,
+    ) -> Option<ProviderModelCacheKey> {
+        if !self.catalog_uses_account_facts(provider)? {
             return Some(ProviderModelCacheKey::public(provider));
         }
         self.descriptors
@@ -1173,10 +1178,9 @@ impl ManagementView {
             .iter_mut()
             .find(|row| row.provider == provider)?;
         let account_scoped = summary.catalog_is_account_scoped()
-            || summary
-                .catalog_scope
-                .as_ref()
-                .is_some_and(|scope| scope.account_incarnation.is_some());
+            || summary.catalog_scope.as_ref().is_some_and(|scope| {
+                scope.target_incarnation.is_some() || scope.account_incarnation.is_some()
+            });
         if !account_scoped {
             return account_alias.map(CredentialAlias::new);
         }
@@ -1190,7 +1194,16 @@ impl ManagementView {
             && crate::provider_registry::catalog_source_for_profile(profile)
                 .is_none_or(|(_, auth)| auth == ProviderAuthRequirementWire::None)
         {
+            // Changing the serving account cannot relabel the shared facts'
+            // source. Only the account-catalog writer publishes a new source.
+            let source_key = summary
+                .catalog_scope
+                .as_ref()
+                .and_then(|scope| scope.source_key.clone());
             summary.catalog_scope = catalog_scope_for_descriptor(profile, descriptor);
+            if let Some(scope) = summary.catalog_scope.as_mut() {
+                scope.source_key = source_key;
+            }
             return descriptor.map(|row| row.alias.clone());
         }
         let expected =
@@ -5547,20 +5560,29 @@ pub(crate) fn catalog_scope_for_descriptor(
     ) || descriptor.is_some_and(|row| row.incarnation != 0))
     .then_some(descriptor)
     .flatten();
+    let source_auth = crate::provider_registry::catalog_source_for_profile(profile)
+        .map_or(ProviderAuthRequirementWire::None, |(_, auth)| auth);
+    let source_descriptor = matches!(
+        source_auth,
+        ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
+    )
+    .then_some(descriptor)
+    .flatten();
+    let source = catalog_selection_material(
+        &profile.provider_id,
+        source_auth,
+        source_auth,
+        profile.api_family,
+        profile.base_url.as_deref(),
+        source_descriptor,
+    )?;
     Some(haider_rpc::ProviderCatalogScopeWire {
         key: blake3::hash(key.as_bytes()).to_hex().to_string(),
-        // Public/maintained facts have no producing account. The serving
-        // incarnation and opaque key still bind any actual stored credential.
-        account_alias: crate::provider_registry::catalog_source_for_profile(profile)
-            .filter(|(_, auth)| {
-                matches!(
-                    auth,
-                    ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
-                )
-            })
-            .and(account)
-            .map(|row| row.alias.as_str().to_owned()),
-        account_incarnation: account.map(|row| row.incarnation),
+        source_key: Some(blake3::hash(source.as_bytes()).to_hex().to_string()),
+        // Fact ownership stays independent of the serving account.
+        account_alias: source_descriptor.map(|row| row.alias.as_str().to_owned()),
+        account_incarnation: source_descriptor.map(|row| row.incarnation),
+        target_incarnation: account.map(|row| row.incarnation),
     })
 }
 
@@ -13724,13 +13746,25 @@ impl AccountsProviderFactory {
         permanent || self.resilience_scope_is_current(&profile.provider)
     }
 
+    fn shared_summary_source_key(profile: &ProviderSummaryWire) -> Option<String> {
+        let material = catalog_selection_material(
+            &profile.provider,
+            ProviderAuthRequirementWire::None,
+            ProviderAuthRequirementWire::None,
+            profile.api_family,
+            profile.endpoint.as_deref(),
+            None,
+        )?;
+        Some(blake3::hash(material.as_bytes()).to_hex().to_string())
+    }
+
     fn catalog_owner_key(&self, provider: &str) -> Option<String> {
         let profile = self.provider_profile(provider);
         if let Some(scope) = profile
             .as_ref()
             .and_then(|profile| profile.catalog_scope.as_ref())
         {
-            return Some(scope.key.clone());
+            return Some(scope.source_key.as_ref().unwrap_or(&scope.key).clone());
         }
         self.unscoped_catalog_owner_key(provider, profile.as_ref())
     }
@@ -13757,19 +13791,26 @@ impl AccountsProviderFactory {
 
     fn resilience_scope_is_current(&self, provider: &str) -> bool {
         let profile = self.provider_profile(provider);
-        let current = if let Some(profile) = profile
-            .as_ref()
-            .filter(|profile| profile.catalog_scope.is_some())
-        {
-            self.snapshot.lock().ok().and_then(|rows| {
-                let descriptor = rows
-                    .iter()
-                    .find(|row| row.provider == provider && row.active);
-                Self::descriptor_catalog_key(profile, descriptor)
-            })
-        } else {
-            self.unscoped_catalog_owner_key(provider, profile.as_ref())
-        };
+        let current =
+            if let Some(profile) = profile
+                .as_ref()
+                .filter(|profile| profile.catalog_scope.is_some())
+            {
+                if profile.catalog_scope.as_ref().is_some_and(|scope| {
+                    scope.source_key.is_some() && scope.account_alias.is_none()
+                }) {
+                    Self::shared_summary_source_key(profile)
+                } else {
+                    self.snapshot.lock().ok().and_then(|rows| {
+                        let descriptor = rows
+                            .iter()
+                            .find(|row| row.provider == provider && row.active);
+                        Self::descriptor_catalog_key(profile, descriptor)
+                    })
+                }
+            } else {
+                self.unscoped_catalog_owner_key(provider, profile.as_ref())
+            };
         self.resilience_catalog_scopes
             .get(provider)
             .is_some_and(|scope| scope.is_some() && *scope == current)
@@ -13809,13 +13850,12 @@ impl AccountsProviderFactory {
     ) -> Option<ProviderSummaryWire> {
         let mut view = self.management.as_ref()?.read()?;
         let alias = Some(descriptor.alias.as_str());
-        if view.providers.iter().any(|summary| {
-            summary.provider == descriptor.provider && summary.catalog_is_account_scoped()
-        }) && view.catalog_key_for_account(&descriptor.provider, alias)
-            != Some(ProviderModelCacheKey::for_account(
-                &descriptor.provider,
-                descriptor,
-            ))
+        if view.catalog_uses_account_facts(&descriptor.provider) == Some(true)
+            && view.catalog_key_for_account(&descriptor.provider, alias)
+                != Some(ProviderModelCacheKey::for_account(
+                    &descriptor.provider,
+                    descriptor,
+                ))
         {
             return None;
         }
@@ -13823,6 +13863,20 @@ impl AccountsProviderFactory {
         view.providers
             .into_iter()
             .find(|profile| profile.provider == descriptor.provider)
+    }
+
+    fn serving_auth_for_summary(
+        profile: &ProviderSummaryWire,
+    ) -> Option<ProviderAuthRequirementWire> {
+        Some(if profile.auth_methods.contains(&AuthMethod::OAuth) {
+            ProviderAuthRequirementWire::OAuth
+        } else if profile.auth_methods.contains(&AuthMethod::ApiKey) {
+            ProviderAuthRequirementWire::ApiKey
+        } else if profile.auth_methods.is_empty() {
+            ProviderAuthRequirementWire::None
+        } else {
+            return None;
+        })
     }
 
     /// Recompute the opaque producer coordinate for the actual credential,
@@ -13833,16 +13887,16 @@ impl AccountsProviderFactory {
         descriptor: Option<&CredentialDescriptor>,
     ) -> Option<String> {
         profile.catalog_scope.as_ref()?;
-        let auth = if profile.auth_methods.contains(&AuthMethod::OAuth) {
-            ProviderAuthRequirementWire::OAuth
-        } else if profile.auth_methods.contains(&AuthMethod::ApiKey) {
-            ProviderAuthRequirementWire::ApiKey
-        } else if profile.auth_methods.is_empty() {
-            ProviderAuthRequirementWire::None
-        } else {
-            return None;
-        };
-        let catalog_auth = if profile.catalog == haider_rpc::ProviderCatalogKindWire::Public {
+        let auth = Self::serving_auth_for_summary(profile)?;
+        let catalog_auth = if profile.catalog == haider_rpc::ProviderCatalogKindWire::Public
+            || (profile.catalog == haider_rpc::ProviderCatalogKindWire::Adapter
+                && profile.catalog_scope.as_ref().is_some_and(|scope| {
+                    scope.source_key.is_some() && scope.account_alias.is_none()
+                })
+                && matches!(
+                    haider_provider::provider_catalog_definition(&profile.provider),
+                    haider_provider::ProviderCatalogDefinition::Public { .. }
+                )) {
             ProviderAuthRequirementWire::None
         } else {
             auth
@@ -13911,7 +13965,13 @@ impl AccountsProviderFactory {
         let key = authority
             .model_catalog_key(&profile.provider, model)
             .or_else(|| authority.model_settings_catalog_key(&profile.provider, model, &budget))
-            .or_else(|| authority.quota_account_catalog_key(&profile.provider, model));
+            .or_else(|| {
+                profile
+                    .catalog_scope
+                    .as_ref()
+                    .filter(|scope| scope.source_key.is_some())
+                    .and_then(|_| authority.quota_account_catalog_key(&profile.provider, model))
+            });
         Some((key, budget))
     }
 
@@ -13947,16 +14007,27 @@ impl AccountsProviderFactory {
                     == haider_rpc::ModelInventoryAuthorityWire::Authoritative))
     }
 
+    /// Shared facts must match the configured source, independent of the
+    /// serving account. The admitted target is checked separately by its key.
+    fn inventory_source_is_current(profile: &ProviderSummaryWire, current: Option<&str>) -> bool {
+        let Some(scope) = profile.catalog_scope.as_ref() else {
+            return true;
+        };
+        if let Some(source) = scope.source_key.as_ref() {
+            if scope.account_alias.is_none() {
+                return Self::shared_summary_source_key(profile).as_ref() == Some(source);
+            }
+            return current == Some(source.as_str()) && current == Some(scope.key.as_str());
+        }
+        current == Some(scope.key.as_str())
+    }
+
     fn admit_inventory_producer(
         profile: &ProviderSummaryWire,
         current: Option<&str>,
     ) -> Result<(), HaiderError> {
         if Self::inventory_requires_current_producer(profile)
-            && profile
-                .catalog_scope
-                .as_ref()
-                .map(|scope| scope.key.as_str())
-                != current
+            && !Self::inventory_source_is_current(profile, current)
         {
             return Err(HaiderError::new(
                 ErrorCode::ProviderError,
@@ -13995,10 +14066,7 @@ impl AccountsProviderFactory {
                     )
                 })?;
                 if let Some(descriptor) = descriptor
-                    && view.providers.iter().any(|summary| {
-                        summary.provider == descriptor.provider
-                            && summary.catalog_is_account_scoped()
-                    })
+                    && view.catalog_uses_account_facts(&descriptor.provider) == Some(true)
                     && view.catalog_key_for_account(
                         &descriptor.provider,
                         Some(descriptor.alias.as_str()),
@@ -14079,15 +14147,18 @@ impl AccountsProviderFactory {
                         .as_ref()
                         .map_or(row.active, |alias| row.alias.as_str() == alias)
             });
-            let current = profile.and_then(|profile| {
+            let routed = profile.map(|profile| {
                 let mut routed = profile.clone();
                 if let Some(origin) = &metadata.provider_base_url {
                     routed.endpoint = Some(origin.clone());
                 }
-                Self::descriptor_catalog_key(&routed, descriptor)
+                routed
             });
+            let current = routed
+                .as_ref()
+                .and_then(|profile| Self::descriptor_catalog_key(profile, descriptor));
             Self::admit_catalog_key(metadata, current.clone())?;
-            if let Some(profile) = profile {
+            if let Some(profile) = &routed {
                 Self::admit_inventory_producer(profile, current.as_deref())?;
             }
         }
@@ -14358,12 +14429,9 @@ impl AccountsProviderFactory {
         if let Some(profile) = &profile {
             Self::admit_inventory_producer(profile, current.as_deref())?;
         }
-        let catalog_is_current = profile.as_ref().is_none_or(|profile| {
-            profile
-                .catalog_scope
-                .as_ref()
-                .is_none_or(|scope| current.as_ref() == Some(&scope.key))
-        });
+        let catalog_is_current = profile
+            .as_ref()
+            .is_none_or(|profile| Self::inventory_source_is_current(profile, current.as_deref()));
         if !catalog_is_current && let Some(profile) = profile.as_mut() {
             profile.model_details.retain(|row| {
                 matches!(

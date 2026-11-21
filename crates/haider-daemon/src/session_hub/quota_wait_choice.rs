@@ -205,10 +205,10 @@ impl SessionHub {
             let account_scoped = view.providers.iter().any(|provider| {
                 provider.provider == route.provider
                     && (provider.catalog_is_account_scoped()
-                        || provider
-                            .catalog_scope
-                            .as_ref()
-                            .is_some_and(|scope| scope.account_incarnation.is_some()))
+                        || provider.catalog_scope.as_ref().is_some_and(|scope| {
+                            scope.target_incarnation.is_some()
+                                || scope.account_incarnation.is_some()
+                        }))
             });
             let checked = accounts.management.publication(&view);
             let authority = crate::model_select::ModelSelectionAuthority::new(

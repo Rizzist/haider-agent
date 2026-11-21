@@ -83,6 +83,55 @@ impl ManagementSnapshot {
         snapshot
     }
 
+    /// Transport-only fixtures explicitly declare their synthetic limits for
+    /// the account selected by the real factory. Production readers never use
+    /// this path: they require the persistence authority and durable cache.
+    #[cfg(test)]
+    #[allow(clippy::expect_used)]
+    pub(crate) fn scope_declared_catalog(&self, resolved: &crate::worker::ResolvedTurnProvider) {
+        let context = self
+            .catalog_evidence
+            .lock()
+            .expect("declared context")
+            .clone()
+            .expect("declared catalog");
+        assert!(
+            context.lifecycle.is_none(),
+            "cannot replace lifecycle authority"
+        );
+        let mut evidence = context.cache.lock().expect("declared evidence");
+        let summary = evidence
+            .declared
+            .get_mut(&resolved.provider_name)
+            .expect("declared provider");
+        let scope =
+            resolved
+                .model_catalog_key
+                .as_ref()
+                .map(|key| haider_rpc::ProviderCatalogScopeWire {
+                    key: key.clone(),
+                    source_key: Some("declared-transport-fixture".into()),
+                    account_alias: None,
+                    account_incarnation: None,
+                    // This fixture has no descriptor store; its opaque coordinate is
+                    // the real resolver's target key, rather than a claimed fact owner.
+                    target_incarnation: None,
+                });
+        if summary.catalog_scope == scope {
+            return;
+        }
+        summary.catalog_scope = scope;
+        let summary = summary.clone();
+        evidence.generation = evidence.generation.wrapping_add(1);
+        let mut view = self.inner.lock().expect("declared view");
+        *view
+            .providers
+            .iter_mut()
+            .find(|row| row.provider == resolved.provider_name)
+            .expect("declared provider view") = summary;
+        view.publication = view.publication.wrapping_add(1);
+    }
+
     pub(super) fn catalog_generation(&self) -> Option<u64> {
         let context = self.catalog_evidence.lock().ok()?.clone()?;
         let generation = context.cache.lock().ok()?.generation;

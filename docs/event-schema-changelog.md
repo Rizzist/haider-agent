@@ -1146,3 +1146,13 @@ without credentials. Credential-free adapters have no account incarnation.
 Startup schedules discovery for the `catalog` kind and reconciles the `lifecycle`
 kind through checked pruning and a successful management publication. Changes
 without a management receipt advance that recovery publication before clearing.
+
+Provider catalog scopes add optional `source_key` and `target_incarnation`
+fields. The existing `key` remains the opaque admission coordinate. Fact-owner
+`account_alias` and `account_incarnation` retain their previous meaning: shared
+public or maintained facts have no account owner. `source_key` independently
+identifies those facts' configured source; switching the serving default cannot
+relabel their source. `target_incarnation` binds an actual serving credential
+without making it the owner of shared facts. Legacy scope JSON still decodes;
+older clients ignore the additive fields. No SQLite migration is needed for
+these optional RPC fields.

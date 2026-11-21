@@ -6,22 +6,22 @@ use super::accounts_tests::{
 use super::*;
 use crate::worker::ProviderFactory as _;
 
-struct ReceiptWriterVault {
+struct ReceiptFaultVault {
     memory: MemoryVault,
     database: std::path::PathBuf,
     fail_receipt: bool,
-    writer: StdMutex<Option<rusqlite::Connection>>,
+    fault: StdMutex<Option<rusqlite::Connection>>,
 }
 
-impl Vault for ReceiptWriterVault {
+impl Vault for ReceiptFaultVault {
     fn put(&self, alias: &CredentialAlias, value: &[u8]) -> haider_accounts::AccountsResult<()> {
         self.memory.put(alias, value)?;
         if self.fail_receipt {
-            let writer = rusqlite::Connection::open(&self.database).expect("fixture database");
-            writer
-                .execute_batch("BEGIN IMMEDIATE")
-                .expect("hold receipt");
-            *self.writer.lock().expect("fixture writer") = Some(writer);
+            let fault = rusqlite::Connection::open(&self.database).expect("fixture database");
+            // Lifecycle fences commit before descriptor/vault work. Fail only
+            // the final receipt transaction, after those writes have succeeded.
+            fault.execute_batch("CREATE TRIGGER IF NOT EXISTS fail_login_finalize BEFORE UPDATE OF management_revision ON profile_meta BEGIN SELECT RAISE(ABORT, 'synthetic login receipt finalization failure'); END;").expect("install real SQLite receipt failure");
+            *self.fault.lock().expect("fixture fault") = Some(fault);
         }
         Ok(())
     }
@@ -70,7 +70,7 @@ enum Resolution {
 
 /// A failed replacement retains the old publication until a resolver observes
 /// the saved account. That older view cannot authorize a quota-health resume.
-/// Both real receipt contention and committed/same-key controls are exercised.
+/// Both real SQLite receipt failure and committed/same-key controls are exercised.
 #[tokio::test]
 async fn receipt_publication_resolution_and_quota_resume_matrix() {
     for resolution in [
@@ -136,11 +136,11 @@ async fn receipt_publication_resolution_and_quota_resume_matrix() {
                     .expect("original intake");
                 let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(vec![prior.clone()]));
                 let management = ManagementSnapshot::new(1, vec![prior.clone()], Vec::new());
-                let vault = Arc::new(ReceiptWriterVault {
+                let vault = Arc::new(ReceiptFaultVault {
                     memory: MemoryVault::new(),
                     database: dir.path().join("store.sqlite"),
                     fail_receipt,
-                    writer: StdMutex::new(None),
+                    fault: StdMutex::new(None),
                 });
                 vault
                     .memory
@@ -209,15 +209,24 @@ async fn receipt_publication_resolution_and_quota_resume_matrix() {
                     ),
                     fail_receipt
                 );
+                assert_eq!(
+                    !store
+                        .pending_account_lifecycle_changes()
+                        .await
+                        .expect("lifecycle rows")
+                        .is_empty(),
+                    fail_receipt && !same_key,
+                    "changed intake stays pending; committed and same-key controls do not"
+                );
                 if fail_receipt {
                     vault
-                        .writer
+                        .fault
                         .lock()
-                        .expect("fixture writer")
+                        .expect("fixture fault")
                         .take()
-                        .expect("receipt contention occurred")
-                        .execute_batch("ROLLBACK")
-                        .expect("release fixture writer");
+                        .expect("receipt failure was installed")
+                        .execute_batch("DROP TRIGGER fail_login_finalize;")
+                        .expect("release fixture receipt failure");
                     assert_eq!(snapshot.lock().expect("failed publication")[0], prior);
                     assert_eq!(management.read().expect("management").descriptors[0], prior);
                 }

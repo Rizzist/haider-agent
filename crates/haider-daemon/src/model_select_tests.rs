@@ -987,6 +987,8 @@ fn permanent_ids_do_not_inherit_their_remote_default_settings_as_unowned_configu
     );
     profile.configured_models = vec!["my-deployment".into()];
     profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "synthetic-account-A".into(),
         account_alias: Some("work".into()),
         account_incarnation: Some(1),
@@ -1058,6 +1060,8 @@ fn quota_account_catalog_ownership_keeps_advisory_literals_unowned() {
     base.inventory_authority = ModelInventoryAuthorityWire::Advisory;
     base.auth_methods = vec![AuthMethod::ApiKey];
     base.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "account-b".into(),
         account_alias: Some("b".into()),
         account_incarnation: Some(2),
@@ -1146,10 +1150,27 @@ fn quota_account_catalog_ownership_keeps_advisory_literals_unowned() {
         if !private {
             profile.auth_methods.clear();
             profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+                target_incarnation: None,
+                source_key: None,
                 key: "public-custom".into(),
                 account_alias: None,
                 account_incarnation: None,
             });
+        }
+        if !private {
+            let mut bound = profile.clone();
+            bound
+                .catalog_scope
+                .as_mut()
+                .expect("public scope")
+                .source_key = Some("synthetic-public-source".into());
+            assert_eq!(
+                authority(&["custom"], vec![bound])
+                    .quota_account_catalog_key("custom", "literal-model")
+                    .as_deref(),
+                Some("public-custom"),
+                "current shared source retains target admission separately from private fact ownership"
+            );
         }
         let selected = authority(&["custom"], vec![profile]);
         assert_eq!(
@@ -1181,6 +1202,8 @@ fn selection_scope_follows_the_session_route_instead_of_borrowing_the_active_acc
         profile.endpoint = Some("http://127.0.0.1:23456/v1".into());
         profile.configured_models = vec!["my-deployment".into()];
         profile.catalog_scope = (route != "legacy").then(|| haider_rpc::ProviderCatalogScopeWire {
+            target_incarnation: None,
+            source_key: None,
             key: "synthetic-account-A".into(),
             account_alias: Some("work".into()),
             account_incarnation: Some(1),
@@ -1269,6 +1292,8 @@ fn unsupported_azure_evidence_cannot_be_borrowed_by_a_rebound_account() {
     };
     azure.configured_models = vec!["my-deployment".into()];
     azure.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "synthetic-account-A".into(),
         account_alias: Some("work".into()),
         account_incarnation: Some(1),
@@ -1351,6 +1376,8 @@ fn c5_profile(model: &str) -> ProviderSummaryWire {
     let mut profile = summary("custom", &[model], ProviderAvailabilityWire::Available);
     profile.inventory_authority = ModelInventoryAuthorityWire::Advisory;
     profile.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "synthetic-owner-A".into(),
         account_alias: Some("work".into()),
         account_incarnation: Some(1),

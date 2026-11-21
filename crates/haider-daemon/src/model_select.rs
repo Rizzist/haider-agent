@@ -465,15 +465,17 @@ impl ModelSelectionAuthority {
             .find(|summary| summary.provider == provider)?;
         let scope = summary.catalog_scope.as_ref()?;
         if !summary.catalog_is_account_scoped() {
-            return Some(scope.key.clone());
+            return scope.source_key.as_ref().map(|_| scope.key.clone());
         }
         // Public model facts may be shared, but a quota run still admits one
         // serving account incarnation. Its catalog coordinate carries that target.
-        if matches!(
-            haider_provider::provider_catalog_definition(provider),
-            haider_provider::ProviderCatalogDefinition::Public { .. }
-                | haider_provider::ProviderCatalogDefinition::Offline { .. }
-        ) {
+        if scope.source_key.is_some()
+            && matches!(
+                haider_provider::provider_catalog_definition(provider),
+                haider_provider::ProviderCatalogDefinition::Public { .. }
+                    | haider_provider::ProviderCatalogDefinition::Offline { .. }
+            )
+        {
             return summary
                 .catalog_scope
                 .as_ref()

@@ -19828,6 +19828,8 @@ fn management_read_ages_configured_admission_without_rewriting_the_published_lis
     summary.inventory_authority = haider_rpc::ModelInventoryAuthorityWire::Authoritative;
     summary.availability = ProviderAvailabilityWire::Unavailable;
     summary.catalog_scope = Some(haider_rpc::ProviderCatalogScopeWire {
+        target_incarnation: None,
+        source_key: None,
         key: "pending".into(),
         account_alias: None,
         account_incarnation: None,
@@ -19835,6 +19837,8 @@ fn management_read_ages_configured_admission_without_rewriting_the_published_lis
     summary.catalog_scope =
         AccountsProviderFactory::descriptor_catalog_key(&summary, None).map(|key| {
             haider_rpc::ProviderCatalogScopeWire {
+                target_incarnation: None,
+                source_key: None,
                 key,
                 account_alias: None,
                 account_incarnation: None,

@@ -46,6 +46,127 @@ pub(crate) fn install_declared_quota_test_catalog(
     .expect("declared fake accounts");
 }
 
+/// These tests isolate account-save/usage behavior with declared FakeProvider
+/// limits. Retain every real account-factory operation and publish the explicit
+/// fixture limits under the actual resolved target, rather than claiming an
+/// unscoped declaration proves an account catalog.
+struct DeclaredAccountFactory {
+    inner: Arc<dyn ProviderFactory>,
+    management: crate::accounts::ManagementSnapshot,
+}
+
+fn declared_account_factory(
+    hub: &SessionHub,
+    inner: Arc<dyn ProviderFactory>,
+) -> Arc<dyn ProviderFactory> {
+    Arc::new(DeclaredAccountFactory {
+        inner,
+        management: hub
+            .accounts()
+            .expect("accounts")
+            .expect("declared facade")
+            .management,
+    })
+}
+
+#[async_trait]
+impl ProviderFactory for DeclaredAccountFactory {
+    fn deadline_clock_for_test(&self) -> Option<ProviderDeadlineTestClock> {
+        self.inner.deadline_clock_for_test()
+    }
+
+    async fn resolve_for_turn(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let resolved = self.inner.resolve_for_turn(metadata).await?;
+        self.management.scope_declared_catalog(&resolved);
+        Ok(resolved)
+    }
+
+    async fn resolve_for_turn_with_web(
+        &self,
+        metadata: &SessionMetadataV1,
+        degrade: WebCapabilityDegrade,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let resolved = self
+            .inner
+            .resolve_for_turn_with_web(metadata, degrade)
+            .await?;
+        self.management.scope_declared_catalog(&resolved);
+        Ok(resolved)
+    }
+
+    async fn resolve_for_usage_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        degrade: WebCapabilityDegrade,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let resolved = self
+            .inner
+            .resolve_for_usage_resume(metadata, degrade, account, limit)
+            .await?;
+        self.management.scope_declared_catalog(&resolved);
+        Ok(resolved)
+    }
+
+    async fn quota_account(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        self.inner.quota_account(metadata).await
+    }
+
+    fn limited_usage_limit(
+        &self,
+        provider: &str,
+        alias: &str,
+        model: &str,
+    ) -> Option<haider_provider::UsageLimitInfo> {
+        self.inner.limited_usage_limit(provider, alias, model)
+    }
+
+    async fn record_usage_park(
+        &self,
+        account: &str,
+        limit: &haider_provider::UsageLimitInfo,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
+    ) -> Result<Option<haider_protocol::credential::CredentialStatus>, HaiderError> {
+        self.inner
+            .record_usage_park(account, limit, quota_account)
+            .await
+    }
+
+    async fn parked_account_resume_cause(
+        &self,
+        metadata: &SessionMetadataV1,
+        current_account: &str,
+        parked_limit: Option<&haider_provider::UsageLimitInfo>,
+        quota_account: Option<&haider_core::UsageMeterAccount>,
+        health_at_park: Option<&haider_protocol::credential::CredentialStatus>,
+    ) -> Option<haider_protocol::state::RunResumeCauseV1> {
+        self.inner
+            .parked_account_resume_cause(
+                metadata,
+                current_account,
+                parked_limit,
+                quota_account,
+                health_at_park,
+            )
+            .await
+    }
+
+    async fn reconcile_cache_scope(&self, session: &SessionId, provider: &str) {
+        self.inner.reconcile_cache_scope(session, provider).await;
+    }
+
+    fn max_provider_requests_per_turn_override(&self) -> Option<usize> {
+        self.inner.max_provider_requests_per_turn_override()
+    }
+}
+
 struct LimitFactory(Arc<FakeProvider>, bool);
 
 #[async_trait]
@@ -434,7 +555,7 @@ async fn state(
     session: &SessionId,
     expected: impl Fn(&RunState) -> bool,
 ) {
-    tokio::time::timeout(Duration::from_secs(20), async {
+    let settled = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let last = payloads(store, session)
                 .await
@@ -453,8 +574,12 @@ async fn state(
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
-    .await
-    .expect("expected durable state");
+    .await;
+    assert!(
+        settled.is_ok(),
+        "expected durable state: {settled:?}; events={:?}",
+        payloads(store, session).await
+    );
 }
 
 fn is_parked(state: &RunState) -> bool {
@@ -1591,7 +1716,7 @@ pub(crate) async fn exercise_saved_account_wait(
         .expect("session store");
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
     install_declared_quota_test_catalog(&hub, &[provider_name], &[model]);
-    let manager = manager_with_factory(&hub, factory);
+    let manager = manager_with_factory(&hub, declared_account_factory(&hub, factory));
     let (session, run) =
         start_with_model(&hub, &manager, root.path(), provider_name, None, model).await;
     state(&store, &session, is_parked).await;
@@ -2058,7 +2183,12 @@ pub(crate) async fn exercise_confirmed_account_alternate(
             .await
             .expect("mirror profile catalog for run-store fixture");
     }
-    let first = manager_with_factory(&hub, factory.clone());
+    let first_factory = if catalog.is_some() {
+        factory.clone()
+    } else {
+        declared_account_factory(&hub, factory.clone())
+    };
+    let first = manager_with_factory(&hub, first_factory);
     let (session, _) =
         start_with_model(&hub, &first, root.path(), provider_name, None, model).await;
     state(&store, &session, is_parked).await;
@@ -2086,7 +2216,12 @@ pub(crate) async fn exercise_confirmed_account_alternate(
     } else {
         install_declared_quota_test_catalog(&hub, &[provider_name], &[model]);
     }
-    let second = manager_with_factory(&hub, factory.clone());
+    let second_factory = if catalog.is_some() {
+        factory.clone()
+    } else {
+        declared_account_factory(&hub, factory.clone())
+    };
+    let second = manager_with_factory(&hub, second_factory);
     recover(&store, &second).await;
     accounts_store
         .finalize_account_add_receipt(

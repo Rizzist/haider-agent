@@ -1663,7 +1663,11 @@ fn lifecycle_shared_and_offline_admissions_bind_the_serving_incarnation() {
         };
         let scope = catalog_scope_for_descriptor(profile, Some(&descriptor))
             .expect("serving account coordinate");
-        assert_eq!(scope.account_incarnation, Some(1));
+        assert_eq!(scope.target_incarnation, Some(1));
+        assert!(
+            scope.account_incarnation.is_none(),
+            "shared facts have no producing account"
+        );
         let registry = ProviderRegistry::new(
             Box::new(super::super::accounts_tests::TestProviderStore(
                 StdMutex::new(profiles.clone()),
@@ -1702,6 +1706,155 @@ fn lifecycle_shared_and_offline_admissions_bind_the_serving_incarnation() {
             .first()
             .cloned()
             .unwrap_or_else(|| INITIAL_MODEL.into());
+        let actual = accounts
+            .get(&CredentialAlias::new("a"))
+            .expect("actual A")
+            .clone();
+        let actual_scope =
+            catalog_scope_for_descriptor(profile, Some(&actual)).expect("actual scope");
+        assert_eq!(
+            actual_scope.source_key, scope.source_key,
+            "shared facts keep their source across serving accounts"
+        );
+        assert_ne!(
+            actual_scope.key, scope.key,
+            "the serving admission still binds an incarnation"
+        );
+        let mut injected = summary.clone();
+        injected.catalog = haider_rpc::ProviderCatalogKindWire::Adapter;
+        injected.configured_models = vec![model.clone()];
+        assert!(
+            !injected.catalog_is_account_scoped(),
+            "a serving incarnation is not a private fact owner"
+        );
+        let mut legacy = injected.clone();
+        let legacy_scope = legacy.catalog_scope.as_mut().expect("legacy scope");
+        legacy_scope.source_key = None;
+        legacy_scope.account_incarnation = legacy_scope.target_incarnation.take();
+        assert!(
+            legacy.catalog_is_account_scoped(),
+            "legacy wire inference stays compatible"
+        );
+        let management = ManagementSnapshot::new(0, accounts.list().to_vec(), vec![legacy.clone()]);
+        management.publish(
+            0,
+            accounts.list().to_vec(),
+            vec![legacy],
+            HashMap::new(),
+            registry.catalog_profiles(),
+        );
+        assert_eq!(
+            management
+                .read()
+                .expect("view")
+                .catalog_uses_account_facts(provider),
+            Some(false)
+        );
+        let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+        let factory = AccountsProviderFactory::new_with_management(
+            snapshot.clone(),
+            management.clone(),
+            VaultProvision::Available(Arc::new(haider_accounts::MemoryVault::new())),
+            TuningRecordingBuilder::new(),
+        );
+        let scoped = factory
+            .provider_profile_for_descriptor(&actual)
+            .expect("shared catalog accepts the actual alternate");
+        assert_eq!(
+            AccountsProviderFactory::descriptor_catalog_key(&scoped, Some(&actual)),
+            Some(actual_scope.key.clone())
+        );
+        management.publish(
+            1,
+            accounts.list().to_vec(),
+            vec![injected.clone()],
+            HashMap::new(),
+            registry.catalog_profiles(),
+        );
+        assert!(
+            AccountsProviderFactory::admit_inventory_producer(&injected, Some(&actual_scope.key))
+                .is_ok(),
+            "shared facts do not depend on the serving incarnation"
+        );
+        let mut admitted = super::super::accounts_tests::enterprise_metadata(provider, &model);
+        admitted.model_catalog_key = Some(scope.key.clone());
+        assert!(
+            AccountsProviderFactory::admit_catalog_key(&admitted, Some(actual_scope.key.clone()))
+                .is_err(),
+            "shared facts cannot transfer the admitted serving target"
+        );
+        for family_change in [false, true] {
+            let mut foreign = injected.clone();
+            if family_change {
+                foreign.api_family =
+                    if foreign.api_family == ProviderApiFamilyWire::AnthropicMessages {
+                        ProviderApiFamilyWire::OpenAiChatCompletions
+                    } else {
+                        ProviderApiFamilyWire::AnthropicMessages
+                    };
+            } else {
+                foreign.endpoint = Some("http://127.0.0.1:32129/other".into());
+            }
+            let current = AccountsProviderFactory::descriptor_catalog_key(&foreign, Some(&actual));
+            assert!(
+                AccountsProviderFactory::admit_inventory_producer(&foreign, current.as_deref())
+                    .is_err(),
+                "shared facts keep their published origin and API family"
+            );
+        }
+        let factory = factory.with_resilience(AccountsResilienceConfig {
+            fallback_chain: vec![ProviderTargetV1 {
+                provider: provider.into(),
+                model: Some(model.clone()),
+            }],
+            promotion_targets: HashMap::new(),
+        });
+        assert!(
+            factory.resilience_scope_is_current(provider),
+            "shared source starts current"
+        );
+        accounts
+            .select(&CredentialAlias::new("b"))
+            .expect("benign default B");
+        *snapshot.lock().expect("snapshot") = accounts.list().to_vec();
+        management.publish_accounts(2, accounts.list().to_vec());
+        assert!(
+            factory.resilience_scope_is_current(provider),
+            "default-account changes preserve shared-source fallback configuration"
+        );
+        let mut changed_profile = profile.clone();
+        changed_profile.base_url = Some("http://127.0.0.1:32129/other".into());
+        // Re-scoping the serving account cannot publish new facts' provenance.
+        let mut view = management.read().expect("view");
+        view.catalog_profiles
+            .insert(provider.into(), changed_profile.clone());
+        view.scope_catalog_for_account(provider, Some("a"));
+        assert_eq!(
+            view.providers[0]
+                .catalog_scope
+                .as_ref()
+                .expect("scope")
+                .source_key,
+            scope.source_key,
+            "serving re-scope preserves the published fact source"
+        );
+        let mut changed = injected.clone();
+        changed.endpoint.clone_from(&changed_profile.base_url);
+        changed.catalog_scope =
+            catalog_scope_for_descriptor(&changed_profile, accounts.active_for_provider(provider));
+        let mut changed_profiles = registry.catalog_profiles();
+        changed_profiles.insert(provider.into(), changed_profile);
+        management.publish(
+            3,
+            accounts.list().to_vec(),
+            vec![changed],
+            HashMap::new(),
+            changed_profiles,
+        );
+        assert!(
+            !factory.resilience_scope_is_current(provider),
+            "a changed source retires fallback configuration"
+        );
         let authority =
             crate::model_select::ModelSelectionAuthority::new(None, Some(vec![summary.clone()]));
         assert_eq!(

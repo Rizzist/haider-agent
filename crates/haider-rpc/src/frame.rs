@@ -1560,7 +1560,15 @@ impl ModelInventoryWire {
 /// The key also scopes anonymous catalogs to their endpoint/auth context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderCatalogScopeWire {
+    /// Admission coordinate, including the serving target when one exists.
     pub key: String,
+    /// Fact-source coordinate. Shared catalogs keep this across account changes.
+    /// Absence is the older projection, whose incarnation may name a fact owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_key: Option<String>,
+    /// Serving account, independently of the account that produced the facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_incarnation: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_alias: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
