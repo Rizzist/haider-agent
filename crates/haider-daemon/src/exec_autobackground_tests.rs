@@ -249,20 +249,52 @@ async fn autobackground_task_cancel_retains_final_term_handler_output() {
         Some(0),
         "the handler's real zero exit is preserved alongside the killed task state"
     );
-    let output = TaskFacade::new(hub.clone())
-        .task_output(&session, task.as_str(), Some(0))
-        .await
-        .expect("page");
-    let page: serde_json::Value = serde_json::from_str(&output.preview).expect("page JSON");
-    assert!(page["chunk"].as_str().expect("chunk").starts_with("before"));
+    // Complete stderr lines can precede unfinished stdout. Read every page
+    // and check the two stdout writes exactly once, in their original order.
+    let facade = TaskFacade::new(hub.clone());
+    let mut cursor = 0;
+    let mut full = String::new();
+    loop {
+        let output = facade
+            .task_output(&session, task.as_str(), Some(cursor))
+            .await
+            .expect("page");
+        assert!(
+            !output.truncated,
+            "this short output must be retained in full"
+        );
+        let page: serde_json::Value = serde_json::from_str(&output.preview).expect("page JSON");
+        let chunk = page["chunk"].as_str().expect("chunk");
+        let next = page["next_cursor"].as_u64().expect("next cursor");
+        assert_eq!(next, cursor + chunk.len() as u64, "contiguous output pages");
+        full.push_str(chunk);
+        if page["exhausted"].as_bool().expect("exhausted") {
+            break;
+        }
+        assert!(next > cursor, "an unfinished page must advance");
+        cursor = next;
+    }
     assert_eq!(
-        page["chunk"]
-            .as_str()
-            .expect("chunk")
-            .matches("final-cancel")
-            .count(),
+        full.matches("before").count(),
         1,
-        "task cancellation diagnostics remain reachable exactly once"
+        "output before cancel: {full:?}"
+    );
+    assert_eq!(
+        full.matches("final-cancel").count(),
+        1,
+        "task cancellation diagnostics remain reachable exactly once: {full:?}"
+    );
+    assert!(
+        full.find("before").expect("before cancel")
+            < full.find("final-cancel").expect("cancel handler"),
+        "stdout stays ordered across handoff and cancel: {full:?}"
+    );
+    assert!(!completed.truncated);
+    assert_eq!(completed.output_bytes, full.len() as u64);
+    assert_eq!(completed.tail, full);
+    assert_eq!(
+        completed.output_sha256,
+        Some(format!("{:x}", sha2::Sha256::digest(full.as_bytes())))
     );
     dispatcher.close().await.expect("close");
     hub.shutdown().await.expect("shutdown");
