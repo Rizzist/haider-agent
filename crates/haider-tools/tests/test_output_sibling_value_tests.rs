@@ -401,3 +401,105 @@ fn unclosed_values_inside_panic_messages_keep_the_following_repair() {
     }
     assert_eq!(cases, 64);
 }
+
+#[test]
+fn later_binary_reports_belong_to_their_possible_owner() {
+    let mut cases = 0;
+    for (name, binary, location) in [
+        (
+            "fresh-repeat-different-feature",
+            Some("astra_r3_real-db559f71b53833fa"),
+            "src/lib.rs:24:5:",
+        ),
+        ("fresh-repeat-quiet", None, "src/lib.rs:24:5:"),
+        (
+            "sibling-cached-custom-features",
+            Some("sol_r16_cached_profiles-4f583660f506aa86"),
+            "src/lib.rs:24:5:",
+        ),
+        (
+            "sibling-cached-release-features",
+            Some("sol_r16_cached_profiles-a0dc532811c03762"),
+            "src/lib.rs:24:5:",
+        ),
+        (
+            "sibling-workspace-blank-ending",
+            Some("second-ba91159d5e7e64c8"),
+            "second/src/lib.rs:24:5:",
+        ),
+        (
+            "sibling-workspace-printed-libraries",
+            Some("second-ba91159d5e7e64c8"),
+            "second/src/lib.rs:1:23:",
+        ),
+    ] {
+        for ending in ["", "-crlf"] {
+            let raw = std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/test_output_cargo_runs")
+                    .join(format!("{name}{ending}.raw")),
+            )
+            .expect("real multi-run capture");
+            let summary = summarize_test_output(&raw);
+            let ambiguity = summary
+                .cargo_ambiguity
+                .as_ref()
+                .expect("alternative captured section remains open");
+            let index = ambiguity
+                .possible_failures
+                .iter()
+                .position(|entry| {
+                    entry.failure.name == "actual"
+                        && binary.map_or_else(
+                            || entry.binary.is_none(),
+                            |binary| entry.binary.as_ref().is_some_and(|b| b.contains(binary)),
+                        )
+                })
+                .expect("later possible owner with its own binary");
+            let later = &ambiguity.possible_failures[index];
+            assert!(
+                later.failure.detail.contains("REAL_REPAIR_MARKER run2")
+                    && later.failure.detail.contains(location),
+                "{name}: later owner's report"
+            );
+            assert!(
+                ambiguity
+                    .definite_failures
+                    .iter()
+                    .all(|entry| !entry.failure.detail.contains("REAL_REPAIR_MARKER run2")),
+                "{name}: later report moved into a definite owner"
+            );
+            for text in views(&raw, &summary) {
+                let text = text
+                    .split("\nfull output (")
+                    .next()
+                    .expect("summary prefix");
+                let heading = format!(
+                    "repair candidates for failure owner {}:",
+                    ambiguity.definite_failures.len() + index + 1
+                );
+                let body = text
+                    .split_once(&heading)
+                    .expect("possible owner's repair section")
+                    .1
+                    .split("repair candidates for failure owner ")
+                    .next()
+                    .expect("repair body")
+                    .split("printed test output (")
+                    .next()
+                    .expect("report before printed framing");
+                assert!(
+                    body.contains("possible failure: actual")
+                        && body.contains("REAL_REPAIR_MARKER run2")
+                        && body.contains(location),
+                    "{name}: possible owner lost its repair\n{text}"
+                );
+                if let Some(binary) = binary {
+                    assert!(body.contains(binary), "{name}: wrong report binary");
+                }
+            }
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 12);
+}

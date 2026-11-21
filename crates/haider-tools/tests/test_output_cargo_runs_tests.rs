@@ -186,6 +186,12 @@ fn check_expected(raw: &str, passed: u64, failed: u64, tiers: Option<(usize, usi
             summary
                 .failures
                 .iter()
+                .chain(summary.cargo_ambiguity.iter().flat_map(|ambiguity| {
+                    ambiguity
+                        .possible_failures
+                        .iter()
+                        .map(|entry| &entry.failure)
+                }))
                 .any(|failure| failure.detail.contains(marker)),
             "summary repair message {marker}"
         );
