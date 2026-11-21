@@ -52,6 +52,10 @@ use tokio::time::{Sleep, sleep};
 #[path = "process_sweep_tests.rs"]
 mod sweep_tests;
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "process_linux_sweep_tests.rs"]
+mod linux_sweep_tests;
+
 #[cfg(all(test, unix))]
 #[path = "process_completion_fixture.rs"]
 mod completion_fixture;
@@ -2227,11 +2231,19 @@ pub(crate) async fn signal_group_for_sweep(
             message: "signal process group: invalid process id".into(),
         });
     };
-    signal_platform_group_for_sweep(group, pid, signal, leader_is_zombie).await
+    let delivered = signal_platform_group_for_sweep(group, pid, signal, leader_is_zombie).await?;
+    // This signal-only API is also used for restart orphan recovery. Supervised
+    // KILL uses the retained authority below, through positive confirmation.
+    #[cfg(windows)]
+    if signal == Signal::KILL {
+        haider_platform::release_process_group(group);
+    }
+    Ok(delivered)
 }
 
-/// The caller keeps the original leader unreaped until this returns. On macOS,
-/// successful SIGKILL delivery also requires a positive group-cleanup witness.
+/// The caller keeps the original leader unreaped (or the exact Windows Job
+/// registered) until cleanup is positively confirmed. Signal acceptance alone
+/// does not establish that the group's members have finished exiting.
 pub(crate) async fn kill_group_for_sweep(
     group: ProcessGroup,
     pid: Pid,
@@ -2239,7 +2251,10 @@ pub(crate) async fn kill_group_for_sweep(
 ) -> ToolResult<()> {
     signal_platform_group_for_sweep(group, pid, Signal::KILL, leader_is_zombie).await?;
     #[cfg(target_os = "macos")]
-    if !confirm_macos_group_swept(group, pid, leader_is_zombie).await {
+    let confirmed = confirm_macos_group_swept(group, pid, leader_is_zombie).await;
+    #[cfg(not(target_os = "macos"))]
+    let confirmed = confirm_group_cleanup(|| haider_platform::process_group_exists(group)).await;
+    if !confirmed {
         return Err(ToolError::Runtime {
             message: format!(
                 "process group {} cleanup was not confirmed after SIGKILL",
@@ -2274,16 +2289,7 @@ async fn finish_sweep_signal(
     leader_is_zombie: bool,
 ) -> ToolResult<bool> {
     match result {
-        Ok(()) => {
-            // A Windows KILL terminates the entire Job Object. Drop the exact
-            // token immediately so a terminal escalation cannot retain a
-            // stale job handle (or later act on a recycled PID).
-            #[cfg(windows)]
-            if signal == Signal::KILL {
-                haider_platform::release_process_group(group);
-            }
-            Ok(true)
-        }
+        Ok(()) => Ok(true),
         Err(error) if haider_platform::process_error_is_missing(&error) => Ok(false),
         Err(error)
             if sweep_permission_means_only_zombie(group, pid, leader_is_zombie, &error).await =>
@@ -2297,6 +2303,26 @@ async fn finish_sweep_signal(
             ),
         }),
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn confirm_group_cleanup(mut has_live_member: impl FnMut() -> std::io::Result<bool>) -> bool {
+    // Linux/Android enumerate procfs, excluding zombies and reaped members.
+    // A withheld/unreadable row remains live/unknown and must be retried;
+    // even a transient probe error is never a cleanup witness. Windows queries
+    // ActiveProcesses on the retained Job, releasing it only when it is empty.
+    // Other Unix uses killpg(0): a zombie-only group may exhaust this bound,
+    // producing an explicit cleanup fault instead of claiming completion.
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if matches!(has_live_member(), Ok(false)) {
+                return true;
+            }
+            sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 async fn sweep_permission_means_only_zombie(

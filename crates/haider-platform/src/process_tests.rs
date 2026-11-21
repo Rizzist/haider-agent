@@ -24,6 +24,20 @@ fn linux_android_group_probe_excludes_pinned_zombie_and_retains_uncertainty() {
     assert!(!super::linux_process_group_has_live_member_at(42, root.path()).expect("zombie"));
     std::fs::write(root.path().join("44/stat"), b"invalid").expect("uncertain stat");
     assert!(super::linux_process_group_has_live_member_at(42, root.path()).expect("uncertain"));
+    write_stat(44, 'X', 42);
+    assert!(!super::linux_process_group_has_live_member_at(42, root.path()).expect("dead member"));
+    std::fs::remove_file(root.path().join("44/stat")).expect("member reaped during scan");
+    assert!(
+        !super::linux_process_group_has_live_member_at(42, root.path()).expect("reaped member")
+    );
+    std::fs::create_dir(root.path().join("44/stat")).expect("unreadable stat fixture");
+    assert!(super::linux_process_group_has_live_member_at(42, root.path()).expect("read failure"));
+    std::fs::remove_dir(root.path().join("44/stat")).expect("uncertainty resolves");
+    write_stat(44, 'S', 99);
+    assert!(
+        !super::linux_process_group_has_live_member_at(42, root.path()).expect("other live group"),
+        "other groups must not prevent confirmed cleanup"
+    );
 }
 
 #[cfg(windows)]

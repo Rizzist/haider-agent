@@ -549,7 +549,7 @@ async fn autobackground_background_owner_abort_before_reap_kills_group() {
 
 /// Terminal background observations require the same completed group cleanup
 /// as foreground handoff failures, including successful SIGKILL delivery.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tokio::test]
 async fn autobackground_background_kill_completion_waits_for_group_cleanup() {
     for _ in 0..16 {
@@ -602,6 +602,62 @@ async fn autobackground_background_kill_completion_waits_for_group_cleanup() {
         assert!(
             dead_at_completion,
             "background completion must await the original group's cleanup"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_background_kill_confirms_multiple_closed_pipe_descendants() {
+    for _ in 0..16 {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let (mut broker, _) = broker(workspace.path());
+        let spawn = broker
+            .process_exec_background(
+                &background(
+                    "linux-background-cleanup",
+                    "trap '' TERM; i=0; while [ $i -lt 24 ]; do \
+                     sleep 10 </dev/null >/dev/null 2>&1 & i=$((i+1)); done; \
+                     exec 1>/dev/null 2>&1; : > cleanup-ready; wait",
+                ),
+                &exec_policy(),
+            )
+            .await
+            .expect("background spawn");
+        let pid = spawn.pid;
+        let (kill, signal) = task_kill_channel();
+        let supervision = tokio::spawn(supervise_background(
+            spawn,
+            signal,
+            shared_task_output(1024, 128),
+            Duration::from_millis(20),
+        ));
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+            while !workspace.path().join("cleanup-ready").exists() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("all descendants launched with independent closed output");
+        kill.kill();
+        let status = supervision.await.expect("supervisor joins");
+        let dead_at_completion = probe_group_liveness(pid) == PidLiveness::Dead;
+        // The assertion samples completion first; this only reclaims a broken
+        // mutation's finite fixture before reporting its failure.
+        let cleanup_done = background_owner_group_exits_within(pid, Duration::from_secs(20)).await;
+        assert!(cleanup_done, "finite fixture cleanup");
+        assert!(status.killed && status.fault.is_none(), "{status:?}");
+        assert!(
+            dead_at_completion,
+            "background KILL must confirm every descendant before reporting completion"
+        );
+        assert!(
+            broker
+                .close()
+                .await
+                .expect("broker closes")
+                .leaked_processes
+                .is_empty()
         );
     }
 }
