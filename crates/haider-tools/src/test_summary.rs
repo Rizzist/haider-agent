@@ -276,8 +276,27 @@ fn cargo_report_candidate_parts(
             text.push_str(&cargo_excerpt(lines[n], 256));
             text.push('\n');
             if let Some(message) = lines.get(n + 1).filter(|_| !starts.contains(&(n + 1))) {
-                text.push_str(&cargo_excerpt(message, 256));
-                text.push('\n');
+                // A printed value after the panic header cannot hide the
+                // following repair text. Keep a bounded message head while
+                // respecting the report's physical section boundary.
+                let message_lines = if CargoValueQuoteState::default()
+                    .value_label(message)
+                    .is_some()
+                {
+                    8
+                } else {
+                    1
+                };
+                let mut available = 512;
+                for (offset, message) in lines[n + 1..].iter().take(message_lines).enumerate() {
+                    if starts.contains(&(n + 1 + offset)) || available == 0 {
+                        break;
+                    }
+                    let excerpt = cargo_excerpt(message, 256.min(available));
+                    available = available.saturating_sub(excerpt.len() + 1);
+                    text.push_str(&excerpt);
+                    text.push('\n');
+                }
             }
         }
     }

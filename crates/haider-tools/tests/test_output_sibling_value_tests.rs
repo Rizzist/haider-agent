@@ -365,3 +365,39 @@ fn owner_specific_differential_rejects_names_only_and_moved_reports() {
         );
     }
 }
+
+#[test]
+fn unclosed_values_inside_panic_messages_keep_the_following_repair() {
+    let mut cases = 0;
+    for row in rows()
+        .iter()
+        .filter(|r| matches!(r["case"].as_str(), Some("ordinary" | "ordinary-crlf")))
+    {
+        let original = raw(row);
+        let newline = if original.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        for name in row["expected"].as_object().expect("owners").keys() {
+            let report = original
+                .find(&format!("thread '{name}'"))
+                .expect("panic header");
+            let after_report = report + original[report..].find('\n').expect("newline") + 1;
+            for (form, value) in FORMS.into_iter().enumerate() {
+                let mut generated = original.clone();
+                generated.insert_str(
+                    after_report,
+                    &format!("{}{newline}{newline}", value.replace('\n', newline)),
+                );
+                check(
+                    &generated,
+                    row,
+                    &format!("interposed message {name} form={form}"),
+                );
+                cases += 1;
+            }
+        }
+    }
+    assert_eq!(cases, 64);
+}
