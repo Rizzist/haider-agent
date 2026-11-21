@@ -571,3 +571,37 @@ fn printed_sibling_before_the_first_native_panic_keeps_both_repairs() {
         }
     }
 }
+
+#[test]
+fn every_listed_sibling_remains_a_boundary_after_an_earlier_unclosed_value() {
+    let mut captures = 0;
+    for row in rows().iter().filter(|row| {
+        matches!(
+            row["case"].as_str(),
+            Some("string-result-should" | "string-result-should-crlf")
+        )
+    }) {
+        let raw = raw(row);
+        let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+        let header = "---- d_should_panic stdout ----";
+        assert_eq!(raw.matches(header).count(), 1);
+        let printed = format!(
+            "{header}\nthread 'c_result' panicked at printed.rs:99:1:\nR22_PRINTED_RESULT_OWNER\n"
+        )
+        .replace('\n', newline);
+        let raw = raw.replacen(header, &printed, 1);
+        for form in FORMS {
+            let form = form.replace('\n', newline);
+            let generated = raw.replacen("left: \"R7_UNCLOSED", &form, 1);
+            assert_ne!(generated, raw, "inserted value form");
+            check(
+                &generated,
+                row,
+                &format!("third sibling {form:?} {newline:?}"),
+            );
+            assert!(summarize_test_output(&generated).cargo_ambiguity.is_some());
+            captures += 1;
+        }
+    }
+    assert_eq!(captures, 32);
+}
