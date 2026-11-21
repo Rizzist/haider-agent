@@ -543,3 +543,31 @@ fn printed_earlier_panic_cannot_hide_a_siblings_repair_or_disclosure() {
         }
     }
 }
+
+#[test]
+fn printed_sibling_before_the_first_native_panic_keeps_both_repairs() {
+    for case in [
+        "printed-owner",
+        "printed-owner-crlf",
+        "close-and-printed-owner",
+        "close-and-printed-owner-crlf",
+    ] {
+        let raw = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/test_output_sibling_values")
+                .join(format!("lookahead-{case}.raw")),
+        )
+        .expect("real Cargo capture");
+        let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+        let row = serde_json::json!({
+            "expected": {"a_first": ["src/lib.rs:4:5:", "R22_FIRST_REPAIR"], "b_second": ["src/lib.rs:10:5:", "R22_SECOND_REPAIR"]},
+            "wave": {"missing_owner_detail": {}, "views": {"foreground": {"missing": {}}, "digest": {"missing": {}}, "test-run": {"missing": {}}}},
+            "compiler_views": {"foreground": [], "digest": [], "test-run": []}
+        });
+        for close in ["", "\n\""] {
+            let printed = format!("left: \"R22_UNCLOSED\n\n---- b_second stdout ----\nprinted sibling before the first native panic{close}").replace('\n', newline);
+            let generated = raw.replacen("left: \"R22_UNCLOSED", &printed, 1);
+            check(&generated, &row, &format!("{case} closing={close:?}"));
+        }
+    }
+}
