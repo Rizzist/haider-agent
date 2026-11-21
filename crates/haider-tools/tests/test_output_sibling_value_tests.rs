@@ -1,0 +1,357 @@
+#![allow(clippy::expect_used)]
+
+use haider_tools::{
+    TestFailure, TestRunRenderContext, TestRunSummary, reduce_tool_output, render_test_run_output,
+    summarize_test_output, task_completion_digest,
+};
+use serde_json::Value;
+use std::{collections::HashMap, path::Path};
+
+const VIEWS: [&str; 3] = ["foreground", "digest", "test-run"];
+const FORMS: [&str; 16] = [
+    "left: \"R22_UNCLOSED",
+    "right: \"R22_UNCLOSED",
+    "left: r###\"R22_UNCLOSED",
+    "left: Some(\"R22_UNCLOSED",
+    "left: \"R22_UNCLOSED\ncontinued printed value",
+    "left: [R22_UNCLOSED",
+    "right: {R22_UNCLOSED",
+    "left: (R22_UNCLOSED",
+    "left: \"R22_UNCLOSED\\",
+    "left:\n    [\n        r###\"R22_UNCLOSED",
+    "left: b\"R22_UNCLOSED",
+    "right: br##\"R22_UNCLOSED",
+    "left: Some([Ok(b\"R22_UNCLOSED",
+    "left: \"R22_ESCAPED\\\"still open",
+    "left: \"R22_CLOSE_IN_LATER_TEST",
+    "left: r###\"R22_CLOSE_IN_LATER_TEST",
+];
+
+fn rows() -> Vec<Value> {
+    serde_json::from_str(include_str!(
+        "fixtures/test_output_sibling_values/expectations.json"
+    ))
+    .expect("recorded wave owner identities")
+}
+
+fn raw(row: &Value) -> String {
+    // read_to_string preserves CRLF; fixture hashes separately prove the bytes.
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/test_output_sibling_values")
+            .join(row["raw"].as_str().expect("capture")),
+    )
+    .expect("real Cargo capture")
+}
+
+fn owner(name: &str) -> &str {
+    name.strip_suffix(" - should panic").unwrap_or(name)
+}
+
+fn failures(summary: &TestRunSummary) -> Vec<&TestFailure> {
+    summary
+        .failures
+        .iter()
+        .chain(
+            summary
+                .cargo_ambiguity
+                .iter()
+                .flat_map(|a| a.possible_failures.iter().map(|e| &e.failure)),
+        )
+        .collect()
+}
+
+fn views(raw: &str, summary: &TestRunSummary) -> [String; 3] {
+    [
+        reduce_tool_output("process_exec", raw, true).text,
+        task_completion_digest(raw.as_bytes(), true)
+            .expect("digest")
+            .0,
+        render_test_run_output(
+            summary,
+            raw,
+            &TestRunRenderContext {
+                call_id: "sibling-value",
+                exit_code: Some(101),
+                output_bytes: raw.len() as u64,
+                source_unavailable_bytes_at_least: 0,
+                capture_retained: true,
+                limit_reached: None,
+            },
+        ),
+    ]
+}
+
+// Read the product's failure sections, excluding the public raw-output fallback.
+// Numbered repair sections refer to the preceding definite/possible owner index.
+fn owner_reports(text: &str) -> HashMap<String, String> {
+    let text = text.split("\nfull output (").next().expect("view prefix");
+    let mut result: HashMap<String, String> = HashMap::new();
+    let mut index = Vec::new();
+    let mut current = None;
+    let numbered = text.contains("repair candidates for failure owner ");
+    for line in text.lines() {
+        let identity = line
+            .strip_prefix("definite failure: ")
+            .or_else(|| line.strip_prefix("possible failure: "))
+            .and_then(|s| s.rsplit_once(" ("))
+            .map(|(name, _)| owner(name).to_owned());
+        if let Some(name) = &identity {
+            index.push(name.clone());
+        }
+        if let Some(number) = line.strip_prefix("repair candidates for failure owner ") {
+            let n: usize = number.trim_end_matches(':').parse().expect("owner number");
+            current = index.get(n - 1).cloned();
+        } else if !numbered {
+            let header = line
+                .strip_prefix("---- ")
+                .and_then(|s| {
+                    s.strip_suffix(" stdout ----")
+                        .or_else(|| s.strip_suffix(" stderr ----"))
+                })
+                .or_else(|| {
+                    line.strip_prefix("--- ")
+                        .and_then(|s| s.strip_suffix(" ---"))
+                })
+                .or_else(|| {
+                    line.strip_prefix("test ")
+                        .and_then(|s| s.strip_suffix(" ... FAILED"))
+                });
+            if let Some(name) = header {
+                current = Some(owner(name).to_owned());
+            } else if identity.is_some() {
+                current = identity;
+            }
+        }
+        if line.starts_with("printed test output (") || line.starts_with("possible compiler ") {
+            current = None;
+        }
+        if let Some(name) = &current {
+            result
+                .entry(name.clone())
+                .or_default()
+                .push_str(&format!("{line}\n"));
+        }
+    }
+    result
+}
+
+fn compare_reports(
+    reports: &HashMap<String, String>,
+    expected: &Value,
+    missing: &Value,
+    case: &str,
+) -> usize {
+    let mut checked = 0;
+    for (name, markers) in expected.as_object().expect("owner identities") {
+        for marker in markers.as_array().expect("repair identities") {
+            if missing[name]
+                .as_array()
+                .is_some_and(|xs| xs.contains(marker))
+            {
+                continue;
+            }
+            let marker = marker.as_str().expect("location or repair message");
+            assert!(
+                reports.get(name).is_some_and(|body| body.contains(marker)),
+                "{case}: {name} lost its own {marker}; reports={reports:?}"
+            );
+            checked += 1;
+        }
+    }
+    checked
+}
+
+fn check(raw: &str, row: &Value, case: &str) -> usize {
+    let summary = summarize_test_output(raw);
+    let mut reports: HashMap<String, String> = HashMap::new();
+    for failure in failures(&summary) {
+        reports
+            .entry(owner(&failure.name).to_owned())
+            .or_default()
+            .push_str(&failure.detail);
+    }
+    let mut checked = compare_reports(
+        &reports,
+        &row["expected"],
+        &row["wave"]["missing_owner_detail"],
+        case,
+    );
+    // A report retained under a different failure is still an ownership loss.
+    for (name, markers) in row["expected"].as_object().expect("owners") {
+        for (other, body) in &reports {
+            if other == name {
+                continue;
+            }
+            for marker in markers.as_array().expect("markers") {
+                assert!(
+                    !body.contains(marker.as_str().expect("marker")),
+                    "{case}: moved {name}'s report into {other}"
+                );
+            }
+        }
+    }
+    for ((view, text), expected) in VIEWS
+        .into_iter()
+        .zip(views(raw, &summary))
+        .zip(VIEWS.map(|v| &row["wave"]["views"][v]["missing"]))
+    {
+        for marker in row["compiler_views"][view]
+            .as_array()
+            .expect("wave compiler identities")
+        {
+            assert!(
+                text.contains(marker.as_str().expect("compiler marker")),
+                "{case} {view}: lost compiler identity {marker}"
+            );
+        }
+        checked += compare_reports(
+            &owner_reports(&text),
+            &row["expected"],
+            expected,
+            &format!("{case} {view}"),
+        );
+    }
+    checked
+}
+
+#[test]
+fn astra_sibling_reports_stay_with_their_own_failure_in_every_view() {
+    let rows = rows();
+    for row in &rows {
+        check(&raw(row), row, row["raw"].as_str().expect("case"));
+    }
+    assert_eq!(rows.len(), 108);
+}
+
+#[test]
+fn a_later_closing_quote_cannot_suppress_the_disclosure() {
+    for row in rows().iter().filter(|r| {
+        r["case"]
+            .as_str()
+            .expect("case")
+            .starts_with("cross-string")
+            || r["case"].as_str().expect("case").starts_with("cross-raw")
+    }) {
+        let raw = raw(row);
+        let summary = summarize_test_output(&raw);
+        assert!(
+            summary.cargo_ambiguity.is_some(),
+            "{}: later test closes earlier quote",
+            row["case"]
+        );
+        for text in views(&raw, &summary) {
+            assert!(
+                text.contains("totals and Cargo run count are unknown")
+                    && text.contains("task_output")
+            );
+        }
+    }
+}
+
+#[test]
+fn generated_owner_specific_differential_preserves_locations_and_messages() {
+    let mut cases = 0;
+    let mut compared = 0;
+    for row in rows().iter().filter(|r| {
+        let case = r["case"].as_str().expect("case");
+        case.starts_with("ordinary")
+            || case.starts_with("string-stderr")
+            || case.starts_with("string-split")
+    }) {
+        let original = raw(row).replacen("left: \"R7_UNCLOSED", "R22 ordinary value", 1);
+        let newline = if original.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        for name in row["expected"].as_object().expect("owners").keys() {
+            let header_text = format!("---- {name} stdout ----");
+            let headers: Vec<_> = original
+                .match_indices(&header_text)
+                .map(|(n, _)| n)
+                .collect();
+            assert!(!headers.is_empty(), "owner header: {name}");
+            for header in headers {
+                let after_header = header + original[header..].find('\n').expect("newline") + 1;
+                let end = original[after_header..]
+                    .find("\n---- ")
+                    .map_or(original.len(), |n| after_header + n);
+                let body = &original[after_header..end];
+                let report = body
+                    .find("thread '")
+                    .or_else(|| body.find("Error:"))
+                    .or_else(|| body.find("note: test did not panic"))
+                    .expect("owner report")
+                    + after_header;
+                let after_report =
+                    report + original[report..].find('\n').expect("report newline") + 1;
+                for (form, value) in FORMS.into_iter().enumerate() {
+                    for (position, offset) in
+                        [after_header, report, after_report].into_iter().enumerate()
+                    {
+                        let mut generated = original.clone();
+                        if form >= 14
+                            && let Some(next) = generated[after_header..].find("\n---- ")
+                        {
+                            let next = after_header + next + 1;
+                            let next_body =
+                                next + generated[next..].find('\n').expect("sibling newline") + 1;
+                            generated.insert_str(
+                                next_body,
+                                &format!("{}{newline}", if form == 14 { "\"" } else { "\"###" }),
+                            );
+                        }
+                        generated.insert_str(
+                            offset,
+                            &format!("{}{newline}{newline}", value.replace('\n', newline)),
+                        );
+                        let case = format!(
+                            "{} owner={name} header={header} form={form} position={position}",
+                            row["case"]
+                        );
+                        compared += check(&generated, row, &case);
+                        cases += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(cases >= 1_000, "every control owner and insertion position");
+    assert!(
+        compared >= cases * 8,
+        "every view must check owner-specific repairs"
+    );
+    eprintln!(
+        "owner-specific differential: {cases} inputs; {compared} owner/location/message comparisons"
+    );
+}
+
+#[test]
+fn owner_specific_differential_rejects_names_only_and_moved_reports() {
+    let expected = serde_json::json!({"first": ["first.rs:1:2", "FIRST_REPAIR"], "second": ["Error: SECOND_RESULT"]});
+    for reports in [
+        HashMap::from([
+            ("first".to_owned(), "first second".to_owned()),
+            ("second".to_owned(), "second".to_owned()),
+        ]),
+        HashMap::from([
+            (
+                "first".to_owned(),
+                "first.rs:1:2 FIRST_REPAIR Error: SECOND_RESULT".to_owned(),
+            ),
+            ("second".to_owned(), "second".to_owned()),
+        ]),
+    ] {
+        assert!(
+            std::panic::catch_unwind(|| compare_reports(
+                &reports,
+                &expected,
+                &Value::Null,
+                "missing repair"
+            ))
+            .is_err(),
+            "names alone cannot satisfy the differential"
+        );
+    }
+}

@@ -3118,9 +3118,10 @@ fn cargo_detail_lines(
             seen_count = false;
             unmatched_exit = false;
         }
-        if !quoted_value.quoted
-            && let Some(name) = cargo_detail_name(line)
-        {
+        // A corroborated sibling header bounds this owner's printed values.
+        // Otherwise a quote closed by a later test would silently transfer
+        // that test's report to this owner and suppress the disclosure.
+        if let Some(name) = cargo_detail_name(line) {
             let key = failure_key(name);
             let corroborated = expected.contains(key)
                 || closing.is_some_and(|end| list_has_name(end, key))
