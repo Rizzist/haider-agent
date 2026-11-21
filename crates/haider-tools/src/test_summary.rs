@@ -311,6 +311,64 @@ fn cargo_report_candidate_parts(
     (candidates.len(), text)
 }
 
+// A sibling header can be printed before the real owner's panic. Keep that
+// owner's named reports from both framings, without carrying a sibling's
+// named report into its detail. Unnamed Result/should_panic reports retain
+// their physical section; a child thread without a listed owner stays data.
+fn cargo_owner_report_ranges(
+    lines: &[&str],
+    section: std::ops::Range<usize>,
+    next_header: usize,
+    headers: &[usize],
+    name: &str,
+    binary: Option<&str>,
+    owners: &HashSet<String>,
+) -> Vec<(usize, usize)> {
+    let start = section.start;
+    let finish = section.end;
+    let doctest = binary.map_or_else(
+        || name.contains(" (line "),
+        |binary| binary.trim_start().starts_with("Doc-tests "),
+    );
+    let own_report = |line: &str| {
+        cargo_panic_matches(line, failure_key(name)) || doctest && cargo_panic_matches(line, "main")
+    };
+    let report = |line: &str| {
+        cargo_panic_names(line).next().is_some()
+            || line.trim_start().starts_with("Error:")
+            || line
+                .trim_start()
+                .starts_with("note: test did not panic as expected")
+    };
+    let report_end = |n: usize, end: usize| {
+        (n + 1..end)
+            .find(|next| headers.binary_search(next).is_ok() || report(lines[*next]))
+            .unwrap_or(end)
+    };
+    let mut ranges = Vec::new();
+    let mut begin = start;
+    let mut n = start;
+    while n < finish {
+        let foreign = !own_report(lines[n])
+            && cargo_panic_names(lines[n]).any(|name| owners.contains(failure_key(name)));
+        let unnamed_after_header =
+            n >= next_header && cargo_panic_names(lines[n]).next().is_none() && report(lines[n]);
+        if foreign || unnamed_after_header {
+            if begin < n {
+                ranges.push((begin, n));
+            }
+            n = report_end(n, finish);
+            begin = n;
+        } else {
+            n += 1;
+        }
+    }
+    if begin < finish {
+        ranges.push((begin, finish));
+    }
+    ranges
+}
+
 fn cargo_failure_binary(binary: &str) -> Option<(&'static str, String)> {
     let binary = binary.trim_start();
     let (kind, path) = if let Some(target) = binary.strip_prefix("Running ") {
@@ -405,6 +463,36 @@ fn analyze_cargo_ambiguity(
     let fallback = CargoStatusNames::default();
     let (_, headers) = cargo_detail_lines(&lines, &fallback);
     let status_names = CargoStatusNames::new(&lines, &headers, &parsed.failure_name_lines);
+    // Keep the reading that follows the pending panic as well as the one
+    // bounded by each sibling header. Neither printed quotes nor printed
+    // panic names can prove which reading supplied a repair message.
+    let (value_details, value_headers) =
+        cargo_detail_lines_with_value_headers(&lines, &status_names, false);
+    let value_boundaries: Vec<_> = headers
+        .iter()
+        .zip(&value_headers)
+        .enumerate()
+        .filter_map(|(n, (selected, other))| (selected != other).then_some(n))
+        .collect();
+    let candidate_headers: Vec<_> = headers
+        .iter()
+        .zip(&value_headers)
+        .map(|(a, b)| *a || *b)
+        .collect();
+    let mut value_origins = CargoFramingOrigins::default();
+    let value_framing = (!value_boundaries.is_empty())
+        .then(|| {
+            parse_cargo_framed_with_origins(
+                output,
+                &lines,
+                &status_names,
+                value_details,
+                value_headers,
+                parsed.failure_name_lines.clone(),
+                Some(&mut value_origins),
+            )
+        })
+        .flatten();
     let mut next_rerun = vec![None; lines.len()];
     let mut rerun = None;
     for (n, line) in lines.iter().enumerate().rev() {
@@ -605,7 +693,7 @@ fn analyze_cargo_ambiguity(
             })
     };
     let mut alternative_details = parsed.detail_lines.clone();
-    let headers_for_candidates = headers.clone();
+    let headers_for_candidates = candidate_headers;
     let mut alternative_headers = headers;
     let mut alternative_names = parsed.failure_name_lines.clone();
     let mut changed = false;
@@ -835,6 +923,16 @@ fn analyze_cargo_ambiguity(
         definite_keys.retain(|identity| keys.contains(identity));
     }
     let mut witnesses = Vec::new();
+    if let Some(framing) = value_framing {
+        let keys: HashSet<_> = framing
+            .failures
+            .iter()
+            .zip(&framing.failure_binaries)
+            .map(|(failure, binary)| key(&failure.name, binary))
+            .collect();
+        definite_keys.retain(|identity| keys.contains(identity));
+        witnesses.push(framing);
+    }
     let framing_for = |choices: &[usize]| {
         let mut details = parsed.detail_lines.clone();
         let mut headers = headers_for_candidates.clone();
@@ -895,9 +993,16 @@ fn analyze_cargo_ambiguity(
         }
     }
     let mut origins = CargoFramingOrigins::default();
-    if !openings.is_empty() {
+    let mut value_owners = HashSet::new();
+    if !openings.is_empty() || !value_boundaries.is_empty() {
         let _ = parse_cargo_with_origins(output, Some(&mut origins));
-        for (start, finish, binary, name) in &origins.details {
+        for (start, finish, binary, name) in origins.details.iter().chain(&value_origins.details) {
+            if value_boundaries
+                .iter()
+                .any(|n| start.saturating_sub(1) <= *n && *n < *finish)
+            {
+                value_owners.insert(key(name, binary));
+            }
             body_ranges
                 .entry(key(name, binary))
                 .or_default()
@@ -1013,7 +1118,7 @@ fn analyze_cargo_ambiguity(
     let mut entries: Vec<(bool, CargoFailureOccurrence)> = Vec::new();
     let mut indexes: HashMap<(Option<String>, String), usize> = HashMap::new();
     let mut original_details: Vec<Vec<&str>> = Vec::new();
-    let mut report_ambiguous = unclosed_value;
+    let mut report_ambiguous = unclosed_value || !value_boundaries.is_empty();
     for (source, framing) in std::iter::once((0, parsed))
         .chain(alternative.as_ref().map(|alt| (1, alt)))
         .chain(witnesses.iter().map(|witness| (2, witness)))
@@ -1177,6 +1282,13 @@ fn analyze_cargo_ambiguity(
         .enumerate()
         .filter_map(|(n, header)| header.then_some(n))
         .collect();
+    let owner_threads: HashMap<_, HashSet<_>> =
+        entries.iter().fold(HashMap::new(), |mut all, (_, entry)| {
+            all.entry(key(&entry.failure.name, &entry.binary).0)
+                .or_insert_with(HashSet::new)
+                .insert(failure_key(&entry.failure.name).to_owned());
+            all
+        });
     for (_, entry) in &mut entries {
         if let Some([statuses, listed]) =
             observed_failures.get(&key(&entry.failure.name, &entry.binary))
@@ -1189,8 +1301,12 @@ fn analyze_cargo_ambiguity(
                 // across later suites. That affects ownership certainty,
                 // but each corroborated sibling still owns its own report.
                 // Keep the wider ranges above for compiler ownership only.
-                let mut separated = false;
+                let identity = key(&entry.failure.name, &entry.binary);
+                let value_owner = value_owners.contains(&identity);
+                let mut recovered = Vec::new();
+                let mut separated = value_owner;
                 for (start, finish) in ranges.iter_mut() {
+                    let original_finish = *finish;
                     if let Some(header) = report_headers
                         .get(report_headers.partition_point(|header| *header < *start))
                         && *header < *finish
@@ -1198,6 +1314,20 @@ fn analyze_cargo_ambiguity(
                         *finish = *header;
                         separated = true;
                     }
+                    if value_owner {
+                        recovered.extend(cargo_owner_report_ranges(
+                            &lines,
+                            *start..original_finish,
+                            *finish,
+                            &report_headers,
+                            &entry.failure.name,
+                            entry.binary.as_deref(),
+                            &owner_threads[&identity.0],
+                        ));
+                    }
+                }
+                if value_owner {
+                    *ranges = recovered;
                 }
                 // Merge physical source ranges before scanning reports: the same
                 // report can belong to several framings, but is one candidate.
@@ -1211,6 +1341,26 @@ fn analyze_cargo_ambiguity(
                     } else {
                         merged.push((start, finish));
                     }
+                }
+                // Quote state never crosses a competing sibling boundary.
+                // Keep the printed header with its following text so closed
+                // value controls retain their original contiguous content.
+                if value_owner {
+                    let mut bounded = Vec::new();
+                    for (start, finish) in merged {
+                        let mut begin = start;
+                        for header in report_headers
+                            .iter()
+                            .copied()
+                            .skip_while(|n| *n <= start)
+                            .take_while(|n| *n < finish)
+                        {
+                            bounded.push((begin, header));
+                            begin = header;
+                        }
+                        bounded.push((begin, finish));
+                    }
+                    merged = bounded;
                 }
                 let parts: Vec<_> = merged
                     .iter()
@@ -2713,6 +2863,14 @@ fn cargo_detail_lines(
     lines: &[&str],
     status_names: &CargoStatusNames<'_>,
 ) -> (Vec<bool>, Vec<bool>) {
+    cargo_detail_lines_with_value_headers(lines, status_names, true)
+}
+
+fn cargo_detail_lines_with_value_headers(
+    lines: &[&str],
+    status_names: &CargoStatusNames<'_>,
+    value_headers: bool,
+) -> (Vec<bool>, Vec<bool>) {
     let possible_names = cargo_name_lines(lines, &[], status_names);
     let native = cargo_native_boundaries(lines, &possible_names);
     let suite_boundary = |n: usize| {
@@ -3193,13 +3351,11 @@ fn cargo_detail_lines(
                     // boundary and let ambiguity disclose the printed value.
                     // Outside values, a pending own panic still corroborates
                     // the current section.
-                    && (quoted_value.quoted
-                        || quoted_value.has_pending_value()
+                    && (value_headers && (quoted_value.quoted || quoted_value.has_pending_value())
                         || owner.is_none_or(|name| {
                             !has_later_panic(name, n, closing.unwrap_or(following_boundary[n]))
                         }))
-                    && (quoted_value.quoted
-                        || quoted_value.has_pending_value()
+                    && (value_headers && (quoted_value.quoted || quoted_value.has_pending_value())
                         || following_panic[n].is_none_or(|panic| {
                         // A Result error or should_panic failure may have no
                         // named panic. The next detail's panic belongs there.
