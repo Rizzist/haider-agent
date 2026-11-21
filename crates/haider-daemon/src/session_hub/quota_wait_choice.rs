@@ -50,11 +50,11 @@ impl SessionHub {
         else {
             return Ok(());
         };
-        #[cfg(not(test))]
-        let crate::accounts::catalog_facts::AccountCatalogRead::Inventory(inventory, generation) =
-            facts;
-        #[cfg(test)]
         let (inventory, generation) = match facts {
+            crate::accounts::catalog_facts::AccountCatalogRead::Maintained(generation) => {
+                view.catalog_generation = Some(generation);
+                return Ok(());
+            }
             crate::accounts::catalog_facts::AccountCatalogRead::Inventory(
                 inventory,
                 generation,

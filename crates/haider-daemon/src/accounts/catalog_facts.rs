@@ -50,6 +50,7 @@ pub(super) async fn complete_update(
 
 pub(crate) enum AccountCatalogRead {
     Inventory(ProviderInventory, u64),
+    Maintained(u64),
     #[cfg(test)]
     Declared(Box<ProviderSummaryWire>, u64),
 }
@@ -144,6 +145,8 @@ impl ManagementSnapshot {
             if self.catalog_generation() != Some(observed) {
                 continue;
             }
+            #[cfg(test)]
+            pause_catalog_read(self).await;
             let catalog_scope = current.as_ref().map(catalog_evidence_scope);
             if lifecycle_scope
                 .as_ref()
@@ -153,11 +156,15 @@ impl ManagementSnapshot {
                 return Err(lifecycle::pending_error());
             }
             let Some(producer) = current else {
+                let generation = self.catalog_generation().ok_or_else(unavailable)?;
+                if generation != observed {
+                    continue;
+                }
                 return if profile.provenance
                     == crate::provider_registry::ProviderProvenance::BuiltIn
                     && crate::provider_registry::catalog_source_for_profile(profile).is_none()
                 {
-                    Ok(None)
+                    Ok(Some(AccountCatalogRead::Maintained(generation)))
                 } else {
                     Err(unavailable())
                 };
@@ -178,6 +185,12 @@ impl ManagementSnapshot {
                     .cache
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
+                // A serving-account lifecycle scope can change independently
+                // of shared catalog facts. Retry if it changed after the durable
+                // pending read, before returning any cached facts.
+                if evidence.generation != observed {
+                    continue;
+                }
                 if let Some(negative) = evidence
                     .negative
                     .get(&scope)
@@ -344,4 +357,39 @@ pub(super) async fn pause_catalog_update(management: &ManagementSnapshot) -> boo
         return !probe.fail;
     }
     true
+}
+
+#[cfg(test)]
+static READ_PROBES: StdMutex<Vec<(ManagementSnapshot, Arc<PublicationProbe>)>> =
+    StdMutex::new(Vec::new());
+
+#[cfg(test)]
+pub(super) fn install_read_probe(management: &ManagementSnapshot) -> Arc<PublicationProbe> {
+    let probe = Arc::new(PublicationProbe {
+        reached: Arc::new(tokio::sync::Notify::new()),
+        release: Arc::new(tokio::sync::Notify::new()),
+        fail: false,
+    });
+    READ_PROBES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push((management.clone(), probe.clone()));
+    probe
+}
+
+#[cfg(test)]
+async fn pause_catalog_read(management: &ManagementSnapshot) {
+    let probe = {
+        let mut probes = READ_PROBES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        probes
+            .iter()
+            .position(|(candidate, _)| Arc::ptr_eq(&candidate.inner, &management.inner))
+            .map(|index| probes.remove(index).1)
+    };
+    if let Some(probe) = probe {
+        probe.reached.notify_one();
+        probe.release.notified().await;
+    }
 }

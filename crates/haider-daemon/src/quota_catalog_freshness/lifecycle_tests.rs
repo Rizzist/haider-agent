@@ -2605,6 +2605,20 @@ async fn lifecycle_optional_auth_stored_account_removal_refuses_the_retained_ada
             target, facts,
             "shared facts and serving identity have separate exact scopes"
         );
+        // Pause a real dispatch after it saw no durable pending record, before
+        // it can return shared Ready facts. Account removal must invalidate this
+        // in-flight read as well as every subsequent one.
+        let read_probe = catalog_facts::install_read_probe(&facade.management);
+        let read_lease = lease.clone();
+        let read_initial = initial.clone();
+        let in_flight =
+            tokio::spawn(async move { quota_pair_dispatch(&read_lease, &read_initial).await });
+        tokio::time::timeout(
+            haider_platform::TEST_WAIT_TIMEOUT,
+            read_probe.reached.notified(),
+        )
+        .await
+        .expect("dispatch reached cached-facts boundary");
         let db = rusqlite::Connection::open(f.dir.path().join("store.sqlite")).expect("database");
         db.execute_batch("CREATE TRIGGER optional_remove_failure BEFORE UPDATE OF management_revision ON profile_meta BEGIN SELECT RAISE(ABORT, 'synthetic optional-auth account removal failure'); END;").expect("obstacle");
         let (sink, mut frames) = super::super::accounts_tests::channel_sink();
@@ -2659,13 +2673,22 @@ async fn lifecycle_optional_auth_stored_account_removal_refuses_the_retained_ada
                 .get(&facts),
             Some(crate::provider_registry::AccountCatalogFacts::Ready(_))
         ));
+        read_probe.release.notify_one();
+        assert!(
+            tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, in_flight)
+                .await
+                .expect("in-flight dispatch completes")
+                .expect("in-flight task")
+                .is_err(),
+            "a lifecycle change after the pending read must invalidate cached facts"
+        );
         assert!(quota_pair_dispatch(&lease, &initial).await.is_err());
         assert!(
             astra_r18_record_primary(&f, &lease, &initial)
                 .await
                 .is_empty()
         );
-        println!("OPTIONAL-AUTH mode={mode:?} default=4096 removed-primary=0");
+        println!("OPTIONAL-AUTH mode={mode:?} default=4096 in-flight=refused removed-primary=0");
         db.execute_batch("DROP TRIGGER optional_remove_failure;")
             .expect("cleanup");
         drop(db);
@@ -2812,4 +2835,118 @@ async fn lifecycle_keyless_retained_route_ignores_new_defaults_and_unrelated_acc
     drop(resolver);
     drop(lease);
     f.close().await;
+}
+
+#[tokio::test]
+async fn lifecycle_maintained_catalog_carries_the_checked_lifecycle_generation() {
+    for provider in [
+        haider_provider::BEDROCK_PROVIDER_NAME,
+        haider_provider::VERTEX_PROVIDER_NAME,
+    ] {
+        let names = std::collections::BTreeSet::from([provider.to_owned()]);
+        let mut profiles = initial_provider_profiles(&names, INITIAL_MODEL);
+        for profile in &mut profiles {
+            profile.enabled = true;
+        }
+        let providers = ProviderRegistry::new(
+            Box::new(super::super::accounts_tests::TestProviderStore(
+                StdMutex::new(profiles),
+            )) as Box<dyn ProviderRegistryStoreLike>,
+            Vec::new(),
+            Arc::new(CachedProviderModelSource::default()),
+        )
+        .expect("maintained provider registry");
+        let f = Fixture::start(
+            Vec::new(),
+            None,
+            false,
+            provider,
+            AuthMethod::ApiKey,
+            providers,
+            None,
+        )
+        .await;
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let mut metadata = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("read")
+            .expect("metadata");
+        metadata.account_alias = Some("b".into());
+        let mut checked = facade.management.read().expect("publication");
+        assert!(
+            crate::provider_registry::catalog_source_for_profile(
+                &checked.catalog_profiles[provider]
+            )
+            .is_none()
+        );
+        f.hub
+            .restore_quota_account_catalog(&mut checked, &metadata)
+            .await
+            .expect("maintained catalog control");
+        assert!(
+            checked.catalog_generation.is_some(),
+            "maintained catalogs must carry the checked lifecycle generation"
+        );
+        assert!(facade.management.is_current(&checked));
+
+        let probe = catalog_facts::install_read_probe(&facade.management);
+        let read_hub = f.hub.clone();
+        let read_metadata = metadata.clone();
+        let mut read_view = facade.management.read().expect("read publication");
+        let in_flight = tokio::spawn(async move {
+            read_hub
+                .restore_quota_account_catalog(&mut read_view, &read_metadata)
+                .await
+        });
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, probe.reached.notified())
+            .await
+            .expect("maintained pending-read boundary");
+        let db = rusqlite::Connection::open(f.dir.path().join("store.sqlite")).expect("database");
+        db.execute_batch("CREATE TRIGGER maintained_remove_failure BEFORE UPDATE OF management_revision ON profile_meta BEGIN SELECT RAISE(ABORT, 'synthetic maintained account removal failure'); END;").expect("obstacle");
+        let (sink, mut frames) = super::super::accounts_tests::channel_sink();
+        f.actor
+            .commands()
+            .send(AccountCommand::Remove(Box::new(RemoveAccountJob {
+                command_id: "maintained-remove-b".into(),
+                alias: "b".into(),
+                expected_revision: None,
+                route: LoginRoute {
+                    request_id: haider_rpc::RequestId::new("maintained-remove-b"),
+                    sink,
+                },
+            })))
+            .await
+            .expect("remove B");
+        assert!(matches!(
+            response_for(&mut frames, "maintained-remove-b").await,
+            ResponseBody::Error { .. }
+        ));
+        assert!(
+            !f.store
+                .pending_account_lifecycle_changes()
+                .await
+                .expect("pending")
+                .is_empty()
+        );
+        // Even a witness built after the change must retain the generation of
+        // the maintained facts that were checked before it.
+        assert!(!facade.management.publication(&checked).is_current());
+        probe.release.notify_one();
+        assert!(
+            tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, in_flight)
+                .await
+                .expect("maintained read completes")
+                .expect("read task")
+                .is_err()
+        );
+        println!(
+            "MAINTAINED-LIFECYCLE provider={provider} positive=witnessed after-read=stale in-flight=refused"
+        );
+        db.execute_batch("DROP TRIGGER maintained_remove_failure;")
+            .expect("cleanup");
+        drop(db);
+        f.close().await;
+    }
 }
