@@ -1346,10 +1346,10 @@ fn analyze_cargo_ambiguity(
         // Keep short compatible closings too: they can leave a later opening
         // available, while the last closing would hide it.
         let mut positions: HashMap<_, Vec<usize>> = HashMap::new();
-        for (line, binary, name) in origins.failures {
-            let identity = key(&name, &binary);
+        for (line, binary, name) in &origins.failures {
+            let identity = key(name, binary);
             if definite_keys.contains(&identity) {
-                positions.entry(identity).or_default().push(line);
+                positions.entry(identity).or_default().push(*line);
             }
         }
         let mut starts: HashMap<_, Vec<usize>> = HashMap::new();
