@@ -326,6 +326,7 @@ fn cargo_owner_report_ranges(
 ) -> Vec<(usize, usize)> {
     let start = section.start;
     let finish = section.end;
+    let closed_data = cargo_closed_value_lines(&lines[start..finish]).0;
     let doctest = binary.map_or_else(
         || name.contains(" (line "),
         |binary| binary.trim_start().starts_with("Doc-tests "),
@@ -353,7 +354,7 @@ fn cargo_owner_report_ranges(
             && cargo_panic_names(lines[n]).any(|name| owners.contains(failure_key(name)));
         let unnamed_after_header =
             n >= next_header && cargo_panic_names(lines[n]).next().is_none() && report(lines[n]);
-        if foreign || unnamed_after_header {
+        if !closed_data[n - start] && (foreign || unnamed_after_header) {
             if begin < n {
                 ranges.push((begin, n));
             }
