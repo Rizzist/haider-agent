@@ -213,7 +213,7 @@ async fn autobackground_task_cancel_retains_final_term_handler_output() {
         fixture("auto-cancel-output").await;
     let receipt = TEST_OBSERVATION.scope(Duration::from_millis(25), dispatch(&dispatcher, &run,
         "auto-cancel-output-call", "process_exec", serde_json::json!({"command":
-            "trap 'printf final-cancel; exit 0' TERM; printf before; touch ready; while :; do sleep 1; done"}))).await;
+            r#"exec 3>&2; trap 'printf final-cancel; printf "stderr-final\n" >&3; exit 0' TERM; printf before; printf 'stderr-ready\n' >&2; exec 2>/dev/null; touch ready; while :; do sleep 1; done"#}))).await;
     let task = TaskId::new(receipt["task_id"].as_str().expect("task"));
     timeout(Duration::from_secs(5), async {
         while !workspace.path().join("ready").exists() {
@@ -249,8 +249,20 @@ async fn autobackground_task_cancel_retains_final_term_handler_output() {
         Some(0),
         "the handler's real zero exit is preserved alongside the killed task state"
     );
-    // Complete stderr lines can precede unfinished stdout. Read every page
-    // and check the two stdout writes exactly once, in their original order.
+    // Both pipes have known bytes before and after cancel. Preserve stderr
+    // on fd 3 while suppressing incidental, shell-specific job diagnostics.
+    // Complete stderr lines may precede unfinished stdout in the capture.
+    let expected_stdout = "beforefinal-cancel";
+    let stderr_before = "stderr-ready\n";
+    let stderr_after = "stderr-final\n";
+    let expected_bytes =
+        u64::try_from(expected_stdout.len() + stderr_before.len() + stderr_after.len())
+            .expect("short output");
+    assert_eq!(
+        completed.output_bytes, expected_bytes,
+        "complete output byte count; tail={:?}",
+        completed.tail
+    );
     let facade = TaskFacade::new(hub.clone());
     let mut cursor = 0;
     let mut full = String::new();
@@ -267,6 +279,7 @@ async fn autobackground_task_cancel_retains_final_term_handler_output() {
         let chunk = page["chunk"].as_str().expect("chunk");
         let next = page["next_cursor"].as_u64().expect("next cursor");
         assert_eq!(next, cursor + chunk.len() as u64, "contiguous output pages");
+        assert!(next <= expected_bytes, "pages cannot exceed produced bytes");
         full.push_str(chunk);
         if page["exhausted"].as_bool().expect("exhausted") {
             break;
@@ -274,20 +287,24 @@ async fn autobackground_task_cancel_retains_final_term_handler_output() {
         assert!(next > cursor, "an unfinished page must advance");
         cursor = next;
     }
-    assert_eq!(
-        full.matches("before").count(),
-        1,
-        "output before cancel: {full:?}"
-    );
-    assert_eq!(
-        full.matches("final-cancel").count(),
-        1,
-        "task cancellation diagnostics remain reachable exactly once: {full:?}"
-    );
+    for line in [stderr_before, stderr_after] {
+        assert_eq!(
+            full.matches(line).count(),
+            1,
+            "stderr is complete and appears once: {full:?}"
+        );
+    }
     assert!(
-        full.find("before").expect("before cancel")
-            < full.find("final-cancel").expect("cancel handler"),
-        "stdout stays ordered across handoff and cancel: {full:?}"
+        full.find(stderr_before).expect("stderr before cancel")
+            < full.find(stderr_after).expect("stderr after cancel"),
+        "stderr stays ordered across cancel: {full:?}"
+    );
+    let stdout = full
+        .replacen(stderr_before, "", 1)
+        .replacen(stderr_after, "", 1);
+    assert_eq!(
+        stdout, expected_stdout,
+        "stdout is complete, ordered, and appears once: {full:?}"
     );
     assert!(!completed.truncated);
     assert_eq!(completed.output_bytes, full.len() as u64);
