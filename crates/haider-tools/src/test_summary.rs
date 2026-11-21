@@ -154,7 +154,7 @@ fn cargo_report_candidate_parts(
     name: &str,
     binary: Option<&str>,
 ) -> (usize, String) {
-    cargo_report_candidate_parts_with_data(parts, name, binary, None)
+    cargo_report_candidate_parts_with_data(parts, name, binary, None, &[])
 }
 
 fn cargo_report_candidate_parts_with_data(
@@ -162,6 +162,7 @@ fn cargo_report_candidate_parts_with_data(
     name: &str,
     binary: Option<&str>,
     report_data: Option<&[bool]>,
+    required_reports: &[usize],
 ) -> (usize, String) {
     let detail = match parts {
         [part] => Cow::Borrowed(*part),
@@ -240,10 +241,24 @@ fn cargo_report_candidate_parts_with_data(
             }
         }
     }
+    let first_original = candidates.first().copied();
+    let last_original = candidates.last().copied();
+    if report_data.is_some() {
+        candidates.extend(required_reports.iter().copied());
+        candidates.sort_unstable();
+        candidates.dedup();
+        thread_candidates = candidates
+            .iter()
+            .filter(|n| cargo_panic_names(lines[**n]).next().is_some())
+            .count();
+    }
     if candidates.is_empty() {
         return (0, String::new());
     }
-    let mut selected = vec![wave_choice.unwrap_or(candidates[0]), candidates[0]];
+    let mut selected = vec![
+        wave_choice.unwrap_or(candidates[0]),
+        first_original.unwrap_or(candidates[0]),
+    ];
     if let Some(thread) = wave_thread {
         selected.push(thread);
     }
@@ -265,6 +280,10 @@ fn cargo_report_candidate_parts_with_data(
     if let Some(thread) = last_thread {
         selected.push(thread);
     }
+    if let Some(last) = last_original {
+        selected.push(last);
+    }
+    selected.extend(required_reports.iter().copied());
     let required_count = selected.len();
     selected.extend(candidates.iter().copied().filter(|n| framed(*n)).take(6));
     let mut seen = HashSet::new();
@@ -352,8 +371,14 @@ fn cargo_sibling_headers<'a>(
     let selected_owners: HashSet<_> = origins
         .details
         .iter()
-        .filter_map(|(start, _, _, owner)| {
-            scopes.get(*start).map(|scope| (*scope, failure_key(owner)))
+        .filter_map(|(start, finish, _, owner)| {
+            let body = &lines[*start..*finish];
+            let data = cargo_closed_value_lines(body).0;
+            body.iter()
+                .zip(data)
+                .any(|(line, data)| !data && cargo_report_start(line))
+                .then(|| scopes.get(*start).map(|scope| (*scope, failure_key(owner))))
+                .flatten()
         })
         .collect();
     let mut uncertain = HashSet::new();
@@ -403,67 +428,269 @@ fn cargo_sibling_headers<'a>(
     added
 }
 
-// A sibling header can be printed before the real owner's panic. Keep that
-// owner's named reports from both framings, without carrying a sibling's
-// named report into its detail. Unnamed Result/should_panic reports retain
-// their physical section; a child thread without a listed owner stays data.
-struct CargoOwnerReportRanges {
-    ranges: Vec<(usize, usize)>,
-    reports: Vec<usize>,
+struct CargoSiblingReportFrame {
+    header: usize,
+    finish: usize,
+    scope: usize,
+    endings: Vec<usize>,
 }
 
-fn cargo_owner_report_ranges(
-    lines: &[&str],
-    section: std::ops::Range<usize>,
-    next_header: usize,
-    headers: &[usize],
-    name: &str,
-    binary: Option<&str>,
-    owners: &HashSet<String>,
-) -> CargoOwnerReportRanges {
-    let start = section.start;
-    let finish = section.end;
-    let closed_data = cargo_closed_value_lines(&lines[start..finish]).0;
-    let doctest = binary.map_or_else(
-        || name.contains(" (line "),
-        |binary| binary.trim_start().starts_with("Doc-tests "),
-    );
-    let own_report = |line: &str| {
-        cargo_panic_matches(line, failure_key(name)) || doctest && cargo_panic_matches(line, "main")
-    };
-    let report = cargo_report_start;
-    let report_end = |n: usize, end: usize| {
-        (n + 1..end)
-            .find(|next| headers.binary_search(next).is_ok() || report(lines[*next]))
-            .unwrap_or(end)
-    };
-    let mut ranges = Vec::new();
-    let mut begin = start;
-    let mut n = start;
-    while n < finish {
-        let foreign = !own_report(lines[n])
-            && cargo_panic_names(lines[n]).any(|name| owners.contains(failure_key(name)));
-        let unnamed_after_header =
-            n >= next_header && cargo_panic_names(lines[n]).next().is_none() && report(lines[n]);
-        if !closed_data[n - start] && (foreign || unnamed_after_header) {
-            if begin < n {
-                ranges.push((begin, n));
-            }
-            n = report_end(n, finish);
-            begin = n;
-        } else {
-            n += 1;
+// A failure may start at any corroborated header with its name. Other
+// failures can choose earlier headers, or must choose one of their later
+// headers. The earliest last choice bounds the longest possible body.
+fn cargo_sibling_report_frames<'a>(
+    lines: &[&'a str],
+    parsed: &ParsedTestOutput,
+    origins: &CargoFramingOrigins,
+    scopes: &[usize],
+    expected: &HashMap<usize, HashSet<&'a str>>,
+    boundaries: &[usize],
+) -> Vec<CargoSiblingReportFrame> {
+    let active: HashSet<_> = boundaries.iter().map(|n| scopes[*n]).collect();
+    let mut names = expected.clone();
+    for (n, line) in lines.iter().enumerate() {
+        if parsed.failure_name_lines[n]
+            && let Some(name) = cargo_failure_name(line)
+        {
+            names
+                .entry(scopes[n])
+                .or_default()
+                .insert(failure_key(name));
         }
     }
-    if begin < finish {
-        ranges.push((begin, finish));
+    let mut finishes: HashMap<usize, usize> = HashMap::new();
+    for (start, finish, _, _) in &origins.details {
+        if let Some(scope) = scopes.get(*start) {
+            finishes
+                .entry(*scope)
+                .and_modify(|end| *end = (*end).max(*finish))
+                .or_insert(*finish);
+        }
     }
-    let reports = ranges
+    let mut headers: HashMap<usize, Vec<(usize, &str)>> = HashMap::new();
+    for (n, line) in lines.iter().enumerate() {
+        if active.contains(&scopes[n])
+            && parsed.detail_lines[n]
+            && let Some(name) = cargo_detail_name(line)
+            && names
+                .get(&scopes[n])
+                .is_some_and(|names| names.contains(failure_key(name)))
+        {
+            headers
+                .entry(scopes[n])
+                .or_default()
+                .push((n, failure_key(name)));
+        }
+    }
+    let mut frames = Vec::new();
+    for (scope, headers) in headers {
+        let Some(scope_end) = finishes.get(&scope).copied() else {
+            continue;
+        };
+        let mut choices: HashMap<&str, (usize, usize)> = HashMap::new();
+        for (n, name) in &headers {
+            choices
+                .entry(name)
+                .and_modify(|(_, last)| *last = *n)
+                .or_insert((*n, *n));
+        }
+        let mut firsts: Vec<_> = choices.values().copied().collect();
+        firsts.sort_unstable();
+        let mut suffix = vec![scope_end; firsts.len() + 1];
+        for n in (0..firsts.len()).rev() {
+            suffix[n] = suffix[n + 1].min(firsts[n].1);
+        }
+        for (index, (header, name)) in headers.iter().enumerate() {
+            let finish =
+                suffix[firsts.partition_point(|(first, _)| *first <= *header)].min(scope_end);
+            let end = headers.partition_point(|(n, _)| *n <= finish);
+            let endings = headers[index + 1..end]
+                .iter()
+                .filter(|(_, other)| other != name)
+                .map(|(n, _)| *n - (*header + 1))
+                .collect();
+            frames.push(CargoSiblingReportFrame {
+                header: *header,
+                finish,
+                scope,
+                endings,
+            });
+        }
+    }
+    frames.sort_unstable_by_key(|frame| frame.header);
+    frames
+}
+
+fn cargo_report_firsts(
+    required: &mut HashSet<usize>,
+    closed: &[Option<usize>; 6],
+    open: &[Option<usize>; 6],
+    unclosed: bool,
+) {
+    for n in 0..6 {
+        if let Some(report) = closed[n].or(if unclosed { open[n] } else { None }) {
+            required.insert(report);
+        }
+    }
+}
+
+// A boundary can leave the current value unclosed. Keep the union of report
+// eligibility across those prefixes, and the first choices of every prefix.
+// Earlier completed values keep their data mask. No thread name changes a
+// report's failure owner.
+fn cargo_report_value_framings(
+    lines: &[&str],
+    endings: &[usize],
+    name: &str,
+    binary: Option<&str>,
+) -> (Vec<bool>, HashSet<usize>) {
+    let mut data = cargo_closed_value_lines(lines).0;
+    let mut value = CargoValueQuoteState::default();
+    let mut start = 0;
+    let mut released = 0;
+    let mut ends = endings.iter().copied().peekable();
+    let mut first_closed = [None; 6];
+    let mut first_open = [None; 6];
+    let mut required = HashSet::new();
+    let native = failure_key(name);
+    let unknown_doc = binary.is_none() && name.contains(" (line ");
+    let owner = if binary.map_or_else(
+        || name.contains(" (line "),
+        |binary| binary.trim_start().starts_with("Doc-tests "),
+    ) {
+        "main"
+    } else {
+        native
+    };
+    for (n, line) in lines.iter().enumerate() {
+        let pending = value.quoted || value.has_pending_value();
+        if !pending {
+            start = n;
+            first_open = [None; 6];
+        }
+        if ends.peek() == Some(&n) {
+            ends.next();
+            let unclosed = value.quoted || !value.containers.is_empty();
+            if unclosed {
+                data[start.max(released)..n].fill(false);
+                released = n;
+            }
+            cargo_report_firsts(&mut required, &first_closed, &first_open, unclosed);
+        }
+        let in_value = pending || value.value_label(line).is_some();
+        let primary = cargo_panic_matches(line, owner);
+        let secondary = unknown_doc && cargo_panic_matches(line, native);
+        let framed = n > 0 && lines[n - 1].trim().is_empty();
+        let flags = [
+            cargo_report_start(line),
+            cargo_panic_names(line).next().is_some(),
+            primary,
+            secondary,
+            framed && primary,
+            framed && secondary,
+        ];
+        for (kind, matches) in flags.into_iter().enumerate() {
+            if matches {
+                if in_value {
+                    first_open[kind].get_or_insert(n);
+                } else {
+                    first_closed[kind].get_or_insert(n);
+                }
+            }
+        }
+        cargo_value_quote_state(line, &mut value);
+        if !value.quoted && !value.has_pending_value() {
+            first_open = [None; 6];
+        }
+    }
+    cargo_report_firsts(
+        &mut required,
+        &first_closed,
+        &first_open,
+        value.quoted || !value.containers.is_empty(),
+    );
+    (data, required)
+}
+
+fn cargo_merge_report_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, finish) in ranges {
+        if start >= finish {
+            continue;
+        }
+        if let Some(last) = merged.last_mut()
+            && start <= last.1
+        {
+            last.1 = last.1.max(finish);
+        } else {
+            merged.push((start, finish));
+        }
+    }
+    merged
+}
+
+fn cargo_sibling_failure_report(
+    output: &str,
+    lines: &[&str],
+    offsets: &[usize],
+    frames: &[CargoSiblingReportFrame],
+    original: &[(usize, usize)],
+    name: &str,
+    binary: Option<&str>,
+) -> (String, usize, String) {
+    let mut representative: HashMap<usize, &CargoSiblingReportFrame> = HashMap::new();
+    let mut ranges = Vec::new();
+    let mut allowed = HashSet::new();
+    let mut required = HashSet::new();
+    for frame in frames {
+        representative.insert(frame.scope, frame);
+        let start = frame.header + 1;
+        ranges.push((start, frame.finish));
+        let (data, firsts) =
+            cargo_report_value_framings(&lines[start..frame.finish], &frame.endings, name, binary);
+        allowed.extend(data.iter().enumerate().filter_map(|(n, data)| {
+            (!data && cargo_report_start(lines[start + n])).then_some(start + n)
+        }));
+        required.extend(firsts.into_iter().map(|n| start + n));
+    }
+    // The selected reading remains possible, but never hides a sibling's
+    // headed reading. Its text supplies repair candidates, not another
+    // failure's displayed detail.
+    for (start, finish) in original {
+        ranges.push((*start, *finish));
+        let (data, firsts) =
+            cargo_report_value_framings(&lines[*start..*finish], &[], name, binary);
+        allowed.extend(data.iter().enumerate().filter_map(|(n, data)| {
+            (!data && cargo_report_start(lines[*start + n])).then_some(*start + n)
+        }));
+        required.extend(firsts.into_iter().map(|n| *start + n));
+    }
+    let ranges = cargo_merge_report_ranges(ranges);
+    let parts: Vec<_> = ranges
         .iter()
-        .flat_map(|(begin, end)| *begin..*end)
-        .filter(|n| !closed_data[*n - start] && cargo_report_start(lines[*n]))
+        .map(|(start, finish)| &output[offsets[*start]..offsets[*finish]])
         .collect();
-    CargoOwnerReportRanges { ranges, reports }
+    let source: Vec<_> = ranges
+        .iter()
+        .flat_map(|(start, finish)| *start..*finish)
+        .collect();
+    let data: Vec<_> = source.iter().map(|n| !allowed.contains(n)).collect();
+    let firsts: Vec<_> = source
+        .iter()
+        .enumerate()
+        .filter_map(|(n, source)| required.contains(source).then_some(n))
+        .collect();
+    let (count, priority) =
+        cargo_report_candidate_parts_with_data(&parts, name, binary, Some(&data), &firsts);
+    let mut chosen: Vec<_> = representative.values().copied().collect();
+    chosen.sort_unstable_by_key(|frame| frame.header);
+    let detail = chosen
+        .iter()
+        .map(|frame| join_block(&lines[frame.header + 1..frame.finish]))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    (detail, count, priority)
 }
 
 fn cargo_report_start(line: &str) -> bool {
@@ -1101,19 +1328,12 @@ fn analyze_cargo_ambiguity(
             }
         }
     }
-    let mut value_owners = HashSet::new();
     if !openings.is_empty() || !sibling_boundaries.is_empty() {
         if origins.details.is_empty() {
             let _ = parse_cargo_with_origins(output, Some(&mut origins));
         }
         for (start, finish, binary, name) in origins.details.iter().chain(&sibling_origins.details)
         {
-            if sibling_boundaries
-                .iter()
-                .any(|n| start.saturating_sub(1) <= *n && *n < *finish)
-            {
-                value_owners.insert(key(name, binary));
-            }
             body_ranges
                 .entry(key(name, binary))
                 .or_default()
@@ -1393,12 +1613,23 @@ fn analyze_cargo_ambiguity(
         .enumerate()
         .filter_map(|(n, header)| header.then_some(n))
         .collect();
-    let mut owner_threads: HashMap<_, HashSet<_>> = HashMap::new();
-    for (_, entry) in &entries {
-        owner_threads
-            .entry(key(&entry.failure.name, &entry.binary).0)
-            .or_default()
-            .insert(failure_key(&entry.failure.name).to_owned());
+    let sibling_frames = cargo_sibling_report_frames(
+        &lines,
+        parsed,
+        &origins,
+        &preceding_scope,
+        &expected_names,
+        &sibling_boundaries,
+    );
+    let mut frames_by_owner: HashMap<_, Vec<_>> = HashMap::new();
+    for frame in sibling_frames {
+        if let Some(name) = cargo_detail_name(lines[frame.header]) {
+            let binary = preceding_banners[frame.header].map(str::to_owned);
+            frames_by_owner
+                .entry(key(name, &binary))
+                .or_default()
+                .push(frame);
+        }
     }
     for (_, entry) in &mut entries {
         if let Some([statuses, listed]) =
@@ -1406,118 +1637,91 @@ fn analyze_cargo_ambiguity(
         {
             entry.occurrences = entry.occurrences.max(*statuses).max(*listed);
         }
-        let (count, priority) =
-            if let Some(ranges) = body_ranges.get_mut(&key(&entry.failure.name, &entry.binary)) {
-                // An alternative framing may keep a captured section open
-                // across later suites. That affects ownership certainty,
-                // but each corroborated sibling still owns its own report.
-                // Keep the wider ranges above for compiler ownership only.
-                let identity = key(&entry.failure.name, &entry.binary);
-                let value_owner = value_owners.contains(&identity);
-                let mut recovered = Vec::new();
-                let mut allowed_reports = HashSet::new();
-                let mut separated = value_owner;
-                for (start, finish) in ranges.iter_mut() {
-                    let original_finish = *finish;
-                    if let Some(header) = report_headers
-                        .get(report_headers.partition_point(|header| *header < *start))
-                        && *header < *finish
-                    {
-                        *finish = *header;
-                        separated = true;
-                    }
-                    if value_owner {
-                        let projection = cargo_owner_report_ranges(
-                            &lines,
-                            *start..original_finish,
-                            *finish,
-                            &report_headers,
-                            &entry.failure.name,
-                            entry.binary.as_deref(),
-                            &owner_threads[&identity.0],
-                        );
-                        allowed_reports.extend(projection.reports);
-                        recovered.extend(projection.ranges);
-                    }
+        let identity = key(&entry.failure.name, &entry.binary);
+        if let Some(frames) = frames_by_owner.get(&identity) {
+            let original: Vec<_> = origins
+                .details
+                .iter()
+                .filter(|(_, _, binary, name)| key(name, binary) == identity)
+                .map(|(start, finish, _, _)| (*start, *finish))
+                .collect();
+            let (detail, count, priority) = cargo_sibling_failure_report(
+                output,
+                &lines,
+                &offsets,
+                frames,
+                &original,
+                &entry.failure.name,
+                entry.binary.as_deref(),
+            );
+            entry.failure.detail = format!(
+                "{}{}",
+                entry
+                    .binary
+                    .as_ref()
+                    .map_or(String::new(), |binary| format!("{binary}\n")),
+                detail
+            );
+            entry.report_candidates = count;
+            entry.repair_candidates = priority;
+            report_ambiguous |= count > 1;
+            continue;
+        }
+        let (count, priority) = if let Some(ranges) = body_ranges.get_mut(&identity) {
+            // An alternative framing may keep a captured section open
+            // across later suites. That affects ownership certainty,
+            // but each corroborated sibling still owns its own report.
+            // Keep the wider ranges above for compiler ownership only.
+            let mut separated = false;
+            for (start, finish) in ranges.iter_mut() {
+                if let Some(header) =
+                    report_headers.get(report_headers.partition_point(|header| *header < *start))
+                    && *header < *finish
+                {
+                    *finish = *header;
+                    separated = true;
                 }
-                if value_owner {
-                    *ranges = recovered;
+            }
+            // Merge physical source ranges before scanning reports: the same
+            // report can belong to several framings, but is one candidate.
+            ranges.sort_unstable();
+            let mut merged: Vec<(usize, usize)> = Vec::new();
+            for (start, finish) in ranges.iter().copied() {
+                if let Some(last) = merged.last_mut()
+                    && start <= last.1
+                {
+                    last.1 = last.1.max(finish);
+                } else {
+                    merged.push((start, finish));
                 }
-                // Merge physical source ranges before scanning reports: the same
-                // report can belong to several framings, but is one candidate.
-                ranges.sort_unstable();
-                let mut merged: Vec<(usize, usize)> = Vec::new();
-                for (start, finish) in ranges.iter().copied() {
-                    if let Some(last) = merged.last_mut()
-                        && start <= last.1
-                    {
-                        last.1 = last.1.max(finish);
-                    } else {
-                        merged.push((start, finish));
-                    }
-                }
-                // Quote state never crosses a competing sibling boundary.
-                // Keep the printed header with its following text so closed
-                // value controls retain their original contiguous content.
-                if value_owner {
-                    let mut bounded = Vec::new();
-                    for (start, finish) in merged {
-                        let mut begin = start;
-                        for header in report_headers
-                            .iter()
-                            .copied()
-                            .skip_while(|n| *n <= start)
-                            .take_while(|n| *n < finish)
-                        {
-                            bounded.push((begin, header));
-                            begin = header;
-                        }
-                        bounded.push((begin, finish));
-                    }
-                    merged = bounded;
-                }
-                let parts: Vec<_> = merged
+            }
+            let parts: Vec<_> = merged
+                .iter()
+                .map(|(start, finish)| &output[offsets[*start]..offsets[*finish]])
+                .collect();
+            if separated {
+                let detail = parts
                     .iter()
-                    .map(|(start, finish)| &output[offsets[*start]..offsets[*finish]])
-                    .collect();
-                if separated {
-                    let detail = parts
-                        .iter()
-                        .map(|part| join_block(&part.lines().collect::<Vec<_>>()))
-                        .collect::<Vec<_>>()
-                        .join("\n\n");
-                    entry.failure.detail = format!(
-                        "{}{}",
-                        entry
-                            .binary
-                            .as_ref()
-                            .map_or(String::new(), |binary| format!("{binary}\n")),
-                        detail
-                    );
-                }
-                // A report is possible when at least one own framing
-                // leaves it outside a closed printed value. Keep printed
-                // values in detail without promoting their text to reports.
-                let report_data = value_owner.then(|| {
-                    merged
-                        .iter()
-                        .flat_map(|(start, finish)| *start..*finish)
-                        .map(|n| !allowed_reports.contains(&n))
-                        .collect::<Vec<_>>()
-                });
-                cargo_report_candidate_parts_with_data(
-                    &parts,
-                    &entry.failure.name,
-                    entry.binary.as_deref(),
-                    report_data.as_deref(),
-                )
-            } else {
-                cargo_report_candidates(
-                    &entry.failure.detail,
-                    &entry.failure.name,
-                    entry.binary.as_deref(),
-                )
-            };
+                    .map(|part| join_block(&part.lines().collect::<Vec<_>>()))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                entry.failure.detail = format!(
+                    "{}{}",
+                    entry
+                        .binary
+                        .as_ref()
+                        .map_or(String::new(), |binary| format!("{binary}\n")),
+                    detail
+                );
+            }
+            cargo_report_candidate_parts(&parts, &entry.failure.name, entry.binary.as_deref())
+        } else {
+            cargo_report_candidates(
+                &entry.failure.detail,
+                &entry.failure.name,
+                entry.binary.as_deref(),
+            )
+        };
         entry.report_candidates = count;
         entry.repair_candidates = priority;
         report_ambiguous |= count > 1;
@@ -3453,7 +3657,9 @@ fn cargo_detail_lines(
         // A corroborated sibling header bounds this owner's printed values.
         // Otherwise a quote closed by a later test would silently transfer
         // that test's report to this owner and suppress the disclosure.
-        if let Some(name) = cargo_detail_name(line) {
+        if !quoted_value.quoted
+            && let Some(name) = cargo_detail_name(line)
+        {
             let key = failure_key(name);
             let corroborated = expected.contains(key)
                 || closing.is_some_and(|end| list_has_name(end, key))

@@ -205,6 +205,13 @@ fn check(raw: &str, row: &Value, case: &str) -> usize {
                 "{case} {view}: lost compiler identity {marker}"
             );
         }
+        if text == raw
+            || text
+                .split_once("full output (raw text):\n")
+                .is_some_and(|(_, full)| full == raw)
+        {
+            continue;
+        }
         checked += compare_reports(
             &owner_reports(&text),
             &row["expected"],
@@ -300,28 +307,65 @@ fn generated_owner_specific_differential_preserves_locations_and_messages() {
                         .into_iter()
                         .enumerate()
                     {
-                        let mut generated = original.clone();
+                        let mut closing_offsets = vec![None];
                         if form >= 14
-                            && let Some(next) = generated[after_header..].find("\n---- ")
+                            && let Some(next) = original[after_header..].find("\n---- ")
                         {
                             let next = after_header + next + 1;
                             let next_body =
-                                next + generated[next..].find('\n').expect("sibling newline") + 1;
-                            generated.insert_str(
-                                next_body,
-                                &format!("{}{newline}", if form == 14 { "\"" } else { "\"###" }),
-                            );
+                                next + original[next..].find('\n').expect("sibling newline") + 1;
+                            let next_end = original[next_body..]
+                                .find("\n---- ")
+                                .map_or(original.len(), |n| next_body + n);
+                            let body = &original[next_body..next_end];
+                            let report = body
+                                .find("thread '")
+                                .or_else(|| body.find("Error:"))
+                                .or_else(|| body.find("note: test did not panic"));
+                            let mut offsets = vec![next_body];
+                            if let Some(report) = report {
+                                let report = next_body + report;
+                                offsets.push(report);
+                                let lines = if original[report..].starts_with("thread '") {
+                                    2
+                                } else {
+                                    1
+                                };
+                                offsets.push(
+                                    report
+                                        + original[report..]
+                                            .split_inclusive('\n')
+                                            .take(lines)
+                                            .map(str::len)
+                                            .sum::<usize>(),
+                                );
+                            }
+                            offsets.sort_unstable();
+                            offsets.dedup();
+                            closing_offsets = offsets.into_iter().map(Some).collect();
                         }
-                        generated.insert_str(
-                            offset,
-                            &format!("{}{newline}{newline}", value.replace('\n', newline)),
-                        );
-                        let case = format!(
-                            "{} owner={name} header={header} form={form} position={position}",
-                            row["case"]
-                        );
-                        compared += check(&generated, row, &case);
-                        cases += 1;
+                        for closing_offset in closing_offsets {
+                            let mut generated = original.clone();
+                            if let Some(closing_offset) = closing_offset {
+                                generated.insert_str(
+                                    closing_offset,
+                                    &format!(
+                                        "{}{newline}",
+                                        if form == 14 { "\"" } else { "\"###" }
+                                    ),
+                                );
+                            }
+                            generated.insert_str(
+                                offset,
+                                &format!("{}{newline}{newline}", value.replace('\n', newline)),
+                            );
+                            let case = format!(
+                                "{} owner={name} header={header} form={form} position={position} close={closing_offset:?}",
+                                row["case"]
+                            );
+                            compared += check(&generated, row, &case);
+                            cases += 1;
+                        }
                     }
                 }
             }
@@ -519,7 +563,7 @@ fn printed_earlier_panic_cannot_hide_a_siblings_repair_or_disclosure() {
         )
         .expect("real Cargo capture");
         let row = serde_json::json!({
-            "expected": {"a_first": ["src/lib.rs:4:5:", "R22_FIRST_REPAIR"], "b_second": ["src/lib.rs:10:5:", "R22_SECOND_REPAIR"]},
+            "expected": {"a_first": ["src/lib.rs:4:5:", "R22_FIRST_REPAIR"], "b_second": ["printed.rs:99:1:", "R22_PRINTED_FIRST", "src/lib.rs:10:5:", "R22_SECOND_REPAIR"]},
             "wave": {"missing_owner_detail": {}, "views": {"foreground": {"missing": {}}, "digest": {"missing": {}}, "test-run": {"missing": {}}}},
             "compiler_views": {"foreground": [], "digest": [], "test-run": []}
         });
@@ -560,7 +604,7 @@ fn printed_sibling_before_the_first_native_panic_keeps_both_repairs() {
         .expect("real Cargo capture");
         let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" };
         let row = serde_json::json!({
-            "expected": {"a_first": ["src/lib.rs:4:5:", "R22_FIRST_REPAIR"], "b_second": ["src/lib.rs:10:5:", "R22_SECOND_REPAIR"]},
+            "expected": {"a_first": ["src/lib.rs:4:5:", "R22_FIRST_REPAIR"], "b_second": ["printed.rs:99:1:", "R22_PRINTED_FIRST", "src/lib.rs:10:5:", "R22_SECOND_REPAIR"]},
             "wave": {"missing_owner_detail": {}, "views": {"foreground": {"missing": {}}, "digest": {"missing": {}}, "test-run": {"missing": {}}}},
             "compiler_views": {"foreground": [], "digest": [], "test-run": []}
         });
@@ -657,6 +701,29 @@ fn closed_values_keep_exact_counts_when_the_sibling_has_its_own_report() {
                     text.contains("src/actual.rs:7:5:") && text.contains("src/sibling.rs:9:3:")
                 );
                 assert!(!text.contains("totals and Cargo run count are unknown"));
+            }
+        }
+    }
+}
+
+#[test]
+fn result_and_should_panic_reports_keep_their_physical_failure_owner() {
+    for mode in ["closed", "unclosed", "later-close"] {
+        for large in ["", "-large"] {
+            for ending in ["", "-crlf"] {
+                let case = format!("report-kinds-{mode}{large}{ending}.raw");
+                let raw = std::fs::read_to_string(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/fixtures/test_output_sibling_values")
+                        .join(&case),
+                )
+                .expect("real Cargo Result/should_panic capture");
+                let row = serde_json::json!({
+                    "expected": {"a_result": ["Error: \"R22_RESULT_FIRST_REPAIR\""], "b_should": ["test did not panic as expected at src/lib.rs:18:4"], "c_panic": ["src/lib.rs:24:5:", "R22_FINAL_REPAIR"]},
+                    "wave": {"missing_owner_detail": {}, "views": {"foreground": {"missing": {}}, "digest": {"missing": {}}, "test-run": {"missing": {}}}},
+                    "compiler_views": {"foreground": [], "digest": [], "test-run": []}
+                });
+                check(&raw, &row, &case);
             }
         }
     }
