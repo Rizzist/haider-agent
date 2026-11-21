@@ -3654,9 +3654,9 @@ fn cargo_detail_lines(
             seen_count = false;
             unmatched_exit = false;
         }
-        // A corroborated sibling header bounds this owner's printed values.
-        // Otherwise a quote closed by a later test would silently transfer
-        // that test's report to this owner and suppress the disclosure.
+        // Preserve the selected reading of a printed value here. The
+        // ambiguity analysis also considers corroborated sibling headers
+        // while a quote is open, so this reading cannot hide their reports.
         if !quoted_value.quoted
             && let Some(name) = cargo_detail_name(line)
         {

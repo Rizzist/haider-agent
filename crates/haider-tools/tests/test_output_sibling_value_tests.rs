@@ -609,7 +609,7 @@ fn printed_sibling_before_the_first_native_panic_keeps_both_repairs() {
             "compiler_views": {"foreground": [], "digest": [], "test-run": []}
         });
         for close in ["", "\n\""] {
-            let printed = format!("left: \"R22_UNCLOSED\n\n---- b_second stdout ----\nthread 'b_second' panicked at printed.rs:99:1:\nR22_PRINTED_SIBLING{close}").replace('\n', newline);
+            let printed = format!("left: \"R22_UNCLOSED\n\n---- b_second stdout ----\nthread 'b_second' panicked at printed-sibling.rs:98:2:\nR22_PRINTED_SIBLING{close}").replace('\n', newline);
             let generated = raw.replacen("left: \"R22_UNCLOSED", &printed, 1);
             check(&generated, &row, &format!("{case} closing={close:?}"));
             if !close.is_empty() {
@@ -618,7 +618,7 @@ fn printed_sibling_before_the_first_native_panic_keeps_both_repairs() {
                     .into_iter()
                     .find(|failure| failure.name == "a_first")
                     .expect("first owner");
-                assert!(first.detail.contains("---- b_second stdout ----\nthread 'b_second' panicked at printed.rs:99:1:\nR22_PRINTED_SIBLING"), "closed printed value stays in its owner");
+                assert!(first.detail.contains("---- b_second stdout ----\nthread 'b_second' panicked at printed-sibling.rs:98:2:\nR22_PRINTED_SIBLING"), "closed printed value stays in its owner");
                 let native = generated
                     .lines()
                     .find(|line| {
