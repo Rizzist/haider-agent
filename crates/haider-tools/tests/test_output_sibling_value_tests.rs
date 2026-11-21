@@ -503,3 +503,43 @@ fn later_binary_reports_belong_to_their_possible_owner() {
     }
     assert_eq!(cases, 12);
 }
+
+#[test]
+fn printed_earlier_panic_cannot_hide_a_siblings_repair_or_disclosure() {
+    for case in [
+        "printed-owner",
+        "printed-owner-crlf",
+        "close-and-printed-owner",
+        "close-and-printed-owner-crlf",
+    ] {
+        let raw = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/test_output_sibling_values")
+                .join(format!("lookahead-{case}.raw")),
+        )
+        .expect("real Cargo capture");
+        let row = serde_json::json!({
+            "expected": {"a_first": ["src/lib.rs:4:5:", "R22_FIRST_REPAIR"], "b_second": ["src/lib.rs:10:5:", "R22_SECOND_REPAIR"]},
+            "wave": {"missing_owner_detail": {}, "views": {"foreground": {"missing": {}}, "digest": {"missing": {}}, "test-run": {"missing": {}}}},
+            "compiler_views": {"foreground": [], "digest": [], "test-run": []}
+        });
+        check(&raw, &row, case);
+        assert!(
+            summarize_test_output(&raw).cargo_ambiguity.is_some(),
+            "{case}: printed earlier panic and closing quote cannot suppress disclosure"
+        );
+        for form in FORMS {
+            let form = if raw.contains("\r\n") {
+                form.replace('\n', "\r\n")
+            } else {
+                form.to_owned()
+            };
+            let generated = raw.replacen("left: \"R22_UNCLOSED", &form, 1);
+            check(&generated, &row, &format!("{case} {form:?}"));
+            assert!(
+                summarize_test_output(&generated).cargo_ambiguity.is_some(),
+                "{case} {form:?}: missing disclosure"
+            );
+        }
+    }
+}

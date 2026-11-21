@@ -3188,12 +3188,19 @@ fn cargo_detail_lines(
             if owner.is_none()
                 || (owner != Some(key)
                     && corroborated
-                    // Printed sibling headers and panics remain the current
-                    // test's output when its own panic still follows.
-                    && owner.is_none_or(|name| {
-                        !has_later_panic(name, n, closing.unwrap_or(following_boundary[n]))
-                    })
-                    && following_panic[n].is_none_or(|panic| {
+                    // A printed panic cannot authenticate a sibling header
+                    // hidden by an unfinished value. Preserve the sibling
+                    // boundary and let ambiguity disclose the printed value.
+                    // Outside values, a pending own panic still corroborates
+                    // the current section.
+                    && (quoted_value.quoted
+                        || quoted_value.has_pending_value()
+                        || owner.is_none_or(|name| {
+                            !has_later_panic(name, n, closing.unwrap_or(following_boundary[n]))
+                        }))
+                    && (quoted_value.quoted
+                        || quoted_value.has_pending_value()
+                        || following_panic[n].is_none_or(|panic| {
                         // A Result error or should_panic failure may have no
                         // named panic. The next detail's panic belongs there.
                         let belongs_to_next_header = following_header[n]
@@ -3202,7 +3209,7 @@ fn cargo_detail_lines(
                             || belongs_to_next_header
                             || cargo_panic_names(panic)
                                 .all(|name| !expected.contains(failure_key(name)))
-                    })
+                        }))
                     && n > 0
                     && lines[n - 1].trim().is_empty())
             {
