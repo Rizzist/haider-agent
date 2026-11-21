@@ -10,6 +10,20 @@ fn check(raw: &str, passed: u64, failed: u64) {
 
 fn check_expected(raw: &str, passed: u64, failed: u64, tiers: Option<(usize, usize)>) {
     let summary = summarize_test_output(raw);
+    // A later binary's report can belong to a possible owner. Keeping it
+    // there must not require copying it into an earlier definite owner.
+    let report_contains = |text: &str| {
+        summary
+            .failures
+            .iter()
+            .chain(summary.cargo_ambiguity.iter().flat_map(|ambiguity| {
+                ambiguity
+                    .possible_failures
+                    .iter()
+                    .map(|entry| &entry.failure)
+            }))
+            .any(|failure| failure.detail.contains(text))
+    };
     if let Some((definite, possible)) = tiers {
         assert_eq!(summary.counts, None, "ambiguous totals");
         assert_eq!(
@@ -182,19 +196,7 @@ fn check_expected(raw: &str, passed: u64, failed: u64, tiers: Option<(usize, usi
             || *line == "SECOND_TARGET_REPAIR"
             || *line == "DOCTEST_REPAIR"
     }) {
-        assert!(
-            summary
-                .failures
-                .iter()
-                .chain(summary.cargo_ambiguity.iter().flat_map(|ambiguity| {
-                    ambiguity
-                        .possible_failures
-                        .iter()
-                        .map(|entry| &entry.failure)
-                }))
-                .any(|failure| failure.detail.contains(marker)),
-            "summary repair message {marker}"
-        );
+        assert!(report_contains(marker), "summary repair message {marker}");
         for view in [&rendered, &foreground, &background] {
             assert!(view.contains(marker), "repair message {marker}");
         }
@@ -204,10 +206,7 @@ fn check_expected(raw: &str, passed: u64, failed: u64, tiers: Option<(usize, usi
             .and_then(|(_, rest)| rest.contains("src/lib.rs:").then(|| rest.to_owned()))
     }) {
         assert!(
-            summary
-                .failures
-                .iter()
-                .any(|failure| failure.detail.contains(&location)),
+            report_contains(&location),
             "summary real location {location}"
         );
         for view in [&rendered, &foreground, &background] {
