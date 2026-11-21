@@ -284,11 +284,21 @@ fn generated_owner_specific_differential_preserves_locations_and_messages() {
                     .or_else(|| body.find("note: test did not panic"))
                     .expect("owner report")
                     + after_header;
-                let after_report =
-                    report + original[report..].find('\n').expect("report newline") + 1;
+                let report_lines = if original[report..].starts_with("thread '") {
+                    2
+                } else {
+                    1
+                };
+                let after_message = report
+                    + original[report..]
+                        .split_inclusive('\n')
+                        .take(report_lines)
+                        .map(str::len)
+                        .sum::<usize>();
                 for (form, value) in FORMS.into_iter().enumerate() {
-                    for (position, offset) in
-                        [after_header, report, after_report].into_iter().enumerate()
+                    for (position, offset) in [after_header, report, after_message]
+                        .into_iter()
+                        .enumerate()
                     {
                         let mut generated = original.clone();
                         if form >= 14

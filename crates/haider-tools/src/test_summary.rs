@@ -1153,6 +1153,11 @@ fn analyze_cargo_ambiguity(
             offsets.push(offsets.last().copied().unwrap_or(0) + line.len());
         }
     }
+    let report_headers: Vec<_> = headers_for_candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(n, header)| header.then_some(n))
+        .collect();
     for (_, entry) in &mut entries {
         if let Some([statuses, listed]) =
             observed_failures.get(&key(&entry.failure.name, &entry.binary))
@@ -1161,6 +1166,20 @@ fn analyze_cargo_ambiguity(
         }
         let (count, priority) =
             if let Some(ranges) = body_ranges.get_mut(&key(&entry.failure.name, &entry.binary)) {
+                // An alternative framing may keep a captured section open
+                // across later suites. That affects ownership certainty,
+                // but each corroborated sibling still owns its own report.
+                // Keep the wider ranges above for compiler ownership only.
+                let mut separated = false;
+                for (start, finish) in ranges.iter_mut() {
+                    if let Some(header) = report_headers
+                        .get(report_headers.partition_point(|header| *header < *start))
+                        && *header < *finish
+                    {
+                        *finish = *header;
+                        separated = true;
+                    }
+                }
                 // Merge physical source ranges before scanning reports: the same
                 // report can belong to several framings, but is one candidate.
                 ranges.sort_unstable();
@@ -1178,6 +1197,21 @@ fn analyze_cargo_ambiguity(
                     .iter()
                     .map(|(start, finish)| &output[offsets[*start]..offsets[*finish]])
                     .collect();
+                if separated {
+                    let detail = parts
+                        .iter()
+                        .map(|part| join_block(&part.lines().collect::<Vec<_>>()))
+                        .collect::<Vec<_>>()
+                        .join("\n\n");
+                    entry.failure.detail = format!(
+                        "{}{}",
+                        entry
+                            .binary
+                            .as_ref()
+                            .map_or(String::new(), |binary| format!("{binary}\n")),
+                        detail
+                    );
+                }
                 cargo_report_candidate_parts(&parts, &entry.failure.name, entry.binary.as_deref())
             } else {
                 cargo_report_candidates(
