@@ -349,6 +349,13 @@ fn cargo_sibling_headers<'a>(
                 .insert(failure_key(name));
         }
     }
+    let selected_owners: HashSet<_> = origins
+        .details
+        .iter()
+        .filter_map(|(start, _, _, owner)| {
+            scopes.get(*start).map(|scope| (*scope, failure_key(owner)))
+        })
+        .collect();
     let mut uncertain = HashSet::new();
     let mut siblings = Vec::new();
     for (start, finish, _, owner) in &origins.details {
@@ -364,7 +371,11 @@ fn cargo_sibling_headers<'a>(
                 let open_value = value.quoted || !value.containers.is_empty();
                 if failure_key(name) != failure_key(owner) && names.contains(failure_key(name)) {
                     siblings.push((n, scope));
-                    if open_value {
+                    if open_value && !selected_owners.contains(&(scope, failure_key(name))) {
+                        // A fully closed value stays data when the sibling
+                        // already has its own selected report section.
+                        // An unclosed section still enables every sibling
+                        // below, regardless of the selected report sections.
                         uncertain.insert(scope);
                     }
                 }

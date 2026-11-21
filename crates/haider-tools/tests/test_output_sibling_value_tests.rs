@@ -565,9 +565,31 @@ fn printed_sibling_before_the_first_native_panic_keeps_both_repairs() {
             "compiler_views": {"foreground": [], "digest": [], "test-run": []}
         });
         for close in ["", "\n\""] {
-            let printed = format!("left: \"R22_UNCLOSED\n\n---- b_second stdout ----\nprinted sibling before the first native panic{close}").replace('\n', newline);
+            let printed = format!("left: \"R22_UNCLOSED\n\n---- b_second stdout ----\nthread 'b_second' panicked at printed.rs:99:1:\nR22_PRINTED_SIBLING{close}").replace('\n', newline);
             let generated = raw.replacen("left: \"R22_UNCLOSED", &printed, 1);
             check(&generated, &row, &format!("{case} closing={close:?}"));
+            if !close.is_empty() {
+                let summary = summarize_test_output(&generated);
+                let first = failures(&summary)
+                    .into_iter()
+                    .find(|failure| failure.name == "a_first")
+                    .expect("first owner");
+                assert!(first.detail.contains("---- b_second stdout ----\nthread 'b_second' panicked at printed.rs:99:1:\nR22_PRINTED_SIBLING"), "closed printed value stays in its owner");
+                let native = generated
+                    .lines()
+                    .find(|line| {
+                        line.starts_with("thread 'a_first'") && line.contains("src/lib.rs:4:5:")
+                    })
+                    .expect("native first repair");
+                for text in views(&generated, &summary) {
+                    if text.contains("repair candidates for failure owner ") {
+                        assert!(
+                            text.contains(&format!("test a_first ... FAILED\n{native}")),
+                            "printed sibling report cannot precede the native repair: {text}"
+                        );
+                    }
+                }
+            }
         }
     }
 }
@@ -604,4 +626,38 @@ fn every_listed_sibling_remains_a_boundary_after_an_earlier_unclosed_value() {
         }
     }
     assert_eq!(captures, 32);
+}
+
+#[test]
+fn closed_values_keep_exact_counts_when_the_sibling_has_its_own_report() {
+    for stream in ["stdout", "stderr"] {
+        let printed = format!(
+            "left: \"opening\\\"\n\n---- sibling {stream} ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nclosing\"\nright: \"expected\""
+        );
+        for newline in ["\n", "\r\n"] {
+            let raw = format!("     Running tests/outer.rs (target/debug/deps/outer)\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{printed}\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\n---- sibling stderr ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n").replace('\n', newline);
+            let summary = summarize_test_output(&raw);
+            assert_eq!(
+                summary.counts,
+                Some(haider_tools::TestCounts {
+                    passed: 0,
+                    failed: 2,
+                    ignored: 0
+                })
+            );
+            assert!(summary.cargo_ambiguity.is_none());
+            assert_eq!(summary.failures.len(), 2);
+            assert!(summary.failures[0].detail.contains(&printed));
+            assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
+            assert!(!summary.failures[0].detail.contains("src/sibling.rs:9:3:"));
+            assert!(summary.failures[1].detail.contains("src/sibling.rs:9:3:"));
+            assert!(!summary.failures[1].detail.contains("src/actual.rs:7:5:"));
+            for text in views(&raw, &summary) {
+                assert!(
+                    text.contains("src/actual.rs:7:5:") && text.contains("src/sibling.rs:9:3:")
+                );
+                assert!(!text.contains("totals and Cargo run count are unknown"));
+            }
+        }
+    }
 }
