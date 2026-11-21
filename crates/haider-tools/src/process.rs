@@ -2235,7 +2235,7 @@ pub(crate) async fn signal_group_for_sweep(
     // This signal-only API is also used for restart orphan recovery. Supervised
     // KILL uses the retained authority below, through positive confirmation.
     #[cfg(windows)]
-    if signal == Signal::KILL {
+    if delivered && signal == Signal::KILL {
         haider_platform::release_process_group(group);
     }
     Ok(delivered)
