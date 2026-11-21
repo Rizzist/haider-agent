@@ -981,7 +981,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 34,
         sql: "CREATE TABLE account_catalog_updates (
-            scope TEXT PRIMARY KEY NOT NULL
+            scope TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'catalog' CHECK(kind IN ('catalog', 'lifecycle')),
+            started_revision INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(scope, kind)
         );",
     },
 ];
@@ -1577,7 +1580,10 @@ CREATE TRIGGER sessions_authority_advanced
             END;
 
 CREATE TABLE account_catalog_updates (
-            scope TEXT PRIMARY KEY NOT NULL
+            scope TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'catalog' CHECK(kind IN ('catalog', 'lifecycle')),
+            started_revision INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(scope, kind)
         );
 
 INSERT OR IGNORE INTO profile_meta(singleton, worker_generation) VALUES (1, 0);

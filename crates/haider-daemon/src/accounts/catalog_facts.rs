@@ -70,6 +70,7 @@ impl ManagementSnapshot {
             .catalog_evidence
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(CatalogEvidenceContext {
+            lifecycle: None,
             profile: "declared-test-catalog".into(),
             cache: Arc::new(StdMutex::new(
                 crate::provider_registry::CatalogEvidenceState {
@@ -88,8 +89,8 @@ impl ManagementSnapshot {
     }
 
     /// The sole catalog-facts read for quota admission and dispatch. Management
-    /// contributes identity and endpoint configuration, never model membership,
-    /// visibility, limits or rejection evidence. Cold/restarted readers hydrate
+    /// is a publication witness. Current membership, identity and endpoint come
+    /// from the persistence authority, never an older management view. Cold/restarted readers hydrate
     /// this exact producer from durable rows only while its evidence is unchanged.
     pub(crate) async fn account_catalog(
         &self,
@@ -125,20 +126,53 @@ impl ManagementSnapshot {
             row.provider == provider
                 && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
         });
-        let Some(producer) = catalog_producer_for_profile(&context.profile, profile, descriptor)
-        else {
-            // Offline built-in catalogs have maintained facts rather than a
-            // discovered account catalog. Custom catalogs must declare limits.
-            return if profile.provenance == crate::provider_registry::ProviderProvenance::BuiltIn
-                && crate::provider_registry::catalog_source_for_profile(profile).is_none()
-            {
-                Ok(None)
-            } else {
-                Err(unavailable())
-            };
-        };
-        let scope = catalog_evidence_scope(&producer);
+        let published = catalog_producer_for_profile(&context.profile, profile, descriptor);
         loop {
+            let observed = self.catalog_generation().ok_or_else(unavailable)?;
+            let (current, lifecycle_scope) = match &context.lifecycle {
+                Some(authority) => {
+                    let (producer, scope) =
+                        authority.producer(provider, alias, profile, descriptor)?;
+                    (producer, Some(scope))
+                }
+                None => (published.clone(), None),
+            };
+            if current != published {
+                return Err(lifecycle::pending_error());
+            }
+            let pending_scopes = store.pending_account_catalog_updates().await?;
+            if self.catalog_generation() != Some(observed) {
+                continue;
+            }
+            let catalog_scope = current.as_ref().map(catalog_evidence_scope);
+            if lifecycle_scope
+                .as_ref()
+                .is_some_and(|scope| pending_scopes.contains(scope))
+                && lifecycle_scope != catalog_scope
+            {
+                return Err(lifecycle::pending_error());
+            }
+            let Some(producer) = current else {
+                return if profile.provenance
+                    == crate::provider_registry::ProviderProvenance::BuiltIn
+                    && crate::provider_registry::catalog_source_for_profile(profile).is_none()
+                {
+                    Ok(None)
+                } else {
+                    Err(unavailable())
+                };
+            };
+            let scope = catalog_evidence_scope(&producer);
+            if pending_scopes.contains(&scope) {
+                let mut evidence = context.cache.lock().map_err(|_| unavailable())?;
+                if evidence.generation != observed {
+                    continue;
+                }
+                evidence
+                    .facts
+                    .insert(scope.clone(), AccountCatalogFacts::Updating);
+                return Err(updating());
+            }
             let generation = {
                 let evidence = context
                     .cache
@@ -171,10 +205,6 @@ impl ManagementSnapshot {
                     None => evidence.generation,
                 }
             };
-            let pending = store
-                .pending_account_catalog_updates()
-                .await?
-                .contains(&scope);
             let cached = store
                 .provider_models(producer.cache_key.clone().into())
                 .await?;
@@ -184,12 +214,6 @@ impl ManagementSnapshot {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if evidence.generation != generation {
                 continue;
-            }
-            if pending {
-                evidence
-                    .facts
-                    .insert(scope.clone(), AccountCatalogFacts::Updating);
-                return Err(updating());
             }
             let cached = cached.ok_or_else(unavailable)?;
             let inventory = ProviderInventory::Fetched {

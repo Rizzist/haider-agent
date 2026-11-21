@@ -8,9 +8,15 @@ pub(crate) async fn compact(
     model: &str,
 ) -> Result<haider_core::ContextCompactionOutcome, ContextCompactionError> {
     let run_id = RunId::new("rebind-test-run");
-    let device_id = DeviceId::new("quota-catalog-compaction");
+    static NEXT_OPERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let namespace = format!(
+        "quota-catalog-{}-{}",
+        store.worker_generation(),
+        NEXT_OPERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+    );
+    let device_id = DeviceId::new(namespace.clone());
     let intent = haider_protocol::history::CompactionIntent {
-        operation_id: "quota-catalog-compaction".into(),
+        operation_id: namespace.clone(),
         covers_from: haider_protocol::ids::NodeId::new("quota-from"),
         covers_to: haider_protocol::ids::NodeId::new("quota-to"),
         resume_cause: CompactionResume::ManualIdle,
@@ -37,7 +43,7 @@ pub(crate) async fn compact(
         cache_reuse_gap_ms: None,
         cache_cohort: None,
         device_id,
-        event_ids: Arc::new(EventIdGenerator::new("quota-compaction-event")),
+        event_ids: Arc::new(EventIdGenerator::new(format!("{namespace}-event"))),
         agent_id: None,
         branch_id: None,
         usage_scope: UsageScope {
@@ -55,7 +61,7 @@ pub(crate) async fn compact(
         &compactor.device_id,
         &run_id,
         &intent,
-        "quota-catalog",
+        &namespace,
     )
     .await;
     let economy = haider_protocol::context::ContextEconomy::default();

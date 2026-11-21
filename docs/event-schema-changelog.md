@@ -1104,7 +1104,7 @@ switch boundary, before the later Core completion fact, under the same route
 ownership fence. Older readers ignore the additive key.
 
 
-### Schema 34: account catalog update pending
+### Schema 34 (unreleased): account catalog and lifecycle changes pending
 
 `account_catalog_updates` records exact producer scopes in SQLite. An IMMEDIATE
 transaction commits the pending record before any catalog or negative-evidence
@@ -1116,3 +1116,33 @@ reuse an unproven catalog. Old catalog rows and admission ceilings are unchanged
 Schema 33 profiles migrate additively through migration 34. Schema 33 daemons
 refuse schema 34 profiles through the existing newer-schema check; they cannot
 safely enforce the durable pending rule. No automatic downgrade is supported.
+
+Schema 34 also distinguishes `catalog` and `lifecycle` records in the same
+`account_catalog_updates` table. The primary key is `(scope, kind)`. A lifecycle
+record includes the management revision preceding the change and commits in an
+IMMEDIATE transaction before descriptor, vault or provider configuration writes.
+Catalog completion cannot clear it. Dispatch reads current membership and identity
+from the persistence authority, independently of management publication. Removal,
+changed identity/source, unusable credentials and provider changes refuse pending
+completion. Default selection, display labels and proven same-identity refreshes
+do not create lifecycle records. Startup rolls forward receipts; records remain
+until pruning, revision finalization and management publication succeed.
+
+This extends the unreleased migration 34 and fresh schema together; migration 33
+data is preserved. Released daemons use an older schema and refuse these profiles
+through the newer-schema check. No persisted session enum or effective request
+budget is added.
+
+Lifecycle records fence both retired and incoming scopes before persistence.
+The existing opaque catalog coordinate also binds the serving API family and,
+when a public or offline catalog is shared, the serving account incarnation.
+Shared catalog facts stay shared. These are admission coordinates, with no
+effective budget stored. Earlier unreleased coordinates that cannot prove this
+source require model reselection. Existing providers reject an API-family change;
+remove-and-recreate source changes receive distinct admission coordinates.
+
+A stored serving account remains bound when the provider permits requests
+without credentials. Credential-free adapters have no account incarnation.
+Startup schedules discovery for the `catalog` kind and reconciles the `lifecycle`
+kind through checked pruning and a successful management publication. Changes
+without a management receipt advance that recovery publication before clearing.

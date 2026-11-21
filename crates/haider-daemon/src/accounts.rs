@@ -81,6 +81,7 @@ use zeroize::Zeroizing;
 
 mod catalog_accounts;
 pub(crate) mod catalog_facts;
+mod lifecycle;
 use catalog_accounts::{
     catalog_auth_failure_message, catalog_credential_failure_message,
     catalog_discovery_failure_message, discover_models_with_account, model_refresh_candidates,
@@ -738,6 +739,13 @@ impl StoreLike for DescriptorStore {
         }
     }
 
+    fn before_replace(&self, previous: &CredentialDescriptor) -> Result<(), HaiderError> {
+        match self {
+            Self::Json(store) => store.before_replace(previous),
+            Self::Injected(store) => store.before_replace(previous),
+        }
+    }
+
     fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
         match self {
             Self::Json(store) => store.reserve_incarnation(floor),
@@ -1005,6 +1013,7 @@ pub(crate) struct ManagementSnapshot {
 struct CatalogEvidenceContext {
     profile: String,
     cache: crate::provider_registry::CatalogEvidenceCache,
+    lifecycle: Option<lifecycle::Authority>,
 }
 
 impl CatalogEvidenceContext {
@@ -1123,7 +1132,20 @@ impl ManagementView {
             .providers
             .iter()
             .find(|summary| summary.provider == provider)?;
-        let account_scoped = summary.catalog_is_account_scoped();
+        let account_scoped = self.catalog_profiles.get(provider).map_or_else(
+            || summary.catalog_is_account_scoped(),
+            |profile| {
+                crate::provider_registry::catalog_source_for_profile(profile).is_some_and(
+                    |(_, auth)| {
+                        matches!(
+                            auth,
+                            ProviderAuthRequirementWire::ApiKey
+                                | ProviderAuthRequirementWire::OAuth
+                        )
+                    },
+                )
+            },
+        );
         if !account_scoped {
             return Some(ProviderModelCacheKey::public(provider));
         }
@@ -1150,7 +1172,11 @@ impl ManagementView {
             .providers
             .iter_mut()
             .find(|row| row.provider == provider)?;
-        let account_scoped = summary.catalog_is_account_scoped();
+        let account_scoped = summary.catalog_is_account_scoped()
+            || summary
+                .catalog_scope
+                .as_ref()
+                .is_some_and(|scope| scope.account_incarnation.is_some());
         if !account_scoped {
             return account_alias.map(CredentialAlias::new);
         }
@@ -1160,6 +1186,13 @@ impl ManagementView {
                     descriptor.alias.as_str() == alias
                 })
         });
+        if let Some(profile) = self.catalog_profiles.get(provider)
+            && crate::provider_registry::catalog_source_for_profile(profile)
+                .is_none_or(|(_, auth)| auth == ProviderAuthRequirementWire::None)
+        {
+            summary.catalog_scope = catalog_scope_for_descriptor(profile, descriptor);
+            return descriptor.map(|row| row.alias.clone());
+        }
         let expected =
             descriptor.map(|descriptor| ProviderModelCacheKey::for_account(provider, descriptor));
         let owned = expected.as_ref().is_some_and(|key| {
@@ -1294,6 +1327,7 @@ impl ManagementSnapshot {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(CatalogEvidenceContext {
             profile: config.profile_id.clone(),
             cache: config.providers.catalog_evidence_cache(),
+            lifecycle: None,
         });
         if let Ok(mut view) = self.inner.lock() {
             view.publication = view.publication.wrapping_add(1);
@@ -2189,8 +2223,17 @@ fn spawn_account_actor(
     gcloud: Arc<dyn crate::gcloud::GcloudAccessTokenSource>,
     claude_native: Arc<dyn ClaudeNativeCredentialStore>,
 ) -> AccountActorHandle {
+    let (config, lifecycle) = lifecycle::install(config);
     if let Some(management) = &config.management {
         management.bind_catalog_evidence(&config);
+        if let Some(context) = management
+            .catalog_evidence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            context.lifecycle = Some(lifecycle);
+        }
     }
     let claude_native: Arc<dyn ClaudeNativeCredentialStore> =
         Arc::new(ClaudeNativeCredentialAccess::new(claude_native));
@@ -2333,6 +2376,17 @@ async fn run_account_actor(
         let _ = publish_next_management_revision(&store, &snapshot, management.as_ref(), &accounts)
             .await;
     }
+    if let Some(management) = &management
+        && vault.list().is_ok_and(|aliases| {
+            !aliases
+                .iter()
+                .any(|alias| alias.as_str().starts_with("__oauth_stage_"))
+        })
+        && let Err(error) =
+            lifecycle::finish(&store, Some(management), &accounts, &providers, true).await
+    {
+        tracing::warn!(?error, "account lifecycle reconciliation remains pending");
+    }
     loop {
         if draining
             && model_refreshes.is_empty()
@@ -2467,6 +2521,7 @@ async fn run_account_actor(
                 AccountCommand::ReconcileSources
             }
         };
+        lifecycle::begin_command(management.as_ref());
         match command {
             AccountCommand::Shutdown => {
                 draining = true;
@@ -2693,10 +2748,24 @@ async fn run_account_actor(
                             .find(|source| source.source_id == source_id)
                             .cloned();
                         match source {
-                            Some(source) => respond(
-                                &job.route,
-                                ResponseBody::AccountSourceAdd { source, sources },
-                            ),
+                            Some(source) => {
+                                if let Err(error) = lifecycle::finish(
+                                    &store,
+                                    management.as_ref(),
+                                    &accounts,
+                                    &providers,
+                                    false,
+                                )
+                                .await
+                                {
+                                    respond_management_error(&job.route, &error);
+                                    continue;
+                                }
+                                respond(
+                                    &job.route,
+                                    ResponseBody::AccountSourceAdd { source, sources },
+                                );
+                            }
                             None => respond_management_error(
                                 &job.route,
                                 &HaiderError::new(
@@ -2791,6 +2860,18 @@ async fn run_account_actor(
                             .lock()
                             .map(|sources| sources.clone())
                             .unwrap_or_default();
+                        if let Err(error) = lifecycle::finish(
+                            &store,
+                            management.as_ref(),
+                            &accounts,
+                            &providers,
+                            false,
+                        )
+                        .await
+                        {
+                            respond_management_error(&job.route, &error);
+                            continue;
+                        }
                         respond(
                             &job.route,
                             ResponseBody::AccountSourceRemove {
@@ -2858,6 +2939,18 @@ async fn run_account_actor(
                             .lock()
                             .map(|sources| sources.clone())
                             .unwrap_or_default();
+                        if let Err(error) = lifecycle::finish(
+                            &store,
+                            management.as_ref(),
+                            &accounts,
+                            &providers,
+                            false,
+                        )
+                        .await
+                        {
+                            respond_management_error(&completed, &error);
+                            continue;
+                        }
                         respond(&completed, ResponseBody::AccountSourceScan { sources });
                     }
                     Err(error) => respond_management_error(&completed, &error),
@@ -2869,7 +2962,7 @@ async fn run_account_actor(
                     .lock()
                     .map(|sources| sources.clone())
                     .unwrap_or_default();
-                let _reconciled = source_registry
+                let reconciled = source_registry
                     .lock()
                     .map_err(|_| {
                         HaiderError::new(
@@ -2898,7 +2991,7 @@ async fn run_account_actor(
                     )
                     .await;
                     refresh_resolver_snapshot(&snapshot, &accounts);
-                    let _ = publish_next_management_revision_with_inventory(
+                    let publication = publish_next_management_revision_with_inventory(
                         &store,
                         &snapshot,
                         management.as_ref(),
@@ -2906,6 +2999,19 @@ async fn run_account_actor(
                         &providers,
                     )
                     .await;
+                    if reconciled.is_ok()
+                        && publication.is_ok()
+                        && let Err(error) = lifecycle::finish(
+                            &store,
+                            management.as_ref(),
+                            &accounts,
+                            &providers,
+                            false,
+                        )
+                        .await
+                    {
+                        tracing::warn!(?error, "source reconciliation remains pending");
+                    }
                 }
             }
             AccountCommand::RetryCatalogAfterSourceReconcile { provider } => {
@@ -3285,6 +3391,13 @@ async fn run_account_actor(
                     &force_stop,
                 )
                 .await;
+                let result = if result.is_ok() {
+                    lifecycle::finish(&store, management.as_ref(), &accounts, &providers, false)
+                        .await
+                        .map_err(|_| RefreshApplyError::Persist)
+                } else {
+                    result
+                };
                 let _ = completed.send(result);
             }
             AccountCommand::ResolveUsageAlternate {
@@ -5350,9 +5463,55 @@ fn catalog_selection_scope(
     accounts: &AccountStore<Box<dyn StoreLike>>,
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) -> Option<String> {
-    catalog_selection_key_for_descriptor(
-        providers.get(provider)?,
-        accounts.active_for_provider(provider),
+    let profile = providers.get(provider)?;
+    let (_, auth) = crate::provider_registry::catalog_source_for_profile(profile)?;
+    let descriptor = accounts.active_for_provider(provider).filter(|_| {
+        matches!(
+            auth,
+            ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
+        )
+    });
+    // Provider defaults borrow catalog facts. Shared discovery must not retire
+    // those defaults merely because the serving account changed.
+    catalog_selection_material(
+        provider,
+        auth,
+        auth,
+        profile.api_family,
+        profile.base_url.as_deref(),
+        descriptor,
+    )
+}
+
+fn catalog_selection_material(
+    provider: &str,
+    catalog_auth: ProviderAuthRequirementWire,
+    serving_auth: ProviderAuthRequirementWire,
+    api_family: ProviderApiFamilyWire,
+    origin: Option<&str>,
+    descriptor: Option<&CredentialDescriptor>,
+) -> Option<String> {
+    let cache_key = catalog_cache_key(provider, catalog_auth, descriptor)?;
+    let target = if catalog_auth == ProviderAuthRequirementWire::None
+        && (matches!(
+            serving_auth,
+            ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
+        ) || descriptor.is_some_and(|row| row.incarnation != 0))
+    {
+        Some(String::from(ProviderModelCacheKey::for_account(
+            provider,
+            descriptor?,
+        )))
+    } else {
+        None
+    };
+    Some(
+        serde_json::json!({
+            "v": 2, "provider": provider, "catalog_auth": catalog_auth,
+            "serving_auth": serving_auth, "api_family": api_family,
+            "origin": origin, "catalog_cache_key": String::from(cache_key), "target": target,
+        })
+        .to_string(),
     )
 }
 
@@ -5360,22 +5519,16 @@ fn catalog_selection_key_for_descriptor(
     profile: &ProviderProfileV1,
     descriptor: Option<&CredentialDescriptor>,
 ) -> Option<String> {
-    if profile.provenance == ProviderProvenance::BuiltIn
-        && matches!(
-            haider_provider::provider_catalog_definition(&profile.provider_id),
-            haider_provider::ProviderCatalogDefinition::Public { .. }
-        )
-    {
-        return None;
-    }
-    let (_, auth) = crate::provider_registry::catalog_source_for_profile(profile)?;
-    let key = catalog_cache_key(&profile.provider_id, auth, descriptor)?;
-    Some(format!(
-        "{}|{:?}|{:?}",
-        String::from(key),
+    let auth = crate::provider_registry::catalog_source_for_profile(profile)
+        .map_or(profile.auth_requirement, |(_, auth)| auth);
+    catalog_selection_material(
+        &profile.provider_id,
+        auth,
         profile.auth_requirement,
-        profile.base_url
-    ))
+        profile.api_family,
+        profile.base_url.as_deref(),
+        descriptor,
+    )
 }
 
 pub(crate) fn catalog_scope_for_descriptor(
@@ -5383,16 +5536,30 @@ pub(crate) fn catalog_scope_for_descriptor(
     descriptor: Option<&CredentialDescriptor>,
 ) -> Option<haider_rpc::ProviderCatalogScopeWire> {
     let key = catalog_selection_key_for_descriptor(profile, descriptor)?;
-    let (_, auth) = crate::provider_registry::catalog_source_for_profile(profile)?;
-    let account = matches!(
+    let auth = crate::provider_registry::catalog_source_for_profile(profile)
+        .map_or(profile.auth_requirement, |(_, auth)| auth);
+    let account = (matches!(
         auth,
         ProviderAuthRequirementWire::OAuth | ProviderAuthRequirementWire::ApiKey
-    )
+    ) || matches!(
+        profile.auth_requirement,
+        ProviderAuthRequirementWire::OAuth | ProviderAuthRequirementWire::ApiKey
+    ) || descriptor.is_some_and(|row| row.incarnation != 0))
     .then_some(descriptor)
     .flatten();
     Some(haider_rpc::ProviderCatalogScopeWire {
         key: blake3::hash(key.as_bytes()).to_hex().to_string(),
-        account_alias: account.map(|row| row.alias.as_str().to_owned()),
+        // Public/maintained facts have no producing account. The serving
+        // incarnation and opaque key still bind any actual stored credential.
+        account_alias: crate::provider_registry::catalog_source_for_profile(profile)
+            .filter(|(_, auth)| {
+                matches!(
+                    auth,
+                    ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
+                )
+            })
+            .and(account)
+            .map(|row| row.alias.as_str().to_owned()),
         account_incarnation: account.map(|row| row.incarnation),
     })
 }
@@ -5422,6 +5589,7 @@ fn catalog_summary_for_account(
     let catalog_evidence = CatalogEvidenceContext {
         profile: profile_id.to_owned(),
         cache: providers.catalog_evidence_cache(),
+        lifecycle: None,
     }
     .project(&descriptors, &catalog_profiles);
     let mut view = ManagementView {
@@ -6718,6 +6886,10 @@ async fn handle_refresh_identity(
             return;
         }
     };
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
+    }
     respond(
         &job.route,
         ResponseBody::AccountRefresh {
@@ -7422,6 +7594,11 @@ async fn handle_remove_account(
             enqueue_catalog_discovery(&recovery.provider, providers, pending_catalog_discoveries);
         }
     }
+    #[cfg(test)]
+    if let Err(error) = lifecycle::pause_removal(management).await {
+        respond_management_error(&job.route, &error);
+        return;
+    }
     prune_catalog_cache(store, accounts, providers).await;
     // Resolver publication deliberately precedes vault deletion. The public
     // management snapshot waits for the receipt/revision transaction. If the
@@ -7479,6 +7656,10 @@ async fn handle_remove_account(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+    }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
     }
     respond(
         &job.route,
@@ -8520,6 +8701,10 @@ async fn handle_provider_configure(
     {
         enqueue_catalog_discovery(&profile.provider_id, providers, pending_catalog_discoveries);
     }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
+    }
     respond(
         &job.route,
         ResponseBody::ProviderConfigure {
@@ -8693,6 +8878,10 @@ async fn handle_provider_remove(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+    }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(&job.route, &error);
+        return;
     }
     respond(
         &job.route,
@@ -9319,6 +9508,40 @@ async fn handle_login(
                     return;
                 }
             };
+            let mut account_identity = api_key_identity(&provider, &secret);
+            if same_key {
+                if let Some(previous) = accounts
+                    .get(&alias)
+                    .and_then(|d| d.account_identity.clone())
+                {
+                    account_identity = previous;
+                }
+            } else {
+                advance_api_key_intake_epoch(
+                    &mut account_identity,
+                    accounts
+                        .get(&alias)
+                        .and_then(|d| d.account_identity.as_ref()),
+                );
+            }
+            let mut descriptor = descriptor_for(
+                &identity,
+                &alias,
+                Some(validated.identity),
+                Some(account_identity),
+            );
+            descriptor.credential_digest = Some(blake3::hash(&secret).to_hex().to_string());
+            if let Err(error) = accounts.prepare_replacement(&descriptor) {
+                pending.insert(
+                    command_id.clone(),
+                    PendingSecret {
+                        secret,
+                        claimed_at: Instant::now(),
+                    },
+                );
+                respond_management_error(&route, &error);
+                return;
+            }
             // Keychain first (R10 step 9).
             if let Err(error) = vault.put(&alias, &secret) {
                 pending.insert(
@@ -9336,32 +9559,8 @@ async fn handle_login(
                 );
                 return;
             }
-            let mut account_identity = api_key_identity(&provider, &secret);
-            if same_key {
-                if let Some(previous) = accounts
-                    .get(&alias)
-                    .and_then(|descriptor| descriptor.account_identity.clone())
-                {
-                    account_identity = previous;
-                }
-            } else {
-                advance_api_key_intake_epoch(
-                    &mut account_identity,
-                    accounts
-                        .get(&alias)
-                        .and_then(|descriptor| descriptor.account_identity.as_ref()),
-                );
-            }
-            let credential_digest = blake3::hash(&secret).to_hex().to_string();
             drop(secret);
             pending.remove(&command_id);
-            let mut descriptor = descriptor_for(
-                &identity,
-                &alias,
-                Some(validated.identity),
-                Some(account_identity),
-            );
-            descriptor.credential_digest = Some(credential_digest);
             let descriptor_result = if replacing {
                 accounts.replace(descriptor)
             } else {
@@ -11698,6 +11897,25 @@ enum OAuthBundleIntake {
     Import { credential_digest: String },
 }
 
+fn oauth_intake_descriptor(
+    accounts: &AccountStore<Box<dyn StoreLike>>,
+    provider: &str,
+    alias: &CredentialAlias,
+    bundle: &haider_accounts::OAuthTokenBundleV1,
+    intake: &OAuthBundleIntake,
+) -> CredentialDescriptor {
+    let active = matches!(intake, OAuthBundleIntake::Interactive)
+        || accounts.get(alias).map_or_else(
+            || accounts.active_for_provider(provider).is_none(),
+            |descriptor| descriptor.active,
+        );
+    let mut descriptor = oauth_descriptor_for(provider, alias, bundle, active);
+    if let OAuthBundleIntake::Import { credential_digest } = intake {
+        descriptor.credential_digest = Some(credential_digest.clone());
+    }
+    descriptor
+}
+
 async fn persist_oauth_bundle(
     accounts: &mut AccountStore<Box<dyn StoreLike>>,
     vault: Arc<dyn Vault>,
@@ -11713,20 +11931,10 @@ async fn persist_oauth_bundle(
     // that row must be REPLACED, not add-rejected as a duplicate. Rollback
     // below still keys off `prior_secret`: with none, a failed save deletes
     // what we just wrote rather than restoring bytes that were already gone.
-    let (activate, intake_digest) = match intake {
-        OAuthBundleIntake::Interactive => (true, None),
-        OAuthBundleIntake::Import { credential_digest } => (false, Some(credential_digest)),
-    };
+    let activate = matches!(intake, OAuthBundleIntake::Interactive);
     let replacing = accounts.get(alias).is_some();
-    let active = activate
-        || accounts.get(alias).map_or_else(
-            || accounts.active_for_provider(provider).is_none(),
-            |descriptor| descriptor.active,
-        );
-    let mut descriptor = oauth_descriptor_for(provider, alias, bundle, active);
-    if let Some(digest) = intake_digest {
-        descriptor.credential_digest = Some(digest);
-    }
+    let descriptor = oauth_intake_descriptor(accounts, provider, alias, bundle, &intake);
+    accounts.prepare_replacement(&descriptor)?;
     let encoded = bundle.encode()?;
     let vault_for_put = Arc::clone(&vault);
     let alias_for_put = alias.clone();
@@ -11777,6 +11985,9 @@ async fn persist_oauth_import_material(
     let intake_digest = blake3::Hash::from_bytes(material.source_fingerprint)
         .to_hex()
         .to_string();
+    let intake = OAuthBundleIntake::Import {
+        credential_digest: intake_digest,
+    };
     let Some(device_id) = material.kimi_device_id else {
         return persist_oauth_bundle(
             accounts,
@@ -11785,12 +11996,19 @@ async fn persist_oauth_import_material(
             alias,
             &material.bundle,
             prior_secret,
-            OAuthBundleIntake::Import {
-                credential_digest: intake_digest,
-            },
+            intake,
         )
         .await;
     };
+    // The device identity is live credential material too. Fence the serving
+    // account before its first vault write, using the same intake descriptor.
+    accounts.prepare_replacement(&oauth_intake_descriptor(
+        accounts,
+        provider,
+        alias,
+        &material.bundle,
+        &intake,
+    ))?;
     let device_alias = CredentialAlias::new(KIMI_DEVICE_ALIAS);
     let vault_for_read = Arc::clone(&vault);
     let alias_for_read = device_alias.clone();
@@ -11818,9 +12036,7 @@ async fn persist_oauth_import_material(
         alias,
         &material.bundle,
         prior_secret,
-        OAuthBundleIntake::Import {
-            credential_digest: intake_digest,
-        },
+        intake,
     )
     .await
     {
@@ -11990,6 +12206,10 @@ async fn finalize_oauth_commit(
         return;
     }
     publish_management_snapshot_with_inventory(snapshot, management, accounts, providers, revision);
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(route, &error);
+        return;
+    }
     enqueue_catalog_discovery(&descriptor.provider, providers, pending_catalog_discoveries);
     match response {
         OAuthCommitResponse::Add => respond(route, ResponseBody::AccountAdd { descriptor }),
@@ -12126,6 +12346,10 @@ async fn finalize_and_respond(
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+    }
+    if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
+        respond_management_error(route, &error);
+        return;
     }
     enqueue_catalog_discovery(&descriptor.provider, providers, pending_catalog_discoveries);
     respond(route, ResponseBody::AccountLoginApi { descriptor });
@@ -13618,19 +13842,50 @@ impl AccountsProviderFactory {
         } else {
             return None;
         };
-        let cache_auth = if profile.catalog == haider_rpc::ProviderCatalogKindWire::Public {
+        let catalog_auth = if profile.catalog == haider_rpc::ProviderCatalogKindWire::Public {
             ProviderAuthRequirementWire::None
         } else {
             auth
         };
-        let cache_key = catalog_cache_key(&profile.provider, cache_auth, descriptor)?;
-        let key = format!(
-            "{}|{:?}|{:?}",
-            String::from(cache_key),
+        let material = catalog_selection_material(
+            &profile.provider,
+            catalog_auth,
             auth,
-            profile.endpoint
-        );
-        Some(blake3::hash(key.as_bytes()).to_hex().to_string())
+            profile.api_family,
+            profile.endpoint.as_deref(),
+            descriptor,
+        )?;
+        let derived = blake3::hash(material.as_bytes()).to_hex().to_string();
+        // An injected transport may project a public catalog as Adapter. The
+        // serving target is still independently derived from its descriptor.
+        if profile.catalog == haider_rpc::ProviderCatalogKindWire::Adapter
+            && matches!(
+                haider_provider::provider_catalog_definition(&profile.provider),
+                haider_provider::ProviderCatalogDefinition::Public { .. }
+            )
+            && profile
+                .catalog_scope
+                .as_ref()
+                .is_some_and(|scope| scope.key != derived)
+        {
+            let material = catalog_selection_material(
+                &profile.provider,
+                ProviderAuthRequirementWire::None,
+                auth,
+                profile.api_family,
+                profile.endpoint.as_deref(),
+                descriptor,
+            )?;
+            let public = blake3::hash(material.as_bytes()).to_hex().to_string();
+            if profile
+                .catalog_scope
+                .as_ref()
+                .is_some_and(|scope| scope.key == public)
+            {
+                return Some(public);
+            }
+        }
+        Some(derived)
     }
 
     fn resolved_catalog_key(&self, descriptor: &CredentialDescriptor) -> Option<String> {
@@ -13655,7 +13910,8 @@ impl AccountsProviderFactory {
         let budget = crate::session_hub::rpc::reapply_session_output_budget(current, &selection);
         let key = authority
             .model_catalog_key(&profile.provider, model)
-            .or_else(|| authority.model_settings_catalog_key(&profile.provider, model, &budget));
+            .or_else(|| authority.model_settings_catalog_key(&profile.provider, model, &budget))
+            .or_else(|| authority.quota_account_catalog_key(&profile.provider, model));
         Some((key, budget))
     }
 
@@ -17610,7 +17866,6 @@ impl AccountsRuntime {
         // Explicit enrollments are independent of ambient discovery. The
         // discovery switch suppresses only auto-enrollment of default roots.
         let startup_before = accounts.list().to_vec();
-        reconcile_credential_sources(&mut source_registry, &mut accounts)?;
         let source_registry = Arc::new(StdMutex::new(source_registry));
         let source_snapshot: AccountSourcesSnapshot = Arc::new(StdMutex::new(
             source_registry
@@ -17628,6 +17883,17 @@ impl AccountsRuntime {
         )?;
         if let Some(names) = injected_provider_names {
             providers = providers.with_injected_factory(names);
+        }
+        let (guarded_accounts, guarded_providers, startup_lifecycle) =
+            lifecycle::wrap(profile_id.to_owned(), store.clone(), accounts, providers);
+        accounts = guarded_accounts;
+        providers = guarded_providers;
+        {
+            let mut registry = source_registry
+                .lock()
+                .map_err(|_| lifecycle::pending_error())?;
+            reconcile_credential_sources(&mut registry, &mut accounts)?;
+            publish_source_snapshot(&source_snapshot, &registry, &accounts);
         }
         let mut startup_catalog_discoveries = HashSet::new();
         // R10: every daemon vault consumer funnels through this ONE wrap.
@@ -17767,12 +18033,13 @@ impl AccountsRuntime {
         for scope in &pending {
             providers.begin_catalog_update(scope);
         }
+        let catalog_refreshes = store.pending_account_catalog_refreshes().await?;
         let mut pending_catalog_discoveries = std::collections::BTreeMap::new();
         for profile in providers.catalog_profiles().into_values() {
             for descriptor in std::iter::once(None).chain(accounts.list().iter().map(Some)) {
                 if let Some(producer) =
                     catalog_producer_for_profile(profile_id, &profile, descriptor)
-                    && pending.contains(&catalog_evidence_scope(&producer))
+                    && catalog_refreshes.contains(&catalog_evidence_scope(&producer))
                 {
                     pending_catalog_discoveries.insert(
                         catalog_evidence_scope(&producer),
@@ -17857,6 +18124,14 @@ impl AccountsRuntime {
             providers.catalog_owners(),
             providers.catalog_profiles(),
         );
+        *management
+            .catalog_evidence
+            .lock()
+            .map_err(|_| lifecycle::pending_error())? = Some(CatalogEvidenceContext {
+            profile: profile_id.to_owned(),
+            cache: providers.catalog_evidence_cache(),
+            lifecycle: Some(startup_lifecycle),
+        });
         let device_discovery = DeviceDiscoverySnapshot::new(discovery_disabled);
         let promotion_targets = management
             .read()

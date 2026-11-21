@@ -185,8 +185,30 @@ impl SessionHub {
                 continue;
             }
             restored?;
+            // Shared catalogs used to omit the serving source. Current limits
+            // alone cannot prove that a retained adapter still belongs to it.
+            // Private admissions keep their existing dispatch-time guard.
+            if route.model_catalog_key.is_none()
+                && view.catalog_profiles.contains_key(&route.provider)
+                && view.providers.iter().any(|provider| {
+                    provider.provider == route.provider
+                        && provider.catalog_scope.is_some()
+                        && !provider.catalog_is_account_scoped()
+                })
+            {
+                return Err(HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "quota wait account catalog source is unavailable; refresh models and reselect",
+                    false,
+                ));
+            }
             let account_scoped = view.providers.iter().any(|provider| {
-                provider.provider == route.provider && provider.catalog_is_account_scoped()
+                provider.provider == route.provider
+                    && (provider.catalog_is_account_scoped()
+                        || provider
+                            .catalog_scope
+                            .as_ref()
+                            .is_some_and(|scope| scope.account_incarnation.is_some()))
             });
             let checked = accounts.management.publication(&view);
             let authority = crate::model_select::ModelSelectionAuthority::new(

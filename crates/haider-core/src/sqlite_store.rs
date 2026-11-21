@@ -2233,6 +2233,11 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(Store::pending_account_catalog_updates)).await
     }
 
+    pub async fn pending_account_catalog_refreshes(&self) -> Result<Vec<String>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_catalog_refreshes)).await
+    }
+
     pub async fn set_account_catalog_update_pending(
         &self,
         scope: String,
@@ -2241,6 +2246,31 @@ impl SqliteStoreHandle {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
             owner.with_store(|store| store.set_account_catalog_update_pending(&scope, pending))
+        })
+        .await
+    }
+
+    /// Synchronous persistence port for the account actor's synchronous
+    /// descriptor/registry stores. The fence commits before either file changes.
+    pub fn begin_account_lifecycle_change_blocking(&self, scope: &str) -> Result<(), HaiderError> {
+        self.owner
+            .with_store(|store| store.begin_account_lifecycle_change(scope))
+    }
+
+    pub async fn pending_account_lifecycle_changes(
+        &self,
+    ) -> Result<Vec<(String, u64)>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_lifecycle_changes)).await
+    }
+
+    pub async fn complete_account_lifecycle_change(
+        &self,
+        scope: String,
+    ) -> Result<(), HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.complete_account_lifecycle_change(&scope))
         })
         .await
     }

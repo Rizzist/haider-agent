@@ -4665,13 +4665,29 @@ impl Store {
         })
     }
 
-    /// Exact producer scopes whose catalog update has not finished publication.
+    /// Exact producer scopes whose catalog or lifecycle change is pending.
     /// This is independent of catalog deletion and management revisions: a failed
     /// follow-up transaction must leave the earlier pending record committed.
     pub fn pending_account_catalog_updates(&self) -> StoreResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection
             .prepare("SELECT scope FROM account_catalog_updates ORDER BY scope")
+            .map_err(map_sqlite_error)?;
+        statement
+            .query_map([], |row| row.get(0))
+            .map_err(map_sqlite_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_sqlite_error)
+    }
+
+    /// Only unfinished catalog replacements need startup discovery. A lifecycle
+    /// reconciliation publishes current membership before retiring its own kind.
+    pub fn pending_account_catalog_refreshes(&self) -> StoreResult<Vec<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT scope FROM account_catalog_updates WHERE kind = 'catalog' ORDER BY scope",
+            )
             .map_err(map_sqlite_error)?;
         statement
             .query_map([], |row| row.get(0))
@@ -4694,8 +4710,63 @@ impl Store {
                 if pending {
                     "INSERT OR IGNORE INTO account_catalog_updates(scope) VALUES (?1)"
                 } else {
-                    "DELETE FROM account_catalog_updates WHERE scope = ?1"
+                    "DELETE FROM account_catalog_updates WHERE scope = ?1 AND kind = 'catalog'"
                 },
+                [scope],
+            )
+            .map_err(map_sqlite_error)?;
+        transaction.commit().map_err(map_sqlite_error)
+    }
+
+    /// Fence an exact account lifecycle change before any descriptor or vault work.
+    /// Catalog completion cannot clear this record, even for the same scope.
+    pub fn begin_account_lifecycle_change(&self, scope: &str) -> StoreResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        transaction
+            .execute(
+                "INSERT OR IGNORE INTO account_catalog_updates(scope, kind, started_revision)
+             SELECT ?1, 'lifecycle', management_revision FROM profile_meta WHERE singleton = 1",
+                [scope],
+            )
+            .map_err(map_sqlite_error)?;
+        transaction.commit().map_err(map_sqlite_error)
+    }
+
+    /// Lifecycle records and the revision preceding the change. Startup uses the
+    /// same records; catalog replacement never consumes them.
+    pub fn pending_account_lifecycle_changes(&self) -> StoreResult<Vec<(String, u64)>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT scope, started_revision FROM account_catalog_updates WHERE kind = 'lifecycle' ORDER BY scope"
+        ).map_err(map_sqlite_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(map_sqlite_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_sqlite_error)?;
+        rows.into_iter()
+            .map(|(scope, revision)| {
+                u64::try_from(revision)
+                    .map(|revision| (scope, revision))
+                    .map_err(|_| corrupt("database contains a negative lifecycle revision"))
+            })
+            .collect()
+    }
+
+    /// Called only after lifecycle work and management publication succeed.
+    pub fn complete_account_lifecycle_change(&self, scope: &str) -> StoreResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        transaction
+            .execute(
+                "DELETE FROM account_catalog_updates WHERE scope = ?1 AND kind = 'lifecycle'",
                 [scope],
             )
             .map_err(map_sqlite_error)?;

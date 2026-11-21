@@ -1,7 +1,7 @@
 //! Real SQLite close/reopen, production startup and outbound request regression.
 use super::*;
 
-struct AstraR17ResolvedFactory;
+pub(super) struct AstraR17ResolvedFactory;
 #[async_trait::async_trait]
 impl crate::worker::ProviderFactory for AstraR17ResolvedFactory {
     async fn resolve_for_turn(
@@ -16,7 +16,7 @@ impl crate::worker::ProviderFactory for AstraR17ResolvedFactory {
     }
 }
 
-fn astra_r17_registry(
+pub(super) fn astra_r17_registry(
     dir: &std::path::Path,
 ) -> ProviderRegistry<Box<dyn ProviderRegistryStoreLike>> {
     let template = super::accounts_tests::test_provider_registry();
@@ -28,12 +28,23 @@ fn astra_r17_registry(
     .expect("synthetic durable registry")
 }
 
-async fn astra_r17_reopen(
+pub(super) async fn astra_r17_reopen(
     f: Fixture,
     lease: HubStoreHandle,
     initial: &SessionMetadataV1,
     registry_dir: &std::path::Path,
     recover: bool,
+) -> (Result<u64, HaiderError>, Vec<u64>) {
+    reopen_with_routes(f, lease, initial, registry_dir, recover, false).await
+}
+
+pub(super) async fn reopen_with_routes(
+    f: Fixture,
+    lease: HubStoreHandle,
+    initial: &SessionMetadataV1,
+    registry_dir: &std::path::Path,
+    recover: bool,
+    all_routes: bool,
 ) -> (Result<u64, HaiderError>, Vec<u64>) {
     use super::accounts_tests::{
         UnreachableGcloud, refresh_oauth_bundle_with_access, refresh_oauth_catalog,
@@ -67,11 +78,16 @@ async fn astra_r17_reopen(
     } = f;
     connection.close().await.expect("close connection");
     hub.shutdown().await.expect("close hub");
-    actor.shutdown().await;
+    actor.force_and_join().await;
     store.close().await.expect("close store");
     let (store, hub) = crate::session_hub::open_retention_test_hub(dir.path())
         .await
         .expect("real SQLite reopen");
+    let lifecycle_pending = !store
+        .pending_account_lifecycle_changes()
+        .await
+        .expect("lifecycle records")
+        .is_empty();
     assert!(store.worker_generation() > old_generation);
     std::fs::copy(
         registry_dir.join("providers.json"),
@@ -122,6 +138,20 @@ async fn astra_r17_reopen(
         .acquire_worker_lease(session.clone())
         .await
         .expect("new lease");
+    if lifecycle_pending {
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+            while !store
+                .pending_account_lifecycle_changes()
+                .await
+                .expect("reconciled records")
+                .is_empty()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("startup finishes lifecycle reconciliation and publication");
+    }
     let actual = quota_pair_dispatch(&lease, initial).await;
     let pair = hub
         .run_output_pair(&session, &RunId::new("rebind-test-run"))
@@ -131,58 +161,87 @@ async fn astra_r17_reopen(
     let mut recovered = initial.clone();
     pair.restore_metadata(&mut recovered)
         .expect("restore admitted route");
-    let resolver = crate::worker::provider_rebind::DaemonProviderRebindResolver::new(
-        lease.clone(),
-        RunId::new("rebind-test-run"),
-        Arc::new(AstraR17ResolvedFactory),
-        recovered,
-        crate::worker::WebCapabilityDegrade::default(),
-    );
-    let recording = Arc::new(haider_provider::FakeProvider::new(vec![
-        haider_provider::FakeStep::Finish {
-            reason: haider_protocol::provider::FinishReason::EndTurn,
-        },
-    ]));
-    let mut config = haider_core::HarnessConfig::for_session(
-        session,
-        haider_protocol::ids::DeviceId::new("astra-r17"),
-        0,
-        store.worker_generation(),
-    );
-    config.model = pair.model_coordinate().to_owned();
-    config.max_tokens = 4096;
-    config.reserved_output_tokens = 4096;
-    config.context_window = Some(32768);
-    config.usage_scope.provider = pair.provider.clone();
-    config.usage_scope.model = pair.model_coordinate().to_owned();
-    config.usage_account = Some(CredentialAlias::new("b"));
-    config.provider_rebind_resolver = Some(Arc::new(resolver));
-    let (harness, handle) = haider_core::HarnessActor::new(
-        config,
-        recording.clone(),
-        Arc::new(haider_core::MemoryStore::new()),
-    );
-    let task = tokio::spawn(harness.run());
-    let turn = handle
-        .submit_committed_turn(haider_core::SubmitCommittedTurn {
-            run_id: RunId::new("rebind-test-run"),
-            messages: vec![haider_provider::Message::user_text(
-                "Check account catalog after restart",
-            )],
-        })
-        .await
-        .expect("submit");
-    let outcome = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, turn.wait())
-        .await
-        .expect("turn completes")
-        .expect("outcome");
-    let sent = recording.requests().iter().map(|r| r.max_tokens).collect();
-    handle.stop().await.expect("stop harness");
-    task.await.expect("join harness");
-    println!(
-        "ASTRA-R17-REOPEN generations={old_generation}->{} outcome={outcome:?}",
-        store.worker_generation()
-    );
+    let mut sent = Vec::new();
+    for delegated in [false, true]
+        .into_iter()
+        .take(if all_routes { 2 } else { 1 })
+    {
+        let resolver = crate::worker::provider_rebind::DaemonProviderRebindResolver::new(
+            lease.clone(),
+            RunId::new("rebind-test-run"),
+            Arc::new(AstraR17ResolvedFactory),
+            recovered.clone(),
+            crate::worker::WebCapabilityDegrade::default(),
+        );
+        let recording = Arc::new(haider_provider::FakeProvider::new(vec![
+            haider_provider::FakeStep::Finish {
+                reason: haider_protocol::provider::FinishReason::EndTurn,
+            },
+        ]));
+        let mut config = haider_core::HarnessConfig::for_session(
+            session.clone(),
+            haider_protocol::ids::DeviceId::new("astra-r17"),
+            0,
+            store.worker_generation(),
+        );
+        if delegated {
+            config.agent_id = Some(haider_protocol::ids::AgentId::new(
+                "lifecycle-restarted-agent",
+            ));
+            config.branch_id = Some(haider_protocol::ids::BranchId::new(
+                "lifecycle-restarted-branch",
+            ));
+        }
+        config.model = pair.model_coordinate().to_owned();
+        config.max_tokens = 4096;
+        config.reserved_output_tokens = 4096;
+        config.context_window = Some(32768);
+        config.usage_scope.provider = pair.provider.clone();
+        config.usage_scope.model = pair.model_coordinate().to_owned();
+        config.usage_account = Some(CredentialAlias::new("b"));
+        config.provider_rebind_resolver = Some(Arc::new(resolver));
+        let (harness, handle) = haider_core::HarnessActor::new(
+            config,
+            recording.clone(),
+            Arc::new(haider_core::MemoryStore::new()),
+        );
+        let task = tokio::spawn(harness.run());
+        let turn = handle
+            .submit_committed_turn(haider_core::SubmitCommittedTurn {
+                run_id: RunId::new("rebind-test-run"),
+                messages: vec![haider_provider::Message::user_text(
+                    "Check account catalog after restart",
+                )],
+            })
+            .await
+            .expect("submit");
+        let outcome = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, turn.wait())
+            .await
+            .expect("turn completes")
+            .expect("outcome");
+        sent.extend(recording.requests().iter().map(|r| r.max_tokens));
+        handle.stop().await.expect("stop harness");
+        task.await.expect("join harness");
+        println!(
+            "ASTRA-R17-REOPEN delegated={delegated} generations={old_generation}->{} outcome={outcome:?}",
+            store.worker_generation()
+        );
+    }
+    if all_routes {
+        let provider = Arc::new(haider_provider::FakeProvider::new(vec![]));
+        let compact = crate::worker::quota_compaction_test_support::compact(
+            lease.clone(),
+            provider.clone(),
+            &pair.provider,
+            pair.model_coordinate(),
+        )
+        .await;
+        assert!(compact.is_err(), "lifecycle restart compaction refuses");
+        assert!(
+            provider.requests().is_empty(),
+            "no compaction inference after restart"
+        );
+    }
     if recover {
         assert!(
             actual
@@ -963,7 +1022,7 @@ async fn astra_quota_resume_keeps_the_serving_accounts_catalog() {
                     } = f;
                     connection.close().await.expect("close connection");
                     hub.shutdown().await.expect("shutdown");
-                    actor.shutdown().await;
+                    actor.force_and_join().await;
                     store.close().await.expect("close store");
                     let (new_store, new_hub) =
                         crate::session_hub::open_retention_test_hub(dir.path())

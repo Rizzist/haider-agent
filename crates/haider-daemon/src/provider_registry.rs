@@ -773,6 +773,21 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         })
     }
 
+    /// Install a persistence adapter while retaining the registry's exact facts.
+    pub(crate) fn map_store<T: ProviderRegistryStoreLike>(
+        self,
+        wrap: impl FnOnce(S) -> T,
+    ) -> ProviderRegistry<T> {
+        ProviderRegistry {
+            store: wrap(self.store),
+            profiles: self.profiles,
+            model_source: self.model_source,
+            catalog_evidence: self.catalog_evidence,
+            resilience: self.resilience,
+            injected_providers: self.injected_providers,
+        }
+    }
+
     /// A fully injected factory owns its credentials and transport. Its
     /// explicit registrations supply availability instead of account health;
     /// this runtime-only authority must never enter the durable profiles.

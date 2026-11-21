@@ -146,7 +146,11 @@ async fn admit_fixture(
         )
         .expect("frozen policy");
     let request = f.selection(foreign, None);
-    let admitted = if initial.provider == CUSTOM {
+    let admitted = if initial.provider == CUSTOM
+        || matches!(
+            haider_provider::provider_catalog_definition(&initial.provider),
+            haider_provider::ProviderCatalogDefinition::Public { .. }
+        ) {
         // Custom advisory catalogs permit configured literals immediately.
         // Publish B explicitly so this test admits B's own declared budget.
         publish_b(&f).await;
@@ -206,12 +210,12 @@ async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
         Update::Grow,
         Update::Same,
     ] {
-        let mut f = Fixture::custom_with_recovery(vec![update.catalog()], None, true).await;
+        let mut f = Fixture::keyless_custom(vec![update.catalog()]).await;
         let refresh = f.begin_refresh_for("not-a-public-account").await;
         f.discoverer.release.notify_one();
         let _ = refresh.await.expect("current public catalog completion");
-        // An older public admission has no private account coordinate. Its
-        // current declared limits must still bound every quota request.
+        // A fresh public admission retains its serving source, with no
+        // private account coordinate. Current limits still bound each request.
         let mut metadata = f
             .hub
             .session_metadata(&f.session)
@@ -227,6 +231,10 @@ async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
             .iter()
             .find(|row| row.provider == CUSTOM)
             .expect("custom provider");
+        metadata.model_catalog_key = summary
+            .catalog_scope
+            .as_ref()
+            .map(|scope| scope.key.clone());
         assert!(
             !summary.catalog_is_account_scoped(),
             "exercise the keyless shared catalog"
@@ -280,6 +288,15 @@ async fn quota_dispatch_keyless_custom_requires_current_declared_limits() {
             ),
         }
         if matches!(update, Update::Same) {
+            let mut legacy = metadata.clone();
+            legacy.model_catalog_key = None;
+            assert!(
+                f.hub
+                    .quota_dispatch_budget(&legacy, None, 4096, 0)
+                    .await
+                    .is_err(),
+                "an older keyless record cannot prove its serving source"
+            );
             let mut alias = metadata.clone();
             alias.model = MODEL.to_ascii_uppercase();
             assert_eq!(
@@ -2390,3 +2407,5 @@ async fn quota_primary_delegated_cross_provider_and_private_catalog_refuse_befor
 
 #[path = "restart_tests.rs"]
 mod restart;
+
+mod lifecycle_tests;

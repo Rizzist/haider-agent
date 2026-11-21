@@ -91,8 +91,74 @@ impl Fixture {
         .await
     }
 
+    pub(super) async fn with_identity_proof() -> Self {
+        Self::start_with_replacement(
+            vec![Ok(catalog(16384)), Ok(catalog(8192))],
+            None,
+            false,
+            PROVIDER,
+            AuthMethod::OAuth,
+            test_provider_registry(),
+            None,
+            false,
+            true,
+        )
+        .await
+    }
+
+    pub(super) async fn public_credentials() -> Self {
+        let names = std::collections::BTreeSet::from([HAIDER_CODE_PROVIDER_NAME.to_owned()]);
+        let profiles = initial_provider_profiles(&names, INITIAL_MODEL);
+        let providers = ProviderRegistry::new(
+            Box::new(TestProviderStore::default()) as Box<dyn ProviderRegistryStoreLike>,
+            profiles,
+            Arc::new(CachedProviderModelSource::default()),
+        )
+        .expect("public credentialed registry");
+        Self::start(
+            vec![Ok(catalog(16384)), Ok(catalog(8192))],
+            None,
+            false,
+            HAIDER_CODE_PROVIDER_NAME,
+            AuthMethod::ApiKey,
+            providers,
+            None,
+        )
+        .await
+    }
+
     async fn custom(results: Vec<Result<DiscoveredCatalog, CatalogError>>) -> Self {
         Self::custom_with_recovery(results, None, false).await
+    }
+
+    /// No stored credential exists, so production resolution must construct the
+    /// credential-free adapter rather than use an optional stored account.
+    pub(super) async fn keyless_custom(
+        results: Vec<Result<DiscoveredCatalog, CatalogError>>,
+    ) -> Self {
+        let f = Self::custom_with_recovery(results, None, true).await;
+        for alias in ["a", "b"] {
+            let id = format!("keyless-remove-{alias}");
+            let (sink, mut frames) = channel_sink();
+            f.actor
+                .commands()
+                .send(AccountCommand::Remove(Box::new(RemoveAccountJob {
+                    command_id: id.clone(),
+                    alias: alias.into(),
+                    expected_revision: None,
+                    route: LoginRoute {
+                        request_id: RequestId::new(id.clone()),
+                        sink,
+                    },
+                })))
+                .await
+                .expect("remove synthetic optional credential");
+            assert!(matches!(
+                response_for(&mut frames, &id).await,
+                ResponseBody::AccountRemove { .. }
+            ));
+        }
+        f
     }
 
     pub(super) async fn custom_with_recovery(
@@ -164,6 +230,7 @@ impl Fixture {
             providers,
             pending_catalog,
             false,
+            false,
         )
         .await
     }
@@ -178,6 +245,7 @@ impl Fixture {
         mut providers: ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
         pending_catalog: Option<DiscoveredCatalog>,
         replace_a: bool,
+        identity_proof: bool,
     ) -> Self {
         let dir = test_store_dir();
         let store = open_store(dir.path()).await;
@@ -187,7 +255,8 @@ impl Fixture {
             accounts
                 .add(CredentialDescriptor {
                     incarnation: 0,
-                    credential_digest: None,
+                    credential_digest: identity_proof
+                        .then(|| format!("synthetic-stable-proof-{alias}")),
 
                     alias: CredentialAlias::new(alias),
                     provider: provider.into(),
@@ -621,7 +690,8 @@ impl Fixture {
     pub(super) async fn close(mut self) {
         self.connection.close().await.expect("connection close");
         self.hub.shutdown().await.expect("hub shutdown");
-        self.actor.shutdown().await;
+        // Discovery may intentionally remain paused after observations.
+        self.actor.force_and_join().await;
         self.store.close().await.expect("store close");
     }
 }
@@ -829,6 +899,7 @@ async fn replaced_refresh_is_discarded(cached: bool) {
         test_provider_registry(),
         None,
         true,
+        false,
     )
     .await;
     let view = f
@@ -1499,6 +1570,7 @@ async fn resolved_retry_uses_its_own_catalog(replaced: bool) {
         test_provider_registry(),
         None,
         replaced,
+        false,
     )
     .await;
     f.publish_a().await;

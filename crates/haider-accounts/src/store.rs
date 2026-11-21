@@ -33,6 +33,12 @@ pub trait StoreLike: Send + Sync {
     /// Atomically replaces the entire descriptor snapshot.
     fn save(&self, descriptors: &[CredentialDescriptor]) -> AccountsResult<()>;
 
+    /// Fence a predecessor before replacement work, including incarnation
+    /// reservation and vault replacement. Daemon adapters persist the scope.
+    fn before_replace(&self, _previous: &CredentialDescriptor) -> AccountsResult<()> {
+        Ok(())
+    }
+
     /// Reserve an incarnation before committing a descriptor. Gaps after a
     /// failed descriptor write are intentional: a value is never recycled.
     fn reserve_incarnation(&self, floor: u64) -> AccountsResult<u64>;
@@ -204,6 +210,10 @@ impl StoreLike for Box<dyn StoreLike> {
     fn reserve_incarnation(&self, floor: u64) -> AccountsResult<u64> {
         self.as_ref().reserve_incarnation(floor)
     }
+
+    fn before_replace(&self, previous: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_replace(previous)
+    }
 }
 
 /// Shared stores forward verbatim (cloneable injection seam).
@@ -218,6 +228,10 @@ impl StoreLike for std::sync::Arc<dyn StoreLike> {
 
     fn reserve_incarnation(&self, floor: u64) -> AccountsResult<u64> {
         self.as_ref().reserve_incarnation(floor)
+    }
+
+    fn before_replace(&self, previous: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_replace(previous)
     }
 }
 
@@ -408,6 +422,25 @@ impl<S: StoreLike> AccountStore<S> {
         Ok(Self { store, descriptors })
     }
 
+    /// Wraps the persistence port without reloading or changing account identity.
+    pub fn map_store<T: StoreLike>(self, wrap: impl FnOnce(S) -> T) -> AccountStore<T> {
+        AccountStore {
+            store: wrap(self.store),
+            descriptors: self.descriptors,
+        }
+    }
+
+    /// Fence a changed identity before writing replacement vault material.
+    /// Byte-identical intake and proven same-identity refreshes remain usable.
+    pub fn prepare_replacement(&self, descriptor: &CredentialDescriptor) -> AccountsResult<()> {
+        if let Some(previous) = self.get(&descriptor.alias)
+            && !proven_same_account(previous, descriptor)
+        {
+            self.store.before_replace(previous)?;
+        }
+        Ok(())
+    }
+
     /// Adds a descriptor while preserving one active account per provider.
     ///
     /// The first account for a provider becomes active. Adding a later active
@@ -560,6 +593,7 @@ impl<S: StoreLike> AccountStore<S> {
             || !(proven_same_account(previous, &next[index])
                 || unchanged_owned_grant(previous, &next[index]))
         {
+            self.store.before_replace(previous)?;
             next[index].incarnation = self.next_incarnation()?;
         }
         let updated = next[index].clone();
@@ -592,6 +626,7 @@ impl<S: StoreLike> AccountStore<S> {
             .position(|descriptor| &descriptor.alias == alias)
             .ok_or_else(|| missing_alias(alias))?;
         let mut next = self.descriptors.clone();
+        self.store.before_replace(&self.descriptors[index])?;
         next[index].incarnation = self.next_incarnation()?;
         if forget_credential {
             next[index].credential_digest = None;
@@ -670,6 +705,7 @@ impl<S: StoreLike> AccountStore<S> {
         descriptor.incarnation = if proven_same_account(previous, descriptor) {
             previous.incarnation
         } else {
+            self.store.before_replace(previous)?;
             self.next_incarnation()?
         };
         let mut next = self.descriptors.clone();
