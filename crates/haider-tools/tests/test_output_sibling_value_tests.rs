@@ -707,6 +707,58 @@ fn closed_values_keep_exact_counts_when_the_sibling_has_its_own_report() {
 }
 
 #[test]
+fn a_repeated_sibling_header_cannot_close_an_earlier_owners_value() {
+    let mut cases = 0;
+    for ending in ["", "-crlf"] {
+        let raw = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/test_output_sibling_values")
+                .join(format!("repeated-header-later-close{ending}.raw")),
+        )
+        .expect("real Cargo capture");
+        let row = serde_json::json!({
+            "expected": {"a_first": ["src/lib.rs:4:5:", "R22_FIRST_REPAIR"], "b_second": ["printed.rs:99:1:", "R22_PRINTED_FIRST", "src/lib.rs:11:5:", "R22_SECOND_REPAIR"]},
+            "wave": {"missing_owner_detail": {}, "views": {"foreground": {"missing": {}}, "digest": {"missing": {}}, "test-run": {"missing": {}}}},
+            "compiler_views": {"foreground": [], "digest": [], "test-run": []}
+        });
+        let newline = if ending.is_empty() { "\n" } else { "\r\n" };
+        for (form, closing) in FORMS.into_iter().zip([
+            "\"", "\"", "\"###", "\")", "\"", "]", "}", ")", "\"", "\"###\n]", "\"", "\"##",
+            "\")])", "\"", "\"", "\"###",
+        ]) {
+            let generated = raw
+                .replacen("left: \"R22_UNCLOSED", &form.replace('\n', newline), 1)
+                .replacen(
+                    &format!("{newline}\"{newline}thread 'a_first' panicked"),
+                    &format!(
+                        "{newline}{}{newline}thread 'a_first' panicked",
+                        closing.replace('\n', newline)
+                    ),
+                    1,
+                );
+            for stream in ["stdout", "stderr"] {
+                let generated = generated.replace(
+                    "---- b_second stdout ----",
+                    &format!("---- b_second {stream} ----"),
+                );
+                let case = format!("repeated sibling {form:?} {stream} {ending}");
+                check(&generated, &row, &case);
+                let summary = summarize_test_output(&generated);
+                assert!(summary.cargo_ambiguity.is_some());
+                for text in views(&generated, &summary) {
+                    assert!(
+                        text.contains("totals and Cargo run count are unknown"),
+                        "{case}: missing disclosure"
+                    );
+                }
+                cases += 1;
+            }
+        }
+    }
+    assert_eq!(cases, FORMS.len() * 4);
+}
+
+#[test]
 fn result_and_should_panic_reports_keep_their_physical_failure_owner() {
     for mode in ["closed", "unclosed", "later-close"] {
         for large in ["", "-large"] {

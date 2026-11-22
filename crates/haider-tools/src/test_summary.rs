@@ -356,6 +356,7 @@ fn cargo_sibling_headers<'a>(
     scopes: &[usize],
     expected_names: &HashMap<usize, HashSet<&'a str>>,
     headers: &mut [bool],
+    display_headers: &mut [bool],
 ) -> Vec<usize> {
     let mut inventories = expected_names.clone();
     for (n, line) in lines.iter().enumerate() {
@@ -391,17 +392,25 @@ fn cargo_sibling_headers<'a>(
             continue;
         };
         let mut value = CargoValueQuoteState::default();
+        let mut report_in_value = false;
+        let mut earlier_headers = Vec::new();
         for (n, line) in lines.iter().enumerate().take(*finish).skip(*start) {
             if let Some(name) = cargo_detail_name(line) {
                 let open_value = value.quoted || !value.containers.is_empty();
                 if failure_key(name) != failure_key(owner) && names.contains(failure_key(name)) {
                     siblings.push((n, scope));
-                    if open_value && !selected_owners.contains(&(scope, failure_key(name))) {
-                        // A fully closed value stays data when the sibling
-                        // already has its own selected report section.
-                        // An unclosed section still enables every sibling
-                        // below, regardless of the selected report sections.
+                    if open_value
+                        && (report_in_value
+                            || !selected_owners.contains(&(scope, failure_key(name))))
+                    {
+                        // A later selected report cannot prove an earlier
+                        // sibling header was inside a completed value when
+                        // the open value already contains a failure report.
                         uncertain.insert(scope);
+                        if report_in_value && selected_owners.contains(&(scope, failure_key(name)))
+                        {
+                            earlier_headers.push(n);
+                        }
                     }
                 }
                 if !open_value {
@@ -410,10 +419,19 @@ fn cargo_sibling_headers<'a>(
                     value.awaiting_value = false;
                 }
             }
+            report_in_value |=
+                (value.quoted || !value.containers.is_empty()) && cargo_report_start(line);
             cargo_value_quote_state(line, &mut value);
+            if !value.quoted && !value.has_pending_value() {
+                report_in_value = false;
+            }
         }
         if value.quoted || !value.containers.is_empty() {
             uncertain.insert(scope);
+        } else {
+            for n in earlier_headers {
+                display_headers[n] = true;
+            }
         }
     }
     let mut added = Vec::new();
@@ -635,7 +653,7 @@ fn cargo_sibling_failure_report(
     lines: &[&str],
     offsets: &[usize],
     frames: &[CargoSiblingReportFrame],
-    original: &[(usize, usize)],
+    (original, display_headers): (&[(usize, usize)], &[bool]),
     name: &str,
     binary: Option<&str>,
 ) -> (String, usize, String) {
@@ -644,7 +662,16 @@ fn cargo_sibling_failure_report(
     let mut allowed = HashSet::new();
     let mut required = HashSet::new();
     for frame in frames {
-        representative.insert(frame.scope, frame);
+        // Prefer the earlier header when the value closes across a sibling.
+        // Every alternative still contributes repair candidates below.
+        representative
+            .entry(frame.scope)
+            .and_modify(|previous| {
+                if !display_headers[previous.header] {
+                    *previous = frame;
+                }
+            })
+            .or_insert(frame);
         let start = frame.header + 1;
         ranges.push((start, frame.finish));
         let (data, firsts) =
@@ -687,7 +714,16 @@ fn cargo_sibling_failure_report(
     chosen.sort_unstable_by_key(|frame| frame.header);
     let detail = chosen
         .iter()
-        .map(|frame| join_block(&lines[frame.header + 1..frame.finish]))
+        .map(|frame| {
+            let finish = (frame.header + 1..frame.finish)
+                .find(|n| {
+                    display_headers[*n]
+                        && cargo_detail_name(lines[*n])
+                            .is_some_and(|other| failure_key(other) != failure_key(name))
+                })
+                .unwrap_or(frame.finish);
+            join_block(&lines[frame.header + 1..finish])
+        })
         .collect::<Vec<_>>()
         .join("\n\n");
     (detail, count, priority)
@@ -946,6 +982,7 @@ fn analyze_cargo_ambiguity(
     }
     let mut origins = CargoFramingOrigins::default();
     let mut candidate_headers = headers.clone();
+    let mut display_headers = vec![false; lines.len()];
     let mut sibling_origins = CargoFramingOrigins::default();
     let sibling_boundaries = if unclosed_value || quoted.iter().any(|data| *data) {
         let _ = parse_cargo_with_origins(output, Some(&mut origins));
@@ -956,6 +993,7 @@ fn analyze_cargo_ambiguity(
             &preceding_scope,
             &expected_names,
             &mut candidate_headers,
+            &mut display_headers,
         )
     } else {
         Vec::new()
@@ -1650,7 +1688,7 @@ fn analyze_cargo_ambiguity(
                 &lines,
                 &offsets,
                 frames,
-                &original,
+                (&original, &display_headers),
                 &entry.failure.name,
                 entry.binary.as_deref(),
             );
