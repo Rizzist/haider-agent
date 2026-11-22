@@ -2323,8 +2323,14 @@ pub(crate) async fn kill_group_for_sweep(
     #[cfg(target_os = "macos")]
     let confirmed = confirm_macos_group_swept(group, pid, leader_is_zombie).await;
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    let confirmed =
-        confirm_group_cleanup(|| haider_platform::process_group_has_live_member(group)).await;
+    let confirmed = confirm_group_cleanup(|| {
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(result) = linux_sweep_tests::probe_override(group) {
+            return result;
+        }
+        haider_platform::process_group_has_live_member(group)
+    })
+    .await;
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
     let confirmed = confirm_group_cleanup(|| haider_platform::process_group_exists(group)).await;
     if !confirmed {
