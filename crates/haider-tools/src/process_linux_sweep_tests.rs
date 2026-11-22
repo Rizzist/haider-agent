@@ -113,7 +113,8 @@ async fn linux_kill_confirms_multiple_closed_pipe_descendants_with_pinned_author
                 fixture.wait_for_leader_exit().await;
             }
             assert!(
-                haider_platform::process_group_exists(fixture.group).expect("live descendants")
+                haider_platform::process_group_has_live_member(fixture.group)
+                    .expect("live descendants")
             );
             kill_group_for_sweep(fixture.group, fixture.pid, exited_leader)
                 .await
@@ -122,14 +123,17 @@ async fn linux_kill_confirms_multiple_closed_pipe_descendants_with_pinned_author
             // pipe EOF or post-result retry can satisfy the group assertion.
             assert!(haider_platform::process_leader_exited(fixture.pid).expect("unreaped leader"));
             assert!(
-                !haider_platform::process_group_exists(fixture.group).expect("member scan"),
+                !haider_platform::process_group_has_live_member(fixture.group)
+                    .expect("member scan"),
                 "accepted KILL must not report cleanup while any member remains live"
             );
             // WNOWAIT still succeeds: the original Child was not reaped, so
             // its PID/PGID cannot be reused during confirmation. A separate
             // live group also proves cleanup never broadens its authority.
             assert!(haider_platform::process_leader_exited(fixture.pid).expect("identity pinned"));
-            assert!(haider_platform::process_group_exists(control.group).expect("other group"));
+            assert!(
+                haider_platform::process_group_has_live_member(control.group).expect("other group")
+            );
             assert!(!haider_platform::process_leader_exited(control.pid).expect("other leader"));
         }
     }

@@ -195,3 +195,5 @@ exec-handoff-preparation-survives-broker-close-or-drop-before-registration	linux
 exec-linux-cleanup-retries-uncertain-probes	linux	haider-tools	lib	linux_cleanup_retries_uncertain_probes_and_never_confirms_them	crates/haider-tools/src/process_linux_sweep_tests.rs
 exec-linux-kill-confirms-closed-pipe-descendants	linux	haider-tools	lib	linux_kill_confirms_multiple_closed_pipe_descendants_with_pinned_authority	crates/haider-tools/src/process_linux_sweep_tests.rs
 exec-linux-background-kill-confirms-closed-pipe-descendants	linux	haider-tools	test:background_tasks_tests	linux_background_kill_confirms_multiple_closed_pipe_descendants	crates/haider-tools/tests/background_tasks_tests.rs
+exec-pipe-drain-deadline-preserves-pending-eof	all	haider-tools	lib	pipe_drain_deadline_preserves_eof_and_bytes_before_readers_run	crates/haider-tools/src/process_pipe_drain_tests.rs
+exec-pipe-drain-deadline-retains-live-writers	all	haider-tools	lib	pipe_drain_deadline_retains_a_live_writer_on_either_stream	crates/haider-tools/src/process_pipe_drain_tests.rs

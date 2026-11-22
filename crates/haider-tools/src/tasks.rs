@@ -15,10 +15,11 @@
 
 use crate::broker::{EffectBroker, EffectOperation, PermissionPolicy};
 use crate::process::{
-    Captured, PreparedProcessExec, ProcessBounds, ProcessExec, begin_group_termination,
-    kill_group_for_sweep, observe_process_leader_exit, platform_group_exists, process_arguments,
-    process_group_exists, read_output, reap_process_leader, set_anchored_current_dir,
-    shell_command, signal_group, signal_group_for_sweep,
+    Captured, OutputPipeClosure, PreparedProcessExec, ProcessBounds, ProcessExec,
+    begin_group_termination, kill_group_for_sweep, observe_process_leader_exit,
+    platform_group_exists, process_arguments, process_group_exists, read_output,
+    reap_process_leader, set_anchored_current_dir, shell_command, signal_group,
+    signal_group_for_sweep,
 };
 use crate::workspace_receipt::WorkspaceReceiptLease;
 use crate::{ToolError, ToolResult};
@@ -808,6 +809,7 @@ async fn supervise_background_with_exit_observation(
             workspace_mutation: None,
         };
     };
+    let pipe_closure = OutputPipeClosure::capture(&stdout, &stderr);
     let (captured_sender, mut captured) = mpsc::channel(1);
     let (output_stop, stdout_stop) = watch::channel(false);
     let (stdout_ready_sender, stdout_ready) = tokio::sync::oneshot::channel();
@@ -891,6 +893,9 @@ async fn supervise_background_with_exit_observation(
                 }
             }, if pipe_drain_deadline.is_some() => {
                 pipe_drain_deadline = None;
+                if pipe_closure.can_finish_drain(&captured) {
+                    continue;
+                }
                 output_open = false;
                 escalation_notes.push(
                     "output pipes remained open after the process-group sweep; \

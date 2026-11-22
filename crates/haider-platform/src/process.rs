@@ -1453,7 +1453,7 @@ pub fn signal_process_group_id(pid: ProcessId, signal: ProcessSignal) -> std::io
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn process_group_exists(group: ProcessGroup) -> std::io::Result<bool> {
     match rustix::process::test_kill_process_group(unix_pid(group.0)?) {
-        Ok(()) => linux_process_group_has_live_member(group),
+        Ok(()) => process_group_has_live_member(group),
         Err(rustix::io::Errno::PERM) => Ok(true),
         Err(rustix::io::Errno::SRCH) => Ok(false),
         Err(error) => Err(error.into()),
@@ -1461,7 +1461,10 @@ pub fn process_group_exists(group: ProcessGroup) -> std::io::Result<bool> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn linux_process_group_has_live_member(group: ProcessGroup) -> std::io::Result<bool> {
+/// Enumerates group membership independently of signal delivery. Cleanup
+/// callers retain the original leader while this probe confirms no live
+/// member remains; a missing killpg target is not a substitute for this scan.
+pub fn process_group_has_live_member(group: ProcessGroup) -> std::io::Result<bool> {
     linux_process_group_has_live_member_at(group.0, std::path::Path::new("/proc"))
 }
 

@@ -6,7 +6,8 @@ exit do not establish that the group is gone.
 
 The original leader stays unreaped during cleanup on Unix, pinning its PID and
 process group against reuse. Linux and Android enumerate procfs until no live
-member remains; zombies and reaped members count as gone. Unreadable or
+member remains; zombies and reaped members count as gone. Cleanup uses this
+scan even when a signal probe reports a missing group. Unreadable or
 unparsable entries remain uncertain and are retried, including transient probe
 errors. Confirmation has the same one-second bound as the macOS cleanup check.
 Expiry reports a cleanup fault, never successful cleanup.
@@ -17,6 +18,13 @@ macOS retains its existing check for an exited, unreaped leader with no other
 members. Windows retains the exact Job Object until its active process count
 reaches zero. These checks run in the shared KILL helper used by the foreground
 and explicit background supervisors.
+
+After cleanup, a drain deadline also checks whether both output pipe writers
+have closed. A Unix pipe hangup can coexist with unread final bytes. The
+supervisor retains those bytes and waits for its readers to deliver EOF, even
+if scheduling delayed them past the deadline. A still-open writer on either
+stream, or uncertain pipe inspection, retains the existing bounded fault.
+Finished readers also leave a finite capture backlog that must be drained.
 
 Other Unix targets use their available process group probe. A zombie-only
 group may remain visible there until reaping, so confirmation can expire and

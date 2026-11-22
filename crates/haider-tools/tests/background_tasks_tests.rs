@@ -625,6 +625,8 @@ async fn linux_background_kill_confirms_multiple_closed_pipe_descendants() {
             .await
             .expect("background spawn");
         let pid = spawn.pid;
+        let group =
+            haider_platform::process_group(u32::try_from(pid).ok()).expect("original group");
         let (kill, signal) = task_kill_channel();
         let supervision = tokio::spawn(supervise_background(
             spawn,
@@ -641,7 +643,8 @@ async fn linux_background_kill_confirms_multiple_closed_pipe_descendants() {
         .expect("all descendants launched with independent closed output");
         kill.kill();
         let status = supervision.await.expect("supervisor joins");
-        let dead_at_completion = probe_group_liveness(pid) == PidLiveness::Dead;
+        let dead_at_completion = !haider_platform::process_group_has_live_member(group)
+            .expect("direct group-member enumeration after completion");
         // The assertion samples completion first; this only reclaims a broken
         // mutation's finite fixture before reporting its failure.
         let cleanup_done = background_owner_group_exits_within(pid, Duration::from_secs(20)).await;

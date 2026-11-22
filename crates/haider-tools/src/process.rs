@@ -57,6 +57,10 @@ mod sweep_tests;
 mod linux_sweep_tests;
 
 #[cfg(all(test, unix))]
+#[path = "process_pipe_drain_tests.rs"]
+mod pipe_drain_tests;
+
+#[cfg(all(test, unix))]
 #[path = "process_completion_fixture.rs"]
 mod completion_fixture;
 #[cfg(all(test, unix))]
@@ -1295,6 +1299,66 @@ pub(crate) enum Captured {
     ReadError(OutputStream, std::io::Error),
 }
 
+/// Distinguishes an escaped writer from output readers that have not yet
+/// delivered EOF. Duplicate read ends do not keep a pipe's writers alive.
+pub(crate) struct OutputPipeClosure {
+    #[cfg(unix)]
+    descriptors: Option<[std::os::fd::OwnedFd; 2]>,
+}
+
+impl OutputPipeClosure {
+    pub(crate) fn capture(
+        stdout: &tokio::process::ChildStdout,
+        stderr: &tokio::process::ChildStderr,
+    ) -> Self {
+        #[cfg(unix)]
+        let descriptors = (|| {
+            let stdout = stdout.as_fd().try_clone_to_owned()?;
+            let stderr = stderr.as_fd().try_clone_to_owned()?;
+            std::io::Result::Ok([stdout, stderr])
+        })()
+        .ok();
+        #[cfg(windows)]
+        let _ = (stdout, stderr);
+        Self {
+            #[cfg(unix)]
+            descriptors,
+        }
+    }
+
+    pub(crate) fn can_finish_drain(&self, captured: &mpsc::Receiver<Captured>) -> bool {
+        if captured.is_closed() {
+            // Any queued bytes are finite, including a reader's final chunk.
+            return true;
+        }
+        #[cfg(unix)]
+        {
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let Some(descriptors) = &self.descriptors else {
+                return false;
+            };
+            let mut pipes = [
+                PollFd::new(&descriptors[0], PollFlags::IN),
+                PollFd::new(&descriptors[1], PollFlags::IN),
+            ];
+            let immediate = Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            poll(&mut pipes, Some(&immediate)).is_ok()
+                && pipes.iter().all(|pipe| {
+                    let events = pipe.revents();
+                    events.contains(PollFlags::HUP)
+                        && !events.intersects(PollFlags::ERR | PollFlags::NVAL)
+                })
+        }
+        #[cfg(windows)]
+        {
+            false
+        }
+    }
+}
+
 struct BufferedOutput {
     stream: OutputStream,
     bytes: Vec<u8>,
@@ -1444,6 +1508,7 @@ async fn supervise_process_with_exit_observation(
         group: Some(group),
         kill_on_abort: cfg!(feature = "android-standalone"),
     };
+    let pipe_closure = OutputPipeClosure::capture(&stdout, &stderr);
     let (captured_sender, mut captured) = mpsc::channel(1);
     let (output_stop, stdout_stop) = watch::channel(false);
     let (stdout_ready_sender, stdout_ready) = oneshot::channel();
@@ -1557,6 +1622,11 @@ async fn supervise_process_with_exit_observation(
                 }
             }, if pipe_drain_deadline.is_some() => {
                 pipe_drain_deadline = None;
+                if pipe_closure.can_finish_drain(&captured) {
+                    // A delayed reader still owns a sender, or has queued its
+                    // last bytes. Drain that finite output through real EOF.
+                    continue;
+                }
                 output_open = false;
                 escalation_notes.push(
                     "output pipes remained open after the process-group sweep; \
@@ -2252,7 +2322,10 @@ pub(crate) async fn kill_group_for_sweep(
     signal_platform_group_for_sweep(group, pid, Signal::KILL, leader_is_zombie).await?;
     #[cfg(target_os = "macos")]
     let confirmed = confirm_macos_group_swept(group, pid, leader_is_zombie).await;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let confirmed =
+        confirm_group_cleanup(|| haider_platform::process_group_has_live_member(group)).await;
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
     let confirmed = confirm_group_cleanup(|| haider_platform::process_group_exists(group)).await;
     if !confirmed {
         return Err(ToolError::Runtime {
