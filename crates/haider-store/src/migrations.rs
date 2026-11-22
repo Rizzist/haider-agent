@@ -984,6 +984,8 @@ const MIGRATIONS: &[Migration] = &[
             scope TEXT NOT NULL,
             kind TEXT NOT NULL DEFAULT 'catalog' CHECK(kind IN ('catalog', 'lifecycle')),
             started_revision INTEGER NOT NULL DEFAULT 0,
+            account_state TEXT,
+            provider_state TEXT,
             PRIMARY KEY(scope, kind)
         );",
     },
@@ -1583,6 +1585,8 @@ CREATE TABLE account_catalog_updates (
             scope TEXT NOT NULL,
             kind TEXT NOT NULL DEFAULT 'catalog' CHECK(kind IN ('catalog', 'lifecycle')),
             started_revision INTEGER NOT NULL DEFAULT 0,
+            account_state TEXT,
+            provider_state TEXT,
             PRIMARY KEY(scope, kind)
         );
 

@@ -46,6 +46,27 @@ pub(super) async fn reopen_with_routes(
     recover: bool,
     all_routes: bool,
 ) -> (Result<u64, HaiderError>, Vec<u64>) {
+    reopen_with_lifecycle(f, lease, initial, registry_dir, recover, all_routes, false).await
+}
+
+pub(super) async fn reopen_with_retained_lifecycle(
+    f: Fixture,
+    lease: HubStoreHandle,
+    initial: &SessionMetadataV1,
+    registry_dir: &std::path::Path,
+) -> (Result<u64, HaiderError>, Vec<u64>) {
+    reopen_with_lifecycle(f, lease, initial, registry_dir, false, true, true).await
+}
+
+async fn reopen_with_lifecycle(
+    f: Fixture,
+    lease: HubStoreHandle,
+    initial: &SessionMetadataV1,
+    registry_dir: &std::path::Path,
+    recover: bool,
+    all_routes: bool,
+    retain_pending: bool,
+) -> (Result<u64, HaiderError>, Vec<u64>) {
     use super::accounts_tests::{
         UnreachableGcloud, refresh_oauth_bundle_with_access, refresh_oauth_catalog,
     };
@@ -138,7 +159,39 @@ pub(super) async fn reopen_with_routes(
         .acquire_worker_lease(session.clone())
         .await
         .expect("new lease");
-    if lifecycle_pending {
+    if retain_pending {
+        assert!(
+            lifecycle_pending,
+            "restart has a durable lifecycle obligation"
+        );
+        let authority = runtime
+            .facade
+            .management
+            .catalog_evidence
+            .lock()
+            .expect("context")
+            .as_ref()
+            .expect("bound")
+            .lifecycle
+            .clone()
+            .expect("authority");
+        tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+            while authority.reconciliation_attempts() == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("actual startup reconciliation attempted");
+        assert!(
+            !store
+                .pending_account_lifecycle_changes()
+                .await
+                .expect("pending after startup")
+                .is_empty(),
+            "unfinished lifecycle persistence must remain pending after restart"
+        );
+        println!("LIFECYCLE-UNFINISHED restart=refused reconciliation=attempted");
+    } else if lifecycle_pending {
         tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
             while !store
                 .pending_account_lifecycle_changes()

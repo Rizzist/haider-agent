@@ -1932,6 +1932,15 @@ pub struct AccountRemoveReceiptRow {
     pub was_active: bool,
 }
 
+/// Exact-scope lifecycle intent retained until persistence and publication agree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountLifecycleChangeState {
+    pub scope: String,
+    pub started_revision: u64,
+    pub account_state: Option<String>,
+    pub provider_state: Option<String>,
+}
+
 /// One provider's durable last-known model catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachedModels {
@@ -4721,38 +4730,88 @@ impl Store {
     /// Fence an exact account lifecycle change before any descriptor or vault work.
     /// Catalog completion cannot clear this record, even for the same scope.
     pub fn begin_account_lifecycle_change(&self, scope: &str) -> StoreResult<()> {
+        self.begin_account_lifecycle_change_with_state(scope, None, None)
+    }
+
+    /// Record intended nonsecret state before persistence. Account and provider
+    /// obligations remain independent even when they share a catalog scope.
+    pub fn begin_account_lifecycle_change_with_state(
+        &self,
+        scope: &str,
+        account_state: Option<&str>,
+        provider_state: Option<&str>,
+    ) -> StoreResult<()> {
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         transaction
             .execute(
-                "INSERT OR IGNORE INTO account_catalog_updates(scope, kind, started_revision)
-             SELECT ?1, 'lifecycle', management_revision FROM profile_meta WHERE singleton = 1",
+                "INSERT INTO account_catalog_updates(scope, kind, started_revision)
+                 SELECT ?1, 'lifecycle', management_revision FROM profile_meta WHERE singleton = 1
+                 ON CONFLICT(scope, kind) DO UPDATE SET started_revision = excluded.started_revision",
                 [scope],
             )
             .map_err(map_sqlite_error)?;
+        if let Some(state) = account_state {
+            transaction.execute(
+                "UPDATE account_catalog_updates SET account_state = ?2 WHERE scope = ?1 AND kind = 'lifecycle'",
+                params![scope, state],
+            ).map_err(map_sqlite_error)?;
+        }
+        if let Some(state) = provider_state {
+            transaction.execute(
+                "UPDATE account_catalog_updates SET provider_state = ?2 WHERE scope = ?1 AND kind = 'lifecycle'",
+                params![scope, state],
+            ).map_err(map_sqlite_error)?;
+        }
+        if account_state.is_none() && provider_state.is_none() {
+            transaction.execute(
+                "UPDATE account_catalog_updates SET account_state = NULL, provider_state = NULL WHERE scope = ?1 AND kind = 'lifecycle'",
+                [scope],
+            ).map_err(map_sqlite_error)?;
+        }
         transaction.commit().map_err(map_sqlite_error)
     }
 
     /// Lifecycle records and the revision preceding the change. Startup uses the
     /// same records; catalog replacement never consumes them.
     pub fn pending_account_lifecycle_changes(&self) -> StoreResult<Vec<(String, u64)>> {
+        Ok(self
+            .pending_account_lifecycle_change_states()?
+            .into_iter()
+            .map(|change| (change.scope, change.started_revision))
+            .collect())
+    }
+
+    pub fn pending_account_lifecycle_change_states(
+        &self,
+    ) -> StoreResult<Vec<AccountLifecycleChangeState>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT scope, started_revision FROM account_catalog_updates WHERE kind = 'lifecycle' ORDER BY scope"
+            "SELECT scope, started_revision, account_state, provider_state FROM account_catalog_updates WHERE kind = 'lifecycle' ORDER BY scope"
         ).map_err(map_sqlite_error)?;
         let rows = statement
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
             })
             .map_err(map_sqlite_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(map_sqlite_error)?;
         rows.into_iter()
-            .map(|(scope, revision)| {
+            .map(|(scope, revision, account_state, provider_state)| {
                 u64::try_from(revision)
-                    .map(|revision| (scope, revision))
+                    .map(|started_revision| AccountLifecycleChangeState {
+                        scope,
+                        started_revision,
+                        account_state,
+                        provider_state,
+                    })
                     .map_err(|_| corrupt("database contains a negative lifecycle revision"))
             })
             .collect()

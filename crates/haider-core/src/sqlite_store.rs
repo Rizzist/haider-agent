@@ -2257,6 +2257,24 @@ impl SqliteStoreHandle {
             .with_store(|store| store.begin_account_lifecycle_change(scope))
     }
 
+    pub fn begin_account_lifecycle_change_with_state_blocking(
+        &self,
+        scope: &str,
+        account_state: Option<&str>,
+        provider_state: Option<&str>,
+    ) -> Result<(), HaiderError> {
+        self.owner.with_store(|store| {
+            store.begin_account_lifecycle_change_with_state(scope, account_state, provider_state)
+        })
+    }
+
+    pub async fn pending_account_lifecycle_change_states(
+        &self,
+    ) -> Result<Vec<haider_store::AccountLifecycleChangeState>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || owner.with_store(Store::pending_account_lifecycle_change_states)).await
+    }
+
     pub async fn pending_account_lifecycle_changes(
         &self,
     ) -> Result<Vec<(String, u64)>, HaiderError> {

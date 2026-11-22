@@ -2432,11 +2432,37 @@ async fn lifecycle_credential_intake_fences_before_failed_vault_writes() {
             println!(
                 "LIFECYCLE-INTAKE intake={intake} mode={mode:?} failed-write=1 pending=true primary=0"
             );
+            let registry_dir = tempfile::tempdir().expect("restart registry");
+            drop(
+                ProviderRegistry::new(
+                    Box::new(JsonProviderRegistryStore::new(registry_dir.path()))
+                        as Box<dyn ProviderRegistryStoreLike>,
+                    providers.catalog_profiles().into_values().collect(),
+                    Arc::new(CachedProviderModelSource::default()),
+                )
+                .expect("persist unchanged profiles"),
+            );
             drop(providers);
             drop(accounts);
             drop(resolver);
-            drop(lease);
-            f.close().await;
+            let (restarted, sent) = super::restart::reopen_with_retained_lifecycle(
+                f,
+                lease,
+                &initial,
+                registry_dir.path(),
+            )
+            .await;
+            assert!(
+                restarted.is_err(),
+                "{intake}/{mode:?}: failed intake remains refused after restart"
+            );
+            assert!(
+                sent.is_empty(),
+                "{intake}/{mode:?}: no primary or delegated inference"
+            );
+            println!(
+                "LIFECYCLE-INTAKE-RESTART intake={intake} mode={mode:?} pending=true primary=0 delegated=0 compaction=0"
+            );
         }
     }
 }
@@ -3248,5 +3274,240 @@ async fn lifecycle_maintained_catalog_carries_the_checked_lifecycle_generation()
             .expect("cleanup");
         drop(db);
         f.close().await;
+    }
+}
+
+#[tokio::test]
+async fn lifecycle_failed_persistence_retains_current_target_across_restart() {
+    struct FaultDescriptors {
+        inner: JsonFileStore,
+        fail: Arc<AtomicBool>,
+    }
+    impl StoreLike for FaultDescriptors {
+        fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
+            self.inner.load()
+        }
+        fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
+            self.inner.reserve_incarnation(floor)
+        }
+        fn save(&self, rows: &[CredentialDescriptor]) -> Result<(), HaiderError> {
+            if self.fail.load(Ordering::Acquire) {
+                return Err(HaiderError::new(
+                    ErrorCode::Internal,
+                    "synthetic descriptor write failure",
+                    false,
+                ));
+            }
+            self.inner.save(rows)
+        }
+    }
+    struct FaultProfiles {
+        inner: JsonProviderRegistryStore,
+        fail: Arc<AtomicBool>,
+    }
+    impl ProviderRegistryStoreLike for FaultProfiles {
+        fn load(&self) -> Result<Vec<ProviderProfileV1>, HaiderError> {
+            self.inner.load()
+        }
+        fn load_document(
+            &self,
+        ) -> Result<crate::provider_registry::ProviderRegistryDocumentV1, HaiderError> {
+            self.inner.load_document()
+        }
+        fn save(&self, rows: &[ProviderProfileV1]) -> Result<(), HaiderError> {
+            if self.fail.load(Ordering::Acquire) {
+                return Err(HaiderError::new(
+                    ErrorCode::Internal,
+                    "synthetic provider write failure",
+                    false,
+                ));
+            }
+            self.inner.save(rows)
+        }
+    }
+    for failure in ["account", "provider"] {
+        for mode in [
+            BoundaryMode::Native,
+            BoundaryMode::Headless,
+            BoundaryMode::Legacy,
+        ] {
+            let (mut f, lease, initial) = admit_fixture(
+                Fixture::custom_with_recovery(
+                    vec![Ok(catalog(16384)), Ok(catalog(8192))],
+                    None,
+                    true,
+                )
+                .await,
+                false,
+                false,
+                mode,
+            )
+            .await;
+            let resolver =
+                quota_catalog_resolver(lease.clone(), initial.clone(), None, false).await;
+            resolver.revalidate_resume().await.expect("admit B");
+            resolver
+                .refresh(&initial.model, "{}")
+                .await
+                .expect("capture B")
+                .expect("route");
+            let captured = f
+                .hub
+                .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+                .await
+                .expect("pair")
+                .expect("admitted");
+            let mut captured_metadata = initial.clone();
+            captured
+                .restore_metadata(&mut captured_metadata)
+                .expect("captured route metadata");
+            assert_eq!(
+                captured_metadata.resolved_route_alias.as_deref(),
+                Some("b"),
+                "the quota run must be bound to B before changing the default"
+            );
+            assert_eq!(
+                astra_r18_record_primary(&f, &lease, &initial).await,
+                vec![4096]
+            );
+            f.actor.shutdown().await;
+            let facade = f.hub.accounts().expect("facade").expect("accounts");
+            let view = facade.management.read().expect("view");
+            let authority = facade
+                .management
+                .catalog_evidence
+                .lock()
+                .expect("context")
+                .as_ref()
+                .expect("bound")
+                .lifecycle
+                .clone()
+                .expect("authority");
+            let descriptors = JsonFileStore::new(f.dir.path());
+            descriptors
+                .save(&view.descriptors)
+                .expect("synthetic descriptors");
+            let descriptor_failure = Arc::new(AtomicBool::new(false));
+            let mut accounts =
+                AccountStore::new(authority.wrap_descriptors(Box::new(FaultDescriptors {
+                    inner: descriptors,
+                    fail: descriptor_failure.clone(),
+                })))
+                .expect("accounts");
+            let registry_dir = tempfile::tempdir().expect("registry");
+            let profiles = JsonProviderRegistryStore::new(registry_dir.path());
+            profiles
+                .save(&view.catalog_profiles.values().cloned().collect::<Vec<_>>())
+                .expect("initial profiles");
+            let profile_failure = Arc::new(AtomicBool::new(false));
+            let source = Arc::new(CachedProviderModelSource::default());
+            source.replace(
+                CUSTOM.into(),
+                facade
+                    .management
+                    .catalog_inventory(CUSTOM)
+                    .expect("fetched limits"),
+            );
+            let mut providers = ProviderRegistry::new(
+                authority.wrap_profiles(Box::new(FaultProfiles {
+                    inner: profiles,
+                    fail: profile_failure.clone(),
+                })),
+                Vec::new(),
+                source,
+            )
+            .expect("providers");
+            let configure = ProviderConfigureInput {
+                provider: CUSTOM.into(),
+                api_family: None,
+                origin: None,
+                auth_requirement: None,
+                enabled: true,
+                models: vec!["another-model".into()],
+                default_model: Some(MODEL.into()),
+                response_open_timeout_ms: None,
+                chunk_idle_timeout_ms: None,
+                semantic_progress_timeout_ms: None,
+                trust: None,
+            };
+            if failure == "account" {
+                descriptor_failure.store(true, Ordering::Release);
+                assert!(
+                    accounts
+                        .set_status(&CredentialAlias::new("b"), CredentialStatus::Revoked)
+                        .is_err()
+                );
+                descriptor_failure.store(false, Ordering::Release);
+                assert!(matches!(
+                    accounts
+                        .get(&CredentialAlias::new("b"))
+                        .expect("unchanged B")
+                        .status,
+                    CredentialStatus::Ok
+                ));
+                // A completed provider change shares this scope but cannot
+                // complete the failed account write.
+                providers
+                    .configure(configure)
+                    .expect("independent provider change");
+            } else {
+                profile_failure.store(true, Ordering::Release);
+                assert!(providers.configure(configure).is_err());
+                profile_failure.store(false, Ordering::Release);
+            }
+            accounts
+                .select(&CredentialAlias::new("a"))
+                .expect("benign default");
+            accounts
+                .set_label(&CredentialAlias::new("b"), Some("benign label".into()))
+                .expect("benign label");
+            *facade.snapshot.lock().expect("current membership") = accounts.list().to_vec();
+            let revision = f
+                .store
+                .advance_management_revision()
+                .await
+                .expect("unrelated publication");
+            facade.management.publish(
+                revision,
+                accounts.list().to_vec(),
+                catalog_summaries(&accounts, &providers),
+                providers.catalog_owners(),
+                providers.catalog_profiles(),
+            );
+            assert!(
+                !f.store
+                    .pending_account_lifecycle_changes()
+                    .await
+                    .expect("pending")
+                    .is_empty()
+            );
+            assert!(quota_pair_dispatch(&lease, &initial).await.is_err());
+            assert!(
+                astra_r18_record_primary(&f, &lease, &initial)
+                    .await
+                    .is_empty()
+            );
+            drop(providers);
+            drop(accounts);
+            drop(resolver);
+            let (restarted, sent) = super::restart::reopen_with_retained_lifecycle(
+                f,
+                lease,
+                &initial,
+                registry_dir.path(),
+            )
+            .await;
+            assert!(
+                restarted.is_err(),
+                "{failure}/{mode:?}: unchanged target remains refused"
+            );
+            assert!(
+                sent.is_empty(),
+                "{failure}/{mode:?}: no primary or delegated request"
+            );
+            println!(
+                "LIFECYCLE-WRITE-RESTART failure={failure} mode={mode:?} pending=true primary=0 delegated=0 compaction=0"
+            );
+        }
     }
 }

@@ -1156,3 +1156,14 @@ relabel their source. `target_incarnation` binds an actual serving credential
 without making it the owner of shared facts. Legacy scope JSON still decodes;
 older clients ignore the additive fields. No SQLite migration is needed for
 these optional RPC fields.
+
+The unreleased schema-34 pending row also keeps optional `account_state` and
+`provider_state` witnesses. They contain target coordinates and hashes of the
+intended dispatch state, with no credential material or effective budget.
+Account and provider obligations remain independent within the same row.
+Every new attempt records the current management revision before persistence.
+Startup clears a current target's record only after its intended state, receipts,
+pruning and a later publication all agree. An unchanged old target after a failed
+write remains refused; an unrelated default, label or provider publication cannot
+complete that account change. A retired target can finish reconciliation because
+its admission coordinate no longer names a usable account or source.

@@ -18,12 +18,39 @@ pub(super) struct Authority {
     current: Arc<StdMutex<Membership>>,
     dirty: Arc<StdMutex<HashSet<String>>>,
     failed: Arc<AtomicBool>,
+    #[cfg(test)]
+    reconciliation_attempts: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Clone)]
 struct Membership {
     descriptors: Vec<CredentialDescriptor>,
     profiles: HashMap<String, ProviderProfileV1>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct AccountChangeState {
+    provider: String,
+    alias: String,
+    expected: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ProviderChangeState {
+    provider: String,
+    expected: String,
+}
+
+#[cfg(test)]
+struct ReconciliationAttempt(Option<Arc<std::sync::atomic::AtomicUsize>>);
+
+#[cfg(test)]
+impl Drop for ReconciliationAttempt {
+    fn drop(&mut self) {
+        if let Some(attempts) = &self.0 {
+            attempts.fetch_add(1, Ordering::Release);
+        }
+    }
 }
 
 impl Authority {
@@ -97,7 +124,20 @@ impl Authority {
         }).to_string().as_bytes()).to_hex().to_string()
     }
 
-    fn begin(&self, scope: String) -> Result<(), HaiderError> {
+    fn begin(
+        &self,
+        scope: String,
+        account: Option<&AccountChangeState>,
+        provider: Option<&ProviderChangeState>,
+    ) -> Result<(), HaiderError> {
+        let account = account
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|_| pending_error())?;
+        let provider = provider
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|_| pending_error())?;
         self.dirty
             .lock()
             .map_err(|_| pending_error())?
@@ -114,20 +154,157 @@ impl Authority {
         // registry persistence boundary. Commit the fence before touching either
         // file; a failed fence write aborts the mutation.
         self.store
-            .begin_account_lifecycle_change_blocking(&scope)
+            .begin_account_lifecycle_change_with_state_blocking(
+                &scope,
+                account.as_deref(),
+                provider.as_deref(),
+            )
             .inspect_err(|_| self.failed.store(true, Ordering::Release))
+    }
+
+    fn account_state(current: &Membership, provider: &str, alias: &str) -> String {
+        let descriptor = current
+            .descriptors
+            .iter()
+            .find(|row| row.provider == provider && row.alias.as_str() == alias);
+        let state = serde_json::json!({
+            "provider": provider, "alias": alias,
+            "descriptor": descriptor.map(|row| serde_json::json!({
+                "identity": String::from(ProviderModelCacheKey::for_account(provider, row)),
+                "usable": usable(&row.status),
+            })),
+        });
+        blake3::hash(state.to_string().as_bytes())
+            .to_hex()
+            .to_string()
+    }
+
+    fn provider_state(current: &Membership, provider: &str) -> String {
+        let state = serde_json::json!({
+            "provider": provider,
+            "profile": current.profiles.get(provider).map(|profile| serde_json::json!({
+                "origin": profile.base_url, "auth": profile.auth_requirement,
+                "api_family": profile.api_family, "enabled": profile.enabled,
+                "models": profile.configured_models,
+            })),
+        });
+        blake3::hash(state.to_string().as_bytes())
+            .to_hex()
+            .to_string()
+    }
+
+    fn usable_scopes(&self, current: &Membership, provider: Option<&str>) -> HashSet<String> {
+        let mut scopes = HashSet::new();
+        for profile in current.profiles.values().filter(|profile| {
+            profile.enabled && provider.is_none_or(|provider| profile.provider_id == provider)
+        }) {
+            if profile.auth_requirement == ProviderAuthRequirementWire::None {
+                scopes.insert(self.scope(profile, None));
+            }
+            for descriptor in current
+                .descriptors
+                .iter()
+                .filter(|row| row.provider == profile.provider_id && usable(&row.status))
+            {
+                scopes.insert(self.scope(profile, Some(descriptor)));
+            }
+        }
+        scopes
+    }
+
+    /// Publication cannot turn an unchanged old target into a completed write.
+    /// Retired scopes are already unusable; current scopes must satisfy every
+    /// recorded account and provider obligation independently.
+    fn confirms(
+        &self,
+        change: &haider_store::AccountLifecycleChangeState,
+    ) -> Result<bool, HaiderError> {
+        let account = change
+            .account_state
+            .as_deref()
+            .map(serde_json::from_str::<AccountChangeState>)
+            .transpose()
+            .map_err(|_| pending_error())?;
+        let provider = change
+            .provider_state
+            .as_deref()
+            .map(serde_json::from_str::<ProviderChangeState>)
+            .transpose()
+            .map_err(|_| pending_error())?;
+        let current = self.current.lock().map_err(|_| pending_error())?;
+        if !self.usable_scopes(&current, None).contains(&change.scope) {
+            return Ok(true);
+        }
+        if account.is_none() && provider.is_none() {
+            return Ok(false);
+        }
+        if let Some(account) = account {
+            let descriptor = current.descriptors.iter().find(|row| {
+                row.provider == account.provider && row.alias.as_str() == account.alias
+            });
+            let target_matches = current
+                .profiles
+                .get(&account.provider)
+                .zip(descriptor)
+                .is_some_and(|(profile, descriptor)| {
+                    self.scope(profile, Some(descriptor)) == change.scope
+                });
+            if !target_matches
+                || account.expected.as_ref()
+                    != Some(&Self::account_state(
+                        &current,
+                        &account.provider,
+                        &account.alias,
+                    ))
+            {
+                return Ok(false);
+            }
+        }
+        if let Some(provider) = provider
+            && (!self
+                .usable_scopes(&current, Some(&provider.provider))
+                .contains(&change.scope)
+                || provider.expected != Self::provider_state(&current, &provider.provider))
+        {
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     fn changing_accounts(&self, next: &[CredentialDescriptor]) -> Result<(), HaiderError> {
         let current = self.current.lock().map_err(|_| pending_error())?.clone();
+        let future = Membership {
+            descriptors: next.to_vec(),
+            profiles: current.profiles.clone(),
+        };
         for old in &current.descriptors {
             let new = next.iter().find(|row| row.alias == old.alias);
             if new.is_none_or(|new| invalidates(old, new))
                 && let Some(profile) = current.profiles.get(&old.provider)
             {
-                self.begin(self.scope(profile, Some(old)))?;
+                let state = AccountChangeState {
+                    provider: old.provider.clone(),
+                    alias: old.alias.as_str().into(),
+                    expected: Some(Self::account_state(
+                        &future,
+                        &old.provider,
+                        old.alias.as_str(),
+                    )),
+                };
+                self.begin(self.scope(profile, Some(old)), Some(&state), None)?;
                 if let Some(new) = new {
-                    self.begin(self.scope(profile, Some(new)))?;
+                    let state = AccountChangeState {
+                        provider: new.provider.clone(),
+                        alias: new.alias.as_str().into(),
+                        expected: Some(Self::account_state(
+                            &future,
+                            &new.provider,
+                            new.alias.as_str(),
+                        )),
+                    };
+                    if let Some(profile) = current.profiles.get(&new.provider) {
+                        self.begin(self.scope(profile, Some(new)), Some(&state), None)?;
+                    }
                 }
             }
         }
@@ -136,16 +313,28 @@ impl Authority {
 
     fn changing_profiles(&self, next: &[ProviderProfileV1]) -> Result<(), HaiderError> {
         let current = self.current.lock().map_err(|_| pending_error())?.clone();
+        let future = Membership {
+            descriptors: current.descriptors.clone(),
+            profiles: next
+                .iter()
+                .cloned()
+                .map(|profile| (profile.provider_id.clone(), profile))
+                .collect(),
+        };
         for old in current.profiles.values() {
             let new = next.iter().find(|row| row.provider_id == old.provider_id);
             if new.is_some_and(|new| same_dispatch_profile(old, new)) {
                 continue;
             }
+            let state = ProviderChangeState {
+                provider: old.provider_id.clone(),
+                expected: Self::provider_state(&future, &old.provider_id),
+            };
             for descriptor in std::iter::once(None).chain(current.descriptors.iter().map(Some)) {
                 if descriptor.is_none_or(|row| row.provider == old.provider_id) {
-                    self.begin(self.scope(old, descriptor))?;
+                    self.begin(self.scope(old, descriptor), None, Some(&state))?;
                     if let Some(new) = new {
-                        self.begin(self.scope(new, descriptor))?;
+                        self.begin(self.scope(new, descriptor), None, Some(&state))?;
                     }
                 }
             }
@@ -200,8 +389,16 @@ impl StoreLike for Descriptors {
             .map_err(|_| pending_error())?
             .clone();
         if let Some(profile) = current.profiles.get(&previous.provider) {
-            self.authority
-                .begin(self.authority.scope(profile, Some(previous)))?;
+            let state = AccountChangeState {
+                provider: previous.provider.clone(),
+                alias: previous.alias.as_str().into(),
+                expected: None,
+            };
+            self.authority.begin(
+                self.authority.scope(profile, Some(previous)),
+                Some(&state),
+                None,
+            )?;
         }
         self.inner
             .before_replace(previous)
@@ -274,6 +471,8 @@ pub(super) fn wrap(
         cache: providers.catalog_evidence_cache(),
         dirty: Arc::new(StdMutex::new(HashSet::new())),
         failed: Arc::new(AtomicBool::new(false)),
+        #[cfg(test)]
+        reconciliation_attempts: Arc::default(),
         current: Arc::new(StdMutex::new(Membership {
             descriptors: accounts.list().to_vec(),
             profiles: providers.catalog_profiles(),
@@ -340,15 +539,18 @@ pub(super) async fn finish(
     let Some(authority) = authority else {
         return Ok(());
     };
+    #[cfg(test)]
+    let _observed_attempt =
+        ReconciliationAttempt(reconciling.then(|| Arc::clone(&authority.reconciliation_attempts)));
     if authority.failed.load(Ordering::Acquire) {
         return Err(pending_error());
     }
     let dirty = authority.dirty.lock().map_err(|_| pending_error())?.clone();
     let pending = store
-        .pending_account_lifecycle_changes()
+        .pending_account_lifecycle_change_states()
         .await?
         .into_iter()
-        .filter(|(scope, _)| reconciling || dirty.contains(scope))
+        .filter(|change| reconciling || dirty.contains(&change.scope))
         .collect::<Vec<_>>();
     if pending.is_empty() {
         return Ok(());
@@ -401,7 +603,7 @@ pub(super) async fn finish(
     if reconciling
         && pending
             .iter()
-            .any(|(_, started)| published.revision <= *started)
+            .any(|change| published.revision <= change.started_revision)
     {
         let revision = store.advance_management_revision().await?;
         management.publish(
@@ -419,10 +621,11 @@ pub(super) async fn finish(
             return Err(pending_error());
         }
     }
-    for (scope, started_revision) in pending {
-        if published.revision <= started_revision {
+    for change in pending {
+        if published.revision <= change.started_revision || !authority.confirms(&change)? {
             continue;
         }
+        let scope = change.scope;
         store
             .complete_account_lifecycle_change(scope.clone())
             .await?;
@@ -442,6 +645,9 @@ pub(super) async fn finish(
 
 #[cfg(test)]
 impl Authority {
+    pub(super) fn reconciliation_attempts(&self) -> usize {
+        self.reconciliation_attempts.load(Ordering::Acquire)
+    }
     pub(super) fn scope_for_account(
         &self,
         profile: &ProviderProfileV1,

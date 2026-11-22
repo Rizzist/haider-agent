@@ -101,6 +101,7 @@ A quota choice made without an account pin retains the account that actually
 served the run. Changing the default account does not move that quota choice or
 lower its budget to another account's limits. Resume checks the captured account's
 quota context and current catalog before resolving its adapter, and retries read
-the same current facts again. This does not pin the session: the next ordinary
-turn follows the new default. A credential-free choice can likewise retain its
-original source when a stored account becomes the default.
+the same current facts again. This does not pin the session. A later ordinary
+turn uses its own model choice and the current default, with the existing catalog
+reselection checks. A credential-free choice can likewise retain its original
+source when a stored account becomes the default.
