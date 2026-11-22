@@ -15,6 +15,9 @@ An incomplete or unreadable stat row is resolved as reaped only when its
 process directory is positively missing. A still-visible or reused PID stays
 uncertain; the observation does not add a read retry or wait. A direct
 no-such-process read error also establishes disappearance.
+A zombie main thread can still have live workers. Its procfs thread count
+must show that no worker remains before the group is confirmed swept. Missing
+or malformed thread counts remain uncertain while the process is visible.
 Restricted procfs access on Android or Linux can therefore report a cleanup
 fault even when the group's members have exited.
 

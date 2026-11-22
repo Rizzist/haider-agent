@@ -1508,28 +1508,39 @@ fn linux_process_group_has_live_member_with(
             }
             Err(_) => None,
         };
-        let Some((state, process_group)) = stat.as_deref().and_then(linux_proc_state_and_group)
+        let Some((state, process_group, threads)) =
+            stat.as_deref().and_then(linux_proc_group_member_fields)
         else {
             // A task can disappear between directory enumeration and reading
             // its stat row. Only a positive absence resolves an unreadable or
             // incomplete row; a visible or newly reused PID remains uncertain.
-            if matches!(std::fs::metadata(&process_path), Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound
-                    || process_error_is_missing(&error))
-            {
+            if linux_proc_entry_has_disappeared(&process_path) {
                 continue;
             }
             return Ok(true);
         };
-        if process_group == group && !matches!(state, b'Z' | b'X') {
-            return Ok(true);
+        if process_group == group {
+            // A zombie main thread can still have live worker threads. The
+            // group is not swept until those workers have also exited.
+            if !matches!(state, b'Z' | b'X') || threads.is_some_and(|count| count > 1) {
+                return Ok(true);
+            }
+            if threads.is_none() && !linux_proc_entry_has_disappeared(&process_path) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", test))]
-fn linux_proc_state_and_group(stat: &[u8]) -> Option<(u8, u32)> {
+fn linux_proc_entry_has_disappeared(path: &std::path::Path) -> bool {
+    matches!(std::fs::metadata(path), Err(error)
+        if error.kind() == std::io::ErrorKind::NotFound || process_error_is_missing(&error))
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+fn linux_proc_group_member_fields(stat: &[u8]) -> Option<(u8, u32, Option<u32>)> {
     // The comm field is parenthesized and may itself contain `)`, so split at
     // the last close-paren. The next fields are state, parent pid, and pgid.
     let fields = stat.get(stat.iter().rposition(|byte| *byte == b')')? + 2..)?;
@@ -1537,7 +1548,12 @@ fn linux_proc_state_and_group(stat: &[u8]) -> Option<(u8, u32)> {
     let state = *fields.next()?.first()?;
     fields.next()?;
     let process_group = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
-    Some((state, process_group))
+    // num_threads is field 20; fields 6 through 19 precede it here.
+    // Missing or malformed counts remain uncertain for an exited leader.
+    let threads = fields
+        .nth(14)
+        .and_then(|count| std::str::from_utf8(count).ok()?.parse().ok());
+    Some((state, process_group, threads))
 }
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]

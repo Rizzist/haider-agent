@@ -199,3 +199,5 @@ exec-linux-background-kill-waits-for-positive-probe	linux	haider-tools	lib	linux
 exec-pipe-drain-deadline-preserves-pending-eof	all	haider-tools	lib	pipe_drain_deadline_preserves_eof_and_bytes_before_readers_run	crates/haider-tools/src/process_pipe_drain_tests.rs
 exec-pipe-drain-deadline-retains-live-writers	all	haider-tools	lib	pipe_drain_deadline_retains_a_live_writer_on_either_stream	crates/haider-tools/src/process_pipe_drain_tests.rs
 exec-linux-probe-resolves-removed-rows	linux	haider-platform	lib	linux_android_group_probe_resolves_removed_rows_and_retains_visible_uncertainty	crates/haider-platform/src/process_tests.rs
+exec-linux-zombie-main-retains-live-workers	linux	haider-platform	lib	linux_android_group_probe_keeps_zombie_leaders_with_live_workers	crates/haider-platform/src/process_tests.rs
+exec-linux-main-thread-exit-retains-worker	linux	haider-platform	lib	linux_group_probe_keeps_live_workers_after_main_thread_exit	crates/haider-platform/src/process_tests.rs

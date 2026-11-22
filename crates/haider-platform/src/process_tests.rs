@@ -56,7 +56,10 @@ fn linux_android_group_probe_excludes_pinned_zombie_and_retains_uncertainty() {
         std::fs::create_dir_all(&directory).expect("process directory");
         std::fs::write(
             directory.join("stat"),
-            format!("{pid} (name with ) paren) {state} 1 {group} 0 0"),
+            format!(
+                "{pid} (name with ) paren) {state} 1 {group} {}1",
+                "0 ".repeat(14)
+            ),
         )
         .expect("stat");
     };
@@ -86,6 +89,54 @@ fn linux_android_group_probe_excludes_pinned_zombie_and_retains_uncertainty() {
         !super::linux_process_group_has_live_member_at(42, root.path()).expect("other live group"),
         "other groups must not prevent confirmed cleanup"
     );
+}
+
+#[test]
+fn linux_android_group_probe_keeps_zombie_leaders_with_live_workers() {
+    let root = tempfile::tempdir().expect("synthetic procfs");
+    let process_path = root.path().join("42");
+    std::fs::create_dir(&process_path).expect("process directory");
+    for state in ['Z', 'X'] {
+        for (threads, expected_live) in [
+            ("0", false),
+            ("1", false),
+            ("2", true),
+            ("24", true),
+            ("unknown", true),
+        ] {
+            std::fs::write(
+                process_path.join("stat"),
+                format!("42 (exited main) {state} 1 42 {}{threads}", "0 ".repeat(14)),
+            )
+            .expect("thread-count fixture");
+            assert_eq!(
+                super::linux_process_group_has_live_member_at(42, root.path()).expect("group scan"),
+                expected_live,
+                "state={state}, threads={threads}: a main-thread state alone cannot confirm cleanup"
+            );
+        }
+        std::fs::write(
+            process_path.join("stat"),
+            format!("42 (partial) {state} 1 42"),
+        )
+        .expect("missing thread count");
+        assert!(
+            super::linux_process_group_has_live_member_at(42, root.path())
+                .expect("uncertain count"),
+            "a missing thread count stays uncertain while the process directory exists"
+        );
+        let partial = std::fs::read(process_path.join("stat")).expect("partial row");
+        assert!(
+            !super::linux_process_group_has_live_member_with(42, root.path(), |path| {
+                std::fs::remove_file(path).expect("row removed during read");
+                std::fs::remove_dir(&process_path).expect("process reaped during read");
+                Ok(partial.clone())
+            })
+            .expect("positive process disappearance"),
+            "an incomplete thread count is resolved only after positive disappearance"
+        );
+        std::fs::create_dir(&process_path).expect("next process fixture");
+    }
 }
 
 #[cfg(windows)]
@@ -489,4 +540,79 @@ async fn armed_kqueue_observes_a_short_command_without_coarse_backoff() {
         .expect("retained delivery")
         .expect("retained exit event");
     assert_eq!(virtual_elapsed, std::time::Duration::ZERO);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_group_probe_keeps_live_workers_after_main_thread_exit() {
+    use std::io::{BufRead as _, BufReader};
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Stdio;
+
+    let script = r#"
+import ctypes, os, signal, sys, threading, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.alarm(30)
+start = threading.Event()
+def worker():
+    start.wait()
+    deadline = time.monotonic() + 10
+    while True:
+        data = open('/proc/self/stat', 'rb').read()
+        fields = data[data.rfind(b')')+2:].split()
+        if fields and fields[0] == b'Z':
+            break
+        if time.monotonic() > deadline:
+            os._exit(72)
+        time.sleep(0.001)
+    print('worker-ready', flush=True)
+    os.close(1)
+    os.close(2)
+    os.read(0, 1)
+threading.Thread(target=worker, daemon=True).start()
+start.set()
+ctypes.CDLL(None).pthread_exit(None)
+"#;
+    let mut child = std::process::Command::new("python3")
+        .args(["-u", "-c", script])
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("owned threaded fixture");
+    let pid = child.id();
+    let group = super::register_process_group(pid).expect("original group");
+    let mut ready = String::new();
+    let readiness =
+        BufReader::new(child.stdout.take().expect("readiness pipe")).read_line(&mut ready);
+    let stat = std::fs::read(format!("/proc/{pid}/stat"));
+    let alive = super::process_group_has_live_member(group);
+    // Preserve the sampled boundary, then finish the finite owned fixture.
+    let _ = super::signal_process_group(group, super::ProcessSignal::KILL);
+    child.stdin.take();
+    let _ = child.wait();
+    readiness.expect("worker readiness");
+    assert_eq!(ready.trim(), "worker-ready");
+    let stat = stat.expect("pinned main-thread row");
+    let fields = stat[stat.iter().rposition(|b| *b == b')').expect("comm") + 2..]
+        .split(|b| *b == b' ')
+        .collect::<Vec<_>>();
+    let threads = std::str::from_utf8(fields[17])
+        .expect("thread count")
+        .parse::<u32>()
+        .expect("numeric thread count");
+    eprintln!(
+        "THREAD_FIXTURE pid={pid} threads={threads} alive={alive:?} stat={}",
+        String::from_utf8_lossy(&stat)
+    );
+    assert_eq!(fields[0], b"Z", "main thread has exited");
+    assert!(
+        threads > 1,
+        "the worker remains live alongside the main-thread row"
+    );
+    assert!(
+        alive.expect("group observation"),
+        "a zombie main thread must not hide a live worker"
+    );
 }
