@@ -11,6 +11,10 @@ scan even when a signal probe reports a missing group. Unreadable or
 unparsable entries remain uncertain and are retried, including transient probe
 errors. Confirmation has the same one-second bound as the macOS cleanup check.
 Expiry reports a cleanup fault, never successful cleanup.
+An incomplete or unreadable stat row is resolved as reaped only when its
+process directory is positively missing. A still-visible or reused PID stays
+uncertain; the observation does not add a read retry or wait. A direct
+no-such-process read error also establishes disappearance.
 Restricted procfs access on Android or Linux can therefore report a cleanup
 fault even when the group's members have exited.
 

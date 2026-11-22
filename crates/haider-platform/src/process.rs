@@ -1476,6 +1476,15 @@ fn linux_process_group_has_live_member_at(
     group: u32,
     proc_root: &std::path::Path,
 ) -> std::io::Result<bool> {
+    linux_process_group_has_live_member_with(group, proc_root, |path| std::fs::read(path))
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+fn linux_process_group_has_live_member_with(
+    group: u32,
+    proc_root: &std::path::Path,
+    mut read_stat: impl FnMut(&std::path::Path) -> std::io::Result<Vec<u8>>,
+) -> std::io::Result<bool> {
     for entry in std::fs::read_dir(proc_root)? {
         let entry = match entry {
             Ok(entry) => entry,
@@ -1488,14 +1497,28 @@ fn linux_process_group_has_live_member_at(
         else {
             continue;
         };
-        let stat = match std::fs::read(proc_root.join(pid.to_string()).join("stat")) {
-            Ok(stat) => stat,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            // If procfs withholds a visible process, retain kill(2)'s
-            // conservative live verdict rather than overlooking a member.
-            Err(_) => return Ok(true),
+        let process_path = proc_root.join(pid.to_string());
+        let stat = match read_stat(&process_path.join("stat")) {
+            Ok(stat) => Some(stat),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || process_error_is_missing(&error) =>
+            {
+                continue;
+            }
+            Err(_) => None,
         };
-        let Some((state, process_group)) = linux_proc_state_and_group(&stat) else {
+        let Some((state, process_group)) = stat.as_deref().and_then(linux_proc_state_and_group)
+        else {
+            // A task can disappear between directory enumeration and reading
+            // its stat row. Only a positive absence resolves an unreadable or
+            // incomplete row; a visible or newly reused PID remains uncertain.
+            if matches!(std::fs::metadata(&process_path), Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || process_error_is_missing(&error))
+            {
+                continue;
+            }
             return Ok(true);
         };
         if process_group == group && !matches!(state, b'Z' | b'X') {

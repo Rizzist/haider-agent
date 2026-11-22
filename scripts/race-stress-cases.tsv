@@ -198,3 +198,4 @@ exec-linux-background-kill-confirms-closed-pipe-descendants	linux	haider-tools	t
 exec-linux-background-kill-waits-for-positive-probe	linux	haider-tools	lib	linux_background_completion_waits_for_a_positive_cleanup_probe	crates/haider-tools/src/process_linux_sweep_tests.rs
 exec-pipe-drain-deadline-preserves-pending-eof	all	haider-tools	lib	pipe_drain_deadline_preserves_eof_and_bytes_before_readers_run	crates/haider-tools/src/process_pipe_drain_tests.rs
 exec-pipe-drain-deadline-retains-live-writers	all	haider-tools	lib	pipe_drain_deadline_retains_a_live_writer_on_either_stream	crates/haider-tools/src/process_pipe_drain_tests.rs
+exec-linux-probe-resolves-removed-rows	linux	haider-platform	lib	linux_android_group_probe_resolves_removed_rows_and_retains_visible_uncertainty	crates/haider-platform/src/process_tests.rs

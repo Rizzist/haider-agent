@@ -1,6 +1,54 @@
 #![allow(clippy::expect_used)]
 
 #[test]
+fn linux_android_group_probe_resolves_removed_rows_and_retains_visible_uncertainty() {
+    for outcome in [
+        "empty",
+        "malformed",
+        "permission",
+        "io",
+        "missing-file",
+        "missing-process",
+    ] {
+        for presence in ["visible", "removed", "reused"] {
+            let root = tempfile::tempdir().expect("synthetic procfs");
+            let process_path = root.path().join("42");
+            std::fs::create_dir(&process_path).expect("visible process");
+            let mut reads = 0;
+            let live = super::linux_process_group_has_live_member_with(42, root.path(), |path| {
+                reads += 1;
+                assert_eq!(path, process_path.join("stat"));
+                if presence != "visible" {
+                    std::fs::remove_dir(&process_path).expect("task reaped during stat read");
+                    if presence == "reused" {
+                        std::fs::create_dir(&process_path).expect("new task reused the PID");
+                    }
+                }
+                match outcome {
+                    "empty" => Ok(Vec::new()),
+                    "malformed" => Ok(b"incomplete stat".to_vec()),
+                    "permission" => Err(std::io::ErrorKind::PermissionDenied.into()),
+                    "io" => Err(std::io::Error::other("unavailable procfs read")),
+                    "missing-file" => Err(std::io::ErrorKind::NotFound.into()),
+                    // Linux/Android may return ESRCH after an opened procfs
+                    // task is reaped. It is positive disappearance evidence.
+                    "missing-process" => Err(std::io::Error::from_raw_os_error(3)),
+                    _ => unreachable!("enumerated outcome"),
+                }
+            })
+            .expect("scan remains a conservative observation");
+            let missing_read = matches!(outcome, "missing-file" | "missing-process");
+            assert_eq!(reads, 1, "the observation adds no read retry");
+            assert_eq!(
+                live,
+                presence != "removed" && !missing_read,
+                "outcome={outcome}, presence={presence}: only positive disappearance can resolve uncertainty"
+            );
+        }
+    }
+}
+
+#[test]
 fn linux_android_group_probe_excludes_pinned_zombie_and_retains_uncertainty() {
     let root = tempfile::tempdir().expect("synthetic procfs");
     let write_stat = |pid: u32, state: char, group: u32| {
