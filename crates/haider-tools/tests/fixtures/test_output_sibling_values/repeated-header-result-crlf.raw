@@ -1,0 +1,33 @@
+   Compiling report_type_repeat_result v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/r22/report-type-repeat/source-result)
+    Finished `test` profile [unoptimized] target(s) in 0.88s
+     Running unittests src/lib.rs (target/r22/report-type-repeat/mini-target-result/debug/deps/report_type_repeat_result-c8350dc2a6461798)
+
+running 2 tests
+test a_first ... FAILED
+test b_second ... FAILED
+
+failures:
+
+---- a_first stdout ----
+left: "R22_UNCLOSED
+Error: "R22_FIRST_RESULT_REPAIR"
+
+---- b_second stdout ----
+"
+thread 'a_first' panicked at printed.rs:99:1:
+R22_PRINTED_FIRST
+
+---- b_second stdout ----
+
+thread 'b_second' (77843902) panicked at src/lib.rs:11:5:
+R22_SECOND_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_first
+    b_second
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

@@ -780,3 +780,43 @@ fn result_and_should_panic_reports_keep_their_physical_failure_owner() {
         }
     }
 }
+
+#[test]
+fn repeated_sibling_headers_preserve_each_report_kind_and_owner() {
+    let mut cases = 0;
+    for kind in ["result", "should", "panic-message"] {
+        let first = match kind {
+            "result" => vec!["Error: \"R22_FIRST_RESULT_REPAIR\""],
+            "should" => vec!["test did not panic as expected at src/lib.rs:3:4"],
+            _ => vec!["src/lib.rs:4:5:", "R22_FIRST_REPAIR"],
+        };
+        let row = serde_json::json!({
+            "expected": {"a_first": first, "b_second": ["printed.rs:99:1:", "R22_PRINTED_FIRST", "src/lib.rs:11:5:", "R22_SECOND_REPAIR"]},
+            "wave": {"missing_owner_detail": {}, "views": {"foreground": {"missing": {}}, "digest": {"missing": {}}, "test-run": {"missing": {}}}},
+            "compiler_views": {"foreground": [], "digest": [], "test-run": []}
+        });
+        for ending in ["", "-crlf"] {
+            let raw = std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/test_output_sibling_values")
+                    .join(format!("repeated-header-{kind}{ending}.raw")),
+            )
+            .expect("real Cargo report-kind capture");
+            for stream in ["stdout", "stderr"] {
+                let raw = raw.replace(" stdout ----", &format!(" {stream} ----"));
+                let case = format!("repeated report kind {kind} {stream} {ending}");
+                check(&raw, &row, &case);
+                let summary = summarize_test_output(&raw);
+                assert!(summary.cargo_ambiguity.is_some(), "{case}");
+                for text in views(&raw, &summary) {
+                    assert!(
+                        text.contains("totals and Cargo run count are unknown"),
+                        "{case}: missing disclosure"
+                    );
+                }
+                cases += 1;
+            }
+        }
+    }
+    assert_eq!(cases, 12);
+}

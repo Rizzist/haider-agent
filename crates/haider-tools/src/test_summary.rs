@@ -392,7 +392,7 @@ fn cargo_sibling_headers<'a>(
             continue;
         };
         let mut value = CargoValueQuoteState::default();
-        let mut report_in_value = false;
+        let mut report_seen = false;
         let mut earlier_headers = Vec::new();
         for (n, line) in lines.iter().enumerate().take(*finish).skip(*start) {
             if let Some(name) = cargo_detail_name(line) {
@@ -400,15 +400,13 @@ fn cargo_sibling_headers<'a>(
                 if failure_key(name) != failure_key(owner) && names.contains(failure_key(name)) {
                     siblings.push((n, scope));
                     if open_value
-                        && (report_in_value
-                            || !selected_owners.contains(&(scope, failure_key(name))))
+                        && (report_seen || !selected_owners.contains(&(scope, failure_key(name))))
                     {
                         // A later selected report cannot prove an earlier
-                        // sibling header was inside a completed value when
-                        // the open value already contains a failure report.
+                        // sibling header was inside a completed value once
+                        // this owner has a preceding failure report.
                         uncertain.insert(scope);
-                        if report_in_value && selected_owners.contains(&(scope, failure_key(name)))
-                        {
+                        if report_seen && selected_owners.contains(&(scope, failure_key(name))) {
                             earlier_headers.push(n);
                         }
                     }
@@ -419,12 +417,8 @@ fn cargo_sibling_headers<'a>(
                     value.awaiting_value = false;
                 }
             }
-            report_in_value |=
-                (value.quoted || !value.containers.is_empty()) && cargo_report_start(line);
+            report_seen |= cargo_report_start(line);
             cargo_value_quote_state(line, &mut value);
-            if !value.quoted && !value.has_pending_value() {
-                report_in_value = false;
-            }
         }
         if value.quoted || !value.containers.is_empty() {
             uncertain.insert(scope);
