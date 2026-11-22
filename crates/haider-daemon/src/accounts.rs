@@ -13592,6 +13592,9 @@ pub(crate) struct AccountsProviderFactory {
     gemini_cache_registry: Arc<haider_provider::GeminiCacheRegistry>,
     resilience: AccountsResilienceConfig,
     resilience_catalog_scopes: HashMap<String, Option<String>>,
+    // Runtime scope only; every construction still uses the current-facts
+    // reader and every request derives its budget again at the outbound guard.
+    quota_catalog_admitted: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -13643,6 +13646,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -13663,6 +13667,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -13682,6 +13687,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -13702,6 +13708,7 @@ impl AccountsProviderFactory {
             gemini_cache_registry: Arc::default(),
             resilience: AccountsResilienceConfig::default(),
             resilience_catalog_scopes: HashMap::new(),
+            quota_catalog_admitted: false,
         }
     }
 
@@ -14527,12 +14534,10 @@ impl AccountsProviderFactory {
     /// provider id is also the synthetic account alias: custom-provider
     /// identity is the cache account scope even when no credential exists,
     /// so the v3 prompt-cache cohort has the same isolation inputs as a keyed
-    /// custom provider. This runs only after account resolution reported
-    /// `CredentialMissing`, so a stored key always wins.
-    fn keyless_account(
-        &self,
-        provider: &str,
-    ) -> Option<(ResolvedAccount, haider_accounts::SecretHandle)> {
+    /// custom provider. Default resolution uses this only after
+    /// `CredentialMissing`; an admitted quota run can retain its observed
+    /// credential-free target when another account becomes the default.
+    fn keyless_descriptor(&self, provider: &str) -> Option<CredentialDescriptor> {
         if haider_provider::BUILTIN_PROVIDER_NAMES.contains(&provider) {
             return None;
         }
@@ -14546,7 +14551,7 @@ impl AccountsProviderFactory {
             return None;
         }
         let base_url = profile.endpoint.clone()?;
-        let descriptor = CredentialDescriptor {
+        Some(CredentialDescriptor {
             incarnation: 0,
             credential_digest: None,
             alias: CredentialAlias::new(provider),
@@ -14559,7 +14564,14 @@ impl AccountsProviderFactory {
             label: None,
             account_identity: None,
             created_at_ms: None,
-        };
+        })
+    }
+
+    fn keyless_account(
+        &self,
+        provider: &str,
+    ) -> Option<(ResolvedAccount, haider_accounts::SecretHandle)> {
+        let descriptor = self.keyless_descriptor(provider)?;
         let credential = keyless_construction_credential().ok()?;
         Some((
             ResolvedAccount {
@@ -14569,6 +14581,48 @@ impl AccountsProviderFactory {
             },
             credential,
         ))
+    }
+
+    fn is_captured_keyless_route(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> bool {
+        if metadata.account_alias.is_some() || !metadata.resolved_route_seen {
+            return false;
+        }
+        let Some(expected) = metadata.model_catalog_key.as_ref() else {
+            return false;
+        };
+        if metadata
+            .resolved_route_alias
+            .as_deref()
+            .is_some_and(|alias| alias != metadata.provider)
+        {
+            return false;
+        }
+        self.keyless_descriptor(&metadata.provider)
+            .is_some_and(|descriptor| {
+                self.resolved_catalog_key(&descriptor).as_ref() == Some(expected)
+            })
+    }
+
+    fn resolve_keyless_provider(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: &ProviderTuning,
+    ) -> Result<Option<ResolvedAccountProvider>, HaiderError> {
+        let Some((resolved, credential)) = self.keyless_account(&metadata.provider) else {
+            return Ok(None);
+        };
+        let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
+        let provider = self.build_provider(&resolved.descriptor, credential, metadata, tuning)?;
+        Ok(Some(ResolvedAccountProvider {
+            account: resolved,
+            provider,
+            model_catalog_key,
+            oauth_access_fingerprint: None,
+            active_no_auth: true,
+        }))
     }
 
     async fn resolve_account(
@@ -14715,6 +14769,22 @@ impl AccountsProviderFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
         tuning: &ProviderTuning,
     ) -> Result<(Arc<dyn Provider>, Option<[u8; 32]>), HaiderError> {
+        let local = self
+            .quota_construction_factory(metadata, Some(descriptor.alias.as_str()))
+            .await?;
+        local
+            .as_ref()
+            .unwrap_or(self)
+            .build_attempt_provider_in_view(descriptor, metadata, tuning)
+            .await
+    }
+
+    async fn build_attempt_provider_in_view(
+        &self,
+        descriptor: &CredentialDescriptor,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: &ProviderTuning,
+    ) -> Result<(Arc<dyn Provider>, Option<[u8; 32]>), HaiderError> {
         self.admit_model_for_account(metadata, descriptor)?;
         if agent_owned_credential(descriptor) {
             return Ok((self.build_agent_owned_provider(descriptor, metadata)?, None));
@@ -14804,6 +14874,16 @@ impl AccountsProviderFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
         tuning: &ProviderTuning,
     ) -> Result<ResolvedAccountProvider, HaiderError> {
+        self.resolve_provider_in_scope(metadata, tuning, false)
+            .await
+    }
+
+    async fn resolve_provider_in_scope(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: &ProviderTuning,
+        quota_wait: bool,
+    ) -> Result<ResolvedAccountProvider, HaiderError> {
         // Enablement is configuration, independent of the serving account.
         // Reject it before credential resolution, including keyless profiles.
         let summary = self
@@ -14824,12 +14904,24 @@ impl AccountsProviderFactory {
         }
         // Public model eligibility is also independent of credentials.
         // Authenticated catalogs wait for the actual serving account.
-        if summary
-            .is_some_and(|summary| summary.catalog == haider_rpc::ProviderCatalogKindWire::Public)
+        if !quota_wait
+            && summary.is_some_and(|summary| {
+                summary.catalog == haider_rpc::ProviderCatalogKindWire::Public
+            })
         {
             self.admit_persisted_model_with_owner(metadata, None)?;
         }
-        let selected = match metadata.account_alias.as_deref() {
+        if quota_wait && self.is_captured_keyless_route(metadata) {
+            return self
+                .resolve_keyless_provider(metadata, tuning)?
+                .ok_or_else(lifecycle::pending_error);
+        }
+        let selected_alias = if quota_wait {
+            crate::worker::quota_wait_account_alias(metadata)
+        } else {
+            metadata.account_alias.as_deref()
+        };
+        let selected = match selected_alias {
             Some(alias) => {
                 self.resolve_selected_account(&metadata.provider, alias)
                     .await
@@ -14851,7 +14943,9 @@ impl AccountsProviderFactory {
                             .iter()
                             .find(|descriptor| {
                                 descriptor.provider == metadata.provider
-                                    && descriptor.active
+                                    && selected_alias.map_or(descriptor.active, |alias| {
+                                        descriptor.alias.as_str() == alias
+                                    })
                                     && haider_accounts::limited_usage_status_for_model(
                                         &descriptor.status,
                                         Some(&metadata.model),
@@ -14870,22 +14964,11 @@ impl AccountsProviderFactory {
             // CredentialMissing for a provider that DOES require auth —
             // propagates unchanged.
             Err(error)
-                if metadata.account_alias.is_none()
-                    && error.code == ErrorCode::CredentialMissing =>
+                if selected_alias.is_none() && error.code == ErrorCode::CredentialMissing =>
             {
-                let Some((resolved, credential)) = self.keyless_account(&metadata.provider) else {
-                    return Err(error);
-                };
-                let model_catalog_key = self.resolved_catalog_key(&resolved.descriptor);
-                let provider =
-                    self.build_provider(&resolved.descriptor, credential, metadata, tuning)?;
-                return Ok(ResolvedAccountProvider {
-                    account: resolved,
-                    provider,
-                    model_catalog_key,
-                    oauth_access_fingerprint: None,
-                    active_no_auth: true,
-                });
+                return self
+                    .resolve_keyless_provider(metadata, tuning)?
+                    .ok_or(error);
             }
             Err(error) => return Err(error),
         };
@@ -14910,7 +14993,7 @@ impl AccountsProviderFactory {
         let credential = match self.resolve_secret(&resolved.descriptor).await {
             Ok(credential) => credential,
             Err(error) => {
-                if metadata.account_alias.is_some() {
+                if selected_alias.is_some() {
                     return Err(error);
                 }
                 let Some(trigger) = rotation_trigger_from_error(&error) else {
@@ -15641,6 +15724,28 @@ struct ResolvedAccountProvider {
 }
 
 impl AccountsProviderFactory {
+    /// Read current exact-account facts into a construction-only view. The
+    /// returned retry resolver keeps the global source for its next read.
+    async fn quota_construction_factory(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        alias: Option<&str>,
+    ) -> Result<Option<Self>, HaiderError> {
+        if !self.quota_catalog_admitted || metadata.model_catalog_key.is_none() {
+            return Ok(None);
+        }
+        let Some(management) = &self.management else {
+            return Ok(None);
+        };
+        let mut scoped = metadata.clone();
+        scoped.account_alias = alias.map(str::to_owned);
+        let current = management.for_quota_resolution(&scoped).await?;
+        let mut local = self.clone();
+        local.management = Some(current);
+        local.quota_catalog_admitted = false;
+        Ok(Some(local))
+    }
+
     /// The one resolution body. `tuning` is the turn's explicit tuning —
     /// W-B's web-capability degrade is expressed there and nowhere else, so
     /// the native declaration, the auth-refresh rebuild, and the rotation
@@ -15650,6 +15755,17 @@ impl AccountsProviderFactory {
         metadata: &haider_protocol::session::SessionMetadataV1,
         tuning: ProviderTuning,
         web_degrade: crate::worker::WebCapabilityDegrade,
+    ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
+        self.resolve_turn_tuned_in_scope(metadata, tuning, web_degrade, false)
+            .await
+    }
+
+    async fn resolve_turn_tuned_in_scope(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        tuning: ProviderTuning,
+        web_degrade: crate::worker::WebCapabilityDegrade,
+        quota_wait: bool,
     ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
         // Admission in resolve_provider follows the actual serving account,
         // including a rotation away from the session's default account.
@@ -15661,28 +15777,42 @@ impl AccountsProviderFactory {
             resolved_metadata.resolved_model = None;
         }
         let metadata = &resolved_metadata;
+        let alias = if quota_wait {
+            crate::worker::quota_wait_account_alias(metadata)
+        } else {
+            metadata.account_alias.as_deref()
+        };
+        let local = self.quota_construction_factory(metadata, alias).await?;
+        let construction = local.as_ref().unwrap_or(self);
         let ResolvedAccountProvider {
             account: resolved,
             provider,
             model_catalog_key,
             oauth_access_fingerprint,
             active_no_auth,
-        } = self.resolve_provider(metadata, &tuning).await?;
+        } = if quota_wait {
+            construction
+                .resolve_provider_in_scope(metadata, &tuning, true)
+                .await?
+        } else {
+            construction.resolve_provider(metadata, &tuning).await?
+        };
         let rotation_budget_consumed = resolved.rotation.is_some();
         let context_window =
-            self.resolved_model_context_window(&resolved.descriptor, &metadata.model);
+            construction.resolved_model_context_window(&resolved.descriptor, &metadata.model);
         let compaction_promotion =
             if metadata.account_alias.is_some() || metadata.provider_base_url.is_some() {
                 None
             } else {
                 let mut scoped = metadata.clone();
                 scoped.account_alias = Some(resolved.descriptor.alias.as_str().to_owned());
-                self.resolve_compaction_promotion_with_web(
-                    &scoped,
-                    Some(&resolved.descriptor),
-                    web_degrade,
-                )
-                .await
+                construction
+                    .resolve_compaction_promotion_with_web(
+                        &scoped,
+                        Some(&resolved.descriptor),
+                        web_degrade,
+                    )
+                    .await
             };
         Ok(crate::worker::ResolvedTurnProvider {
             model_catalog_key,
@@ -15786,6 +15916,35 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
             .quota_account)
     }
 
+    async fn quota_account_for_wait(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        if self.is_captured_keyless_route(metadata) {
+            return Ok(None);
+        }
+        let mut scoped = metadata.clone();
+        scoped.account_alias = crate::worker::quota_wait_account_alias(metadata).map(str::to_owned);
+        self.quota_account(&scoped).await
+    }
+
+    async fn resolve_for_quota_resume(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        degrade: crate::worker::WebCapabilityDegrade,
+    ) -> Result<crate::worker::ResolvedTurnProvider, HaiderError> {
+        let mut admitted = self.clone();
+        admitted.quota_catalog_admitted = metadata.model_catalog_key.is_some();
+        admitted
+            .resolve_turn_tuned_in_scope(
+                metadata,
+                provider_tuning_with_web_degrade(metadata, degrade),
+                degrade,
+                true,
+            )
+            .await
+    }
+
     async fn record_usage_park(
         &self,
         account: &str,
@@ -15847,9 +16006,7 @@ impl crate::worker::ProviderFactory for AccountsProviderFactory {
             return None;
         }
         let selection_changed = |rows: &[CredentialDescriptor]| {
-            metadata
-                .account_alias
-                .as_deref()
+            crate::worker::quota_wait_account_alias(metadata)
                 .or_else(|| {
                     rows.iter()
                         .find(|row| row.provider == metadata.provider && row.active)

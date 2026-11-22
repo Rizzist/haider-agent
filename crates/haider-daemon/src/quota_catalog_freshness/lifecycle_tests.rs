@@ -317,6 +317,26 @@ async fn astra_r18_inactive_account_remove_publication() {
                 vec![4096],
                 "benign active-account change"
             );
+            let pair = f
+                .hub
+                .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+                .await
+                .expect("pair")
+                .expect("admitted");
+            let mut recovered = initial.clone();
+            pair.restore_metadata(&mut recovered)
+                .expect("captured route");
+            assert!(
+                recovered.account_alias.is_none(),
+                "run binding must not pin the next turn"
+            );
+            assert_eq!(recovered.resolved_route_alias.as_deref(), Some("b"));
+            f.hub
+                .validate_quota_admission(&mut recovered, None, 4096)
+                .await
+                .expect("pre-resolution admission retains B despite default A");
+            assert!(recovered.account_alias.is_none());
+            println!("QUOTA-DEFAULT pre-resolution mode={mode:?} budget=4096 pinned=false");
             let db =
                 rusqlite::Connection::open(f.dir.path().join("store.sqlite")).expect("database");
             db.execute_batch("CREATE TRIGGER astra_r18_finalize_failure BEFORE UPDATE OF management_revision ON profile_meta BEGIN SELECT RAISE(ABORT, 'synthetic remove publication failure'); END;").expect("finalize obstacle");
@@ -1429,6 +1449,7 @@ async fn lifecycle_failed_clear_retains_the_record_after_successful_removal_publ
 
 #[tokio::test]
 async fn lifecycle_shared_public_catalog_keeps_other_accounts_usable() {
+    use crate::worker::ProviderFactory as _;
     for mode in [
         BoundaryMode::Native,
         BoundaryMode::Headless,
@@ -1481,6 +1502,72 @@ async fn lifecycle_shared_public_catalog_keeps_other_accounts_usable() {
                 .expect("B keeps budget after default A"),
             4096
         );
+        let pair = f
+            .hub
+            .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+            .await
+            .expect("pair")
+            .expect("admission");
+        let mut captured = initial.clone();
+        pair.restore_metadata(&mut captured).expect("captured B");
+        assert!(captured.account_alias.is_none());
+        let facade = f.hub.accounts().expect("accounts").expect("facade");
+        let broker = CredentialBroker::new(
+            facade.vault.clone().expect("synthetic vault"),
+            OAuthProviderCatalog::default(),
+            facade.snapshot.clone(),
+            f.actor.commands(),
+        )
+        .expect("real API-key broker");
+        let factory = AccountsProviderFactory::with_broker_and_management(
+            facade.snapshot.clone(),
+            facade.management.clone(),
+            VaultProvision::Available(facade.vault.clone().expect("synthetic vault")),
+            TuningRecordingBuilder::new(),
+            broker,
+        );
+        let ordinary_context = factory
+            .quota_account(&captured)
+            .await
+            .expect("ordinary quota lookup")
+            .expect("current A intake");
+        assert_eq!(ordinary_context.descriptor.alias.as_str(), "a");
+        let run_context = factory
+            .quota_account_for_wait(&captured)
+            .await
+            .expect("waiting run quota lookup")
+            .expect("admitted B intake");
+        assert_eq!(run_context.descriptor.alias.as_str(), "b");
+        assert_eq!(
+            run_context.descriptor.incarnation,
+            captured
+                .resolved_route_alias
+                .as_ref()
+                .and_then(|alias| facade
+                    .snapshot
+                    .lock()
+                    .expect("accounts")
+                    .iter()
+                    .find(|row| row.alias.as_str() == alias)
+                    .map(|row| row.incarnation))
+                .expect("B incarnation")
+        );
+        assert!(captured.account_alias.is_none());
+        let resumed = factory
+            .resolve_for_quota_resume(&captured, crate::worker::WebCapabilityDegrade::default())
+            .await
+            .expect("public quota factory keeps B after default A");
+        assert_eq!(resumed.account_alias.as_deref(), Some("b"));
+        assert_eq!(resumed.model_catalog_key, pair.model_catalog_key);
+        assert!(
+            facade
+                .snapshot
+                .lock()
+                .expect("public default")
+                .iter()
+                .any(|row| row.active && row.alias.as_str() == "a")
+        );
+        println!("QUOTA-DEFAULT context mode={mode:?} quota=b next=a");
         let db = rusqlite::Connection::open(f.dir.path().join("store.sqlite")).expect("database");
         db.execute_batch("CREATE TRIGGER lifecycle_public_remove_failure BEFORE UPDATE OF management_revision ON profile_meta BEGIN SELECT RAISE(ABORT, 'synthetic public account removal failure'); END;").expect("obstacle");
         let (sink, mut frames) = super::super::accounts_tests::channel_sink();
@@ -2737,6 +2824,39 @@ async fn lifecycle_optional_auth_stored_account_removal_refuses_the_retained_ada
                 .expect("B keeps run"),
             4096
         );
+        let resumed = factory
+            .resolve_for_quota_resume(&metadata, crate::worker::WebCapabilityDegrade::default())
+            .await
+            .expect("actual quota factory keeps B after default A");
+        assert_eq!(resumed.account_alias.as_deref(), Some("b"));
+        assert_eq!(resumed.model_catalog_key, pair.model_catalog_key);
+        assert!(
+            metadata.account_alias.is_none(),
+            "ephemeral resolution must not pin the session"
+        );
+        assert!(
+            facade
+                .snapshot
+                .lock()
+                .expect("default after quota resolution")
+                .iter()
+                .any(|row| row.active && row.alias.as_str() == "a")
+        );
+        f.discoverer
+            .results
+            .lock()
+            .expect("A catalog response")
+            .push_back(ModelDiscoveryFixture::Return(Ok(catalog(8192))));
+        f.publish_a().await;
+        let mut next_turn = metadata.clone();
+        next_turn.model_catalog_key = None;
+        let ordinary = factory
+            .resolve_for_turn(&next_turn)
+            .await
+            .expect("ordinary unpinned turn follows default A");
+        assert_eq!(ordinary.account_alias.as_deref(), Some("a"));
+        assert!(next_turn.account_alias.is_none());
+        println!("QUOTA-DEFAULT factory mode={mode:?} quota=b next=a pinned=false");
         let view = facade.management.read().expect("view");
         let context = facade
             .management
@@ -2854,6 +2974,7 @@ async fn lifecycle_optional_auth_stored_account_removal_refuses_the_retained_ada
 
 #[tokio::test]
 async fn lifecycle_keyless_retained_route_ignores_new_defaults_and_unrelated_account_removal() {
+    use crate::worker::ProviderFactory as _;
     let (mut f, lease, initial) = admit_fixture(
         Fixture::keyless_custom(vec![Ok(catalog(16384)), Ok(catalog(8192))]).await,
         false,
@@ -2962,6 +3083,32 @@ async fn lifecycle_keyless_retained_route_ignores_new_defaults_and_unrelated_acc
         astra_r18_record_primary(&f, &lease, &initial).await,
         vec![4096]
     );
+    let pair = f
+        .hub
+        .run_output_pair(&f.session, &RunId::new("rebind-test-run"))
+        .await
+        .expect("pair")
+        .expect("admitted keyless source");
+    let mut captured = initial.clone();
+    pair.restore_metadata(&mut captured)
+        .expect("captured keyless route");
+    assert!(captured.account_alias.is_none());
+    let factory = AccountsProviderFactory::new_with_management(
+        facade.snapshot.clone(),
+        facade.management.clone(),
+        VaultProvision::Available(facade.vault.clone().expect("synthetic vault")),
+        TuningRecordingBuilder::new(),
+    );
+    let keyless = factory
+        .resolve_for_quota_resume(&captured, crate::worker::WebCapabilityDegrade::default())
+        .await
+        .expect("actual factory keeps the admitted credential-free target");
+    assert!(keyless.active_no_auth);
+    assert!(keyless.account_incarnation.is_none());
+    assert_eq!(keyless.account_alias.as_deref(), Some(CUSTOM));
+    assert_eq!(keyless.model_catalog_key, pair.model_catalog_key);
+    println!("QUOTA-DEFAULT credential-free target=retained incarnation=none pinned=false");
+    assert!(captured.account_alias.is_none());
     accounts
         .remove(&CredentialAlias::new("future-b"))
         .expect("remove unrelated new account before publication");

@@ -499,7 +499,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         restore_quota_wait_choice(&self.store, &self.run_id, &mut fresh).await?;
         // Same-alias replacement and receipt reconciliation are route changes
         // even when the session's selection revision is unchanged.
-        let current_quota = self.factory.quota_account(&fresh).await?;
+        let current_quota = self.factory.quota_account_for_wait(&fresh).await?;
         if haider_core::UsageMeterAccount::context_changed(quota_account, current_quota.as_ref()) {
             self.parked_alternate_pending
                 .store(false, Ordering::Release);
@@ -619,7 +619,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
             }
         } else {
             self.factory
-                .resolve_for_turn_with_web(&fresh, self.web_degrade)
+                .resolve_for_quota_resume(&fresh, self.web_degrade)
                 .await?
         };
         validate_resolved_provider(&fresh, &resolved)?;
@@ -851,9 +851,15 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         let resolved = match cached {
             Some(checked) => checked.resolved,
             _ => {
-                self.factory
-                    .resolve_for_turn_with_web(&metadata, self.web_degrade)
-                    .await?
+                if parked_selection {
+                    self.factory
+                        .resolve_for_quota_resume(&metadata, self.web_degrade)
+                        .await?
+                } else {
+                    self.factory
+                        .resolve_for_turn_with_web(&metadata, self.web_degrade)
+                        .await?
+                }
             }
         };
         validate_resolved_provider(&metadata, &resolved)?;

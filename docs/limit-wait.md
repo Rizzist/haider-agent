@@ -96,3 +96,11 @@ If raw limits change before their model summary is published, dispatch honors th
 smaller bounds and keeps the summary's membership refusals. Refusals keep the same
 explanation after a restart. A growing or unchanged catalog cannot raise the original run ceiling. The separate next-turn choice
 remains independent.
+
+A quota choice made without an account pin retains the account that actually
+served the run. Changing the default account does not move that quota choice or
+lower its budget to another account's limits. Resume checks the captured account's
+quota context and current catalog before resolving its adapter, and retries read
+the same current facts again. This does not pin the session: the next ordinary
+turn follows the new default. A credential-free choice can likewise retain its
+original source when a stored account becomes the default.

@@ -27,6 +27,10 @@ struct Membership {
 }
 
 impl Authority {
+    pub(super) fn catalog_store(&self) -> SqliteStoreHandle {
+        self.store.clone()
+    }
+
     pub(super) fn producer(
         &self,
         provider: &str,

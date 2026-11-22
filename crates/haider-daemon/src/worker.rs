@@ -313,6 +313,18 @@ pub(crate) struct AcceptedCompaction {
     pub branch_id: Option<BranchId>,
 }
 
+/// A quota admission retains the observed serving account for this run.
+/// The selector is local to resume; it never pins the session's next turn.
+pub(crate) fn quota_wait_account_alias(metadata: &SessionMetadataV1) -> Option<&str> {
+    metadata.account_alias.as_deref().or_else(|| {
+        metadata.model_catalog_key.as_ref()?;
+        metadata
+            .resolved_route_seen
+            .then_some(metadata.resolved_route_alias.as_deref())
+            .flatten()
+    })
+}
+
 /// Injectable, turn-scoped provider resolver (R6/R8): initial resolution
 /// happens after durable acceptance and before provider work. Core may replace
 /// that result only through the returned resolver, once per logical turn and
@@ -345,6 +357,29 @@ pub trait ProviderFactory: Send + Sync {
         _metadata: &SessionMetadataV1,
     ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
         Ok(None)
+    }
+
+    /// Read the quota context of the admitted run, independently of today's
+    /// default. Ordinary new turns continue to use `quota_account`.
+    async fn quota_account_for_wait(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        let mut scoped = metadata.clone();
+        scoped.account_alias = quota_wait_account_alias(metadata).map(str::to_owned);
+        self.quota_account(&scoped).await
+    }
+
+    /// Resolve the captured quota target without changing the durable pin.
+    /// Alternate-account admission uses its separate confirmation path.
+    async fn resolve_for_quota_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        degrade: WebCapabilityDegrade,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let mut scoped = metadata.clone();
+        scoped.account_alias = quota_wait_account_alias(metadata).map(str::to_owned);
+        self.resolve_for_turn_with_web(&scoped, degrade).await
     }
 
     /// Existing account status, read without a provider request. A selected

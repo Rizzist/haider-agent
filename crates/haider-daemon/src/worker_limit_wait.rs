@@ -214,7 +214,7 @@ pub(super) async fn wait_for_recovered_limit_reset(
             }
             let mut fresh = fresh_turn_metadata(store).await?;
             provider_rebind::restore_quota_wait_choice(store, run_id, &mut fresh).await?;
-            let quota_account = factory.quota_account(&fresh).await?;
+            let quota_account = factory.quota_account_for_wait(&fresh).await?;
             if let Some(meter) = store.hub().usage_report_service().map_err(hub_error)?
                 && haider_core::UsageLimitMeter::overage_funded_for_request(
                     meter.as_ref(),
@@ -268,7 +268,9 @@ pub(super) async fn wait_for_recovered_limit_reset(
                 )
                 .await
         } else {
-            factory.resolve_for_turn(&fresh).await
+            factory
+                .resolve_for_quota_resume(&fresh, WebCapabilityDegrade::default())
+                .await
         };
         let resolved = match resolved {
             Err(error)

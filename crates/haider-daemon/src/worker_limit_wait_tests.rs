@@ -119,6 +119,26 @@ impl ProviderFactory for DeclaredAccountFactory {
         self.inner.quota_account(metadata).await
     }
 
+    async fn quota_account_for_wait(
+        &self,
+        metadata: &SessionMetadataV1,
+    ) -> Result<Option<haider_core::UsageMeterAccount>, HaiderError> {
+        self.inner.quota_account_for_wait(metadata).await
+    }
+
+    async fn resolve_for_quota_resume(
+        &self,
+        metadata: &SessionMetadataV1,
+        degrade: WebCapabilityDegrade,
+    ) -> Result<ResolvedTurnProvider, HaiderError> {
+        let resolved = self
+            .inner
+            .resolve_for_quota_resume(metadata, degrade)
+            .await?;
+        self.management.scope_declared_catalog(&resolved);
+        Ok(resolved)
+    }
+
     fn limited_usage_limit(
         &self,
         provider: &str,

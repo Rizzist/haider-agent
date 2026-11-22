@@ -7,21 +7,8 @@ struct QuotaCatalogSelection {
     account_scoped: bool,
 }
 
-fn catalog_has_model_limits(models: &[haider_provider::DiscoveredModel], selected: &str) -> bool {
-    models.iter().any(|model| {
-        model.slug == selected
-            && model.visible
-            && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
-            && model.context_window.is_some_and(|window| window > 1)
-    })
-}
-
 fn unavailable_catalog_limits() -> HaiderError {
-    HaiderError::new(
-        ErrorCode::ProviderError,
-        "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
-        false,
-    )
+    crate::accounts::catalog_facts::unavailable_catalog_limits()
 }
 
 /// Only admission bound to this particular quota wait may change its route.
@@ -36,74 +23,14 @@ impl SessionHub {
         view: &mut crate::accounts::ManagementView,
         metadata: &haider_protocol::session::SessionMetadataV1,
     ) -> Result<(), HaiderError> {
-        let provider = &metadata.provider;
-        let alias = metadata.account_alias.as_deref();
-        view.scope_catalog_for_account(provider, alias);
         let accounts = self
             .accounts()
             .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?
             .ok_or_else(unavailable_catalog_limits)?;
-        let Some(facts) = accounts
+        accounts
             .management
-            .account_catalog(view, provider, alias, &self.inner.store)
-            .await?
-        else {
-            return Ok(());
-        };
-        let (inventory, generation) = match facts {
-            crate::accounts::catalog_facts::AccountCatalogRead::Maintained(generation) => {
-                view.catalog_generation = Some(generation);
-                return Ok(());
-            }
-            crate::accounts::catalog_facts::AccountCatalogRead::Inventory(
-                inventory,
-                generation,
-            ) => (inventory, generation),
-            #[cfg(test)]
-            crate::accounts::catalog_facts::AccountCatalogRead::Declared(summary, generation) => {
-                view.catalog_generation = Some(generation);
-                *view
-                    .providers
-                    .iter_mut()
-                    .find(|row| row.provider == *provider)
-                    .ok_or_else(unavailable_catalog_limits)? = *summary;
-                return Ok(());
-            }
-        };
-        view.catalog_generation = Some(generation);
-        let models = match &inventory {
-            crate::provider_registry::ProviderInventory::Fetched { models, .. }
-            | crate::provider_registry::ProviderInventory::Stale { models, .. } => models,
-            _ => return Err(unavailable_catalog_limits()),
-        };
-        let profile = view
-            .catalog_profiles
-            .get(provider)
-            .ok_or_else(unavailable_catalog_limits)?;
-        let descriptor = view.descriptors.iter().find(|row| {
-            row.provider == *provider
-                && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
-        });
-        let ready = descriptor.is_some_and(|row| {
-            matches!(
-                row.status,
-                haider_protocol::credential::CredentialStatus::Ok
-                    | haider_protocol::credential::CredentialStatus::Limited { .. }
-            )
-        });
-        let mut summary =
-            crate::provider_registry::project_inventory_summary(profile, inventory.clone(), ready);
-        let selected = summary.canonical_model_selector(metadata.model_coordinate());
-        if !catalog_has_model_limits(models, selected) {
-            return Err(unavailable_catalog_limits());
-        }
-        summary.catalog_scope = crate::accounts::catalog_scope_for_descriptor(profile, descriptor);
-        *view
-            .providers
-            .iter_mut()
-            .find(|row| row.provider == *provider)
-            .ok_or_else(unavailable_catalog_limits)? = summary;
-        Ok(())
+            .project_quota_catalog(view, metadata, &self.inner.store)
+            .await
     }
 
     /// Resolution can rotate or replace the credential after budget validation.
@@ -262,9 +189,10 @@ impl SessionHub {
         resolved_alias: Option<&str>,
         ceiling: u64,
     ) -> Result<crate::accounts::ManagementPublication, HaiderError> {
-        let selection = self
-            .quota_catalog_selection(metadata, resolved_alias)
-            .await?;
+        // Recovery validates before resolving an adapter. Its captured account
+        // is the admission target, rather than the current default account.
+        let alias = resolved_alias.or_else(|| crate::worker::quota_wait_account_alias(metadata));
+        let selection = self.quota_catalog_selection(metadata, alias).await?;
         metadata.max_tokens = ceiling;
         Ok(selection.map_or_else(Default::default, |checked| checked.publication))
     }

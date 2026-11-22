@@ -55,7 +55,127 @@ pub(crate) enum AccountCatalogRead {
     Declared(Box<ProviderSummaryWire>, u64),
 }
 
+pub(crate) fn unavailable_catalog_limits() -> HaiderError {
+    HaiderError::new(
+        ErrorCode::ProviderError,
+        "quota wait account catalog changed or no longer has the selected model's limits; refresh models and reselect",
+        false,
+    )
+}
+
+pub(crate) fn catalog_has_model_limits(
+    models: &[haider_provider::DiscoveredModel],
+    selected: &str,
+) -> bool {
+    models.iter().any(|model| {
+        model.slug == selected
+            && model.visible
+            && model.max_output_tokens.is_some_and(|maximum| maximum > 0)
+            && model.context_window.is_some_and(|window| window > 1)
+    })
+}
+
 impl ManagementSnapshot {
+    pub(crate) async fn project_quota_catalog(
+        &self,
+        view: &mut crate::accounts::ManagementView,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+        store: &SqliteStoreHandle,
+    ) -> Result<(), HaiderError> {
+        let provider = &metadata.provider;
+        let alias = metadata.account_alias.as_deref();
+        view.scope_catalog_for_account(provider, alias);
+        let Some(facts) = self.account_catalog(view, provider, alias, store).await? else {
+            return Ok(());
+        };
+        let (inventory, generation) = match facts {
+            AccountCatalogRead::Maintained(generation) => {
+                view.catalog_generation = Some(generation);
+                return Ok(());
+            }
+            AccountCatalogRead::Inventory(inventory, generation) => (inventory, generation),
+            #[cfg(test)]
+            AccountCatalogRead::Declared(summary, generation) => {
+                view.catalog_generation = Some(generation);
+                *view
+                    .providers
+                    .iter_mut()
+                    .find(|row| row.provider == *provider)
+                    .ok_or_else(unavailable_catalog_limits)? = *summary;
+                return Ok(());
+            }
+        };
+        view.catalog_generation = Some(generation);
+        let models = match &inventory {
+            crate::provider_registry::ProviderInventory::Fetched { models, .. }
+            | crate::provider_registry::ProviderInventory::Stale { models, .. } => models,
+            _ => return Err(unavailable_catalog_limits()),
+        };
+        let profile = view
+            .catalog_profiles
+            .get(provider)
+            .ok_or_else(unavailable_catalog_limits)?;
+        let descriptor = view.descriptors.iter().find(|row| {
+            row.provider == *provider
+                && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
+        });
+        let ready = descriptor.is_some_and(|row| {
+            matches!(
+                row.status,
+                haider_protocol::credential::CredentialStatus::Ok
+                    | haider_protocol::credential::CredentialStatus::Limited { .. }
+            )
+        });
+        let mut summary =
+            crate::provider_registry::project_inventory_summary(profile, inventory.clone(), ready);
+        let selected = summary.canonical_model_selector(metadata.model_coordinate());
+        if !catalog_has_model_limits(models, selected) {
+            return Err(unavailable_catalog_limits());
+        }
+        summary.catalog_scope = crate::accounts::catalog_scope_for_descriptor(profile, descriptor);
+        *view
+            .providers
+            .iter_mut()
+            .find(|row| row.provider == *provider)
+            .ok_or_else(unavailable_catalog_limits)? = summary;
+        Ok(())
+    }
+
+    /// A construction-only view of the same exact-account facts used by the
+    /// request guard. It never changes the published default or stores a budget.
+    pub(super) async fn for_quota_resolution(
+        &self,
+        metadata: &haider_protocol::session::SessionMetadataV1,
+    ) -> Result<Self, HaiderError> {
+        let store = self
+            .catalog_evidence
+            .lock()
+            .map_err(|_| unavailable())?
+            .as_ref()
+            .and_then(|context| {
+                context
+                    .lifecycle
+                    .as_ref()
+                    .map(lifecycle::Authority::catalog_store)
+            });
+        let Some(store) = store else {
+            return Ok(self.clone());
+        };
+        loop {
+            let mut view = self.read().ok_or_else(unavailable)?;
+            let projected = self
+                .project_quota_catalog(&mut view, metadata, &store)
+                .await;
+            if !self.is_current(&view) {
+                continue;
+            }
+            projected?;
+            let mut local = self.clone();
+            local.inner = Arc::new(StdMutex::new(view));
+            return Ok(local);
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn with_declared_catalogs(
         revision: u64,
