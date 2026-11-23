@@ -1459,14 +1459,13 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     {
         // The parser owns the whole test section. Keep the wave's status
         // rows for presentation; report bodies are rendered from its failures.
-        if *in_detail
-            && !(line.starts_with("test ") && line.ends_with(" ... FAILED"))
-            && !line.starts_with("test result:")
-            && !line.starts_with("error: test failed, to rerun pass")
-            && !line.starts_with("error: doctest failed, to rerun pass")
-            && !line.trim_start().starts_with("Running ")
-            && !line.trim_start().starts_with("Doc-tests ")
-        {
+        let status = (line.starts_with("test ") && line.ends_with(" ... FAILED"))
+            || line.starts_with("test result:")
+            || line.starts_with("error: test failed, to rerun pass")
+            || line.starts_with("error: doctest failed, to rerun pass")
+            || line.trim_start().starts_with("Running ")
+            || line.trim_start().starts_with("Doc-tests ");
+        if *in_detail && !status {
             continue;
         }
         if *in_failure_name {
