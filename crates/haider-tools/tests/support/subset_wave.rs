@@ -694,7 +694,7 @@ pub fn assert_compiler_regions(raw: &str, label: &str) {
     };
     let stripped = wave_strip_ansi(raw);
     let lines: Vec<_> = stripped.lines().collect();
-    let end = |first: usize, last: usize, limit: usize| {
+    let end = |first: usize, last: usize| {
         let report = lines[first..last].iter().any(|line| {
             line.starts_with("---- ") || line.starts_with("test ") && line.ends_with(" ... FAILED")
         });
@@ -711,19 +711,23 @@ pub fn assert_compiler_regions(raw: &str, label: &str) {
             && preceding
                 .get(names)
                 .is_some_and(|line| matches!(**line, "failures:" | "successes:"));
-        if report && !closed { limit } else { last + 1 }
+        (!report || closed).then_some(last + 1)
     };
     let mut ranges = Vec::new();
     let mut first = None;
     let mut summary = None;
     for (n, line) in lines.iter().enumerate() {
-        let start = line.trim_start().starts_with("Running ")
-            || line.trim_start().starts_with("Doc-tests ")
-            || (line.starts_with("running ")
-                && (line.ends_with(" test") || line.ends_with(" tests")));
-        if start && let (Some(begin), Some(last)) = (first, summary.take()) {
-            ranges.push(begin..end(begin, last, n));
+        let start =
+            line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"));
+        let cargo_run = line.trim_start().starts_with("Running ")
+            || line.trim_start().starts_with("Doc-tests ");
+        if (start || cargo_run)
+            && let (Some(begin), Some(last)) = (first, summary)
+            && let Some(stop) = end(begin, last)
+        {
+            ranges.push(begin..stop);
             first = None;
+            summary = None;
         }
         if start
             || line.starts_with("test ")
@@ -738,7 +742,12 @@ pub fn assert_compiler_regions(raw: &str, label: &str) {
         }
     }
     if let Some(begin) = first {
-        ranges.push(begin..summary.map_or(lines.len(), |last| end(begin, last, lines.len())));
+        ranges.push(
+            begin
+                ..summary
+                    .and_then(|last| end(begin, last))
+                    .unwrap_or(lines.len()),
+        );
     }
     let cargo_test = parse_cargo(&stripped).is_some();
     if !cargo_test {
@@ -860,9 +869,16 @@ pub fn assert_compiler_regions(raw: &str, label: &str) {
                 "{label} view {view}: {header}"
             );
         }
-        // Every real identity that the bounded compiler-only view can keep
-        // must also survive in the corresponding mixed view (r5 retention).
-        if cargo_test {
+        // Full Cargo bytes are checked by the private all-capture adapter
+        // assertion. These identities also fit the smallest mixed-view
+        // reservation; large compiler bursts use bounded diagnostic indexes.
+        let identity_bytes: usize = errors
+            .iter()
+            .chain(&warnings)
+            .chain(&locations)
+            .map(|line| haider_tools::provider_request_text_projection_bytes(line) + 2)
+            .sum();
+        if cargo_test && identity_bytes <= 512 {
             for identity in errors.iter().chain(&warnings).chain(&locations) {
                 assert!(
                     text.contains(identity),

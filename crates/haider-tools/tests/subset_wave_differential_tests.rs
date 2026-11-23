@@ -49,6 +49,8 @@ fn printed_summary_in_a_truncated_report_does_not_start_compiler_output() {
     for delimiter in [
         "test result: ok. 1 passed; 0 failed; 0 ignored;",
         "test result: incomplete",
+        "test result: ok. 1 passed; 0 failed; 0 ignored;\n     Running printed\nrunning 1 test",
+        "test result: ok. 1 passed; 0 failed; 0 ignored;\n   Doc-tests printed",
         "failures:",
     ] {
         for diagnostic in [

@@ -1465,11 +1465,11 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
             || line.starts_with("error: doctest failed, to rerun pass")
             || line.trim_start().starts_with("Running ")
             || line.trim_start().starts_with("Doc-tests ");
-        if *in_detail && !status {
-            continue;
-        }
         if *in_failure_name {
             failure_names.push(line.to_owned());
+            continue;
+        }
+        if *in_detail && !status {
             continue;
         }
         let trimmed = line.trim_start();
@@ -1750,6 +1750,71 @@ mod ownership_tests {
             assert!(!compiler.contains("REAL_REPAIR_MARKER"));
         }
     }
+    #[test]
+    fn rustdoc_setup_errors_are_cargo_output_until_libtest_starts() {
+        for newline in ["\n", "\r\n"] {
+            let raw = concat!(
+                "running 1 test\ntest passing ... ok\n",
+                "test result: ok. 1 passed; 0 failed; 0 ignored;\n",
+                "   Doc-tests fixture\n",
+                "error[E0308]: rustdoc setup failed\n  --> setup.rs:1:1\n",
+                "error: aborting due to 1 previous error\n"
+            )
+            .replace('\n', newline);
+            let text = compiler_for_test_output(&raw, 4096).expect("Cargo rustdoc diagnostic");
+            assert!(text.starts_with("rust: 1 error, 0 warnings"));
+            assert!(text.contains("setup.rs:1:1"));
+            let report = concat!(
+                "   Doc-tests fixture\nrunning 1 test\ntest example ... FAILED\n",
+                "failures:\n---- example stdout ----\n",
+                "test result: ok. 1 passed; 0 failed; 0 ignored;\n",
+                "error[E0999]: printed doctest error\n  --> printed.rs:99:1\n",
+                "failures:\n    example\n",
+                "test result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+            )
+            .replace('\n', newline);
+            assert!(compiler_for_test_output(&report, 4096).is_none());
+        }
+    }
+
+    #[test]
+    fn every_capture_compiler_adapter_receives_exact_parser_cargo_regions() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/subset_wave_captures/manifest.json"
+        ))
+        .expect("capture manifest");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let captures = manifest["captures"].as_array().expect("captures");
+        for capture in captures {
+            let raw = std::fs::read_to_string(root.join(capture["raw"].as_str().expect("path")))
+                .expect("raw");
+            let raw = crate::shell::strip_ansi(&raw);
+            let Some(parsed) = parse_cargo(&raw) else {
+                continue;
+            };
+            let expected = raw
+                .lines()
+                .enumerate()
+                .filter_map(|(n, line)| {
+                    (!parsed.detail_lines[n]
+                        && !parsed.failure_name_lines[n]
+                        && !cargo_targets_failed(line)
+                        && !line.starts_with("error: test failed, to rerun pass")
+                        && !line.starts_with("error: doctest failed, to rerun pass"))
+                    .then_some(line)
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(
+                compiler_outside_test_reports(&raw, &parsed),
+                expected,
+                "compiler adapter must receive every Cargo-level byte and no test-section byte: {}",
+                capture["source"]
+            );
+        }
+        assert_eq!(captures.len(), 2264);
+    }
+
     #[test]
     fn mixed_compiler_totals_do_not_exceed_captured_diagnostics() {
         let raw = concat!(

@@ -272,7 +272,8 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
 fn cargo_test_sections(output: &str) -> (Vec<bool>, Vec<bool>) {
     let lines: Vec<_> = output.lines().collect();
     let mut sections = vec![false; lines.len()];
-    let end = |first: usize, summary: usize, limit: usize| {
+    let mut names = vec![false; lines.len()];
+    let mut end = |first: usize, summary: usize| {
         // A completed report has its final name list before the summary.
         // Without that list, a summary printed inside a truncated report
         // cannot close the section. Passing binaries need no failure list.
@@ -281,34 +282,42 @@ fn cargo_test_sections(output: &str) -> (Vec<bool>, Vec<bool>) {
         });
         let tail = lines[..summary]
             .iter()
+            .enumerate()
             .rev()
-            .filter(|line| !line.trim().is_empty());
+            .filter(|(_, line)| !line.trim().is_empty());
+        let mut list = Vec::new();
         let mut listed = false;
-        for line in tail {
+        let mut failure_list = false;
+        for (index, line) in tail {
             if line.starts_with(char::is_whitespace) {
-                listed = true;
+                list.push(index);
             } else {
-                listed &= matches!(*line, "failures:" | "successes:");
+                listed = !list.is_empty() && matches!(*line, "failures:" | "successes:");
+                failure_list = *line == "failures:";
                 break;
             }
         }
-        if report && !listed {
-            limit
-        } else {
-            summary + 1
+        if listed && failure_list {
+            for index in list {
+                names[index] = true;
+            }
         }
+        (!report || listed).then_some(summary + 1)
     };
     let mut start = None;
     let mut last_summary = None;
     for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
-        let run = trimmed.starts_with("Running ")
-            || trimmed.starts_with("Doc-tests ")
-            || (line.starts_with("running ")
-                && (line.ends_with(" tests") || line.ends_with(" test")));
-        if run && let (Some(first), Some(last)) = (start, last_summary.take()) {
-            sections[first..end(first, last, index)].fill(true);
+        let run =
+            line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"));
+        let cargo_run = trimmed.starts_with("Running ") || trimmed.starts_with("Doc-tests ");
+        if (run || cargo_run)
+            && let (Some(first), Some(last)) = (start, last_summary)
+            && let Some(limit) = end(first, last)
+        {
+            sections[first..limit].fill(true);
             start = None;
+            last_summary = None;
         }
         if run
             || line.starts_with("test ")
@@ -323,12 +332,12 @@ fn cargo_test_sections(output: &str) -> (Vec<bool>, Vec<bool>) {
         }
     }
     if let Some(first) = start {
-        let limit = last_summary.map_or(lines.len(), |last| end(first, last, lines.len()));
+        let limit = last_summary
+            .and_then(|last| end(first, last))
+            .unwrap_or(lines.len());
         sections[first..limit].fill(true);
     }
-    // Kept as part of the dependent-lane seam; all test-section lines now
-    // share one ownership mask, including the failure-name list.
-    (sections, vec![false; lines.len()])
+    (sections, names)
 }
 
 // -------------------------------------------------------------------- pytest
