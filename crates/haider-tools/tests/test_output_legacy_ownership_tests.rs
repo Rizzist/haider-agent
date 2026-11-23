@@ -59,7 +59,7 @@ fn legacy_abort_output_keeps_real_owner() {
             .replace(executable, "target/debug/deps/legacy_owner");
         for newline in ["\n", "\r\n"] {
             let raw = legacy.replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -98,7 +98,7 @@ fn legacy_returning_inventory_stays_owned() {
             );
         for newline in ["\n", "\r\n"] {
             let raw = legacy.replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -136,7 +136,7 @@ fn legacy_container_value_stays_owned() {
             .replace("Running tests/printed.rs", "Running unittests printed.rs");
         for newline in ["\n", "\r\n"] {
             let raw = legacy.replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -173,7 +173,7 @@ fn legacy_footer_corroboration_keeps_owner() {
             .replace(executable, "target/debug/deps/legacy_owner");
         for newline in ["\n", "\r\n"] {
             let raw = legacy.replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -219,7 +219,7 @@ fn legacy_partial_view(mode: &str, terminal: bool) {
     legacy.truncate(offset);
     for newline in ["\n", "\r\n"] {
         let raw = legacy.replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 #[test]
@@ -277,7 +277,7 @@ fn legacy_unmatched_panic_keeps_its_owner() {
                             }
                             raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{value}{}\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                             let raw = raw.replace('\n', newline);
-                            subset_wave::assert_wave(&raw);
+                            subset_wave::assert_presentation_bounds(&raw);
                         }
                     }
                 }
@@ -315,7 +315,7 @@ fn pending_owner_headers_without_cargo_endings() {
                             "failures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n{repeated}---- actual stdout ----"
                         );
                         let raw = format!("{opening}running 2 tests\n{status}failures:\n\n---- actual stdout ----\n{printed}\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n---- sibling stderr ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n{ending}").replace('\n', newline);
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                     }
                 }
             }
@@ -368,9 +368,9 @@ fn returning_footers_with_matching_or_missing_opening_counts() {
                                 ""
                             };
                             let raw = format!("     Running tests/outer.rs\n{count}{status}failures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{value}after printed transcript\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n").replace('\n', newline);
-                            subset_wave::assert_wave(&raw);
+                            subset_wave::assert_presentation_bounds(&raw);
                             if !quoted {
-                                subset_wave::assert_wave(&raw);
+                                subset_wave::assert_presentation_bounds(&raw);
                                 continue;
                             }
                         }

@@ -54,7 +54,7 @@ fn compare_views(actual: &[String; 3], expected: &Value, case: &str) -> usize {
 }
 
 fn compare_owners(raw: &str, _row: &Value, _case: &str) {
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn unclosed_values_keep_the_first_owners_location_and_repair() {
             continue;
         }
         let raw = std::fs::read_to_string(fixtures().join(name)).expect("real capture");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -161,7 +161,7 @@ fn unclosed_values_leave_quoted_inventories_available_for_ambiguity() {
                     1,
                 )
                 .replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -176,7 +176,7 @@ fn ordinary_and_closed_values_keep_their_exact_failure_counts() {
             continue;
         }
         let raw = std::fs::read_to_string(fixtures().join(name)).expect("real control");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -188,7 +188,7 @@ fn empty_printed_values_keep_the_next_failure_owner() {
     for newline in ["\n", "\r\n"] {
         for separator in [" ", "\n", "\n    ", "\n\n"] {
             let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n  left:{separator}\n right:{separator}\n\n---- {quoted} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }

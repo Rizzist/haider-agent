@@ -53,7 +53,7 @@ mod focused_mutation_checks {
                                 String::new()
                             };
                             let raw = format!("     Running tests/outer.rs\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{value}{padding}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\n---- sibling stdout ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
-                            subset_wave::assert_wave(&raw);
+                            subset_wave::assert_presentation_bounds(&raw);
                         }
                     }
                 }
@@ -104,7 +104,7 @@ mod focused_mutation_checks {
                             ""
                         };
                         let raw = format!("     Running tests/characters.rs\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n  left:{separator}{value}\n{stdout} right:{separator}'x'\n{padding}\n---- sibling stdout ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                     }
                 }
             }
@@ -114,7 +114,7 @@ mod focused_mutation_checks {
             {
                 let separator = "\n    ";
                 let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted_name} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{}  left:{separator}\n right:{separator}\n\n---- {quoted_name} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted_name}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n", "padding output without another owner or location\n".repeat(3000)).replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
     }
@@ -164,7 +164,7 @@ mod focused_mutation_checks {
                         status(0), status(1), detail(0), detail(1), native_owners[0], native_owners[1]
                     )
                 }.replace('\n', newline);
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                     }
                 }
             }
@@ -183,7 +183,7 @@ mod focused_mutation_checks {
                 let raw = format!(
                 "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
             ).replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
         for newline in ["\n", "\r\n"] {
@@ -197,7 +197,7 @@ mod focused_mutation_checks {
                 let raw = format!(
                 "running 1 test\ntest parent ... test child ... FAILED\nfailures:\n\n---- child stdout ----\nthread 'child' panicked at src/child.rs:7:5:\n{value}\n\nfailures:\n    child\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
             ).replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
         for owner in [
@@ -218,7 +218,7 @@ mod focused_mutation_checks {
                         let raw = format!(
                     "     Running tests/outer.rs\nrunning 2 tests\ntest {owner} ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- {owner} stdout ----\n\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling'{pid} panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    {owner}\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n"
                 ).replace('\n', newline);
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                     }
                 }
             }
@@ -242,7 +242,7 @@ mod focused_mutation_checks {
                         "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{}{message}\nafter printed message\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n",
                         panic.repeat(if large { 2000 } else { 1 })
                     ).replace('\n', newline);
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                     }
                 }
             }
@@ -322,7 +322,7 @@ mod focused_mutation_checks {
                                 let raw = format!(
                         "     Running tests/outer.rs (target/debug/deps/outer)\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{printed}\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n"
                     ).replace("test actual ... FAILED\ntest sibling ... FAILED\n", if statuses { "test actual ... FAILED\ntest sibling ... FAILED\n" } else { "" }).replace('\n', newline);
-                                subset_wave::assert_wave(&raw);
+                                subset_wave::assert_presentation_bounds(&raw);
                             }
                         }
                     }

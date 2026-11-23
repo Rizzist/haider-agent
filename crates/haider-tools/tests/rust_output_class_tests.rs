@@ -316,7 +316,7 @@ fn repeated_test_names_keep_both_binary_contexts_and_panic_messages() {
         )
     };
     let output = padded(&(suite("first", 3) + &suite("second", 9)));
-    subset_wave::assert_wave(&output);
+    subset_wave::assert_presentation_bounds(&output);
 }
 
 #[test]
@@ -572,7 +572,7 @@ fn cargo_summary_text_in_failure_stdout_is_data_not_a_reported_total() {
     let output = padded(&format!(
         "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\n{printed}\nthread 'broken' panicked at src/lib.rs:5:7:\nrepair it\n\nfailures:\n    broken\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
     ));
-    subset_wave::assert_wave(&output);
+    subset_wave::assert_presentation_bounds(&output);
 }
 
 #[test]

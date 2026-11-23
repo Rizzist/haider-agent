@@ -71,7 +71,7 @@ fn compare_reports(
 }
 
 fn check(raw: &str, _row: &Value, _case: &str) {
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn a_later_closing_quote_cannot_suppress_the_disclosure() {
             || r["case"].as_str().expect("case").starts_with("cross-raw")
     }) {
         let raw = raw(row);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -318,7 +318,7 @@ fn later_binary_reports_belong_to_their_possible_owner() {
                     .join(format!("{name}{ending}.raw")),
             )
             .expect("real multi-run capture");
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -345,7 +345,7 @@ fn printed_earlier_panic_cannot_hide_a_siblings_repair_or_disclosure() {
             "compiler_views": {"foreground": [], "digest": [], "test-run": []}
         });
         check(&raw, &row, case);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
         for form in FORMS {
             let form = if raw.contains("\r\n") {
                 form.replace('\n', "\r\n")
@@ -354,7 +354,7 @@ fn printed_earlier_panic_cannot_hide_a_siblings_repair_or_disclosure() {
             };
             let generated = raw.replacen("left: \"R22_UNCLOSED", &form, 1);
             check(&generated, &row, &format!("{case} {form:?}"));
-            subset_wave::assert_wave(&generated);
+            subset_wave::assert_presentation_bounds(&generated);
         }
     }
 }
@@ -386,7 +386,7 @@ fn printed_sibling_before_the_first_native_panic_keeps_both_repairs() {
             let generated = raw.replacen("left: \"R22_UNCLOSED", &printed, 1);
             check(&generated, &row, &format!("{case} closing={close:?}"));
             if !close.is_empty() {
-                subset_wave::assert_wave(&generated);
+                subset_wave::assert_presentation_bounds(&generated);
             }
         }
     }
@@ -418,7 +418,7 @@ fn every_listed_sibling_remains_a_boundary_after_an_earlier_unclosed_value() {
                 row,
                 &format!("third sibling {form:?} {newline:?}"),
             );
-            subset_wave::assert_wave(&generated);
+            subset_wave::assert_presentation_bounds(&generated);
         }
     }
 }
@@ -433,7 +433,7 @@ fn closed_values_keep_exact_counts_when_the_sibling_has_its_own_report() {
         );
         for newline in ["\n", "\r\n"] {
             let raw = format!("     Running tests/outer.rs (target/debug/deps/outer)\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{printed}\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\n---- sibling stderr ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n").replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -476,7 +476,7 @@ fn a_repeated_sibling_header_cannot_close_an_earlier_owners_value() {
                 );
                 let case = format!("repeated sibling {form:?} {stream} {ending}");
                 check(&generated, &row, &case);
-                subset_wave::assert_wave(&generated);
+                subset_wave::assert_presentation_bounds(&generated);
             }
         }
     }
@@ -533,7 +533,7 @@ fn repeated_sibling_headers_preserve_each_report_kind_and_owner() {
                 let raw = raw.replace(" stdout ----", &format!(" {stream} ----"));
                 let case = format!("repeated report kind {kind} {stream} {ending}");
                 check(&raw, &row, &case);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
     }

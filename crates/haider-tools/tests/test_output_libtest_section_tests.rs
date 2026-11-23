@@ -28,7 +28,7 @@ fn passing_test_output_never_creates_a_failure_owner() {
     for row in rows {
         let case = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(root.join(case)).expect("byte-preserved capture");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -42,7 +42,7 @@ fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
     for row in rows {
         let case = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(root.join(case)).expect("capture");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -75,7 +75,7 @@ fn serialized_summaries_rebuild_bounded_public_reports() {
     }
     for newline in ["\n", "\r\n"] {
         let raw = combined.replace('\n', newline);
-        let summary = subset_wave::assert_wave(&raw);
+        let summary = subset_wave::assert_presentation_bounds(&raw);
         let encoded = serde_json::to_string(&summary).expect("serialized summary");
         let decoded: haider_tools::TestRunSummary =
             serde_json::from_str(&encoded).expect("round trip");
@@ -115,7 +115,7 @@ fn long_result_output_keeps_the_public_report_and_failure_name_cap() {
             "test result: \u{1b}[31mFAILED\u{1b}[0m.",
         );
     for raw in [raw, colored] {
-        let summary = subset_wave::assert_wave(&raw);
+        let summary = subset_wave::assert_presentation_bounds(&raw);
         let view = subset_wave::public_view(&raw, &summary);
         assert!(haider_tools::provider_request_text_projection_bytes(&view) <= 12 * 1024);
         assert!(view.contains("REPAIR_00"));
@@ -159,13 +159,13 @@ fn passing_test_values_do_not_make_failure_reports_ambiguous() {
                             ""
                         };
                         let raw = format!("running {} tests\n{passing_status}\n{failing_status}\nsuccesses:\n\n---- passing {stream} ----\n{text}\n\nsuccesses:\n    passing\n{failure}\ntest result: {}. 1 passed; {} failed; 0 ignored;\n", 1 + usize::from(failed), if failed { "FAILED" } else { "ok" }, usize::from(failed)).replace('\n', newline);
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                         if failed {
                             if quiet {
                                 let inventory = format!("failures:{newline}    failing");
                                 let partial =
                                     raw.rsplit_once(&inventory).expect("final inventory").0;
-                                subset_wave::assert_wave(partial);
+                                subset_wave::assert_presentation_bounds(partial);
                             }
                         }
                     }
@@ -188,6 +188,6 @@ fn truncated_mixed_reports_keep_the_final_empty_owner() {
     let end = raw.find(header).expect("final native header") + header.len();
     for newline in ["\n", "\r\n"] {
         let partial = raw[..end].replace('\n', newline);
-        subset_wave::assert_wave(&partial);
+        subset_wave::assert_presentation_bounds(&partial);
     }
 }

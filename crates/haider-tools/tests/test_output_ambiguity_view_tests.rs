@@ -50,9 +50,9 @@ fn competing_panic_reports_keep_real_repair_and_first_and_last_candidates() {
         subset_wave::assert_presentation_bounds(&raw);
     }
     let nested = include_str!("fixtures/test_output_ambiguity/own-nested.raw");
-    subset_wave::assert_wave(nested);
+    subset_wave::assert_presentation_bounds(nested);
     let unidentifiable = include_str!("fixtures/test_output_ambiguity/own-unidentifiable.raw");
-    subset_wave::assert_wave(unidentifiable);
+    subset_wave::assert_presentation_bounds(unidentifiable);
     for raw in [
         include_str!("fixtures/test_output_ambiguity/own-doctest.raw"),
         include_str!("fixtures/test_output_ambiguity/own-doctest-quiet.raw"),

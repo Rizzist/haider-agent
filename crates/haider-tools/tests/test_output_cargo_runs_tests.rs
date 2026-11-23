@@ -7,7 +7,7 @@ fn check(raw: &str, passed: u64, failed: u64) {
 }
 
 fn check_expected(raw: &str, _passed: u64, _failed: u64, _tiers: Option<(usize, usize)>) {
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
 }
 macro_rules! capture {
     ($test:ident, $name:literal, $passed:literal, $failed:literal) => {
@@ -156,7 +156,7 @@ fn ordinary_repair_context_keeps_source_order() {
     let raw =
         include_str!("fixtures/test_output_ownership_extensions/extension-ordinary-large.raw");
     for raw in [raw.to_owned(), raw.replace('\n', "\r\n")] {
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
         let (digest, _) =
             haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
         let panic = "thread 'actual' (26347031) panicked at src/lib.rs:23:5:";

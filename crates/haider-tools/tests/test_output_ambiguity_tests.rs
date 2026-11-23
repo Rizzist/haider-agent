@@ -25,7 +25,7 @@ fn stored_wave_differential_preserves_failure_identities_and_repair_choices() {
     for row in rows.as_array().expect("fixtures") {
         let raw = std::fs::read_to_string(fixtures.join(row["raw"].as_str().expect("raw")))
             .expect("capture");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -34,7 +34,7 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let raw = include_str!("fixtures/test_output_ambiguity/class-different-binary.raw");
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
     let suite = |binary: &str, owners: &[&str]| {
         let statuses = owners
             .iter()
@@ -58,7 +58,7 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
         for profile in ["test", "release", "review"] {
             let raw = (suite("a", &first) + &suite("b", &second))
                 .replace("Finished `test`", &format!("Finished `{profile}`"));
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
     for (_label, runs, _definite, possible) in [
@@ -119,20 +119,20 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
                     .replace(&format!("src/{binary}.rs"), &format!("src/{binary}{n}.rs"))
             })
             .collect::<String>();
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
     for raw in [
         include_str!("fixtures/test_output_ambiguity/own-overlap-cargo.raw"),
         include_str!("fixtures/test_output_ambiguity/own-overlap-cargo-crlf.raw"),
     ] {
-        subset_wave::assert_wave(raw);
+        subset_wave::assert_presentation_bounds(raw);
     }
     let raw = suite("a", &["a", "b"]).replace("test b ... FAILED\n", "")
         + &suite("c", &["a", "z"])
         + &suite("d", &["a", "y"]);
-    subset_wave::assert_wave(&raw);
+    subset_wave::assert_presentation_bounds(&raw);
     let repeated = suite("duplicate", &["actual", "actual"]);
-    subset_wave::assert_wave(&repeated);
+    subset_wave::assert_presentation_bounds(&repeated);
     let path_suite = |binary: &str, location: &str| {
         format!(
             "     Running unittests src/lib.rs ({binary})\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at {location}:7:5:\nrepair {location}\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--lib`\n"
@@ -161,7 +161,7 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
         ),
     ] {
         let raw = path_suite(first, "first") + &path_suite(second, "second");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -185,7 +185,7 @@ fn identical_collision_pairs_have_identical_tiers() {
             let first = std::fs::read_to_string(dir.join(format!("{}.raw", pair[0])))
                 .expect("one run")
                 .replace('\n', newline);
-            subset_wave::assert_wave(&first);
+            subset_wave::assert_presentation_bounds(&first);
         }
     }
 }
@@ -198,6 +198,6 @@ fn real_300_possible_failures_respect_every_output_cap() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let raw = include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw");
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
     subset_wave::assert_caps(raw);
 }

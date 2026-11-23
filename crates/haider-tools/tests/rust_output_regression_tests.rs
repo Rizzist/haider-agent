@@ -183,7 +183,7 @@ fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
 #[test]
 fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
     let raw = padded(&fixture("60-gen-hang-killed.log"));
-    subset_wave::assert_wave(&raw);
+    subset_wave::assert_presentation_bounds(&raw);
     let reduced = reduce_tool_output("process_exec", &raw, true);
     assert!(
         reduced
@@ -195,7 +195,7 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
             .to_owned()
             + &"test later_pass ... ok\n".repeat(400)),
     );
-    subset_wave::assert_wave(&unfinished);
+    subset_wave::assert_presentation_bounds(&unfinished);
     let view = reduce_tool_output("process_exec", &unfinished, true);
     assert!(
         view.text
@@ -203,7 +203,7 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
     );
     assert!(view.text.contains("totals unknown"));
     let raw = raw + "test tests::hangs_forever ... FAILED\n";
-    subset_wave::assert_wave(&raw);
+    subset_wave::assert_presentation_bounds(&raw);
     let reduced = reduce_tool_output("process_exec", &raw, true);
     assert!(
         reduced

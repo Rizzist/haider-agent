@@ -564,26 +564,50 @@ pub fn public_view(raw: &str, summary: &TestRunSummary) -> String {
 }
 
 #[allow(dead_code)]
-pub fn assert_presentation_bounds(raw: &str) {
+pub fn assert_presentation_bounds(raw: &str) -> TestRunSummary {
     let summary = assert_wave(raw);
-    for (text, cap) in [
-        (public_view(raw, &summary), 64 * 1024),
+    for (text, cap, public) in [
+        (public_view(raw, &summary), 64 * 1024, true),
         (
             haider_tools::reduce_tool_output("process_exec", raw, true).text,
             65536,
+            false,
         ),
         (
             haider_tools::task_completion_digest(raw.as_bytes(), true)
                 .expect("digest")
                 .0,
             4096,
+            false,
         ),
     ] {
         assert!(haider_tools::provider_request_text_projection_bytes(&text) <= cap);
-        if raw.len() > 64 * 1024 {
+        if public && raw.len() > 64 * 1024 {
             assert!(text.contains("task_output"));
         }
+        // Small captures fit every view in full, including each owner's report.
+        if haider_tools::provider_request_text_projection_bytes(raw) <= 2048 {
+            for failure in &summary.failures {
+                assert!(
+                    text.contains(&failure.name),
+                    "wave failure name lost: {}",
+                    failure.name
+                );
+                for line in failure
+                    .detail
+                    .lines()
+                    .filter(|line| !line.trim().is_empty())
+                {
+                    assert!(
+                        text.contains(line),
+                        "wave report line lost for {}: {line}",
+                        failure.name
+                    );
+                }
+            }
+        }
     }
+    summary
 }
 
 fn wave_strip_ansi(input: &str) -> String {

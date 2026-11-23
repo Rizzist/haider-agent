@@ -53,9 +53,9 @@ fn interrupted_binary_details_keep_later_failures_separate() {
                                 "failures:\n\n---- {next_name} stdout ----\nthread '{next_name}' panicked at src/second.rs:9:3:\nrepair second\n\nfailures:\n    {next_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test second`\n"
                             ));
                             let raw = raw.replace('\n', newline);
-                            subset_wave::assert_wave(&raw);
+                            subset_wave::assert_presentation_bounds(&raw);
                             if failure_kind == "test" {
-                                subset_wave::assert_wave(&raw);
+                                subset_wave::assert_presentation_bounds(&raw);
                                 continue;
                             }
                         }
@@ -103,7 +103,7 @@ fn quoted_or_incomplete_abort_trailers_remain_owned_output() {
                     let raw = format!(
                         "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{message}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
                     ).replace('\n', newline);
-                    subset_wave::assert_wave(&raw);
+                    subset_wave::assert_presentation_bounds(&raw);
                 }
             }
         }
@@ -132,7 +132,7 @@ fn final_list_only_failures_have_exact_prefix_and_omission_counts() {
     for count in [300, 8000] {
         for newline in ["\n", "\r\n"] {
             let raw = list_suite("list_only", count, false).replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -183,7 +183,7 @@ fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
                 aliases.len()
             ));
             let raw = raw.replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
     for raw in [
@@ -192,24 +192,24 @@ fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
         include_str!("fixtures/testsummary/unittest_mixed.txt"),
         include_str!("fixtures/testsummary/gradle_junit.txt"),
     ] {
-        subset_wave::assert_wave(raw);
-        subset_wave::assert_wave(&format!("{raw}\nfailures:\n    invented\n"));
+        subset_wave::assert_presentation_bounds(raw);
+        subset_wave::assert_presentation_bounds(&format!("{raw}\nfailures:\n    invented\n"));
     }
     for newline in ["\n", "\r\n"] {
         let raw =
             (list_suite("a", 300, true) + &list_suite("b", 300, false)).replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
         let partial = "failures:\n\n    first\n    second\n";
-        subset_wave::assert_wave(partial);
+        subset_wave::assert_presentation_bounds(partial);
         let interleaved = "test parent ... test child ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n";
-        subset_wave::assert_wave(&interleaved.replace('\n', newline));
+        subset_wave::assert_presentation_bounds(&interleaved.replace('\n', newline));
         let partial_detail = "running 3 tests\ntest first ... FAILED\nfailures:\n\n---- first stdout ----\nthread 'first' panicked at src/lib.rs:3:5:\nrepair first\n\nfailures:\n    first\n    second\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n";
-        subset_wave::assert_wave(partial_detail);
+        subset_wave::assert_presentation_bounds(partial_detail);
         let unfinished = list_suite("first", 1, false) + "failures:\n    case_000\n";
-        subset_wave::assert_wave(&unfinished);
+        subset_wave::assert_presentation_bounds(&unfinished);
         let missing_list_report =
             "failures:\n    first\n".to_owned() + &list_suite("second", 1, false);
-        subset_wave::assert_wave(&missing_list_report);
+        subset_wave::assert_presentation_bounds(&missing_list_report);
         let missing_first_report = concat!(
             "     Running tests/first.rs\nrunning 1 test\ntest first ... FAILED\n",
             "     Running tests/second.rs\nrunning 2 tests\ntest second ... FAILED\n",
@@ -218,7 +218,7 @@ fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
             "failures:\n    second\n    list_only\n\n",
             "test result: FAILED. 0 passed; 2 failed; 0 ignored;\n",
         );
-        subset_wave::assert_wave(missing_first_report);
+        subset_wave::assert_presentation_bounds(missing_first_report);
     }
 }
 
@@ -263,7 +263,7 @@ fn non_string_assertion_values_preserve_failure_ownership_and_context() {
                         ""
                     };
                     let raw = format!("     Running tests/characters.rs\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n  left:{separator}{value}\n{stdout} right:{separator}'x'\n{padding}\n---- sibling stdout ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
-                    subset_wave::assert_wave(&raw);
+                    subset_wave::assert_presentation_bounds(&raw);
                 }
             }
         }
@@ -272,7 +272,7 @@ fn non_string_assertion_values_preserve_failure_ownership_and_context() {
     for newline in ["\n", "\r\n"] {
         for separator in [" ", "\n", "\n    ", "\n\n"] {
             let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted_name} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{}  left:{separator}\n right:{separator}\n\n---- {quoted_name} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted_name}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n", "padding output without another owner or location\n".repeat(3000)).replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -324,7 +324,7 @@ fn raw_assertion_quotes_keep_locations_and_delimiters_owned() {
                             String::new()
                         };
                         let raw = format!("     Running tests/outer.rs\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{value}{padding}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\n---- sibling stdout ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                     }
                 }
             }
@@ -376,9 +376,9 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                         status(0), status(1), detail(0), detail(1), native_owners[0], native_owners[1]
                     )
                 }.replace('\n', newline);
-                    subset_wave::assert_wave(&raw);
+                    subset_wave::assert_presentation_bounds(&raw);
                     if large {
-                        subset_wave::assert_wave(&raw);
+                        subset_wave::assert_presentation_bounds(&raw);
                     } else {
                     }
                 }
@@ -399,7 +399,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
             let raw = format!(
                 "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
             ).replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
     for newline in ["\n", "\r\n"] {
@@ -413,7 +413,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
             let raw = format!(
                 "running 1 test\ntest parent ... test child ... FAILED\nfailures:\n\n---- child stdout ----\nthread 'child' panicked at src/child.rs:7:5:\n{value}\n\nfailures:\n    child\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
             ).replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
     for owner in [
@@ -433,7 +433,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     let raw = format!(
                     "     Running tests/outer.rs\nrunning 2 tests\ntest {owner} ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- {owner} stdout ----\n\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling'{pid} panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    {owner}\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n"
                 ).replace('\n', newline);
-                    subset_wave::assert_wave(&raw);
+                    subset_wave::assert_presentation_bounds(&raw);
                 }
             }
         }
@@ -455,7 +455,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                         "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{}{message}\nafter printed message\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n",
                         panic.repeat(if large { 2000 } else { 1 })
                     ).replace('\n', newline);
-                    subset_wave::assert_wave(&raw);
+                    subset_wave::assert_presentation_bounds(&raw);
                 }
             }
         }
@@ -532,7 +532,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                             let raw = format!(
                         "     Running tests/outer.rs (target/debug/deps/outer)\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{printed}\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n"
                     ).replace("test actual ... FAILED\ntest sibling ... FAILED\n", if statuses { "test actual ... FAILED\ntest sibling ... FAILED\n" } else { "" }).replace('\n', newline);
-                            subset_wave::assert_wave(&raw);
+                            subset_wave::assert_presentation_bounds(&raw);
                         }
                     }
                 }
@@ -583,7 +583,7 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
                                 );
                             }
                             let raw = (first + &next).replace('\n', newline);
-                            subset_wave::assert_wave(&raw);
+                            subset_wave::assert_presentation_bounds(&raw);
                         }
                     }
                 }
@@ -623,7 +623,7 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
             let raw = (single_report_suite("a", &["actual"])
                 + &single_report_suite("b", second_names))
                 .replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
     let banner = "     Running unittests src/lib.rs (target/debug/deps/shared-0123456789abcdef)";
@@ -638,7 +638,7 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
     };
     for newline in ["\n", "\r\n"] {
         let raw = (invocation("alpha") + &invocation("beta")).replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -692,9 +692,9 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
                                 }
                                 raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{}{value}after printed transcript\n\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                                 let raw = raw.replace('\n', newline);
-                                subset_wave::assert_wave(&raw);
+                                subset_wave::assert_presentation_bounds(&raw);
                                 if repeats > 1 {
-                                    subset_wave::assert_wave(&raw);
+                                    subset_wave::assert_presentation_bounds(&raw);
                                     continue;
                                 }
                             }
@@ -743,9 +743,9 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 }
                 second.push_str(&format!("failures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = (first.to_owned() + &second).replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
                 if second_name == "shared" {
-                    subset_wave::assert_wave(&raw);
+                    subset_wave::assert_presentation_bounds(&raw);
                     continue;
                 }
             }
@@ -769,7 +769,7 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 let raw = (suite("first", "shared", first_nested)
                     + &suite("second", second_name, true))
                     .replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
                 if second_name == "shared" {
                     continue;
                 }
@@ -791,9 +791,9 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 }
                 raw.push_str(&format!("\nfailures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = raw.replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
                 if second_name == "shared" {
-                    subset_wave::assert_wave(&raw);
+                    subset_wave::assert_presentation_bounds(&raw);
                     continue;
                 }
             }
@@ -817,7 +817,7 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 .unwrap_or(first_name);
             for repeats in [1, 2000] {
                 let raw = format!("     Running tests/first.rs\nrunning 1 test\ntest {first_name} ... FAILED\nfailures:\n\n---- {key} stdout ----\n{}\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n---- {key} stdout ----\nthread '{key}' panicked at src/second.rs:9:3:\nrepair second\n\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", format!("{diagnostic}\nrepair first\n").repeat(repeats)).replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
     }
@@ -857,9 +857,9 @@ fn incomplete_printed_suites_cannot_detach_the_owning_panic() {
                             }
                             raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{value}{}\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                             let raw = raw.replace('\n', newline);
-                            subset_wave::assert_wave(&raw);
+                            subset_wave::assert_presentation_bounds(&raw);
                             if repeats > 1 {
-                                subset_wave::assert_wave(&raw);
+                                subset_wave::assert_presentation_bounds(&raw);
                                 continue;
                             }
                         }

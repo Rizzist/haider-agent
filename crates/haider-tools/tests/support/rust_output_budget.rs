@@ -17,7 +17,7 @@ fn fixture(name: &str) -> String {
 }
 
 fn assert_caps(raw: &str) -> String {
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
     let reduced = reduce_tool_output("process_exec", raw, true);
     let (digest, complete) =
         task_completion_digest(raw.as_bytes(), true).expect("background digest");
@@ -143,7 +143,7 @@ fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let raw = fixture("n2-many-fail-two-binaries.log");
-    subset_wave::assert_wave(&raw);
+    subset_wave::assert_presentation_bounds(&raw);
 }
 
 #[test]
@@ -157,17 +157,17 @@ fn repeated_headerless_suites_keep_equal_names_and_independent_bodies() {
     };
     for newline in ["\n", "\r\n"] {
         let raw = (suite(10) + &suite(20)).replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
         let raw = ("     Running unittests src/lib.rs (target/debug/deps/first)\n".to_owned()
             + &suite(10)
             + &suite(20))
             .replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
         let name = "src/lib.rs - test (line 7)";
         let raw = suite(10).replace("same", name).replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
         let raw = "     Running unittests src/lib.rs (target/debug/deps/parent)\nrunning 2 tests\ntest parent ... test first ... FAILED\n\nrunning 1 test\ntest child ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n\nfailures:\n\n---- first stdout ----\nError: Kind(WouldBlock)\n\n---- second stdout ----\nthread 'second' panicked at src/lib.rs:42:5:\nrepair second\n\nfailures:\n    first\n    second\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n".replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
@@ -183,10 +183,10 @@ fn quoted_failure_status_and_binary_headers_do_not_change_outer_accounting() {
             "{}\n     Running tests/real.rs (target/debug/deps/real)\nrunning 1 test\ntest actual ... FAILED\n\nfailures:\n\n---- actual stdout ----\ntest invented ... FAILED\n     Running tests/invented.rs (target/debug/deps/invented)\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;\n{diagnostic}thread 'actual' panicked at tests/real.rs:7:5:\nrepair actual\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
             "   Compiling noise v0.1.0\n".repeat(200)
         );
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
     let raw = fixture("n17-quoted-own-binary.log");
-    subset_wave::assert_wave(&raw);
+    subset_wave::assert_presentation_bounds(&raw);
 }
 
 #[test]
@@ -210,9 +210,9 @@ fn long_snapshot_values_are_excerpted_in_the_compact_view() {
         );
     }
     let (statuses, _) = raw.split_once("\nfailures:\n").expect("status prefix");
-    subset_wave::assert_wave(statuses);
+    subset_wave::assert_presentation_bounds(statuses);
     let raw = fixture("n16-partial-repeated-binaries.log");
-    subset_wave::assert_wave(&raw);
+    subset_wave::assert_presentation_bounds(&raw);
     assert_caps(&raw);
 }
 
@@ -376,7 +376,7 @@ fn aggregate_repair_context_never_crowds_out_a_fitting_identity() {
         for newline in ["\n", "\r\n"] {
             let raw = generated_suite(&failures).replace('\n', newline);
             if label == "unambiguous cause chain" {
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
     }

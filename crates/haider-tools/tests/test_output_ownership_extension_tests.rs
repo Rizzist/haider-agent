@@ -3,7 +3,7 @@
 mod subset_wave;
 
 fn check(raw: &str, _label: &str) {
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
 }
 
 macro_rules! capture {
@@ -155,7 +155,7 @@ fn interrupted_libraries_with_shared_rerun_options_keep_separate_owners() {
             "\"target/debug/deps/first\" --nocapture",
         ] {
             let raw = raw.replace("`target/debug/deps/first`", &format!("`{command}`"));
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 }
@@ -699,7 +699,7 @@ fn partial_captures_keep_real_owners_and_available_totals() {
                     check(partial, &format!("partial {mode}"));
                     continue;
                 }
-                subset_wave::assert_wave(partial);
+                subset_wave::assert_presentation_bounds(partial);
             }
         }
     }
@@ -824,7 +824,7 @@ fn native_cargo_targets_keep_equal_names_separate() {
             true,
         ),
     ] {
-        subset_wave::assert_wave(raw);
+        subset_wave::assert_presentation_bounds(raw);
     }
 }
 

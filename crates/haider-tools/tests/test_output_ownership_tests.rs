@@ -3,7 +3,7 @@
 mod subset_wave;
 
 fn check_expected(raw: &str, _label: &str, _unknown_counts: bool, _possible: Option<usize>) {
-    subset_wave::assert_wave(raw);
+    subset_wave::assert_presentation_bounds(raw);
 }
 
 // Each file is an unedited real Cargo capture from Astra's synthetic crate.
@@ -122,6 +122,6 @@ fn interrupted_binary_can_be_followed_by_final_list_only_failures() {
             "     Running tests/second.rs\nrunning 1 test\nfailures:\n    second\n\n",
             "test result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
         ).replace('\n', newline);
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }

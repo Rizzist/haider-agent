@@ -22,7 +22,7 @@ mod restored_parser_slots {
             include_str!("fixtures/test_output_cargo_runs/sibling-cached-custom-features.raw"),
             include_str!("fixtures/test_output_cargo_runs/sibling-cached-custom-features-crlf.raw"),
         ] {
-            subset_wave::assert_wave(raw);
+            subset_wave::assert_presentation_bounds(raw);
         }
     }
 
@@ -34,7 +34,7 @@ mod restored_parser_slots {
             include_str!("fixtures/test_output_cargo_runs/sibling-workspace-blank-ending.raw"),
             include_str!("fixtures/test_output_cargo_runs/sibling-workspace-blank-ending-crlf.raw"),
         ] {
-            subset_wave::assert_wave(raw);
+            subset_wave::assert_presentation_bounds(raw);
         }
     }
 
@@ -90,7 +90,7 @@ mod restored_parser_slots {
         ] {
             for newline in ["\n", "\r\n"] {
                 let raw = raw.replace('\n', newline);
-                subset_wave::assert_wave(&raw);
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
     }
@@ -103,7 +103,7 @@ mod restored_parser_slots {
             include_str!("fixtures/test_output_selected_framing/headerless-after-completed.raw");
         for newline in ["\n", "\r\n"] {
             let raw = raw.replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 
@@ -114,7 +114,7 @@ mod restored_parser_slots {
         let raw = include_str!("fixtures/test_output_selected_framing/later-binary-reports.raw");
         for newline in ["\n", "\r\n"] {
             let raw = raw.replace('\n', newline);
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
         }
     }
 
@@ -123,7 +123,7 @@ mod restored_parser_slots {
         let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
         let raw = include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw");
-        subset_wave::assert_wave(raw);
+        subset_wave::assert_presentation_bounds(raw);
     }
 
     #[test]
@@ -131,6 +131,6 @@ mod restored_parser_slots {
         let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
         let raw = include_str!("fixtures/test_output_ownership/quoted.raw");
-        subset_wave::assert_wave(raw);
+        subset_wave::assert_presentation_bounds(raw);
     }
 }

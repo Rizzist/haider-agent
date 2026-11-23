@@ -105,7 +105,7 @@ fn later_compiler_failures_survive_ambiguous_tests_in_every_view() {
         for suffix in ["", "-crlf"] {
             let raw = std::fs::read_to_string(fixtures.join(format!("{name}{suffix}.raw")))
                 .expect("real Cargo capture");
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
             for (view, text) in VIEWS.iter().zip(views(&raw)) {
                 let (code, location) = if name.ends_with("clippy") {
                     (
@@ -201,7 +201,7 @@ fn source_derived_cargo_positions_preserve_later_compiler_failures() {
         for suffix in ["", "-crlf"] {
             let raw = std::fs::read_to_string(fixtures.join(format!("{name}{suffix}.raw")))
                 .expect("real Cargo sibling");
-            subset_wave::assert_wave(&raw);
+            subset_wave::assert_presentation_bounds(&raw);
             for (view, text) in VIEWS.iter().zip(views(&raw)) {
                 for marker in &markers {
                     assert!(
@@ -226,7 +226,7 @@ fn ambiguous_compiler_region_is_possible_and_never_in_definite_counts() {
             fixtures.join(format!("sibling-possible-compiler{suffix}.raw")),
         )
         .expect("printed closing inventory and compiler block");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
     for raw in [
         include_str!(
@@ -236,7 +236,7 @@ fn ambiguous_compiler_region_is_possible_and_never_in_definite_counts() {
             "fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.crlf.raw"
         ),
     ] {
-        subset_wave::assert_wave(raw);
+        subset_wave::assert_presentation_bounds(raw);
     }
 }
 
@@ -298,14 +298,14 @@ fn definite_and_possible_compiler_failures_keep_separate_counts() {
         let raw =
             std::fs::read_to_string(fixtures.join(format!("sibling-mixed-compiler{suffix}.raw")))
                 .expect("possible example followed by real Cargo build");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
     let raw = format!(
         "{}{}",
         include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw"),
         include_str!("fixtures/test_output_compiler_ambiguity/control-build.raw"),
     );
-    subset_wave::assert_wave(&raw);
+    subset_wave::assert_presentation_bounds(&raw);
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn possible_compiler_warnings_are_not_labelled_failures() {
         include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning.raw"),
         include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning-crlf.raw"),
     ] {
-        subset_wave::assert_wave(raw);
+        subset_wave::assert_presentation_bounds(raw);
     }
 }
 
@@ -330,6 +330,6 @@ fn quoted_abort_lines_keep_compiler_examples_in_test_output() {
         let raw =
             std::fs::read_to_string(fixtures.join(format!("sibling-quoted-abort{suffix}.raw")))
                 .expect("real quoted abort capture");
-        subset_wave::assert_wave(&raw);
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
