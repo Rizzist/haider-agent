@@ -18,8 +18,16 @@ pub(super) struct Authority {
     current: Arc<StdMutex<Membership>>,
     dirty: Arc<StdMutex<HashSet<String>>>,
     failed: Arc<AtomicBool>,
+    prepared: Arc<StdMutex<HashMap<CredentialAlias, PreparedIntake>>>,
+    vault: Arc<StdMutex<Option<VaultBoundary>>>,
     #[cfg(test)]
     reconciliation_attempts: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[derive(Clone)]
+struct VaultBoundary {
+    source: std::sync::Weak<dyn Vault>,
+    guarded: std::sync::Weak<dyn Vault>,
 }
 
 #[derive(Clone)]
@@ -28,11 +36,14 @@ struct Membership {
     profiles: HashMap<String, ProviderProfileV1>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct AccountChangeState {
     provider: String,
     alias: String,
     expected: Option<String>,
+    // Credential intake is independent of later status/configuration writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    intake: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -53,7 +64,49 @@ impl Drop for ReconciliationAttempt {
     }
 }
 
+const UNPROVEN_INTAKE: &str = "unproven credential write";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IntakeKind {
+    Vault,
+    Source,
+    Metadata,
+}
+
+#[derive(Clone)]
+struct PreparedIntake {
+    state: String,
+    kind: IntakeKind,
+    value_hash: Option<String>,
+}
+
 impl Authority {
+    pub(super) fn guard_vault(&self, inner: Arc<dyn Vault>) -> Arc<dyn Vault> {
+        let mut boundary = self
+            .vault
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(existing) = boundary.as_ref()
+            && let Some(guarded) = existing.guarded.upgrade()
+            && (Arc::ptr_eq(&guarded, &inner)
+                || existing
+                    .source
+                    .upgrade()
+                    .is_some_and(|source| Arc::ptr_eq(&source, &inner)))
+        {
+            return guarded;
+        }
+        let guarded = Arc::new(Credentials {
+            inner: inner.clone(),
+            authority: self.clone(),
+        }) as Arc<dyn Vault>;
+        *boundary = Some(VaultBoundary {
+            source: Arc::downgrade(&inner),
+            guarded: Arc::downgrade(&guarded),
+        });
+        guarded
+    }
+
     pub(super) fn catalog_store(&self) -> SqliteStoreHandle {
         self.store.clone()
     }
@@ -130,7 +183,28 @@ impl Authority {
         account: Option<&AccountChangeState>,
         provider: Option<&ProviderChangeState>,
     ) -> Result<(), HaiderError> {
+        let mut account = account.cloned();
+        if let Some(account) = account.as_mut()
+            && account.intake.is_none()
+        {
+            for change in self
+                .store
+                .pending_account_lifecycle_change_states_blocking()?
+            {
+                if change.scope == scope {
+                    let prior = change
+                        .account_state
+                        .as_deref()
+                        .map(serde_json::from_str::<AccountChangeState>)
+                        .transpose()
+                        .map_err(|_| pending_error())?;
+                    account.intake = prior.and_then(|prior| prior.intake);
+                    break;
+                }
+            }
+        }
         let account = account
+            .as_ref()
             .map(serde_json::to_string)
             .transpose()
             .map_err(|_| pending_error())?;
@@ -160,6 +234,71 @@ impl Authority {
                 provider.as_deref(),
             )
             .inspect_err(|_| self.failed.store(true, Ordering::Release))
+    }
+
+    fn credential_state(descriptor: &CredentialDescriptor) -> String {
+        let mut coordinate = descriptor.clone();
+        coordinate.incarnation = 0;
+        blake3::hash(serde_json::json!({
+            "account": String::from(ProviderModelCacheKey::for_account(&coordinate.provider, &coordinate)),
+            "digest": coordinate.credential_digest,
+            "subject": coordinate.account_identity.as_ref().and_then(|identity| identity.subject_hash.as_deref()),
+        }).to_string().as_bytes()).to_hex().to_string()
+    }
+
+    pub(super) fn confirm_credential_intakes(
+        &self,
+        descriptor: Option<&CredentialDescriptor>,
+        changes: &[haider_store::AccountLifecycleChangeState],
+    ) -> Result<(), HaiderError> {
+        let Some(descriptor) = descriptor else {
+            return Ok(());
+        };
+        for change in changes {
+            let account = change
+                .account_state
+                .as_deref()
+                .map(serde_json::from_str::<AccountChangeState>)
+                .transpose()
+                .map_err(|_| pending_error())?;
+            if let Some(account) = account
+                && account.provider == descriptor.provider
+                && account.alias == descriptor.alias.as_str()
+                && let Some(expected) = account.intake
+            {
+                let current = self.current.lock().map_err(|_| pending_error())?;
+                let current = current
+                    .descriptors
+                    .iter()
+                    .find(|row| {
+                        row.alias == descriptor.alias && row.provider == descriptor.provider
+                    })
+                    .ok_or_else(pending_error)?;
+                if expected != Self::credential_state(current) {
+                    return Err(pending_error());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn set_intake_state(&self, alias: &CredentialAlias, state: &str) -> Result<(), HaiderError> {
+        for change in self
+            .store
+            .pending_account_lifecycle_change_states_blocking()?
+        {
+            let account = change
+                .account_state
+                .as_deref()
+                .map(serde_json::from_str::<AccountChangeState>)
+                .transpose()
+                .map_err(|_| pending_error())?;
+            if let Some(mut account) = account.filter(|account| account.alias == alias.as_str()) {
+                account.intake = Some(state.into());
+                self.begin(change.scope, Some(&account), None)?;
+            }
+        }
+        Ok(())
     }
 
     fn account_state(current: &Membership, provider: &str, alias: &str) -> String {
@@ -193,18 +332,20 @@ impl Authority {
             .to_string()
     }
 
-    fn usable_scopes(&self, current: &Membership, provider: Option<&str>) -> HashSet<String> {
+    fn present_scopes(&self, current: &Membership, provider: Option<&str>) -> HashSet<String> {
         let mut scopes = HashSet::new();
-        for profile in current.profiles.values().filter(|profile| {
-            profile.enabled && provider.is_none_or(|provider| profile.provider_id == provider)
-        }) {
+        for profile in current
+            .profiles
+            .values()
+            .filter(|profile| provider.is_none_or(|provider| profile.provider_id == provider))
+        {
             if profile.auth_requirement == ProviderAuthRequirementWire::None {
                 scopes.insert(self.scope(profile, None));
             }
             for descriptor in current
                 .descriptors
                 .iter()
-                .filter(|row| row.provider == profile.provider_id && usable(&row.status))
+                .filter(|row| row.provider == profile.provider_id)
             {
                 scopes.insert(self.scope(profile, Some(descriptor)));
             }
@@ -232,7 +373,19 @@ impl Authority {
             .transpose()
             .map_err(|_| pending_error())?;
         let current = self.current.lock().map_err(|_| pending_error())?;
-        if !self.usable_scopes(&current, None).contains(&change.scope) {
+        if let Some(account) = account.as_ref()
+            && let Some(descriptor) = current
+                .descriptors
+                .iter()
+                .find(|row| row.provider == account.provider && row.alias.as_str() == account.alias)
+            && account
+                .intake
+                .as_ref()
+                .is_some_and(|expected| expected != &Self::credential_state(descriptor))
+        {
+            return Ok(false);
+        }
+        if !self.present_scopes(&current, None).contains(&change.scope) {
             return Ok(true);
         }
         if account.is_none() && provider.is_none() {
@@ -262,7 +415,7 @@ impl Authority {
         }
         if let Some(provider) = provider
             && (!self
-                .usable_scopes(&current, Some(&provider.provider))
+                .present_scopes(&current, Some(&provider.provider))
                 .contains(&change.scope)
                 || provider.expected != Self::provider_state(&current, &provider.provider))
         {
@@ -285,6 +438,7 @@ impl Authority {
                 let state = AccountChangeState {
                     provider: old.provider.clone(),
                     alias: old.alias.as_str().into(),
+                    intake: None,
                     expected: Some(Self::account_state(
                         &future,
                         &old.provider,
@@ -296,6 +450,7 @@ impl Authority {
                     let state = AccountChangeState {
                         provider: new.provider.clone(),
                         alias: new.alias.as_str().into(),
+                        intake: None,
                         expected: Some(Self::account_state(
                             &future,
                             &new.provider,
@@ -372,6 +527,120 @@ struct Descriptors {
     inner: Box<dyn StoreLike>,
     authority: Authority,
 }
+impl Descriptors {
+    fn check_refresh(&self, next: &CredentialDescriptor) -> Result<(), HaiderError> {
+        let changes = self
+            .authority
+            .store
+            .pending_account_lifecycle_change_states_blocking()?;
+        let plan = self
+            .authority
+            .prepared
+            .lock()
+            .map_err(|_| pending_error())?
+            .get(&next.alias)
+            .cloned();
+        if let Some(plan) = plan.filter(|plan| plan.state == Authority::credential_state(next)) {
+            if plan.kind == IntakeKind::Source {
+                return Ok(());
+            }
+            if plan.kind == IntakeKind::Vault && plan.value_hash.is_some() {
+                let mut acknowledged = true;
+                for change in &changes {
+                    let account = change
+                        .account_state
+                        .as_deref()
+                        .map(serde_json::from_str::<AccountChangeState>)
+                        .transpose()
+                        .map_err(|_| pending_error())?;
+                    if let Some(account) = account.filter(|account| {
+                        account.provider == next.provider && account.alias == next.alias.as_str()
+                    }) {
+                        acknowledged &= account.intake.as_deref() == Some(plan.state.as_str());
+                    }
+                }
+                if acknowledged {
+                    return Ok(());
+                }
+            }
+        }
+        self.authority
+            .confirm_credential_intakes(Some(next), &changes)
+    }
+    fn prepare_intake(
+        &self,
+        next: &CredentialDescriptor,
+        kind: IntakeKind,
+    ) -> Result<(), HaiderError> {
+        let mut future = self
+            .authority
+            .current
+            .lock()
+            .map_err(|_| pending_error())?
+            .descriptors
+            .clone();
+        if let Some(row) = future.iter_mut().find(|row| row.alias == next.alias) {
+            *row = next.clone();
+        }
+        self.authority.changing_accounts(&future)?;
+        let current = self
+            .authority
+            .current
+            .lock()
+            .map_err(|_| pending_error())?
+            .clone();
+        let intended = Membership {
+            descriptors: future,
+            profiles: current.profiles.clone(),
+        };
+        if let Some(profile) = current.profiles.get(&next.provider) {
+            let scope = self.authority.scope(profile, Some(next));
+            let changes = self
+                .authority
+                .store
+                .pending_account_lifecycle_change_states_blocking()?;
+            for change in changes {
+                let prior = change
+                    .account_state
+                    .as_deref()
+                    .map(serde_json::from_str::<AccountChangeState>)
+                    .transpose()
+                    .map_err(|_| pending_error())?;
+                if let Some(mut prior) = prior.filter(|prior| {
+                    prior.provider == next.provider && prior.alias == next.alias.as_str()
+                }) {
+                    prior.intake = Some(if kind == IntakeKind::Vault {
+                        UNPROVEN_INTAKE.into()
+                    } else {
+                        Authority::credential_state(next)
+                    });
+                    if change.scope == scope {
+                        prior.expected = Some(Authority::account_state(
+                            &intended,
+                            &next.provider,
+                            next.alias.as_str(),
+                        ));
+                    }
+                    self.authority.begin(change.scope, Some(&prior), None)?;
+                }
+            }
+        }
+
+        self.authority
+            .prepared
+            .lock()
+            .map_err(|_| pending_error())?
+            .insert(
+                next.alias.clone(),
+                PreparedIntake {
+                    state: Authority::credential_state(next),
+                    kind,
+                    value_hash: None,
+                },
+            );
+        Ok(())
+    }
+}
 impl StoreLike for Descriptors {
     fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
         self.inner.load()
@@ -392,6 +661,7 @@ impl StoreLike for Descriptors {
             let state = AccountChangeState {
                 provider: previous.provider.clone(),
                 alias: previous.alias.as_str().into(),
+                intake: None,
                 expected: None,
             };
             self.authority.begin(
@@ -403,6 +673,24 @@ impl StoreLike for Descriptors {
         self.inner
             .before_replace(previous)
             .inspect_err(|_| self.authority.failed.store(true, Ordering::Release))
+    }
+    fn before_identity_refresh(&self, next: &CredentialDescriptor) -> Result<(), HaiderError> {
+        self.check_refresh(next)?;
+        self.prepare_intake(next, IntakeKind::Vault)?;
+        self.inner.before_identity_refresh(next)
+    }
+    fn before_credential_intake(&self, next: &CredentialDescriptor) -> Result<(), HaiderError> {
+        self.prepare_intake(next, IntakeKind::Vault)?;
+        self.inner.before_credential_intake(next)
+    }
+    fn before_identity_update(&self, next: &CredentialDescriptor) -> Result<(), HaiderError> {
+        self.check_refresh(next)?;
+        self.prepare_intake(next, IntakeKind::Metadata)?;
+        self.inner.before_identity_update(next)
+    }
+    fn before_source_identity(&self, next: &CredentialDescriptor) -> Result<(), HaiderError> {
+        self.prepare_intake(next, IntakeKind::Source)?;
+        self.inner.before_source_identity(next)
     }
     fn save(&self, next: &[CredentialDescriptor]) -> Result<(), HaiderError> {
         self.authority.changing_accounts(next)?;
@@ -471,6 +759,8 @@ pub(super) fn wrap(
         cache: providers.catalog_evidence_cache(),
         dirty: Arc::new(StdMutex::new(HashSet::new())),
         failed: Arc::new(AtomicBool::new(false)),
+        prepared: Arc::default(),
+        vault: Arc::default(),
         #[cfg(test)]
         reconciliation_attempts: Arc::default(),
         current: Arc::new(StdMutex::new(Membership {
@@ -504,6 +794,7 @@ pub(super) fn install(mut config: AccountActorConfig) -> (AccountActorConfig, Au
             .clone()
     });
     if let Some(authority) = existing {
+        config.vault = authority.guard_vault(config.vault);
         return (config, authority);
     }
     let (accounts, providers, authority) = wrap(
@@ -514,6 +805,7 @@ pub(super) fn install(mut config: AccountActorConfig) -> (AccountActorConfig, Au
     );
     config.accounts = accounts;
     config.providers = providers;
+    config.vault = authority.guard_vault(config.vault);
     (config, authority)
 }
 
@@ -554,6 +846,25 @@ pub(super) async fn finish(
         .collect::<Vec<_>>();
     if pending.is_empty() {
         return Ok(());
+    }
+    // A committed receipt is not proof that its staged credential was removed.
+    // A later intake/heal must not complete that unfinished cleanup either.
+    let vault = authority
+        .vault
+        .lock()
+        .map_err(|_| pending_error())?
+        .as_ref()
+        .and_then(|boundary| boundary.source.upgrade());
+    if let Some(vault) = vault {
+        let aliases = tokio::task::spawn_blocking(move || vault.list())
+            .await
+            .map_err(|_| pending_error())??;
+        if aliases
+            .iter()
+            .any(|alias| alias.as_str().starts_with("__oauth_stage_"))
+        {
+            return Err(pending_error());
+        }
     }
     let mut published = management.read().ok_or_else(pending_error)?;
     if published.descriptors != accounts.list()
@@ -655,6 +966,9 @@ impl Authority {
     ) -> String {
         self.scope(profile, descriptor)
     }
+    pub(super) fn wrap_vault(&self, inner: Arc<dyn Vault>) -> Arc<dyn Vault> {
+        self.guard_vault(inner)
+    }
     pub(super) fn wrap_descriptors(&self, inner: Box<dyn StoreLike>) -> Box<dyn StoreLike> {
         Box::new(Descriptors {
             inner,
@@ -748,6 +1062,151 @@ pub(super) fn begin_command(management: Option<&ManagementSnapshot>) {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
+        authority
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         authority.failed.store(false, Ordering::Release);
+    }
+}
+
+/// A fresh source read may attest an earlier pending change without changing
+/// its descriptor again. Such work still needs a successful publication retry.
+pub(super) fn has_command_changes(management: Option<&ManagementSnapshot>) -> bool {
+    management
+        .and_then(|m| m.catalog_evidence.lock().ok()?.as_ref()?.lifecycle.clone())
+        .is_some_and(|authority| {
+            authority
+                .dirty
+                .lock()
+                .map_or(true, |dirty| !dirty.is_empty())
+        })
+}
+
+/// Successful replies require both publication and retirement of every scope
+/// touched by this command. `finish` can conservatively retain a record; that is
+/// a refusal, never an advertised success.
+pub(super) async fn complete_command(
+    store: &SqliteStoreHandle,
+    management: Option<&ManagementSnapshot>,
+    accounts: &AccountStore<Box<dyn StoreLike>>,
+    providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
+) -> Result<(), HaiderError> {
+    let authority =
+        management.and_then(|m| m.catalog_evidence.lock().ok()?.as_ref()?.lifecycle.clone());
+    if let Some(authority) = authority {
+        let dirty = authority.dirty.lock().map_err(|_| pending_error())?.clone();
+        if dirty.is_empty() {
+            return Ok(());
+        }
+        finish(store, management, accounts, providers, false).await?;
+        if store
+            .pending_account_lifecycle_changes()
+            .await?
+            .iter()
+            .any(|(scope, _)| dirty.contains(scope))
+        {
+            return Err(pending_error());
+        }
+    }
+    Ok(())
+}
+
+/// Final persistence port: a new caller that forgets to declare its intended
+/// account can never replace a retained route's credential without a fence.
+struct Credentials {
+    inner: Arc<dyn Vault>,
+    authority: Authority,
+}
+impl Credentials {
+    fn before_write(&self, alias: &CredentialAlias) -> Result<(), HaiderError> {
+        if self
+            .authority
+            .prepared
+            .lock()
+            .map_err(|_| pending_error())?
+            .get(alias)
+            .is_some_and(|plan| plan.kind == IntakeKind::Vault)
+        {
+            return Ok(());
+        }
+        let current = self
+            .authority
+            .current
+            .lock()
+            .map_err(|_| pending_error())?
+            .clone();
+        if let Some(previous) = current.descriptors.iter().find(|row| &row.alias == alias)
+            && let Some(profile) = current.profiles.get(&previous.provider)
+        {
+            let state = AccountChangeState {
+                provider: previous.provider.clone(),
+                alias: alias.as_str().into(),
+                intake: Some(UNPROVEN_INTAKE.into()),
+                expected: None,
+            };
+            self.authority.begin(
+                self.authority.scope(profile, Some(previous)),
+                Some(&state),
+                None,
+            )?;
+        }
+        Ok(())
+    }
+}
+impl Vault for Credentials {
+    fn put(&self, alias: &CredentialAlias, bytes: &[u8]) -> Result<(), HaiderError> {
+        let unchanged = self
+            .inner
+            .resolve(alias)
+            .ok()
+            .is_some_and(|old| bool::from(old.expose_secret().ct_eq(bytes)));
+        if !unchanged {
+            self.before_write(alias)?;
+        }
+        let value_hash = blake3::hash(bytes).to_hex().to_string();
+        let acknowledged = {
+            let mut prepared = self
+                .authority
+                .prepared
+                .lock()
+                .map_err(|_| pending_error())?;
+            prepared
+                .get_mut(alias)
+                .filter(|plan| plan.kind == IntakeKind::Vault)
+                .and_then(|plan| {
+                    let expected = plan.value_hash.get_or_insert_with(|| value_hash.clone());
+                    (*expected == value_hash).then(|| plan.state.clone())
+                })
+        };
+        self.authority.set_intake_state(alias, UNPROVEN_INTAKE)?;
+        self.inner
+            .put(alias, bytes)
+            .inspect_err(|_| self.authority.failed.store(true, Ordering::Release))?;
+        // Rollback writes are not the intended replacement. Their successful
+        // persistence must not acknowledge the failed intake.
+        if let Some(state) = acknowledged {
+            self.authority.set_intake_state(alias, &state)?;
+        }
+        Ok(())
+    }
+    fn resolve(&self, alias: &CredentialAlias) -> Result<SecretHandle, HaiderError> {
+        self.inner.resolve(alias)
+    }
+    fn delete(&self, alias: &CredentialAlias) -> Result<(), HaiderError> {
+        self.before_write(alias)?;
+        self.inner
+            .delete(alias)
+            .inspect_err(|_| self.authority.failed.store(true, Ordering::Release))
+    }
+    fn list(&self) -> Result<Vec<CredentialAlias>, HaiderError> {
+        self.inner.list()
+    }
+    fn try_refresh_lock(
+        &self,
+        alias: &CredentialAlias,
+    ) -> Result<Option<haider_accounts::VaultRefreshLock>, HaiderError> {
+        self.inner.try_refresh_lock(alias)
     }
 }

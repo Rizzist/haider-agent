@@ -565,7 +565,17 @@ async fn lifecycle_changes_refuse_stale_ready_facts_for_all_request_routes() {
                     identity.account_id = Some(format!("synthetic-{change}"));
                     identity.subject_hash = Some(format!("synthetic-{change}"));
                     next.credential_digest = Some(format!("synthetic-{change}"));
-                    accounts.prepare_replacement(&next).expect("before vault");
+                    if change == "source identity" {
+                        accounts
+                            .prepare_source_replacement(&next)
+                            .expect("live source");
+                    } else {
+                        accounts.prepare_replacement(&next).expect("before vault");
+                        authority
+                            .guard_vault(facade.vault.clone().expect("vault"))
+                            .put(&alias, b"synthetic replacement material")
+                            .expect("successful replacement write");
+                    }
                     assert!(
                         f.store
                             .pending_account_lifecycle_changes()
@@ -1670,6 +1680,10 @@ async fn lifecycle_shared_public_catalog_replacement_retires_the_admitted_incarn
         quota_pair_dispatch(&lease, &initial).await.is_err(),
         "pending B must refuse even while its public catalog stays Ready"
     );
+    authority
+        .guard_vault(facade.vault.clone().expect("vault"))
+        .put(&b, b"synthetic public replacement material")
+        .expect("successful replacement write");
     accounts.replace(next).expect("replace");
     let revision = f
         .store
@@ -2503,7 +2517,7 @@ async fn lifecycle_oauth_staging_cleanup_failure_keeps_the_record_after_receipt_
         Arc::new(CachedProviderModelSource::default()),
     )
     .expect("registry");
-    let vault = Arc::new(RejectingLifecycleVault {
+    let rejecting = Arc::new(RejectingLifecycleVault {
         inner: facade.vault.clone().expect("synthetic vault"),
         database: f.dir.path().join("store.sqlite"),
         scope: catalog_scope(&f, PROVIDER),
@@ -2511,6 +2525,7 @@ async fn lifecycle_oauth_staging_cleanup_failure_keeps_the_record_after_receipt_
         fail_put: false,
         fail_staging_delete: true,
     });
+    let vault = authority.wrap_vault(rejecting.clone());
     let alias = CredentialAlias::new("b");
     let prior = vault.resolve(&alias).expect("synthetic prior");
     let mut bundle =
@@ -2549,7 +2564,7 @@ async fn lifecycle_oauth_staging_cleanup_failure_keeps_the_record_after_receipt_
     .await
     .expect("live credential saved");
     let staging = CredentialAlias::new("__oauth_stage_lifecycle");
-    vault
+    rejecting
         .inner
         .put(&staging, b"synthetic staged material")
         .expect("stage");
@@ -2596,7 +2611,7 @@ async fn lifecycle_oauth_staging_cleanup_failure_keeps_the_record_after_receipt_
             .await
             .expect("pending")
             .iter()
-            .any(|(scope, _)| scope == &vault.scope),
+            .any(|(scope, _)| scope == &rejecting.scope),
         "receipt commit alone cannot clear the record"
     );
     assert!(quota_pair_dispatch(&lease, &initial).await.is_err());
@@ -2617,6 +2632,49 @@ async fn lifecycle_oauth_staging_cleanup_failure_keeps_the_record_after_receipt_
         .is_err()
     );
     assert!(provider.requests().is_empty());
+    lifecycle::begin_command(Some(&facade.management));
+    let current = accounts.get(&alias).expect("current account").clone();
+    accounts
+        .prepare_identity_update(&current)
+        .expect("next intake");
+    let revision = f
+        .store
+        .advance_management_revision()
+        .await
+        .expect("next publication");
+    facade.management.publish(
+        revision,
+        accounts.list().to_vec(),
+        catalog_summaries(&accounts, &providers),
+        providers.catalog_owners(),
+        providers.catalog_profiles(),
+    );
+    assert!(
+        lifecycle::complete_command(&f.store, Some(&facade.management), &accounts, &providers)
+            .await
+            .is_err(),
+        "another intake cannot complete failed staged-credential cleanup"
+    );
+    assert!(
+        !f.store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("unfinished cleanup")
+            .is_empty()
+    );
+    delete_oauth_staging(rejecting.inner.clone(), &staging)
+        .await
+        .expect("actual successful cleanup");
+    lifecycle::complete_command(&f.store, Some(&facade.management), &accounts, &providers)
+        .await
+        .expect("completed cleanup permits completion");
+    assert!(
+        f.store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("completed lifecycle")
+            .is_empty()
+    );
     drop(providers);
     drop(accounts);
     drop(resolver);
@@ -3510,4 +3568,980 @@ async fn lifecycle_failed_persistence_retains_current_target_across_restart() {
             );
         }
     }
+}
+
+// Independent ordinary account-import QA. Every source and vault is synthetic.
+struct AstraR19Gcloud {
+    same: bool,
+    unknown: bool,
+}
+impl crate::gcloud::GcloudAccessTokenSource for AstraR19Gcloud {
+    fn print_access_token(&self) -> Result<zeroize::Zeroizing<Vec<u8>>, HaiderError> {
+        let token = if self.same {
+            b"synthetic-rotated-old-token".as_slice()
+        } else {
+            b"synthetic-new-token".as_slice()
+        };
+        Ok(zeroize::Zeroizing::new(token.to_vec()))
+    }
+    fn active_account_id(&self) -> Result<Option<String>, HaiderError> {
+        if self.unknown {
+            return Ok(None);
+        }
+        Ok(Some(
+            if self.same {
+                "synthetic-old@example.invalid"
+            } else {
+                "synthetic-new@example.invalid"
+            }
+            .into(),
+        ))
+    }
+}
+struct AstraR19CountedGcloud(std::sync::atomic::AtomicUsize);
+impl crate::gcloud::GcloudAccessTokenSource for AstraR19CountedGcloud {
+    fn active_account_id(&self) -> Result<Option<String>, HaiderError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(Some("synthetic-old@example.invalid".into()))
+    }
+    fn print_access_token(&self) -> Result<zeroize::Zeroizing<Vec<u8>>, HaiderError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(zeroize::Zeroizing::new(b"synthetic-new-token".to_vec()))
+    }
+}
+struct AstraR19ChangingGcloud(std::sync::atomic::AtomicUsize);
+impl crate::gcloud::GcloudAccessTokenSource for AstraR19ChangingGcloud {
+    fn print_access_token(&self) -> Result<zeroize::Zeroizing<Vec<u8>>, HaiderError> {
+        Ok(zeroize::Zeroizing::new(b"synthetic-new-token".to_vec()))
+    }
+    fn active_account_id(&self) -> Result<Option<String>, HaiderError> {
+        let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
+        Ok(Some(
+            if first {
+                "synthetic-old@example.invalid"
+            } else {
+                "synthetic-new@example.invalid"
+            }
+            .into(),
+        ))
+    }
+}
+
+struct AstraR19FailVault {
+    inner: Arc<dyn Vault>,
+    fail: bool,
+    write_first: bool,
+    lost: bool,
+    database: std::path::PathBuf,
+    require_fence: bool,
+}
+impl Vault for AstraR19FailVault {
+    fn put(&self, alias: &CredentialAlias, bytes: &[u8]) -> Result<(), HaiderError> {
+        if self.require_fence {
+            let db = rusqlite::Connection::open(&self.database).expect("database");
+            let count: i64 = db
+                .query_row(
+                    "SELECT COUNT(*) FROM account_catalog_updates WHERE kind='lifecycle'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("pending at vault write");
+            assert!(count > 0, "intent must precede vault write");
+        }
+        if self.write_first {
+            self.inner.put(alias, bytes)?;
+        }
+        assert!(!self.lost, "synthetic lost vault worker");
+        if self.fail {
+            return Err(HaiderError::new(
+                ErrorCode::Internal,
+                "synthetic import write failure",
+                false,
+            ));
+        }
+        self.inner.put(alias, bytes)
+    }
+    fn resolve(
+        &self,
+        alias: &CredentialAlias,
+    ) -> Result<haider_accounts::SecretHandle, HaiderError> {
+        self.inner.resolve(alias)
+    }
+    fn delete(&self, alias: &CredentialAlias) -> Result<(), HaiderError> {
+        self.inner.delete(alias)
+    }
+    fn list(&self) -> Result<Vec<CredentialAlias>, HaiderError> {
+        self.inner.list()
+    }
+}
+
+struct ImportDescriptorStore {
+    inner: JsonFileStore,
+    fail: Arc<AtomicBool>,
+}
+impl StoreLike for ImportDescriptorStore {
+    fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
+        self.inner.load()
+    }
+    fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
+        self.inner.reserve_incarnation(floor)
+    }
+    fn save(&self, rows: &[CredentialDescriptor]) -> Result<(), HaiderError> {
+        if self.fail.load(Ordering::Acquire) {
+            return Err(HaiderError::new(
+                ErrorCode::Internal,
+                "synthetic import descriptor failure",
+                false,
+            ));
+        }
+        self.inner.save(rows)
+    }
+}
+
+#[tokio::test]
+async fn astra_r19_gcloud_import_lifecycle() {
+    let mut wrong = Vec::new();
+    for (label, same, fail, write_first, lost, unknown, heal) in [
+        ("same-account", true, false, false, false, false, false),
+        (
+            "account-kind-provider",
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ),
+        (
+            "account-kind-method",
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ),
+        ("new-account", false, false, false, false, false, false),
+        (
+            "failed-descriptor",
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ),
+        ("restore-attention", true, false, false, false, false, true),
+        (
+            "failed-new-account",
+            false,
+            true,
+            false,
+            false,
+            false,
+            false,
+        ),
+        (
+            "changed-write-failure",
+            false,
+            true,
+            true,
+            false,
+            false,
+            false,
+        ),
+        ("lost-vault-worker", false, false, true, true, false, false),
+        (
+            "lost-expired-account",
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+        ),
+        (
+            "lost-same-expired-account",
+            true,
+            false,
+            true,
+            true,
+            false,
+            true,
+        ),
+        (
+            "lost-same-attention-account",
+            true,
+            false,
+            true,
+            true,
+            false,
+            true,
+        ),
+        ("unknown-account", false, false, false, false, true, false),
+        (
+            "failed-unknown-retry",
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+        ),
+        (
+            "lost-unknown-account",
+            false,
+            false,
+            true,
+            true,
+            true,
+            false,
+        ),
+        ("changing-source", true, false, false, false, false, false),
+        ("restore-expired", true, false, false, false, false, true),
+        (
+            "failed-expired-descriptor",
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+        ),
+        (
+            "failed-attention-descriptor",
+            true,
+            false,
+            false,
+            false,
+            false,
+            true,
+        ),
+    ] {
+        let provider = haider_provider::VERTEX_PROVIDER_NAME;
+        let names = std::collections::BTreeSet::from([provider.to_owned()]);
+        let mut profiles = initial_provider_profiles(&names, INITIAL_MODEL);
+        for profile in &mut profiles {
+            profile.enabled = true;
+            profile.base_url=Some("http://127.0.0.1:32129/v1/projects/synthetic/locations/global/publishers/anthropic/models".into());
+        }
+        let providers = ProviderRegistry::new(
+            Box::new(super::accounts_tests::TestProviderStore(StdMutex::new(
+                profiles,
+            ))) as Box<dyn ProviderRegistryStoreLike>,
+            Vec::new(),
+            Arc::new(CachedProviderModelSource::default()),
+        )
+        .expect("profiles");
+        let mut f = Fixture::start(
+            Vec::new(),
+            None,
+            false,
+            provider,
+            AuthMethod::ApiKey,
+            providers,
+            None,
+        )
+        .await;
+        f.actor.force_and_join().await;
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let old_view = facade.management.read().expect("view");
+        let authority = facade
+            .management
+            .catalog_evidence
+            .lock()
+            .expect("context")
+            .as_ref()
+            .expect("context")
+            .lifecycle
+            .clone()
+            .expect("authority");
+        let descriptors = JsonFileStore::new(f.dir.path());
+        descriptors
+            .save(&old_view.descriptors)
+            .expect("save synthetic descriptors");
+        let descriptor_failure = Arc::new(AtomicBool::new(false));
+        let mut accounts =
+            AccountStore::new(authority.wrap_descriptors(Box::new(ImportDescriptorStore {
+                inner: descriptors,
+                fail: descriptor_failure.clone(),
+            })))
+            .expect("accounts");
+        let mut providers = ProviderRegistry::new(
+            authority.wrap_profiles(Box::new(super::accounts_tests::TestProviderStore(
+                StdMutex::new(old_view.catalog_profiles.values().cloned().collect()),
+            ))),
+            Vec::new(),
+            Arc::new(CachedProviderModelSource::default()),
+        )
+        .expect("registry");
+        let alias = CredentialAlias::new(crate::gcloud::VERTEX_GCLOUD_ALIAS);
+        let mut identity = api_key_identity(provider, b"synthetic-old-token");
+        identity.account_id = (!unknown).then(|| "synthetic-old@example.invalid".into());
+        let mut descriptor = accounts
+            .get(&CredentialAlias::new("b"))
+            .expect("template")
+            .clone();
+        descriptor.alias = alias.clone();
+        descriptor.incarnation = 0;
+        descriptor.credential_digest = None;
+        descriptor.account_identity = Some(identity);
+        descriptor.active = true;
+        if label == "account-kind-provider" {
+            descriptor.provider = HAIDER_CODE_PROVIDER_NAME.into();
+        }
+        if label == "account-kind-method" {
+            descriptor.auth_method = AuthMethod::OAuth;
+        }
+        if heal {
+            descriptor.status = if label.contains("attention") {
+                CredentialStatus::NeedsAttention {
+                    reason: CredentialAttentionReason::SourceUnreadable,
+                }
+            } else {
+                CredentialStatus::Expired
+            };
+        }
+        accounts.add(descriptor).expect("add gcloud account");
+        let vault = Arc::new(crate::profile_vault::ProfileVault::new(
+            Arc::new(haider_accounts::FileVault::new(
+                f.dir.path().join("import-vault"),
+            )),
+            "catalog-owner-test",
+        )) as Arc<dyn Vault>;
+        vault
+            .put(&alias, b"synthetic-old-token")
+            .expect("seed synthetic value");
+        *facade.snapshot.lock().expect("snapshot") = accounts.list().to_vec();
+        let revision = f
+            .store
+            .advance_management_revision()
+            .await
+            .expect("revision");
+        facade.management.publish(
+            revision,
+            accounts.list().to_vec(),
+            catalog_summaries(&accounts, &providers),
+            providers.catalog_owners(),
+            providers.catalog_profiles(),
+        );
+        assert!(
+            f.store
+                .pending_account_lifecycle_changes()
+                .await
+                .expect("no pending")
+                .is_empty()
+        );
+        if label.starts_with("account-kind-") {
+            let before = accounts.list().to_vec();
+            let source = Arc::new(AstraR19CountedGcloud(std::sync::atomic::AtomicUsize::new(
+                0,
+            )));
+            let (sink, mut frames) = super::accounts_tests::channel_sink();
+            lifecycle::begin_command(Some(&facade.management));
+            handle_gcloud_import(
+                &f.store,
+                &mut accounts,
+                authority.wrap_vault(vault.clone()),
+                &facade.snapshot,
+                Some(&facade.management),
+                &mut providers,
+                source.clone(),
+                DeviceImportJob {
+                    command_id: label.into(),
+                    candidate: "synthetic-gcloud-candidate".into(),
+                    discovery_disabled: true,
+                    route: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("conflict"),
+                        sink,
+                    },
+                },
+            )
+            .await;
+            let response = response_for(&mut frames, "conflict").await;
+            assert!(
+                matches!(&response, ResponseBody::Error { code, .. } if code == ERROR_CODE_INVALID_ARGUMENT),
+                "conflicting account kind must refuse: {response:?}"
+            );
+            assert_eq!(
+                source.0.load(Ordering::SeqCst),
+                0,
+                "conflicting accounts do not query gcloud"
+            );
+            assert_eq!(accounts.list(), before.as_slice());
+            assert_eq!(
+                vault
+                    .resolve(&alias)
+                    .expect("preserved synthetic value")
+                    .expose_secret(),
+                b"synthetic-old-token"
+            );
+            assert!(
+                f.store
+                    .pending_account_lifecycle_changes()
+                    .await
+                    .expect("no mutation")
+                    .is_empty()
+            );
+            println!(
+                "ASTRA-R19-GCLOUD label={label} source-queries=0 writes=0 pending=0 pass=true"
+            );
+            f.close().await;
+            continue;
+        }
+        let mut metadata = f
+            .hub
+            .session_metadata(&f.session)
+            .await
+            .expect("metadata")
+            .expect("exists");
+        metadata.account_alias = Some(alias.as_str().into());
+        metadata.resolved_route_alias = Some(alias.as_str().into());
+        metadata.model = "claude-fable-5".into();
+        metadata.resolved_model = None;
+        metadata.model_catalog_key = Some(
+            catalog_scope_for_descriptor(
+                providers.get(provider).expect("profile"),
+                accounts.get(&alias),
+            )
+            .expect("scope")
+            .key,
+        );
+        let control = f
+            .hub
+            .quota_dispatch_budget(&metadata, Some(alias.as_str()), 4096, 0)
+            .await;
+        println!("ASTRA-R19-GCLOUD label={label} before={control:?}");
+        if heal {
+            assert!(control.is_err());
+        } else {
+            assert_eq!(control.expect("positive quota budget control"), 4096);
+        }
+        let (sink, mut frames) = super::accounts_tests::channel_sink();
+        lifecycle::begin_command(Some(&facade.management));
+        descriptor_failure.store(label.contains("descriptor"), Ordering::Release);
+        let gcloud: Arc<dyn crate::gcloud::GcloudAccessTokenSource> = if label == "changing-source"
+        {
+            Arc::new(AstraR19ChangingGcloud(std::sync::atomic::AtomicUsize::new(
+                0,
+            )))
+        } else {
+            Arc::new(AstraR19Gcloud { same, unknown })
+        };
+        handle_gcloud_import(
+            &f.store,
+            &mut accounts,
+            authority.wrap_vault(Arc::new(AstraR19FailVault {
+                inner: vault.clone(),
+                fail,
+                write_first,
+                lost,
+                database: f.dir.path().join("store.sqlite"),
+                require_fence: !same || heal,
+            })),
+            &facade.snapshot,
+            Some(&facade.management),
+            &mut providers,
+            gcloud,
+            DeviceImportJob {
+                command_id: format!("r19-{label}"),
+                candidate: "synthetic-gcloud-candidate".into(),
+                discovery_disabled: true,
+                route: LoginRoute {
+                    request_id: haider_rpc::RequestId::new("import"),
+                    sink,
+                },
+            },
+        )
+        .await;
+        descriptor_failure.store(false, Ordering::Release);
+        let response = response_for(&mut frames, "import").await;
+        let pending = f
+            .store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("pending");
+        let old = f
+            .hub
+            .quota_dispatch_budget(&metadata, Some(alias.as_str()), 4096, 0)
+            .await;
+        let mut selected = metadata.clone();
+        selected.model_catalog_key = Some(
+            catalog_scope_for_descriptor(
+                providers.get(provider).expect("profile"),
+                accounts.get(&alias),
+            )
+            .expect("new scope")
+            .key,
+        );
+        let fresh = f
+            .hub
+            .quota_dispatch_budget(&selected, Some(alias.as_str()), 4096, 0)
+            .await;
+        let budget_matches = if label == "changing-source" {
+            assert_eq!(
+                vault
+                    .resolve(&alias)
+                    .expect("unchanged synthetic vault")
+                    .expose_secret(),
+                b"synthetic-old-token"
+            );
+            pending.is_empty()
+                && old.as_ref().is_ok_and(|n| *n == 4096)
+                && fresh.as_ref().is_ok_and(|n| *n == 4096)
+        } else if same && !fail && !lost && !label.contains("descriptor") {
+            pending.is_empty() && fresh.as_ref().is_ok_and(|n| *n == 4096)
+        } else if fail || lost || label.contains("descriptor") {
+            !pending.is_empty() && old.is_err()
+        } else {
+            pending.is_empty() && old.is_err() && fresh.as_ref().is_ok_and(|n| *n == 4096)
+        };
+        let expected_success =
+            !fail && !lost && !label.contains("descriptor") && label != "changing-source";
+        let pass = budget_matches
+            && matches!(&response, ResponseBody::AccountImportDevice { .. }) == expected_success;
+        println!(
+            "ASTRA-R19-GCLOUD label={label} response={response:?} pending_count={} old={old:?} fresh={fresh:?} pass={pass}",
+            pending.len()
+        );
+        if !pass {
+            wrong.push(label);
+        }
+        assert!(pass, "{label}: account import lifecycle");
+        if label == "changed-write-failure" {
+            // The first failed write left new bytes in the vault. A failed
+            // repair to the descriptor's old account cannot attest those bytes.
+            let (sink, mut repair_frames) = super::accounts_tests::channel_sink();
+            lifecycle::begin_command(Some(&facade.management));
+            handle_gcloud_import(
+                &f.store,
+                &mut accounts,
+                authority.wrap_vault(Arc::new(AstraR19FailVault {
+                    inner: vault.clone(),
+                    fail: true,
+                    write_first: false,
+                    lost: false,
+                    database: f.dir.path().join("store.sqlite"),
+                    require_fence: true,
+                })),
+                &facade.snapshot,
+                Some(&facade.management),
+                &mut providers,
+                Arc::new(AstraR19Gcloud {
+                    same: true,
+                    unknown: false,
+                }),
+                DeviceImportJob {
+                    command_id: "failed-repair".into(),
+                    candidate: "synthetic-gcloud-candidate".into(),
+                    discovery_disabled: true,
+                    route: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("repair"),
+                        sink,
+                    },
+                },
+            )
+            .await;
+            assert!(matches!(
+                response_for(&mut repair_frames, "repair").await,
+                ResponseBody::Error { .. }
+            ));
+            assert!(
+                f.hub
+                    .quota_dispatch_budget(&metadata, Some(alias.as_str()), 4096, 0)
+                    .await
+                    .is_err(),
+                "a failed repair must retain the import refusal"
+            );
+            println!("ASTRA-R19-GCLOUD failed-repair=refused");
+            import_status_commands(&f, accounts, providers, vault, &metadata).await;
+            f.close().await;
+            continue;
+        }
+        if label == "failed-new-account"
+            || label == "failed-descriptor"
+            || label == "new-account"
+            || label == "unknown-account"
+            || label == "failed-unknown-retry"
+        {
+            let (sink, mut retry_frames) = super::accounts_tests::channel_sink();
+            lifecycle::begin_command(Some(&facade.management));
+            handle_gcloud_import(
+                &f.store,
+                &mut accounts,
+                authority.wrap_vault(vault.clone()),
+                &facade.snapshot,
+                Some(&facade.management),
+                &mut providers,
+                Arc::new(AstraR19Gcloud {
+                    same: label == "failed-new-account",
+                    unknown,
+                }),
+                DeviceImportJob {
+                    command_id: format!("retry-{label}"),
+                    candidate: "synthetic-gcloud-candidate".into(),
+                    discovery_disabled: true,
+                    route: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("retry"),
+                        sink,
+                    },
+                },
+            )
+            .await;
+            assert!(
+                matches!(
+                    response_for(&mut retry_frames, "retry").await,
+                    ResponseBody::AccountImportDevice { .. }
+                ),
+                "retry succeeds"
+            );
+            assert!(
+                f.store
+                    .pending_account_lifecycle_changes()
+                    .await
+                    .expect("retry pending")
+                    .is_empty(),
+                "retry completes pending changes"
+            );
+            let mut current = selected.clone();
+            current.model_catalog_key = Some(
+                catalog_scope_for_descriptor(
+                    providers.get(provider).expect("profile"),
+                    accounts.get(&alias),
+                )
+                .expect("retry scope")
+                .key,
+            );
+            if label == "failed-unknown-retry" {
+                assert!(
+                    f.hub
+                        .quota_dispatch_budget(&metadata, Some(alias.as_str()), 4096, 0)
+                        .await
+                        .is_err(),
+                    "vault bytes left by a failed unknown-source import cannot prove the old account"
+                );
+            }
+            assert_eq!(
+                f.hub
+                    .quota_dispatch_budget(&current, Some(alias.as_str()), 4096, 0)
+                    .await
+                    .expect("retry budget"),
+                4096
+            );
+        }
+        let restart = label.starts_with("lost-")
+            || label == "same-account"
+            || label.contains("descriptor") && heal;
+        if restart {
+            JsonProviderRegistryStore::new(f.dir.path())
+                .save(
+                    &providers
+                        .catalog_profiles()
+                        .into_values()
+                        .collect::<Vec<_>>(),
+                )
+                .expect("persist providers for restart");
+        }
+        drop(accounts);
+        drop(providers);
+        if restart {
+            let digest = blake3::hash(
+                vault
+                    .resolve(&alias)
+                    .expect("durable synthetic credential")
+                    .expose_secret(),
+            )
+            .to_hex()
+            .to_string();
+            import_restart(f, &metadata, label != "same-account", &digest).await;
+        } else {
+            f.close().await;
+        }
+    }
+    println!("ASTRA-R19-GCLOUD rows=19 wrong={}", wrong.len());
+    assert!(wrong.is_empty(), "gcloud lifecycle consistency: {wrong:?}");
+}
+
+/// Close SQLite and construct fresh production account authority after the vault
+/// write. The positive control proves that startup can still serve valid facts.
+async fn import_restart(
+    f: Fixture,
+    metadata: &SessionMetadataV1,
+    pending: bool,
+    vault_digest: &str,
+) {
+    let Fixture {
+        dir,
+        store,
+        mut actor,
+        hub,
+        connection,
+        ..
+    } = f;
+    let generation = store.worker_generation();
+    connection.close().await.expect("close connection");
+    hub.shutdown().await.expect("close hub");
+    actor.force_and_join().await;
+    store.close().await.expect("close SQLite");
+    let (store, hub) = crate::session_hub::open_retention_test_hub(dir.path())
+        .await
+        .expect("reopen SQLite");
+    assert!(store.worker_generation() > generation);
+    let names =
+        std::collections::BTreeSet::from([haider_provider::VERTEX_PROVIDER_NAME.to_owned()]);
+    let mut runtime = AccountsRuntime::initialize(
+        &store,
+        &AccountsDependencies {
+            vault: VaultProvision::Available(Arc::new(haider_accounts::FileVault::new(
+                dir.path().join("import-vault"),
+            ))),
+            gcloud: Arc::new(super::accounts_tests::UnreachableGcloud),
+            ..AccountsDependencies::default()
+        },
+        dir.path(),
+        "catalog-owner-test",
+        "import-restart",
+        "unused",
+        &names,
+        true,
+        None,
+    )
+    .await
+    .expect("production account startup");
+    hub.install_accounts(runtime.facade.clone())
+        .expect("fresh account authority");
+    let retained = runtime
+        .facade
+        .vault
+        .as_ref()
+        .expect("reopened synthetic vault")
+        .resolve(&CredentialAlias::new(crate::gcloud::VERTEX_GCLOUD_ALIAS))
+        .expect("credential survived restart");
+    assert_eq!(
+        blake3::hash(retained.expose_secret()).to_hex().as_str(),
+        vault_digest,
+        "restart preserves the actually written synthetic credential"
+    );
+    let authority = runtime
+        .facade
+        .management
+        .catalog_evidence
+        .lock()
+        .expect("context")
+        .as_ref()
+        .expect("bound")
+        .lifecycle
+        .clone()
+        .expect("authority");
+    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+        while authority.reconciliation_attempts() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("actual startup reconciliation");
+    let budget = hub
+        .quota_dispatch_budget(metadata, Some(crate::gcloud::VERTEX_GCLOUD_ALIAS), 4096, 0)
+        .await;
+    if pending {
+        assert!(
+            budget.is_err(),
+            "restart retains unfinished vault replacement refusal"
+        );
+    } else {
+        assert_eq!(budget.expect("same account restart control"), 4096);
+    }
+    assert_eq!(
+        !store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("pending after restart")
+            .is_empty(),
+        pending
+    );
+    hub.shutdown().await.expect("stop reopened hub");
+    if let Some(actor) = runtime.actor.as_mut() {
+        actor.force_and_join().await;
+    }
+    store.close().await.expect("close reopened SQLite");
+}
+
+/// Ordinary status commands must not authorize material from an unfinished
+/// import, even after they restore usability or change the provider coordinate.
+async fn import_status_commands(
+    f: &Fixture,
+    accounts: AccountStore<Box<dyn StoreLike>>,
+    providers: ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
+    vault: Arc<dyn Vault>,
+    metadata: &SessionMetadataV1,
+) {
+    let facade = f.hub.accounts().expect("facade").expect("accounts");
+    let alias = CredentialAlias::new(crate::gcloud::VERTEX_GCLOUD_ALIAS);
+    let descriptor = accounts.get(&alias).expect("old descriptor").clone();
+    f.store
+        .login_claim_receipt(
+            "synthetic-gcloud-seed".into(),
+            alias.as_str().into(),
+            serde_json::json!({"physical_alias": alias}).to_string(),
+        )
+        .await
+        .expect("seed receipt");
+    f.store
+        .finalize_login_receipt(
+            "synthetic-gcloud-seed".into(),
+            LoginReceiptResponse {
+                descriptor: descriptor.clone(),
+            },
+        )
+        .await
+        .expect("confirmed synthetic account");
+    let quota = resolved_quota_account(&f.store, &descriptor)
+        .await
+        .expect("confirmed account");
+    let mut actor = start_account_actor(AccountActorConfig {
+        store: f.store.clone(),
+        accounts,
+        vault,
+        validator: Arc::new(ProviderCredentialValidator),
+        snapshot: facade.snapshot.clone(),
+        management: Some(facade.management.clone()),
+        device_discovery: DeviceDiscoverySnapshot::new(true),
+        profile_id: "catalog-owner-test".into(),
+        default_model: "unused".into(),
+        providers,
+        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+        reserved_aliases: HashSet::new(),
+        refresh_fences: RefreshFenceRegistry::default(),
+        source_registry: super::accounts_tests::empty_source_registry(),
+        source_snapshot: super::accounts_tests::empty_source_snapshot(),
+    });
+    let (completed, result) = tokio::sync::oneshot::channel();
+    actor
+        .commands()
+        .send(AccountCommand::ResolveCredential {
+            provider: descriptor.provider.clone(),
+            model: None,
+            failure: Some((alias.clone(), RotationTrigger::AuthExpired)),
+            quota_account: Some(quota.clone()),
+            require_quota_match: false,
+            completed,
+        })
+        .await
+        .expect("send actual credential-status change");
+    let _ = result.await.expect("status completion");
+    let current = facade
+        .snapshot
+        .lock()
+        .expect("current descriptors")
+        .iter()
+        .find(|row| row.alias == alias)
+        .expect("expired account")
+        .clone();
+    let quota = resolved_quota_account(&f.store, &current)
+        .await
+        .expect("current account context");
+    let (completed, result) = tokio::sync::oneshot::channel();
+    actor
+        .commands()
+        .send(AccountCommand::MarkLimited {
+            alias: alias.clone(),
+            quota_account: Some(quota),
+            until_ms: unix_ms_after(Duration::from_secs(60)),
+            window: Some("weekly".into()),
+            reset_unknown: false,
+            completed,
+        })
+        .await
+        .expect("send actual usability restoration");
+    assert!(
+        result.await.expect("limited completion").is_err(),
+        "unfinished import cannot advertise status success"
+    );
+    assert!(matches!(
+        facade
+            .snapshot
+            .lock()
+            .expect("current descriptors")
+            .iter()
+            .find(|row| row.alias == alias)
+            .expect("current account")
+            .status,
+        CredentialStatus::Limited { .. }
+    ));
+    assert!(
+        !f.store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("pending import")
+            .is_empty()
+    );
+    assert!(
+        f.hub
+            .quota_dispatch_budget(metadata, Some(alias.as_str()), 4096, 0)
+            .await
+            .is_err(),
+        "a healthy-looking descriptor cannot authorize the changed vault material"
+    );
+    actor.shutdown().await;
+    let authority = facade
+        .management
+        .catalog_evidence
+        .lock()
+        .expect("context")
+        .as_ref()
+        .expect("bound")
+        .lifecycle
+        .clone()
+        .expect("authority");
+    let mut accounts =
+        AccountStore::new(authority.wrap_descriptors(Box::new(JsonFileStore::new(f.dir.path()))))
+            .expect("current account store");
+    let view = facade.management.read().expect("current view");
+    let providers = ProviderRegistry::new(
+        authority.wrap_profiles(Box::new(super::accounts_tests::TestProviderStore(
+            StdMutex::new(view.catalog_profiles.values().cloned().collect()),
+        ))),
+        Vec::new(),
+        Arc::new(CachedProviderModelSource::default()),
+    )
+    .expect("providers");
+    lifecycle::begin_command(Some(&facade.management));
+    accounts
+        .mint_incarnation(&alias)
+        .expect("unrelated account coordinate");
+    refresh_resolver_snapshot(&facade.snapshot, &accounts);
+    let revision = f
+        .store
+        .advance_management_revision()
+        .await
+        .expect("publish coordinate");
+    facade.management.publish(
+        revision,
+        accounts.list().to_vec(),
+        catalog_summaries(&accounts, &providers),
+        providers.catalog_owners(),
+        providers.catalog_profiles(),
+    );
+    assert!(
+        lifecycle::complete_command(&f.store, Some(&facade.management), &accounts, &providers)
+            .await
+            .is_err(),
+        "an unrelated coordinate cannot complete credential intake"
+    );
+    let mut current = metadata.clone();
+    current.model_catalog_key = Some(
+        catalog_scope_for_descriptor(
+            providers.get(&descriptor.provider).expect("profile"),
+            accounts.get(&alias),
+        )
+        .expect("new coordinate")
+        .key,
+    );
+    assert!(
+        f.hub
+            .quota_dispatch_budget(&current, Some(alias.as_str()), 4096, 0)
+            .await
+            .is_err(),
+        "unfinished intake follows its account across coordinates"
+    );
 }

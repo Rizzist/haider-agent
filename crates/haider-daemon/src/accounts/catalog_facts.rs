@@ -311,8 +311,12 @@ impl ManagementSnapshot {
                 return Err(lifecycle::pending_error());
             }
             let pending_scopes = store.pending_account_catalog_updates().await?;
+            let lifecycle_changes = store.pending_account_lifecycle_change_states().await?;
             if self.catalog_generation() != Some(observed) {
                 continue;
+            }
+            if let Some(authority) = context.lifecycle.as_ref() {
+                authority.confirm_credential_intakes(descriptor, &lifecycle_changes)?;
             }
             #[cfg(test)]
             pause_catalog_read(self).await;

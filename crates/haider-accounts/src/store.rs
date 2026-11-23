@@ -39,6 +39,27 @@ pub trait StoreLike: Send + Sync {
         Ok(())
     }
 
+    /// Register the intended descriptor before same-account vault work.
+    fn before_identity_refresh(&self, _next: &CredentialDescriptor) -> AccountsResult<()> {
+        Ok(())
+    }
+
+    /// Declare live credential intake before vault replacement.
+    fn before_credential_intake(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.before_identity_refresh(next)
+    }
+
+    /// A metadata update reads the already-serving credential and cannot
+    /// complete an earlier failed credential write.
+    fn before_identity_update(&self, _next: &CredentialDescriptor) -> AccountsResult<()> {
+        Ok(())
+    }
+
+    /// Reconciliation has read the credential from its live external owner.
+    fn before_source_identity(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.before_identity_update(next)
+    }
+
     /// Reserve an incarnation before committing a descriptor. Gaps after a
     /// failed descriptor write are intentional: a value is never recycled.
     fn reserve_incarnation(&self, floor: u64) -> AccountsResult<u64>;
@@ -214,6 +235,18 @@ impl StoreLike for Box<dyn StoreLike> {
     fn before_replace(&self, previous: &CredentialDescriptor) -> AccountsResult<()> {
         self.as_ref().before_replace(previous)
     }
+    fn before_identity_refresh(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_identity_refresh(next)
+    }
+    fn before_credential_intake(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_credential_intake(next)
+    }
+    fn before_identity_update(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_identity_update(next)
+    }
+    fn before_source_identity(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_source_identity(next)
+    }
 }
 
 /// Shared stores forward verbatim (cloneable injection seam).
@@ -232,6 +265,18 @@ impl StoreLike for std::sync::Arc<dyn StoreLike> {
 
     fn before_replace(&self, previous: &CredentialDescriptor) -> AccountsResult<()> {
         self.as_ref().before_replace(previous)
+    }
+    fn before_identity_refresh(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_identity_refresh(next)
+    }
+    fn before_credential_intake(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_credential_intake(next)
+    }
+    fn before_identity_update(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_identity_update(next)
+    }
+    fn before_source_identity(&self, next: &CredentialDescriptor) -> AccountsResult<()> {
+        self.as_ref().before_source_identity(next)
     }
 }
 
@@ -433,12 +478,54 @@ impl<S: StoreLike> AccountStore<S> {
     /// Fence a changed identity before writing replacement vault material.
     /// Byte-identical intake and proven same-identity refreshes remain usable.
     pub fn prepare_replacement(&self, descriptor: &CredentialDescriptor) -> AccountsResult<()> {
-        if let Some(previous) = self.get(&descriptor.alias)
-            && !proven_same_account(previous, descriptor)
-        {
-            self.store.before_replace(previous)?;
+        let mut intended = descriptor.clone();
+        if let Some(previous) = self.get(&descriptor.alias) {
+            if proven_same_account(previous, descriptor) {
+                intended.incarnation = previous.incarnation;
+            } else {
+                self.store.before_replace(previous)?;
+            }
         }
-        Ok(())
+        self.store.before_credential_intake(&intended)
+    }
+
+    /// A fresh owner read proves continuity, including an explicit retry of a
+    /// failed import. The vault write still has to succeed before completion.
+    pub fn prepare_confirmed_intake(
+        &self,
+        descriptor: &CredentialDescriptor,
+    ) -> AccountsResult<()> {
+        self.store.before_credential_intake(descriptor)
+    }
+
+    /// Register a descriptor read from its live external credential source.
+    pub fn prepare_source_replacement(
+        &self,
+        descriptor: &CredentialDescriptor,
+    ) -> AccountsResult<()> {
+        let mut intended = descriptor.clone();
+        if let Some(previous) = self.get(&descriptor.alias) {
+            if proven_same_account(previous, descriptor) {
+                intended.incarnation = previous.incarnation;
+            } else {
+                self.store.before_replace(previous)?;
+            }
+        }
+        self.store.before_source_identity(&intended)
+    }
+
+    /// Check a metadata-only refresh against unfinished credential intake.
+    pub fn prepare_identity_update(&self, descriptor: &CredentialDescriptor) -> AccountsResult<()> {
+        self.store.before_identity_update(descriptor)
+    }
+
+    /// Prepare a refresh whose caller has proved account continuity. Status
+    /// restoration still participates in lifecycle persistence before vault work.
+    pub fn prepare_identity_refresh(
+        &self,
+        descriptor: &CredentialDescriptor,
+    ) -> AccountsResult<()> {
+        self.store.before_identity_refresh(descriptor)
     }
 
     /// Adds a descriptor while preserving one active account per provider.
@@ -459,6 +546,7 @@ impl<S: StoreLike> AccountStore<S> {
             ));
         }
 
+        self.store.before_identity_update(&descriptor)?;
         let provider_exists = self
             .descriptors
             .iter()
@@ -589,6 +677,7 @@ impl<S: StoreLike> AccountStore<S> {
         let mut next = self.descriptors.clone();
         next[index].account_identity = identity;
         next[index].credential_digest = credential_digest;
+        self.store.before_identity_update(&next[index])?;
         if identity_scope_changed(previous, &next[index])
             || !(proven_same_account(previous, &next[index])
                 || unchanged_owned_grant(previous, &next[index]))

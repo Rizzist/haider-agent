@@ -14856,15 +14856,16 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         .put(&alias, b"STALE_GCLOUD_TOKEN_00aa")
         .expect("seed stale token");
     let snapshot: AccountsSnapshot = Arc::new(StdMutex::new(Vec::new()));
-    let (status_commands, _status_receiver) = mpsc::channel(4);
+    let (status_commands, status_receiver) = mpsc::channel(4);
     let gcloud = Arc::new(ScriptedGcloud::default());
+    gcloud.set_account_id("synthetic-account@example.invalid");
     gcloud.push_token(b"FRESH_GCLOUD_TOKEN_11bb");
     gcloud.push_failure("gcloud exited with exit status: 1: Reauthentication required");
     let broker = CredentialBroker::new(
         vault.clone() as Arc<dyn Vault>,
         crate::oauth::isolated_oauth_catalog_for_test(),
         Arc::clone(&snapshot),
-        status_commands,
+        status_commands.clone(),
     )
     .expect("credential broker")
     .with_gcloud_source(gcloud.clone() as Arc<dyn crate::gcloud::GcloudAccessTokenSource>)
@@ -14884,6 +14885,43 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         account_identity: None,
         created_at_ms: None,
     };
+    let mut descriptor = descriptor;
+    let mut identity = api_key_identity("vertex", b"STALE_GCLOUD_TOKEN_00aa");
+    identity.account_id = Some("synthetic-account@example.invalid".into());
+    descriptor.account_identity = Some(identity);
+    let dir = test_store_dir();
+    let store = open_store(dir.path()).await;
+    let mut accounts = memory_accounts();
+    accounts.add(descriptor).expect("seed descriptor");
+    let descriptor = accounts.get(&alias).expect("stored descriptor").clone();
+    let (stop, forced) = watch::channel(false);
+    let config = AccountActorConfig {
+        store: store.clone(),
+        accounts,
+        vault: vault.clone(),
+        validator: Arc::new(ProviderCredentialValidator),
+        snapshot: snapshot.clone(),
+        management: None,
+        device_discovery: DeviceDiscoverySnapshot::new(true),
+        profile_id: "gcloud-refresh".into(),
+        default_model: "unused".into(),
+        providers: test_provider_registry(),
+        provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+        reserved_aliases: HashSet::new(),
+        refresh_fences: RefreshFenceRegistry::default(),
+        source_registry: empty_source_registry(),
+        source_snapshot: empty_source_snapshot(),
+    };
+    let task = tokio::spawn(run_account_actor(
+        config,
+        status_commands,
+        status_receiver,
+        forced,
+        None,
+        Arc::new(ProductionProviderModelDiscoverer),
+        gcloud.clone(),
+        Arc::new(StubAccountClaudeNative::unavailable()),
+    ));
     let refreshed = broker
         .refresh_after_auth_failure(&descriptor, None)
         .await
@@ -14914,6 +14952,30 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         b"FRESH_GCLOUD_TOKEN_11bb"
     );
 
+    gcloud.set_account_id("synthetic-other-account@example.invalid");
+    gcloud.push_token(b"OTHER_GCLOUD_ACCOUNT_TOKEN_22cc");
+    assert!(
+        broker
+            .refresh_after_auth_failure(&descriptor, None)
+            .await
+            .is_err(),
+        "a changed source must not retry the old account"
+    );
+    let updated = snapshot
+        .lock()
+        .expect("current snapshot")
+        .iter()
+        .find(|row| row.alias == alias)
+        .expect("updated descriptor")
+        .clone();
+    assert_ne!(updated.incarnation, descriptor.incarnation);
+    assert_eq!(
+        updated
+            .account_identity
+            .as_ref()
+            .and_then(|identity| identity.account_id.as_deref()),
+        Some("synthetic-other-account@example.invalid")
+    );
     // Every OTHER ApiKey descriptor keeps the classic refusal — and never
     // touches the shell-out source.
     let plain = CredentialDescriptor {
@@ -14935,7 +14997,10 @@ async fn lv2_gcloud_refresh_source_refreshes_vault_and_surfaces_failure() {
         .await
         .expect_err("plain keys stay non-refreshable");
     assert!(refused.message.contains("authentication failed"));
-    assert_eq!(gcloud.calls(), 2, "the plain-key refusal never shells out");
+    assert_eq!(gcloud.calls(), 3, "the plain-key refusal never shells out");
+    stop.send_replace(true);
+    task.await.expect("join account actor");
+    store.close().await.expect("close store");
 }
 
 /// LAW (LA-x, env-bridge half): with `AWS_BEARER_TOKEN_BEDROCK` set and no
@@ -14989,6 +15054,29 @@ async fn la_env_bridge_imports_aws_bearer_token_bedrock() {
             .filter(|descriptor| descriptor.provider == "bedrock")
             .count(),
         1
+    );
+    // The deterministic alias may already belong to a different provider.
+    // Startup must preserve that account and its synthetic vault material.
+    let collision_vault: Arc<dyn Vault> = Arc::new(MemoryVault::default());
+    collision_vault
+        .put(&descriptor.alias, b"synthetic existing key")
+        .expect("seed existing account");
+    let mut collision = memory_accounts();
+    let mut other = descriptor.clone();
+    other.provider = "anthropic".into();
+    collision.add(other).expect("occupied alias");
+    import_bedrock_env_bearer(
+        &mut collision,
+        &VaultProvision::Available(collision_vault.clone()),
+    );
+    assert_eq!(collision.list().len(), 1);
+    assert_eq!(collision.list()[0].provider, "anthropic");
+    assert_eq!(
+        collision_vault
+            .resolve(&descriptor.alias)
+            .expect("existing credential")
+            .expose_secret(),
+        b"synthetic existing key"
     );
 }
 
@@ -25853,4 +25941,231 @@ fn explicit_discovery_attempt_keeps_its_original_inactive_owner() {
         &accounts,
         &providers
     ));
+}
+
+/// Exercise the linked-source healing command itself, including its reply.
+/// A successful reply must have no unfinished account lifecycle change.
+#[tokio::test]
+async fn lifecycle_linked_source_healing_completes_before_reply() {
+    for (restore_status, automatic_retry) in
+        [(false, false), (true, false), (false, true), (true, true)]
+    {
+        let dir = test_store_dir();
+        let root = dir.path().join("synthetic-codex");
+        write_linked_codex_source(&root, "synthetic-account-A", "a@example.invalid");
+        let mut registry = CredentialSourceRegistry::load(dir.path()).expect("source registry");
+        registry
+            .enroll(CredentialSourceKind::CodexHome, &root, None)
+            .expect("enroll synthetic source");
+        let mut accounts = memory_accounts();
+        reconcile_credential_sources(&mut registry, &mut accounts).expect("initial source");
+        let mut descriptor = accounts.list()[0].clone();
+        if restore_status {
+            accounts
+                .set_status(
+                    &descriptor.alias,
+                    CredentialStatus::NeedsAttention {
+                        reason: CredentialAttentionReason::SourceUnreadable,
+                    },
+                )
+                .expect("seed status");
+            descriptor = accounts.get(&descriptor.alias).expect("descriptor").clone();
+        } else {
+            write_linked_codex_source(&root, "synthetic-account-B", "b@example.invalid");
+        }
+        let store = open_store(dir.path()).await;
+        let providers = test_provider_registry();
+        let snapshot = Arc::new(StdMutex::new(accounts.list().to_vec()));
+        let management = ManagementSnapshot::new(
+            0,
+            accounts.list().to_vec(),
+            catalog_summaries(&accounts, &providers),
+        );
+        let (commands, receiver) = mpsc::channel(ACTOR_CAPACITY);
+        let (stop, forced) = watch::channel(false);
+        let publication_failure = automatic_retry.then(|| {
+            let db = rusqlite::Connection::open(dir.path().join("store.sqlite")).expect("database");
+            db.execute_batch("CREATE TRIGGER source_retry_publication BEFORE UPDATE OF management_revision ON profile_meta BEGIN SELECT RAISE(ABORT, 'synthetic source publication failure'); END;").expect("publication obstacle");
+            db
+        });
+        let (sink, mut frames) = channel_sink();
+        let (completed, result) = tokio::sync::oneshot::channel();
+        if automatic_retry {
+            commands
+                .send(AccountCommand::ReconcileSources)
+                .await
+                .expect("queue actual source scan");
+            commands
+                .send(AccountCommand::SourceList {
+                    completed: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("first-scan"),
+                        sink,
+                    },
+                })
+                .await
+                .expect("queue scan barrier");
+        } else {
+            commands
+                .send(AccountCommand::BeginOAuthImportHeal {
+                    descriptor: descriptor.clone(),
+                    expected: OAuthRefreshFence {
+                        fence_epoch: 0,
+                        generation: 1,
+                        issuer: "synthetic".into(),
+                        audience: "synthetic".into(),
+                        resource: None,
+                        subject_hash: "synthetic".into(),
+                    },
+                    completed,
+                })
+                .await
+                .expect("queue real healing command before actor starts");
+            commands
+                .send(AccountCommand::Shutdown)
+                .await
+                .expect("queue deterministic drain after healing");
+        }
+        let mut actor = spawn_account_actor(
+            AccountActorConfig {
+                store: store.clone(),
+                accounts,
+                vault: Arc::new(MemoryVault::new()),
+                validator: Arc::new(ProviderCredentialValidator),
+                snapshot,
+                management: Some(management.clone()),
+                device_discovery: DeviceDiscoverySnapshot::new(true),
+                profile_id: "linked-healing".into(),
+                default_model: "unused".into(),
+                providers,
+                provider_endpoint_validator: Arc::new(ProductionProviderEndpointValidator),
+                reserved_aliases: HashSet::new(),
+                refresh_fences: RefreshFenceRegistry::default(),
+                source_registry: Arc::new(StdMutex::new(registry)),
+                source_snapshot: empty_source_snapshot(),
+            },
+            commands,
+            receiver,
+            stop,
+            forced,
+            None,
+            Arc::new(ProductionProviderModelDiscoverer),
+            Arc::new(crate::gcloud::GcloudCli),
+            Arc::new(StubAccountClaudeNative::unavailable()),
+        );
+        if let Some(db) = publication_failure {
+            let first = tokio::time::timeout(
+                haider_platform::TEST_WAIT_TIMEOUT,
+                super::catalog_ownership::response_for(&mut frames, "first-scan"),
+            )
+            .await
+            .expect("first scan barrier");
+            assert!(matches!(first, ResponseBody::AccountSourceList { .. }));
+            assert!(
+                !store
+                    .pending_account_lifecycle_changes()
+                    .await
+                    .expect("failed scan pending")
+                    .is_empty(),
+                "the failed publication retains the lifecycle change"
+            );
+            db.execute_batch("DROP TRIGGER source_retry_publication;")
+                .expect("remove obstacle");
+            drop(db);
+            let (sink, mut retry_frames) = channel_sink();
+            actor
+                .commands()
+                .send(AccountCommand::ReconcileSources)
+                .await
+                .expect("actual retry scan");
+            actor
+                .commands()
+                .send(AccountCommand::SourceList {
+                    completed: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("retry-scan"),
+                        sink,
+                    },
+                })
+                .await
+                .expect("retry barrier");
+            let reply = tokio::time::timeout(
+                haider_platform::TEST_WAIT_TIMEOUT,
+                super::catalog_ownership::response_for(&mut retry_frames, "retry-scan"),
+            )
+            .await
+            .expect("retry scan completed");
+            assert!(matches!(reply, ResponseBody::AccountSourceList { .. }));
+        } else {
+            let healed = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, result)
+                .await
+                .expect("bounded healing")
+                .expect("reply")
+                .expect("successful heal");
+            actor.shutdown().await;
+            assert!(matches!(
+                healed,
+                OAuthImportHealResult::LiveOwnerStore { .. }
+            ));
+        }
+        assert!(
+            store
+                .pending_account_lifecycle_changes()
+                .await
+                .expect("pending")
+                .is_empty(),
+            "healing must complete before replying"
+        );
+        let current = management
+            .read()
+            .expect("published")
+            .descriptors
+            .into_iter()
+            .find(|row| row.alias == descriptor.alias)
+            .expect("current descriptor");
+        assert_eq!(current.status, CredentialStatus::Ok);
+        if !restore_status {
+            assert_ne!(current.incarnation, descriptor.incarnation);
+        }
+        if automatic_retry {
+            let revision = management.read().expect("completed scan view").revision;
+            let (sink, mut controls) = channel_sink();
+            actor
+                .commands()
+                .send(AccountCommand::ReconcileSources)
+                .await
+                .expect("healthy source control");
+            actor
+                .commands()
+                .send(AccountCommand::SourceList {
+                    completed: LoginRoute {
+                        request_id: haider_rpc::RequestId::new("control-scan"),
+                        sink,
+                    },
+                })
+                .await
+                .expect("control barrier");
+            let reply = tokio::time::timeout(
+                haider_platform::TEST_WAIT_TIMEOUT,
+                super::catalog_ownership::response_for(&mut controls, "control-scan"),
+            )
+            .await
+            .expect("control scan completed");
+            assert!(matches!(reply, ResponseBody::AccountSourceList { .. }));
+            assert!(
+                store
+                    .pending_account_lifecycle_changes()
+                    .await
+                    .expect("healthy source control")
+                    .is_empty()
+            );
+            assert_eq!(
+                management.read().expect("control view").revision,
+                revision,
+                "an unchanged healthy scan does not publish another lifecycle change"
+            );
+        }
+        if automatic_retry {
+            actor.shutdown().await;
+        }
+        store.close().await.expect("close");
+    }
 }

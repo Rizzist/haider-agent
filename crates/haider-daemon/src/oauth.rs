@@ -6267,27 +6267,24 @@ impl CredentialBroker {
         }
     }
 
-    /// Runs the gcloud source off the async runtime, vaults the fresh token
-    /// under the SAME alias, and returns the re-read handle. The vault write
-    /// is the durable truth (the transcription-secret precedent): the next
-    /// resolve serves the refreshed token with no descriptor mutation.
+    /// Automatic refresh uses the same account actor intake as explicit import.
     async fn refresh_gcloud(
         &self,
         descriptor: &CredentialDescriptor,
     ) -> Result<SecretHandle, HaiderError> {
-        let gcloud = Arc::clone(&self.inner.gcloud);
-        let token = tokio::task::spawn_blocking(move || gcloud.print_access_token())
+        let (completed, result) = oneshot::channel();
+        self.inner
+            .status_commands
+            .send(crate::accounts::AccountCommand::RefreshGcloud {
+                source: self.inner.gcloud.clone(),
+                descriptor: descriptor.clone(),
+                completed,
+            })
             .await
-            .map_err(|_| crate::gcloud::gcloud_error("refresh worker was lost"))??;
-        let vault = Arc::clone(&self.inner.vault);
-        let alias = descriptor.alias.clone();
-        tokio::task::spawn_blocking(move || {
-            vault
-                .put(&alias, &token)
-                .and_then(|()| vault.resolve(&alias))
-        })
-        .await
-        .map_err(|_| crate::gcloud::gcloud_error("vault worker was lost"))?
+            .map_err(|_| crate::gcloud::gcloud_error("account actor unavailable"))?;
+        result
+            .await
+            .map_err(|_| crate::gcloud::gcloud_error("refresh completion lost"))?
     }
 
     pub(crate) async fn resolve_account(

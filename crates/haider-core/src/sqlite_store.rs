@@ -2268,6 +2268,14 @@ impl SqliteStoreHandle {
         })
     }
 
+    /// Synchronous account persistence port for an explicit intake retry.
+    pub fn pending_account_lifecycle_change_states_blocking(
+        &self,
+    ) -> Result<Vec<haider_store::AccountLifecycleChangeState>, HaiderError> {
+        self.owner
+            .with_store(Store::pending_account_lifecycle_change_states)
+    }
+
     pub async fn pending_account_lifecycle_change_states(
         &self,
     ) -> Result<Vec<haider_store::AccountLifecycleChangeState>, HaiderError> {
