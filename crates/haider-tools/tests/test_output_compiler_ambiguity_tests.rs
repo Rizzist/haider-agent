@@ -1,4 +1,8 @@
 #![allow(clippy::expect_used)]
+use haider_tools::{
+    TestRunRenderContext, reduce_tool_output, render_test_run_output, summarize_test_output,
+    task_completion_digest,
+};
 #[path = "support/subset_wave.rs"]
 mod subset_wave;
 use std::path::Path;

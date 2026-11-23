@@ -151,6 +151,42 @@ fn generated_owner_specific_differential_preserves_locations_and_messages() {
                         .enumerate()
                     {
                         let mut closing_offsets = vec![None];
+                        if form >= 14
+                            && let Some(next) = original[after_header..].find("\n---- ")
+                        {
+                            let next = after_header + next + 1;
+                            let next_body =
+                                next + original[next..].find('\n').expect("sibling newline") + 1;
+                            let next_end = original[next_body..]
+                                .find("\n---- ")
+                                .map_or(original.len(), |n| next_body + n);
+                            let body = &original[next_body..next_end];
+                            let report = body
+                                .find("thread '")
+                                .or_else(|| body.find("Error:"))
+                                .or_else(|| body.find("note: test did not panic"));
+                            let mut offsets = vec![next_body];
+                            if let Some(report) = report {
+                                let report = next_body + report;
+                                offsets.push(report);
+                                let lines = if original[report..].starts_with("thread '") {
+                                    2
+                                } else {
+                                    1
+                                };
+                                offsets.push(
+                                    report
+                                        + original[report..]
+                                            .split_inclusive('\n')
+                                            .take(lines)
+                                            .map(str::len)
+                                            .sum::<usize>(),
+                                );
+                            }
+                            offsets.sort_unstable();
+                            offsets.dedup();
+                            closing_offsets = offsets.into_iter().map(Some).collect();
+                        }
                         for closing_offset in closing_offsets {
                             let mut generated = original.clone();
                             if let Some(closing_offset) = closing_offset {

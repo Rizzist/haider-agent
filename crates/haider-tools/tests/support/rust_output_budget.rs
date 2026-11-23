@@ -1,4 +1,5 @@
 #![allow(clippy::expect_used)]
+use haider_tools::reduce_tool_output_with_budget;
 #[path = "subset_wave.rs"]
 mod subset_wave;
 use haider_tools::{
