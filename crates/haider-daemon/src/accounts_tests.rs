@@ -5786,7 +5786,7 @@ pub(super) fn expect_error(frame: WireFrame) -> (String, bool) {
 ///
 /// MUTATION CHECK: move `publish_management_snapshot` above
 /// `finalize_login_receipt` in `finalize_and_respond`. Expected runtime
-/// failure: after the fixture store closes, the management descriptor appears
+/// failure: after receipt finalization is refused, the management descriptor appears
 /// even though the response is an error and its revision is still zero.
 #[tokio::test]
 async fn login_publishes_only_after_receipt_and_revision_commit() {
@@ -5856,7 +5856,9 @@ async fn login_publishes_only_after_receipt_and_revision_commit() {
         .expect("send login");
 
     entered.notified().await;
-    store.clone().close().await.expect("close receipt store");
+    let database =
+        rusqlite::Connection::open(dir.path().join("store.sqlite")).expect("fixture database");
+    database.execute_batch("CREATE TRIGGER login_pause_finalization BEFORE UPDATE OF state ON command_receipts WHEN NEW.command_id = 'publish-order-command' AND NEW.state = 'committed' BEGIN SELECT RAISE(ABORT, 'synthetic finalization failure'); END;").expect("refuse receipt finalization after lifecycle intent and account persistence");
     release.notify_one();
     let frame = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, frames.recv())
         .await
@@ -13413,6 +13415,14 @@ async fn provider_remove_commits_replays_fences_and_beats_restart_resurrection()
             ..
         } if provider == "custom-lab"
     ));
+    assert!(
+        store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("lifecycle records")
+            .is_empty(),
+        "successful provider removal must finish despite its superseded configure receipt"
+    );
     let view = management.read().expect("management view");
     assert_eq!(view.revision, 1);
     assert!(
@@ -21318,7 +21328,10 @@ fn startup_refresh_and_login_legacy_probes_share_the_hardened_source() {
         ),
     ] {
         assert!(
-            source.contains(needle),
+            source
+                .split_whitespace()
+                .collect::<String>()
+                .contains(&needle.split_whitespace().collect::<String>()),
             "{path} bypassed the hardened legacy profile source"
         );
     }

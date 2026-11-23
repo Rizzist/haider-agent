@@ -809,6 +809,30 @@ pub(super) fn install(mut config: AccountActorConfig) -> (AccountActorConfig, Au
     (config, authority)
 }
 
+// A committed removal supersedes earlier configuration receipts for the same
+// provider. They remain in the journal so restart reconciliation preserves
+// ordering, but cannot make that completed removal an unfinished change.
+fn pending_provider_work(rows: &[haider_store::ManagementReceiptRow]) -> Result<bool, HaiderError> {
+    let mut removed = HashSet::new();
+    for row in rows.iter().rev() {
+        if row.state == "committed" && row.method == PROVIDER_REMOVE_METHOD {
+            let identity: ProviderRemoveIdentity =
+                serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
+            removed.insert(identity.provider);
+        } else if row.state == "pending" {
+            if row.method == PROVIDER_CONFIGURE_METHOD {
+                let identity: ProviderConfigureIdentity =
+                    serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
+                if removed.contains(&identity.input.provider) {
+                    continue;
+                }
+            }
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Roll forward pending lifecycle changes only after all receipts, pruning and
 /// publication succeeded. A failed revision cannot qualify through a fallback
 /// publication at the old revision. Restarts run the same reconciliation.
@@ -882,11 +906,7 @@ pub(super) async fn finish(
             .await?
             .iter()
             .any(|r| r.state == "pending")
-        || store
-            .provider_management_receipts()
-            .await?
-            .iter()
-            .any(|r| r.state == "pending")
+        || pending_provider_work(&store.provider_management_receipts().await?)?
         || store
             .management_receipts(ACCOUNT_REMOVE_METHOD.into())
             .await?
