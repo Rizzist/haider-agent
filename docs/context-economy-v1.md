@@ -147,9 +147,12 @@ failure, the name and primary panic location are identity. Other required repair
 lines (assertion messages, values, repeated panics, `Caused by:` chains) share a
 per-failure budget measured as escaped bytes, and the rest are counted in a
 `more repair lines for this failure` marker, so one failure cannot crowd out the
-identities after it. The first indexed failure may shrink that context to the
-remaining budget, so a fitting identity is never lost to its own context.
-Failures belong to their test binary, including names repeated in other binaries.
+identities after it. Short repair values stay whole; longer context may shrink
+to the remaining budget. Omitted optional output lines are counted separately.
+Failure owners, counts and per-owner reports follow the wave test parser,
+including its behavior for repeated names and printed Cargo framing. Bounded
+verbatim excerpts can retain additional raw lines without assigning a failure
+owner. Attribution improvements are deferred to 974.
 Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
 
 The 64 KiB foreground output and 4 KiB background-notice caps are hard ceilings,

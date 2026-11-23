@@ -10,109 +10,51 @@ import itertools
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 
 
-def owner(name):
-    return name.removesuffix(' - should panic')
-
-
-def view_reports(text):
-    result = {}
-    names = []
-    current = None
-    numbered = 'repair candidates for failure owner ' in text
-    for line in text.split('\nfull output (')[0].splitlines():
-        m = re.match(r'(?:definite|possible) failure: (.*) \(', line)
-        identity = owner(m[1]) if m else None
-        if identity:
-            names.append(identity)
-        m = re.match(r'repair candidates for failure owner (\d+):', line)
-        if m:
-            current = names[int(m[1]) - 1]
-        elif not numbered:
-            m = re.match(r'(?:---- (.*?) (?:stdout|stderr) ----|--- (.*?) ---|test (.*?) \.\.\. FAILED)$', line)
-            if m:
-                current = owner(next(x for x in m.groups() if x is not None))
-            elif identity:
-                current = identity
-        if line.startswith(('printed test output (', 'possible compiler ')):
-            current = None
-        if current:
-            result[current] = result.get(current, '') + line + '\n'
-    return result
-
-
-def observations(value):
-    summary = value['summary']
-    reports = {owner(f['name']): f['detail'] for f in summary['failures']}
-    ambiguity = summary.get('cargo_ambiguity') or {}
-    for f in ambiguity.get('definite_failures', []) + ambiguity.get('possible_failures', []):
-        name = owner(f['failure']['name'])
-        reports[name] = reports.get(name, '') + f['failure']['detail'] + f['repair_candidates']
-    return {'summary': reports, **{v: view_reports(value[v]) for v in ['foreground', 'digest', 'test-run']}}
-
-
-def expected_reports(raw, selected, kinds):
-    """Use the real fixture's test names and native reports as owner evidence."""
-    expected = {}
-    for index, (name, kind) in enumerate(zip(selected, kinds)):
-        expected[name] = [
-            f'PANIC_REPORT_{index}' if kind == 0 else
-            f'RESULT_REPORT_{index}' if kind == 1 else
-            'test did not panic as expected' if kind == 2 else
-            f'MISMATCH_REPORT_{index}'
-        ]
-    for match in re.finditer(r"thread '([^']+)'[^\n]* panicked at ([^\r\n]+capture\.rs\.txt:\d+:\d+:?)", raw):
-        if match[1] in expected:
-            expected[match[1]].append(match[2])
-    notes = re.findall(r'note: test did not panic as expected at ([^\r\n]+capture\.rs\.txt:\d+:\d+)', raw)
-    no_panic = [name for name, kind in zip(selected, kinds) if kind == 2]
-    assert len(notes) == len(no_panic), (no_panic, notes)
-    for name, location in zip(no_panic, notes):
-        expected[name].append(location)
-    return expected
-
-
-def compare_reports(wave, candidate, expected):
+def compare_wave(raw, wave, candidate):
+    """Compare the complete wave attribution and bounded presentation."""
     errors = []
-    comparisons = 0
-    for view in wave:
-        for name, markers in expected.items():
-            for marker in markers:
-                # The wave can elide a native header while retaining its report.
-                # That does not transfer the report to the preceding test.
-                if not any(marker in text for text in wave[view].values()):
-                    continue
+    comparisons = 1
+    if candidate['summary'] != wave['summary']:
+        errors.append('wave attribution differs (counts, ordered owners, per-owner reports)')
+    small = len(json.dumps(raw, ensure_ascii=False).encode()) <= 2048
+    for view, cap in [('foreground', 65536), ('digest', 4096), ('test-run', 65536)]:
+        text = candidate[view]
+        comparisons += 1
+        if len(json.dumps(text, ensure_ascii=False).encode()) > cap:
+            errors.append(f'{view}: output cap exceeded')
+        if small:
+            for failure in wave['summary']['failures']:
                 comparisons += 1
-                if marker not in candidate[view].get(name, ''):
-                    errors.append(f'{view}: {name} lost {marker}')
-                for other, other_markers in expected.items():
-                    if (other != name and marker not in other_markers
-                            and marker not in wave[view].get(other, '')
-                            and marker in candidate[view].get(other, '')):
-                        errors.append(f'{view}: {name} report moved into {other}')
+                if failure['name'] not in text:
+                    errors.append(f"{view}: wave failure name lost: {failure['name']}")
+                for line in failure['detail'].splitlines():
+                    if line.strip():
+                        comparisons += 1
+                        if line not in text:
+                            errors.append(f"{view}: wave report line lost for {failure['name']}: {line}")
     return comparisons, errors
 
 
 def check_comparison_controls():
-    expected = {'b_2': ['NOTE_B'], 'c_3': ['MISMATCH_REPORT_2', 'capture.rs.txt:71:5:']}
-    correct = {'b_2': 'NOTE_B', 'c_3': 'MISMATCH_REPORT_2 capture.rs.txt:71:5:'}
-    elided = {'b_2': 'NOTE_B MISMATCH_REPORT_2 capture.rs.txt:71:5:'}
-    views = ['summary', 'foreground', 'digest', 'test-run']
-    wave = {view: elided for view in views}
-    candidate = {view: correct for view in views}
-    assert not compare_reports(wave, candidate, expected)[1]
-    for view in views:
-        for broken in [{'b_2': 'NOTE_B', 'c_3': ''}, elided,
-                       {'b_2': '', 'c_3': ''}]:
-            changed = dict(candidate, **{view: broken})
-            assert compare_reports(wave, changed, expected)[1], (view, broken)
-        moved = {view: correct}
-        broken = {view: {'b_2': correct['b_2'] + correct['c_3'], 'c_3': ''}}
-        assert compare_reports(moved, broken, expected)[1], view
+    wave = {'summary': {'counts': {'passed': 3, 'failed': 2, 'ignored': 0},
+                        'failures': [{'name': 'a', 'detail': 'REPORT_A'},
+                                     {'name': 'b', 'detail': 'REPORT_B'}]},
+            **{view: 'a REPORT_A b REPORT_B' for view in ['foreground', 'digest', 'test-run']}}
+    assert not compare_wave('small fixture', wave, wave)[1]
+    for kind in ['counts', 'invented owner', 'moved report', 'cap', 'missing report']:
+        broken = json.loads(json.dumps(wave))
+        if kind == 'counts': broken['summary']['counts']['failed'] += 1
+        elif kind == 'invented owner': broken['summary']['failures'].append({'name': 'passing', 'detail': ''})
+        elif kind == 'moved report':
+            first, second = broken['summary']['failures']
+            first['detail'], second['detail'] = second['detail'], first['detail']
+        elif kind == 'cap': broken['digest'] = 'x' * 4097
+        else: broken['foreground'] = 'a REPORT_A b'
+        assert compare_wave('small fixture', wave, broken)[1], kind
 
 
 def observe(process, raw):
@@ -148,20 +90,8 @@ def main():
                     if (sum(kinds) + quiet + show + nocapture + (stream == 'stderr')) % 2:
                         raw = raw.replace('\n', '\r\n')
                     values = [observe(child, raw) for child in children]
-                    observed = [observations(value) for value in values]
-                    errors = []
-                    if values[1]['summary']['counts'] != {'passed': 3, 'failed': count, 'ignored': 0}:
-                        errors.append('ordinary failure counts changed')
-                    for passing in ['z_pass', 'z_result', 'z_expected']:
-                        if passing in observed[1]['summary']:
-                            errors.append('passing failure: ' + passing)
-                    for name in selected:
-                        if name not in observed[1]['summary']:
-                            errors.append('missing owner: ' + name)
-                    compared, report_errors = compare_reports(
-                        observed[0], observed[1], expected_reports(raw, selected, kinds))
+                    compared, errors = compare_wave(raw, values[0], values[1])
                     comparisons += compared
-                    errors.extend(report_errors)
                     key = f'{count}/quiet={quiet}/show={show}/nocapture={nocapture}/{stream}'
                     groups[key] = groups.get(key, 0) + 1
                     if errors:
@@ -174,7 +104,7 @@ def main():
                             return 1
                     cases += 1
                     if cases % 512 == 0:
-                        print(f'{cases} captures, {comparisons} owner report checks', flush=True)
+                        print(f'{cases} captures, {comparisons} wave attribution and presentation checks', flush=True)
         return int(bool(failures))
     finally:
         for child in children:

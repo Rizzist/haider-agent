@@ -13,12 +13,17 @@ and a build-slot ticket. Then run:
     python3 scripts/test-support/libtest-sections/differential.py \
       capture wave-observer candidate-observer evidence-dir
 
-The check compares failure names and each owner's wave-retained report text
-and location in the summary, foreground, digest and public test_run view.
-Passing tests must never become failures. The full raw-output fallback cannot
-satisfy the owner-specific view assertions. Failures save raw captures and both
-observations; the result records counts and mode coverage. Optional final
-arguments bound the failure count, allowing separate build-slot batches.
+The check requires the complete candidate summary to equal the wave summary:
+counts, ordered failure names and every per-owner report byte, including
+locations and messages. It checks foreground, digest and public output caps,
+and preserves wave report lines when a capture fits every view. Negative
+controls reject changed counts, invented owners, moved reports, cap overflow
+and lost report text. This deliberately retains the wave's attribution
+limitations; improved owner assignment belongs to 974.
+
+Failures save raw captures and both observations. The result records counts
+and mode coverage. Optional final arguments bound the failure count, allowing
+separate build-slot batches.
 
 The corresponding durable Astra capture assertions are in
 `crates/haider-tools/tests/test_output_libtest_section_tests.rs`.
