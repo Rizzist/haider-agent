@@ -211,7 +211,8 @@ fn check(raw: &str, row: &Value, case: &str) -> usize {
         let normalized = raw.replace("\r\n", "\n");
         let complete_native = text.split_once('\n').is_some_and(|(header, body)| {
             header.starts_with("cargo test:")
-                && body.trim_end_matches('\n') == normalized.trim_end_matches('\n')
+                && body.replace("\r\n", "\n").trim_end_matches('\n')
+                    == normalized.trim_end_matches('\n')
         });
         if text == raw
             || complete_native
