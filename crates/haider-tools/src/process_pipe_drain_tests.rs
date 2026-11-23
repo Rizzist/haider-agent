@@ -15,6 +15,23 @@ fn piped_child(command: &str) -> Child {
         .expect("owned pipe fixture")
 }
 
+async fn assert_pipe_writers_closed(
+    closure: &OutputPipeClosure,
+    captured: &mpsc::Receiver<Captured>,
+) {
+    // Reaping the child does not synchronize pipe readiness on every platform.
+    // Keep the readers pending: only observed hangups on both pipes may finish
+    // this wait, and probing must leave their buffered bytes untouched.
+    assert!(!captured.is_closed(), "the readers have not delivered EOF");
+    tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+        while !closure.can_finish_drain(captured) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("both pipe hangups must become observable before the deadline");
+}
+
 #[tokio::test]
 async fn pipe_drain_deadline_preserves_eof_and_bytes_before_readers_run() {
     let mut child = piped_child("printf stdout; printf stderr >&2");
@@ -24,10 +41,7 @@ async fn pipe_drain_deadline_preserves_eof_and_bytes_before_readers_run() {
     let (_pending_reader, captured) = mpsc::channel(1);
     child.wait().await.expect("writer exits");
     assert!(!captured.is_closed(), "the reader has not delivered EOF");
-    assert!(
-        closure.can_finish_drain(&captured),
-        "a drain deadline cannot fault when both writers closed before the readers ran"
-    );
+    assert_pipe_writers_closed(&closure, &captured).await;
     // The hangup witness must not consume the buffered final output.
     let mut out = Vec::new();
     let mut err = Vec::new();
@@ -64,7 +78,13 @@ async fn pipe_drain_deadline_retains_a_live_writer_on_either_stream() {
         );
         child.stdin.take();
         child.wait().await.expect("release owned writer");
-        assert!(closure.can_finish_drain(&captured));
+        assert_pipe_writers_closed(&closure, &captured).await;
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        stdout.read_to_end(&mut out).await.expect("stdout EOF");
+        stderr.read_to_end(&mut err).await.expect("stderr EOF");
+        assert!(out.is_empty(), "stdout had only its exact ready byte");
+        assert!(err.is_empty(), "stderr had only its exact ready byte");
     }
 }
 
