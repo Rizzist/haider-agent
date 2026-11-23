@@ -144,7 +144,7 @@ fn v2_over_cap_prioritizes_whole_bodies_then_a_bounded_identity_index() {
 #[test]
 fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
     let raw = fixture("59-gen-many-fail-tests.log");
-    subset_wave::assert_presentation_bounds(&raw);
+    let wave = subset_wave::assert_presentation_bounds(&raw);
     let reduced = reduce_tool_output("process_exec", &raw, true);
     let shown = reduced
         .text
@@ -161,15 +161,24 @@ fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
         .parse()
         .expect("exact count");
     assert_eq!(shown + omitted, 400);
-    for n in 0..shown {
+    let mut previous = None;
+    for section in reduced.text.split("test tests::failing_case_").skip(1) {
+        let (number, body) = section.split_once(" ... FAILED\n").expect("whole name");
+        let n: usize = number.parse().expect("fixture index");
+        let name = format!("tests::failing_case_{n:03}");
+        let order = wave
+            .failures
+            .iter()
+            .position(|failure| failure.name == name)
+            .expect("wave owner");
         assert!(
-            reduced
-                .text
-                .contains(&format!("test tests::failing_case_{n:03} ... FAILED\n"))
+            previous.is_none_or(|previous| previous < order),
+            "wave owner order"
         );
-        assert!(reduced.text.contains(&format!("src/lib.rs:{}:33:", n + 2)));
-        assert!(reduced.text.contains(&format!("  left: {n}\n")));
-        assert!(reduced.text.contains(&format!(" right: {}", n + 1)));
+        previous = Some(order);
+        assert!(body.contains(&format!("src/lib.rs:{}:33:", n + 2)));
+        assert!(body.contains(&format!("  left: {n}\n")));
+        assert!(body.contains(&format!(" right: {}", n + 1)));
     }
     assert!(reduced.text.contains("bodies shown for"));
     assert!(!reduced.text.contains("all 400 failures shown"));
