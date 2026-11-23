@@ -55,6 +55,66 @@ def observations(value):
     return {'summary': reports, **{v: view_reports(value[v]) for v in ['foreground', 'digest', 'test-run']}}
 
 
+def expected_reports(raw, selected, kinds):
+    """Use the real fixture's test names and native reports as owner evidence."""
+    expected = {}
+    for index, (name, kind) in enumerate(zip(selected, kinds)):
+        expected[name] = [
+            f'PANIC_REPORT_{index}' if kind == 0 else
+            f'RESULT_REPORT_{index}' if kind == 1 else
+            'test did not panic as expected' if kind == 2 else
+            f'MISMATCH_REPORT_{index}'
+        ]
+    for match in re.finditer(r"thread '([^']+)'[^\n]* panicked at ([^\r\n]+capture\.rs\.txt:\d+:\d+:?)", raw):
+        if match[1] in expected:
+            expected[match[1]].append(match[2])
+    notes = re.findall(r'note: test did not panic as expected at ([^\r\n]+capture\.rs\.txt:\d+:\d+)', raw)
+    no_panic = [name for name, kind in zip(selected, kinds) if kind == 2]
+    assert len(notes) == len(no_panic), (no_panic, notes)
+    for name, location in zip(no_panic, notes):
+        expected[name].append(location)
+    return expected
+
+
+def compare_reports(wave, candidate, expected):
+    errors = []
+    comparisons = 0
+    for view in wave:
+        for name, markers in expected.items():
+            for marker in markers:
+                # The wave can elide a native header while retaining its report.
+                # That does not transfer the report to the preceding test.
+                if not any(marker in text for text in wave[view].values()):
+                    continue
+                comparisons += 1
+                if marker not in candidate[view].get(name, ''):
+                    errors.append(f'{view}: {name} lost {marker}')
+                for other, other_markers in expected.items():
+                    if (other != name and marker not in other_markers
+                            and marker not in wave[view].get(other, '')
+                            and marker in candidate[view].get(other, '')):
+                        errors.append(f'{view}: {name} report moved into {other}')
+    return comparisons, errors
+
+
+def check_comparison_controls():
+    expected = {'b_2': ['NOTE_B'], 'c_3': ['MISMATCH_REPORT_2', 'capture.rs.txt:71:5:']}
+    correct = {'b_2': 'NOTE_B', 'c_3': 'MISMATCH_REPORT_2 capture.rs.txt:71:5:'}
+    elided = {'b_2': 'NOTE_B MISMATCH_REPORT_2 capture.rs.txt:71:5:'}
+    views = ['summary', 'foreground', 'digest', 'test-run']
+    wave = {view: elided for view in views}
+    candidate = {view: correct for view in views}
+    assert not compare_reports(wave, candidate, expected)[1]
+    for view in views:
+        for broken in [{'b_2': 'NOTE_B', 'c_3': ''}, elided,
+                       {'b_2': '', 'c_3': ''}]:
+            changed = dict(candidate, **{view: broken})
+            assert compare_reports(wave, changed, expected)[1], (view, broken)
+        moved = {view: correct}
+        broken = {view: {'b_2': correct['b_2'] + correct['c_3'], 'c_3': ''}}
+        assert compare_reports(moved, broken, expected)[1], view
+
+
 def observe(process, raw):
     process.stdin.write(json.dumps(raw) + '\n')
     process.stdin.flush()
@@ -62,6 +122,7 @@ def observe(process, raw):
 
 
 def main():
+    check_comparison_controls()
     capture, wave, candidate, directory = sys.argv[1:5]
     low, high = map(int, sys.argv[5:7]) if len(sys.argv) > 5 else (2, 5)
     evidence = Path(directory)
@@ -97,17 +158,10 @@ def main():
                     for name in selected:
                         if name not in observed[1]['summary']:
                             errors.append('missing owner: ' + name)
-                    for view in observed[0]:
-                        for name in selected:
-                            text = observed[0][view].get(name, '')
-                            markers = re.findall(r'(?:PANIC_REPORT_\d|RESULT_REPORT_\d|MISMATCH_REPORT_\d|test did not panic as expected|(?:[^\s:]+/)?capture\.rs\.txt:\d+:\d+:?)', text)
-                            for marker in markers:
-                                comparisons += 1
-                                if marker not in observed[1][view].get(name, ''):
-                                    errors.append(f'{view}: {name} lost {marker}')
-                                for other in selected:
-                                    if other != name and marker not in observed[0][view].get(other, '') and marker in observed[1][view].get(other, ''):
-                                        errors.append(f'{view}: {name} report moved into {other}')
+                    compared, report_errors = compare_reports(
+                        observed[0], observed[1], expected_reports(raw, selected, kinds))
+                    comparisons += compared
+                    errors.extend(report_errors)
                     key = f'{count}/quiet={quiet}/show={show}/nocapture={nocapture}/{stream}'
                     groups[key] = groups.get(key, 0) + 1
                     if errors:
