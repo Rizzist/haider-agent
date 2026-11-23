@@ -160,13 +160,10 @@ fn passing_test_values_do_not_make_failure_reports_ambiguous() {
                         };
                         let raw = format!("running {} tests\n{passing_status}\n{failing_status}\nsuccesses:\n\n---- passing {stream} ----\n{text}\n\nsuccesses:\n    passing\n{failure}\ntest result: {}. 1 passed; {} failed; 0 ignored;\n", 1 + usize::from(failed), if failed { "FAILED" } else { "ok" }, usize::from(failed)).replace('\n', newline);
                         subset_wave::assert_presentation_bounds(&raw);
-                        if failed {
-                            if quiet {
-                                let inventory = format!("failures:{newline}    failing");
-                                let partial =
-                                    raw.rsplit_once(&inventory).expect("final inventory").0;
-                                subset_wave::assert_presentation_bounds(partial);
-                            }
+                        if failed && quiet {
+                            let inventory = format!("failures:{newline}    failing");
+                            let partial = raw.rsplit_once(&inventory).expect("final inventory").0;
+                            subset_wave::assert_presentation_bounds(partial);
                         }
                     }
                 }
