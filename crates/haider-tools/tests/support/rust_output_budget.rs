@@ -1,7 +1,6 @@
 #![allow(clippy::expect_used)]
+use crate::subset_wave;
 use haider_tools::reduce_tool_output_with_budget;
-#[path = "subset_wave.rs"]
-mod subset_wave;
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
     task_completion_digest,
