@@ -1053,20 +1053,38 @@ pub(crate) fn compact_failures(
     budget: usize,
 ) -> String {
     if budget < 1024 {
-        let mut lines = vec![format!("cargo test: {parsed_failed} failing names")];
-        let reserve = joined_cost(&lines[0])
-            + joined_cost(&omitted_line(parsed_failed))
-            + joined_cost(PAGE_HINT);
-        let mut available = budget.saturating_sub(reserve);
+        let mut lines = vec!["cargo test: 0 failing names indexed".to_owned()];
+        let mut used = 0;
         let mut shown = 0;
-        for failure in &parsed.failures {
-            let line = format!("test {} ... FAILED", failure.name);
-            let cost = joined_cost(&line);
-            if cost > available {
+        for (index, failure) in parsed.failures.iter().enumerate() {
+            let next_shown = index + 1;
+            let header = format!("cargo test: {next_shown} failing names indexed");
+            let remaining = parsed_failed.saturating_sub(next_shown);
+            let reserve = joined_cost(&header)
+                + joined_cost(PAGE_HINT)
+                + if remaining > 0 {
+                    joined_cost(&omitted_line(remaining))
+                } else {
+                    0
+                };
+            let available = budget.saturating_sub(used + reserve);
+            let mut line = format!("test {} ... FAILED", failure.name);
+            if joined_cost(&line) > available {
                 break;
             }
-            available -= cost;
-            shown += 1;
+            if let Some(location) = failure_units(&failure.detail)
+                .into_iter()
+                .find(|unit| unit.location)
+            {
+                let identity = format!("{line}\n{}", location.text);
+                if joined_cost(&identity) <= available {
+                    line = identity;
+                }
+            }
+            let cost = joined_cost(&line);
+            used += cost;
+            shown = next_shown;
+            lines[0] = header;
             lines.push(line);
         }
         if shown < parsed_failed {
@@ -1227,9 +1245,7 @@ pub(crate) fn compact_failures(
                 &priority_contexts[n]
             };
             let context_cost = context.iter().map(|unit| joined_cost(unit)).sum::<usize>();
-            if (context_cost <= INDEX_CONTEXT_BYTES && context_cost > cap)
-                || (!context.is_empty() && cap < joined_cost(&omitted_repair_lines(context.len())))
-            {
+            if context_cost <= INDEX_CONTEXT_BYTES && context_cost > cap {
                 index_full = true;
                 omitted += 1;
                 continue;
