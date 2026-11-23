@@ -1052,6 +1052,29 @@ pub(crate) fn compact_failures(
     parsed_failed: usize,
     budget: usize,
 ) -> String {
+    if budget < 1024 {
+        let mut lines = vec![format!("cargo test: {parsed_failed} failing names")];
+        let reserve = joined_cost(&lines[0])
+            + joined_cost(&omitted_line(parsed_failed))
+            + joined_cost(PAGE_HINT);
+        let mut available = budget.saturating_sub(reserve);
+        let mut shown = 0;
+        for failure in &parsed.failures {
+            let line = format!("test {} ... FAILED", failure.name);
+            let cost = joined_cost(&line);
+            if cost > available {
+                break;
+            }
+            available -= cost;
+            shown += 1;
+            lines.push(line);
+        }
+        if shown < parsed_failed {
+            lines.push(omitted_line(parsed_failed - shown));
+        }
+        lines.push(PAGE_HINT.to_owned());
+        return bound_view(lines.join("\n"), budget);
+    }
     let mut seen = HashSet::new();
     let mut in_cause = false;
     let common = prior
@@ -1090,6 +1113,7 @@ pub(crate) fn compact_failures(
         let mut optional_available = FAILURE_BODY_BYTES;
         let mut required_available = FAILURE_BODY_BYTES;
         let mut body_omitted = 0;
+        let mut optional_omitted = 0;
         let units = failure_units(&failure.detail);
         // The wave exposes the first report in this owner's verbatim block.
         let primary = units.iter().position(|unit| unit.location);
@@ -1129,11 +1153,14 @@ pub(crate) fn compact_failures(
                 optional_available -= cost;
                 body.push(unit.text);
             } else {
-                body_omitted += 1;
+                optional_omitted += 1;
             }
         }
         if body_omitted > 0 {
             body.push(omitted_repair_lines(body_omitted));
+        }
+        if optional_omitted > 0 {
+            body.push(format!("[... {optional_omitted} more failure output lines omitted; page with task_output ...]"));
         }
         bodies.push(body.join("\n"));
         identities.push(identity);
@@ -1199,6 +1226,14 @@ pub(crate) fn compact_failures(
             } else {
                 &priority_contexts[n]
             };
+            let context_cost = context.iter().map(|unit| joined_cost(unit)).sum::<usize>();
+            if (context_cost <= INDEX_CONTEXT_BYTES && context_cost > cap)
+                || (!context.is_empty() && cap < joined_cost(&omitted_repair_lines(context.len())))
+            {
+                index_full = true;
+                omitted += 1;
+                continue;
+            }
             let index = failure_index(&identities[n], context, cap);
             let cost = joined_cost(&index);
             if cost <= available {
@@ -1399,7 +1434,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         }
         return Some(bound_view(format!("{header}\n{raw}\n{PAGE_HINT}"), budget));
     };
-    let context_budget = if budget >= 4096 {
+    let context_budget = if budget >= 2048 {
         (budget / 4).min(4096)
     } else {
         0
@@ -1636,15 +1671,34 @@ fn finish_libtest(
     // idle. Reclaim its unused reservation for complete compiler bodies in
     // one further linear pass, rather than repeatedly shrinking/rejoining.
     let available = budget.saturating_sub(joined_cost(&test));
-    let compiler = compiler.map(|previous| {
+    let mut compiler = compiler.map(|previous| {
         if available > compiler_budget && joined_cost(compiler_output) > compiler_budget {
             reduce_compiler_with_budget(compiler_output, available, false).unwrap_or(previous)
         } else {
             previous
         }
     });
-    let rendered = bound_view(combine_test_compiler(test, compiler.as_deref()), budget);
+    let rendered = bound_view(
+        combine_test_compiler(test.clone(), compiler.as_deref()),
+        budget,
+    );
     let context = raw_test_context(input, &rendered, context_budget);
+    let context_cost = if context.is_empty() {
+        0
+    } else {
+        joined_cost(&context)
+    };
+    let available = (budget + context_budget).saturating_sub(joined_cost(&test) + context_cost);
+    if let Some(previous) = compiler.as_ref()
+        && available > joined_cost(previous)
+        && joined_cost(compiler_output) > joined_cost(previous)
+    {
+        compiler = reduce_compiler_with_budget(compiler_output, available, false);
+    }
+    let rendered = bound_view(
+        combine_test_compiler(test, compiler.as_deref()),
+        (budget + context_budget).saturating_sub(context_cost),
+    );
     if context.is_empty() {
         rendered
     } else {

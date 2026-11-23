@@ -230,7 +230,7 @@ pub fn reduce_tool_output_with_budget(
     // Caller reservations can lower the hard ceiling, never raise it.
     let max_bytes = max_bytes.min(REDUCED_TOOL_OUTPUT_MAX_BYTES);
     // Reserve marker/envelope space after budgeting the JSON-escaped content.
-    let rust_budget = max_bytes.saturating_sub(512);
+    let rust_budget = max_bytes.saturating_sub((max_bytes / 2).min(512));
     let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
     let adapter = detect_output_adapter(tool, &stripped);

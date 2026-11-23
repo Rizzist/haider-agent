@@ -124,6 +124,7 @@ mod restored_parser_slots {
 
         let raw = include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw");
         subset_wave::assert_presentation_bounds(raw);
+        subset_wave::assert_caps(raw);
     }
 
     #[test]

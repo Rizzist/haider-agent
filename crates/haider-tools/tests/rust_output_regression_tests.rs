@@ -168,11 +168,8 @@ fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
                 .contains(&format!("test tests::failing_case_{n:03} ... FAILED\n"))
         );
         assert!(reduced.text.contains(&format!("src/lib.rs:{}:33:", n + 2)));
-        if !reduced.text.contains(&format!("  left: {n}\n"))
-            || !reduced.text.contains(&format!(" right: {}", n + 1))
-        {
-            assert!(reduced.text.contains("more repair lines for this failure"));
-        }
+        assert!(reduced.text.contains(&format!("  left: {n}\n")));
+        assert!(reduced.text.contains(&format!(" right: {}", n + 1)));
     }
     assert!(reduced.text.contains("bodies shown for"));
     assert!(!reduced.text.contains("all 400 failures shown"));

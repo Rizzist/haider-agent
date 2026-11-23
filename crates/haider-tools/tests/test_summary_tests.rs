@@ -369,7 +369,7 @@ fn oversized_failure_detail_is_elided_with_exact_accounting() {
         .lines()
         .find_map(|line| {
             line.strip_prefix("[... ")?
-                .strip_suffix(" more repair lines for this failure; page with task_output ...]")?
+                .strip_suffix(" more failure output lines omitted; page with task_output ...]")?
                 .parse()
                 .ok()
         })
