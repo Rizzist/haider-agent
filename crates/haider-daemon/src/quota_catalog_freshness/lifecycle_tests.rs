@@ -3702,6 +3702,7 @@ impl StoreLike for ImportDescriptorStore {
 async fn astra_r19_gcloud_import_lifecycle() {
     let mut wrong = Vec::new();
     for (label, same, fail, write_first, lost, unknown, heal) in [
+        ("new-account", false, false, false, false, false, false),
         ("same-account", true, false, false, false, false, false),
         (
             "account-kind-provider",
@@ -3721,7 +3722,6 @@ async fn astra_r19_gcloud_import_lifecycle() {
             false,
             false,
         ),
-        ("new-account", false, false, false, false, false, false),
         (
             "failed-descriptor",
             false,
@@ -4398,6 +4398,17 @@ async fn import_status_commands(
     let quota = resolved_quota_account(&f.store, &descriptor)
         .await
         .expect("confirmed account");
+    let evidence_cache = facade
+        .management
+        .catalog_evidence
+        .lock()
+        .expect("catalog context")
+        .as_ref()
+        .expect("bound catalog")
+        .cache
+        .clone();
+    let providers = providers.with_catalog_evidence_cache(evidence_cache.clone());
+    let repair_vault = vault.clone();
     let mut actor = start_account_actor(AccountActorConfig {
         store: f.store.clone(),
         accounts,
@@ -4497,18 +4508,22 @@ async fn import_status_commands(
         AccountStore::new(authority.wrap_descriptors(Box::new(JsonFileStore::new(f.dir.path()))))
             .expect("current account store");
     let view = facade.management.read().expect("current view");
-    let providers = ProviderRegistry::new(
+    let mut providers = ProviderRegistry::new(
         authority.wrap_profiles(Box::new(super::accounts_tests::TestProviderStore(
             StdMutex::new(view.catalog_profiles.values().cloned().collect()),
         ))),
         Vec::new(),
         Arc::new(CachedProviderModelSource::default()),
     )
-    .expect("providers");
+    .expect("providers")
+    .with_catalog_evidence_cache(evidence_cache);
     lifecycle::begin_command(Some(&facade.management));
     accounts
         .mint_incarnation(&alias)
         .expect("unrelated account coordinate");
+    accounts
+        .set_status(&alias, CredentialStatus::Ok)
+        .expect("healthy-looking metadata without a credential intake");
     refresh_resolver_snapshot(&facade.snapshot, &accounts);
     let revision = f
         .store
@@ -4537,11 +4552,59 @@ async fn import_status_commands(
         .expect("new coordinate")
         .key,
     );
+    let refused = f
+        .hub
+        .quota_dispatch_budget(&current, Some(alias.as_str()), 4096, 0)
+        .await;
+    println!("ASTRA-R24-INTAKE-COORDINATE healthy=true before_repair={refused:?}");
     assert!(
+        refused.is_err(),
+        "unfinished intake follows its healthy-looking account across coordinates"
+    );
+
+    // The identical healthy coordinate must become usable after a real import.
+    // This distinguishes its pending intake from unrelated quota/model refusals.
+    let (sink, mut frames) = super::accounts_tests::channel_sink();
+    lifecycle::begin_command(Some(&facade.management));
+    handle_gcloud_import(
+        &f.store,
+        &mut accounts,
+        authority.wrap_vault(repair_vault),
+        &facade.snapshot,
+        Some(&facade.management),
+        &mut providers,
+        Arc::new(AstraR19Gcloud {
+            same: true,
+            unknown: false,
+        }),
+        DeviceImportJob {
+            command_id: "healthy-coordinate-repair".into(),
+            candidate: "synthetic-gcloud-candidate".into(),
+            discovery_disabled: true,
+            route: LoginRoute {
+                request_id: haider_rpc::RequestId::new("healthy-coordinate-repair"),
+                sink,
+            },
+        },
+    )
+    .await;
+    assert!(matches!(
+        response_for(&mut frames, "healthy-coordinate-repair").await,
+        ResponseBody::AccountImportDevice { .. }
+    ));
+    assert!(
+        f.store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("completed healthy-coordinate repair")
+            .is_empty()
+    );
+    assert_eq!(
         f.hub
             .quota_dispatch_budget(&current, Some(alias.as_str()), 4096, 0)
             .await
-            .is_err(),
-        "unfinished intake follows its account across coordinates"
+            .expect("same coordinate after successful import"),
+        4096
     );
+    println!("ASTRA-R24-INTAKE-COORDINATE healthy=true after_repair=4096 pending=0");
 }

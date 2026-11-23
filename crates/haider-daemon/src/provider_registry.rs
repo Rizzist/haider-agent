@@ -854,6 +854,13 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         self.catalog_evidence.clone()
     }
 
+    /// Rebuilt fixture stores retain the cache of their live lifecycle authority.
+    #[cfg(test)]
+    pub(crate) fn with_catalog_evidence_cache(mut self, cache: CatalogEvidenceCache) -> Self {
+        self.catalog_evidence = cache;
+        self
+    }
+
     pub(crate) fn models_rejected(&self, provider: &str, reason: String) {
         self.model_source
             .replace(provider.to_owned(), ProviderInventory::Rejected { reason });
