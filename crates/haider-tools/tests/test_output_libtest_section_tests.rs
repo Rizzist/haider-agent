@@ -142,11 +142,25 @@ fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
         let case = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(root.join(case)).expect("capture");
         let summary = summarize_test_output(&raw);
-        check(
-            &summary_reports(&summary),
-            &row["expected"]["summary"],
+        let strict = matches!(
             case,
+            "class/class-002.raw"
+                | "class/class-002-crlf.raw"
+                | "class2/class2-006.raw"
+                | "class2/class2-006-crlf.raw"
         );
+        let real_reports = serde_json::json!({
+            "a": ["R8_A_REPORT", "src/lib.rs:13:27:"],
+            "aa_result": ["R8_RESULT_REPORT"],
+            "aaa_should": ["test did not panic as expected", "src/lib.rs:15:"],
+            "aaaa_last": ["R8_LAST_REPORT", "src/lib.rs:16:38:"]
+        });
+        let expected_summary = if strict {
+            &real_reports
+        } else {
+            &row["expected"]["summary"]
+        };
+        check(&summary_reports(&summary), expected_summary, case);
         let views = [
             reduce_tool_output("process_exec", &raw, true).text,
             task_completion_digest(raw.as_bytes(), true)
@@ -168,7 +182,11 @@ fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
         for (view, text) in ["foreground", "digest", "test-run"].into_iter().zip(views) {
             check(
                 &view_reports(&text),
-                &row["expected"][view],
+                if strict {
+                    &real_reports
+                } else {
+                    &row["expected"][view]
+                },
                 &format!("{case} {view}"),
             );
         }
@@ -194,28 +212,153 @@ fn long_result_output_keeps_the_public_report_and_failure_name_cap() {
         raw.push_str(&format!("    owner_{n:02}\n"));
     }
     raw.push_str("\ntest result: FAILED. 0 passed; 51 failed; 0 ignored;\nerror: test failed, to rerun pass `--lib`\n");
-    let summary = summarize_test_output(&raw);
-    assert_eq!(summary.failures.len(), 51);
-    assert!(summary.cargo_ambiguity.is_none());
-    let text = render_test_run_output(
-        &summary,
-        &raw,
-        &TestRunRenderContext {
-            call_id: "long-result",
-            exit_code: Some(101),
-            output_bytes: raw.len() as u64,
-            source_unavailable_bytes_at_least: 0,
-            capture_retained: true,
-            limit_reached: None,
-        },
-    );
-    assert!(text.contains("Error: REPAIR_00"), "{text}");
-    assert!(text.contains("test owner_49 ... FAILED"), "{text}");
-    assert!(!text.contains("test owner_50 ... FAILED"), "{text}");
-    assert!(
-        text.contains("1 more failing tests; page the capture"),
-        "{text}"
-    );
-    assert!(text.contains("task_output"));
-    assert!(text.len() <= haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES + 1024);
+    let colored = raw
+        .replace(" ... FAILED", " ... \u{1b}[31mFAILED\u{1b}[0m")
+        .replace(
+            "test result: FAILED.",
+            "test result: \u{1b}[31mFAILED\u{1b}[0m.",
+        );
+    for raw in [raw, colored] {
+        let summary = summarize_test_output(&raw);
+        assert_eq!(summary.failures.len(), 51);
+        assert!(summary.cargo_ambiguity.is_none());
+        let text = render_test_run_output(
+            &summary,
+            &raw,
+            &TestRunRenderContext {
+                call_id: "long-result",
+                exit_code: Some(101),
+                output_bytes: raw.len() as u64,
+                source_unavailable_bytes_at_least: 0,
+                capture_retained: true,
+                limit_reached: None,
+            },
+        );
+        assert!(text.contains("Error: REPAIR_00"), "{text}");
+        assert!(text.contains("test owner_49 ... FAILED"), "{text}");
+        assert!(!text.contains("test owner_50 ... FAILED"), "{text}");
+        assert!(
+            text.contains("1 more failing tests; page the capture"),
+            "{text}"
+        );
+        assert!(text.contains("task_output"));
+        assert!(text.len() <= haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES + 1024);
+    }
+}
+
+#[test]
+fn passing_test_values_do_not_make_failure_reports_ambiguous() {
+    for text in [
+        "left: \"passing output",
+        "left: Some([r##\"passing output",
+        "Error: passing Result output",
+        "thread 'passing' panicked at src/passing.rs:1:2:\nexpected successful panic",
+    ] {
+        for stream in ["stdout", "stderr"] {
+            for newline in ["\n", "\r\n"] {
+                for failed in [false, true] {
+                    let failing_status = if failed {
+                        "test failing ... FAILED\n"
+                    } else {
+                        ""
+                    };
+                    let failure = if failed {
+                        "\nfailures:\n\n---- failing stdout ----\nthread 'failing' panicked at src/failing.rs:2:3:\nREAL_FAILURE_REPORT\n\nfailures:\n    failing\n"
+                    } else {
+                        ""
+                    };
+                    let raw = format!("running {} tests\ntest passing ... ok\n{failing_status}\nsuccesses:\n\n---- passing {stream} ----\n{text}\n\nsuccesses:\n    passing\n{failure}\ntest result: {}. 1 passed; {} failed; 0 ignored;\n", 1 + usize::from(failed), if failed { "FAILED" } else { "ok" }, usize::from(failed)).replace('\n', newline);
+                    let summary = summarize_test_output(&raw);
+                    assert_eq!(
+                        summary.counts,
+                        Some(haider_tools::TestCounts {
+                            passed: 1,
+                            failed: u64::from(failed),
+                            ignored: 0
+                        }),
+                        "{raw}"
+                    );
+                    assert!(summary.cargo_ambiguity.is_none(), "{raw}");
+                    assert_eq!(summary.failures.len(), usize::from(failed));
+                    if failed {
+                        assert_eq!(summary.failures[0].name, "failing");
+                        assert!(summary.failures[0].detail.contains("REAL_FAILURE_REPORT"));
+                    }
+                    for view in [
+                        reduce_tool_output("process_exec", &raw, failed).text,
+                        task_completion_digest(raw.as_bytes(), failed)
+                            .expect("digest")
+                            .0,
+                        render_test_run_output(
+                            &summary,
+                            &raw,
+                            &TestRunRenderContext {
+                                call_id: "passing-data",
+                                exit_code: Some(if failed { 101 } else { 0 }),
+                                output_bytes: raw.len() as u64,
+                                source_unavailable_bytes_at_least: 0,
+                                capture_retained: true,
+                                limit_reached: None,
+                            },
+                        ),
+                    ] {
+                        assert!(
+                            !view.contains("totals and Cargo run count are unknown"),
+                            "{view}"
+                        );
+                        assert!(!view.contains("test passing ... FAILED"), "{view}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn truncated_mixed_reports_keep_the_final_empty_owner() {
+    let raw = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/test_output_libtest_sections/class/class-002.raw"),
+    )
+    .expect("capture");
+    let header = "---- aaaa_last stdout ----";
+    let end = raw.find(header).expect("final native header") + header.len();
+    for newline in ["\n", "\r\n"] {
+        let partial = raw[..end].replace('\n', newline);
+        let result = std::panic::catch_unwind(|| {
+            let summary = summarize_test_output(&partial);
+            let foreground = reduce_tool_output("process_exec", &partial, true).text;
+            let digest = task_completion_digest(partial.as_bytes(), true)
+                .expect("digest")
+                .0;
+            let public = render_test_run_output(
+                &summary,
+                &partial,
+                &TestRunRenderContext {
+                    call_id: "truncated-mixed",
+                    exit_code: Some(101),
+                    output_bytes: partial.len() as u64,
+                    source_unavailable_bytes_at_least: 0,
+                    capture_retained: true,
+                    limit_reached: None,
+                },
+            );
+            (summary, [foreground, digest, public])
+        });
+        assert!(
+            result.is_ok(),
+            "an empty final failure report must not panic"
+        );
+        let (summary, views) = result.expect("checked");
+        let expected = serde_json::json!({
+            "a": ["R8_A_REPORT"], "aa_result": ["R8_RESULT_REPORT"],
+            "aaa_should": ["test did not panic as expected"]
+        });
+        check(&summary_reports(&summary), &expected, "truncated summary");
+        assert!(summary_reports(&summary).contains_key("aaaa_last"));
+        for view in views {
+            check(&view_reports(&view), &expected, "truncated view");
+            assert!(view.contains("aaaa_last"), "{view}");
+        }
+    }
 }

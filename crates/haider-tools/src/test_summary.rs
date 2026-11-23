@@ -383,6 +383,53 @@ fn cargo_sibling_headers<'a>(
         })
         .collect();
     let mut uncertain = HashSet::new();
+    let mut repeated_headers: HashMap<usize, HashMap<&str, Vec<usize>>> = HashMap::new();
+    let mut mixed_reports = HashSet::new();
+    // A Result report or should_panic note can follow a printed header even
+    // when that header was selected. Repeated corroborated headers expose
+    // both readings; no panic or blank line can authenticate just one of them.
+    for (start, finish, _, _) in &origins.details {
+        let begin = start.saturating_sub(1);
+        let part = &lines[begin..*finish];
+        let data = cargo_closed_value_lines(part).0;
+        for (offset, (line, data)) in part.iter().zip(data).enumerate() {
+            let n = begin + offset;
+            let scope = scopes[n];
+            if data {
+                continue;
+            }
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("Error:")
+                || trimmed.starts_with("note: test did not panic as expected")
+                || trimmed.starts_with("note: panic did not contain expected string")
+            {
+                mixed_reports.insert(scope);
+            }
+            if let Some(name) = cargo_detail_name(line)
+                && inventories
+                    .get(&scope)
+                    .is_some_and(|names| names.contains(failure_key(name)))
+            {
+                repeated_headers
+                    .entry(scope)
+                    .or_default()
+                    .entry(failure_key(name))
+                    .or_default()
+                    .push(n);
+            }
+        }
+    }
+    let mut repeated_boundaries = Vec::new();
+    for (scope, names) in repeated_headers {
+        if mixed_reports.contains(&scope)
+            && inventories.get(&scope).is_some_and(|names| names.len() > 1)
+        {
+            for positions in names.values().filter(|positions| positions.len() > 1) {
+                uncertain.insert(scope);
+                repeated_boundaries.push(positions[0]);
+            }
+        }
+    }
     let mut siblings = Vec::new();
     for (start, finish, _, owner) in &origins.details {
         let Some(scope) = scopes.get(*start).copied() else {
@@ -437,6 +484,10 @@ fn cargo_sibling_headers<'a>(
             headers[n] = true;
             added.push(n);
         }
+    }
+    for n in repeated_boundaries {
+        headers[n] = true;
+        added.push(n);
     }
     added.sort_unstable();
     added.dedup();
@@ -516,8 +567,9 @@ fn cargo_sibling_report_frames<'a>(
             suffix[n] = suffix[n + 1].min(firsts[n].1);
         }
         for (index, (header, name)) in headers.iter().enumerate() {
-            let finish =
-                suffix[firsts.partition_point(|(first, _)| *first <= *header)].min(scope_end);
+            let finish = suffix[firsts.partition_point(|(first, _)| *first <= *header)]
+                .min(scope_end)
+                .max(*header + 1);
             let end = headers.partition_point(|(n, _)| *n <= finish);
             let endings = headers[index + 1..end]
                 .iter()
@@ -855,6 +907,13 @@ fn analyze_cargo_ambiguity(
     let mut start = 0;
     while start < lines.len() {
         if !parsed.detail_lines[start] {
+            start += 1;
+            continue;
+        }
+        if !headers[start] {
+            // Passing reports are captured data, including quotes and panic
+            // text. They cannot open a failure value or a failure framing.
+            quoted[start] = true;
             start += 1;
             continue;
         }
@@ -4586,7 +4645,7 @@ pub fn render_test_run_output(
         });
         if summary.format == TestOutputFormat::CargoTest
             && needs_index
-            && let Some(mut parsed) = parse_cargo(safe_output)
+            && let Some(mut parsed) = parse_cargo(&strip_ansi(safe_output))
         {
             let total = parsed.failures.len();
             parsed.failures.truncate(TEST_RUN_MAX_LISTED_FAILURES);

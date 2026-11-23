@@ -81,7 +81,7 @@ def main():
                         command += ['--skip', name]
                     command += (['--quiet'] if quiet else []) + (['--show-output'] if show else []) + (['--nocapture'] if nocapture else [])
                     process = subprocess.run(command, env=dict(os.environ, LIBTEST_REPORT_STREAM=stream, RUST_BACKTRACE='0'), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                    assert process.returncode == 101, process.returncode
+                    assert process.returncode == (101 if count else 0), process.returncode
                     # Alternate LF and CRLF while covering all modes in both streams.
                     raw = process.stdout.decode()
                     if (sum(kinds) + quiet + show + nocapture + (stream == 'stderr')) % 2:
@@ -116,6 +116,7 @@ def main():
                         (evidence / (case + '.json')).write_text(json.dumps(values, indent=2))
                         failures.append(dict(case=case, kinds=kinds, mode=key, errors=errors, sha256=hashlib.sha256(raw.encode()).hexdigest()))
                         if len(failures) >= 8:
+                            cases += 1
                             return 1
                     cases += 1
                     if cases % 512 == 0:
