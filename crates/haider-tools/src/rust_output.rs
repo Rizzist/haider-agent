@@ -1299,11 +1299,19 @@ fn raw_test_context(input: &str, rendered: &str, budget: usize) -> String {
     if budget < 256 {
         return String::new();
     }
-    let existing: HashSet<_> = rendered.lines().collect();
+    let mut existing = HashMap::new();
+    for line in rendered.lines() {
+        *existing.entry(line).or_insert(0_usize) += 1;
+    }
+    let mut missing_lines = 0;
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
     let mut after_panic = false;
     for line in input.lines() {
+        let remaining = existing.entry(line).or_default();
+        let present = *remaining > 0;
+        *remaining = remaining.saturating_sub(1);
+        missing_lines += usize::from(!present);
         let status =
             rendered.is_empty() && line.starts_with("test ") && line.ends_with(" ... FAILED");
         let priority = line.contains("panicked at ")
@@ -1315,7 +1323,7 @@ fn raw_test_context(input: &str, rendered: &str, budget: usize) -> String {
             || status;
         if (priority || important_test_line(line) || after_panic)
             && !line.trim().is_empty()
-            && !existing.contains(line)
+            && !present
             && seen.insert(line)
         {
             rows.push((line, priority));
@@ -1330,7 +1338,7 @@ fn raw_test_context(input: &str, rendered: &str, budget: usize) -> String {
     let reserve = joined_cost(header)
         + joined_cost("```")
         + joined_cost(PAGE_HINT)
-        + joined_cost(&omission(rows.len()))
+        + joined_cost(&omission(missing_lines))
         + 8;
     let mut available = budget.saturating_sub(reserve);
     let mut selected = vec![None; rows.len()];
@@ -1347,7 +1355,7 @@ fn raw_test_context(input: &str, rendered: &str, budget: usize) -> String {
             }
         }
     }
-    let omitted = selected.iter().filter(|line| line.is_none()).count();
+    let omitted = missing_lines - selected.iter().filter(|line| line.is_some()).count();
     let mut result = vec![header.to_owned()];
     result.extend(selected.into_iter().flatten());
     result.push("```".to_owned());
