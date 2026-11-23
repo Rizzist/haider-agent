@@ -1390,6 +1390,9 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         let body_budget = budget.saturating_sub(joined_cost(header) + joined_cost(PAGE_HINT) + 4);
         if provider_request_text_projection_bytes(&raw) > body_budget {
             let context = raw_test_context(input, "", body_budget);
+            if context.is_empty() {
+                return Some(bound_view(format!("{header}\n{raw}\n{PAGE_HINT}"), budget));
+            }
             return Some(bound_view(format!("{header}\n{context}"), budget));
         }
         return Some(bound_view(format!("{header}\n{raw}\n{PAGE_HINT}"), budget));
