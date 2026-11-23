@@ -474,6 +474,11 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
         .lines()
         .any(|line| line.trim_start().starts_with("test result:"))
         && crate::test_summary::parse_cargo(output).is_some()
+        || output.lines().any(|line| {
+            line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
+        }) && output.lines().any(|line| {
+            line.starts_with("---- ") || line.starts_with("test ") && line.ends_with(" ... FAILED")
+        })
     {
         OutputAdapter::Test
     } else if crate::rust_output::has_compiler_output(output) {

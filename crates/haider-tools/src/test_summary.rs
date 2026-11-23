@@ -253,7 +253,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             push_unique_failure(&mut failures, name, detail);
         }
     }
-    let (detail_lines, failure_name_lines) = cargo_presentation_lines(output);
+    let (detail_lines, failure_name_lines) = cargo_test_sections(output);
     Some(ParsedTestOutput {
         counts: Some(counts),
         failure_binaries: vec![None; failures.len()],
@@ -263,27 +263,72 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     })
 }
 
-// These masks only keep compiler presentation outside per-test output. Failure
-// ownership, counts and verbatim reports above use the wave parser unchanged.
-fn cargo_presentation_lines(output: &str) -> (Vec<bool>, Vec<bool>) {
-    let mut details = Vec::new();
-    let mut names = Vec::new();
-    let mut in_detail = false;
-    let mut in_names = false;
-    for line in output.lines() {
-        if line.starts_with("---- ") && line.ends_with(" ----") {
-            in_detail = true;
-            in_names = false;
-        } else if line == "failures:" || line.starts_with("test result: ") {
-            in_detail = false;
-            in_names = line == "failures:";
-        } else if in_names && !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
-            in_names = false;
+// The Cargo parse owns section boundaries for every consumer. A test section
+// extends through its last summary before the next run (or end of capture),
+// with an unfinished report extending to the end of its run. A truncated
+// printed summary is not evidence that a report has ended.
+// In particular, a printed summary/failure delimiter cannot reopen Cargo output.
+// The attribution loops above deliberately retain the wave's exact behaviour.
+fn cargo_test_sections(output: &str) -> (Vec<bool>, Vec<bool>) {
+    let lines: Vec<_> = output.lines().collect();
+    let mut sections = vec![false; lines.len()];
+    let end = |first: usize, summary: usize, limit: usize| {
+        // A completed report has its final name list before the summary.
+        // Without that list, a summary printed inside a truncated report
+        // cannot close the section. Passing binaries need no failure list.
+        let report = lines[first..summary].iter().any(|line| {
+            line.starts_with("---- ") || line.starts_with("test ") && line.ends_with(" ... FAILED")
+        });
+        let tail = lines[..summary]
+            .iter()
+            .rev()
+            .filter(|line| !line.trim().is_empty());
+        let mut listed = false;
+        for line in tail {
+            if line.starts_with(char::is_whitespace) {
+                listed = true;
+            } else {
+                listed &= matches!(*line, "failures:" | "successes:");
+                break;
+            }
         }
-        details.push(in_detail);
-        names.push(in_names && line.starts_with(char::is_whitespace));
+        if report && !listed {
+            limit
+        } else {
+            summary + 1
+        }
+    };
+    let mut start = None;
+    let mut last_summary = None;
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let run = trimmed.starts_with("Running ")
+            || trimmed.starts_with("Doc-tests ")
+            || (line.starts_with("running ")
+                && (line.ends_with(" tests") || line.ends_with(" test")));
+        if run && let (Some(first), Some(last)) = (start, last_summary.take()) {
+            sections[first..end(first, last, index)].fill(true);
+            start = None;
+        }
+        if run
+            || line.starts_with("test ")
+            || line.starts_with("---- ")
+            || *line == "failures:"
+            || line.starts_with("test result: ")
+        {
+            start.get_or_insert(index);
+        }
+        if line.starts_with("test result: ") {
+            last_summary = Some(index);
+        }
     }
-    (details, names)
+    if let Some(first) = start {
+        let limit = last_summary.map_or(lines.len(), |last| end(first, last, lines.len()));
+        sections[first..limit].fill(true);
+    }
+    // Kept as part of the dependent-lane seam; all test-section lines now
+    // share one ownership mask, including the failure-name list.
+    (sections, vec![false; lines.len()])
 }
 
 // -------------------------------------------------------------------- pytest

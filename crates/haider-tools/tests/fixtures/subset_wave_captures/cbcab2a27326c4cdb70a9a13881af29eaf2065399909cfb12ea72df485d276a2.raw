@@ -1,0 +1,27 @@
+   Compiling r9-output-check v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r9/fresh-crate)
+    Finished `test` profile [unoptimized] target(s) in 7.66s
+   Doc-tests r9_output_check
+
+running 1 test
+test src/lib.rs - documented (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - documented (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (91855745) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestyHTuwy/doctest_bundle_2024.rs:6:1:
+R9_DOC_REPORT
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - documented (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.57s; merged doctests compilation took 0.55s
+error: doctest failed, to rerun pass `--doc`

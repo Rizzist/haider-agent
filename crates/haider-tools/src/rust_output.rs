@@ -483,6 +483,8 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
         format!("parsed {parsed_errors} {error_noun}; rustc total unknown (count overflow)")
     } else if cargo_failed && reported_error_lines == 0 {
         format!("parsed {parsed_errors} {error_noun}; cargo total unknown")
+    } else if !retain_unknown && reported_errors > parsed_errors {
+        format!("{parsed_errors} {error_noun} (parsed; rustc total unverified)")
     } else if reported_error_lines > 0 && reported_errors != parsed_errors {
         let reported_noun = if reported_errors == 1 {
             "error"
@@ -499,6 +501,8 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     };
     let warning_count = if warnings_overflow {
         format!("parsed {parsed_warnings} {warning_noun}; rustc total unknown (count overflow)")
+    } else if !retain_unknown && reported_warnings > parsed_warnings {
+        format!("{parsed_warnings} {warning_noun} (parsed; rustc total unverified)")
     } else if reported_warnings > 0 && reported_warnings != parsed_warnings {
         let reported_noun = if reported_warnings == 1 {
             "warning"
@@ -1298,52 +1302,23 @@ fn compiler_outside_test_reports(
     compiler_outside_test_lines(input, &parsed.detail_lines, &parsed.failure_name_lines)
 }
 
-fn compiler_outside_test_lines(input: &str, details: &[bool], names: &[bool]) -> String {
-    // Compiler output can precede tests or follow a completed suite when
-    // Cargo is building another target. Failure stdout remains libtest-owned.
-    let mut in_tests = false;
-    let mut compiler_lines = Vec::new();
-    let mut source_lines = input
+fn compiler_outside_test_lines(input: &str, sections: &[bool], names: &[bool]) -> String {
+    // Only the Cargo parser decides which lines belong to tests. Compiler
+    // headlines, totals and Cargo-looking text inside those sections are data.
+    input
         .lines()
-        .zip(details)
+        .zip(sections)
         .zip(names)
-        .map(|((line, detail), name)| (line, *detail || *name))
-        .peekable();
-    while let Some((line, in_failure_detail)) = source_lines.next() {
-        if !in_failure_detail
-            && (line.trim_start().starts_with("Running ")
-                || line.trim_start().starts_with("Doc-tests ")
-                || line.starts_with("running "))
-        {
-            in_tests = true;
-        }
-        let span_next = source_lines.peek().is_some_and(|(next, _)| {
-            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-        });
-        let diagnostic = !in_failure_detail && headline(line, span_next).is_some();
-        if !in_failure_detail
-            && (diagnostic
-                || line.trim_start() == "Caused by:"
-                || line.trim_start().starts_with("error: could not compile")
-                || line.trim_start().starts_with("error: aborting due to "))
-        {
-            in_tests = false;
-        }
-        if !in_tests
-            && !in_failure_detail
-            && (diagnostic
-                || (!cargo_targets_failed(line)
-                    && !line.starts_with("error: test failed, to rerun pass")
-                    && !line.starts_with("error: doctest failed, to rerun pass")))
-        {
-            compiler_lines.push(line);
-        }
-        if !in_failure_detail && line.starts_with("test result:") {
-            in_tests = false;
-        }
-    }
-    // Owned test output is data, even when it contains a complete rustc example.
-    compiler_lines.join("\n")
+        .filter_map(|((line, in_test), in_names)| {
+            (!in_test
+                && !in_names
+                && !cargo_targets_failed(line)
+                && !line.starts_with("error: test failed, to rerun pass")
+                && !line.starts_with("error: doctest failed, to rerun pass"))
+            .then_some(line)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Bounded verbatim context has no parsed failure-owner association. This
@@ -1482,9 +1457,16 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         .zip(&parsed.detail_lines)
         .zip(&parsed.failure_name_lines)
     {
-        // Failure stdout is data, even when it quotes Cargo control lines.
-        // Its owned detail is rendered below with its actual suite context.
-        if *in_detail {
+        // The parser owns the whole test section. Keep the wave's status
+        // rows for presentation; report bodies are rendered from its failures.
+        if *in_detail
+            && !(line.starts_with("test ") && line.ends_with(" ... FAILED"))
+            && !line.starts_with("test result:")
+            && !line.starts_with("error: test failed, to rerun pass")
+            && !line.starts_with("error: doctest failed, to rerun pass")
+            && !line.trim_start().starts_with("Running ")
+            && !line.trim_start().starts_with("Doc-tests ")
+        {
             continue;
         }
         if *in_failure_name {
@@ -1768,6 +1750,19 @@ mod ownership_tests {
             assert!(!compiler.contains("PRINTED_COMPILER_MARKER"));
             assert!(!compiler.contains("REAL_REPAIR_MARKER"));
         }
+    }
+    #[test]
+    fn mixed_compiler_totals_do_not_exceed_captured_diagnostics() {
+        let raw = concat!(
+            "error[E0001]: real compiler error\n  --> real.rs:1:1\n",
+            "error: could not compile `real` due to 7 previous errors\n",
+            "running 1 test\ntest passing ... ok\n",
+            "test result: ok. 1 passed; 0 failed; 0 ignored;\n"
+        );
+        let text = compiler_for_test_output(raw, 4096).expect("real compiler output");
+        assert!(text.starts_with("rust: 1 error (parsed; rustc total unverified)"));
+        assert!(!text.contains("rustc reported 7"));
+        assert!(text.contains("error[E0001]: real compiler error"));
     }
 }
 
