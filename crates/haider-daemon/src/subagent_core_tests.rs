@@ -1119,12 +1119,15 @@ fn test_run_keeps_possible_failures_in_its_structured_summary() {
         )
     );
     assert!(value["test_summary"].get("cargo_ambiguity").is_none());
+    assert!(expected.counts.is_some() && !expected.failures.is_empty());
+    assert!(raw.len() <= haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    let output = value["output"].as_str().expect("output");
+    assert!(output.contains("full output (complete):\n"));
     assert!(
-        value["output"]
-            .as_str()
-            .expect("output")
-            .contains("cap:fixture-public-tiers")
+        output.ends_with(raw),
+        "the complete real capture stays inline"
     );
+    assert!(!output.contains("cap:fixture-public-tiers"));
 }
 
 #[test]
