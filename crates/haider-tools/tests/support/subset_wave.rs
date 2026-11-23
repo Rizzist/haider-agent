@@ -631,6 +631,7 @@ thread_local! {
 pub struct FixtureGuard {
     before: usize,
 }
+#[allow(dead_code)] // Some test executables use only presentation helpers.
 impl FixtureGuard {
     pub fn new() -> Self {
         Self {

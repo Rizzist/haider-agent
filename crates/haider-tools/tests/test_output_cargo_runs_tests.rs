@@ -153,17 +153,22 @@ capture_tiered!(
 fn ordinary_repair_context_keeps_source_order() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
-    for (raw, _expected) in [
-        (
-            raw.to_owned(),
-            include_str!("fixtures/test_output_cargo_runs/ordinary-large.digest.txt"),
-        ),
-        (
-            raw.replace('\n', "\r\n"),
-            include_str!("fixtures/test_output_cargo_runs/ordinary-large-crlf.digest.txt"),
-        ),
-    ] {
+    let raw =
+        include_str!("fixtures/test_output_ownership_extensions/extension-ordinary-large.raw");
+    for raw in [raw.to_owned(), raw.replace('\n', "\r\n")] {
         subset_wave::assert_wave(&raw);
+        let (digest, _) =
+            haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
+        let panic = "thread 'actual' (26347031) panicked at src/lib.rs:23:5:";
+        let cause = digest.find("Caused by:").expect("cause remains available");
+        let message = digest.find("REAL_REPAIR_MARKER").expect("message head");
+        assert!(digest.find(panic).expect("wave location") < message);
+        assert!(
+            message < cause,
+            "repair message precedes printed cause text"
+        );
+        assert!(digest[cause..].contains("process didn't exit successfully:"));
+        assert!(digest[cause..].contains("Running tests/printed.rs"));
     }
 }
 
