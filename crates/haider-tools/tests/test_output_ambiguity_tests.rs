@@ -61,7 +61,7 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
             subset_wave::assert_presentation_bounds(&raw);
         }
     }
-    for (_label, runs, _definite, possible) in [
+    for (_label, runs, _definite, _possible) in [
         (
             "crossed",
             vec![
@@ -138,7 +138,7 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
             "     Running unittests src/lib.rs ({binary})\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at {location}:7:5:\nrepair {location}\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--lib`\n"
         )
     };
-    for (first, second, possible) in [
+    for (first, second, _possible) in [
         (
             "/tmp/path-first/target/debug/deps/shared",
             "/tmp/path-second/target/debug/deps/shared",
