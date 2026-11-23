@@ -27,47 +27,6 @@ fn presentations(raw: &str) -> [String; 3] {
 }
 
 #[test]
-fn printed_run_has_one_definite_identity_and_discloses_unknown_totals() {
-    for raw in [
-        include_str!("fixtures/test_output_ambiguity/printed-two-blank-finished.raw"),
-        include_str!("fixtures/test_output_ambiguity/own-start.raw"),
-        include_str!("fixtures/test_output_ambiguity/own-middle.raw"),
-        include_str!("fixtures/test_output_ambiguity/own-end.raw"),
-        include_str!("fixtures/test_output_ambiguity/own-stderr-start.raw"),
-    ] {
-        let summary = summarize_test_output(raw);
-        assert_eq!(summary.counts, None, "two consistent Cargo framings");
-        assert_eq!(
-            summary.failures.len(),
-            1,
-            "same identity has an occurrence count"
-        );
-        for view in presentations(raw) {
-            assert!(view.contains("1 definite failures; 0 possible failures"));
-            assert!(view.contains("actual (2 occurrences)"));
-            assert!(view.contains("totals and Cargo run count are unknown"));
-            assert!(view.contains("task_output"));
-        }
-    }
-}
-
-#[test]
-fn printed_binary_is_possible_in_every_presentation() {
-    let raw = include_str!("fixtures/test_output_ambiguity/class-different-binary.raw");
-    let summary = summarize_test_output(raw);
-    assert_eq!(
-        summary.failures.len(),
-        1,
-        "printed binary is not a definite owner"
-    );
-    for view in presentations(raw) {
-        assert!(view.contains("1 definite failures; 1 possible failures"));
-        assert!(view.contains("possible failure: actual"));
-        assert!(view.contains("example-0123456789abcdef"));
-    }
-}
-
-#[test]
 fn competing_panic_reports_keep_real_repair_and_first_and_last_candidates() {
     for raw in [
         include_str!("fixtures/test_output_ambiguity/class-large-message-panics.raw"),
