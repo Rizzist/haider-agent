@@ -102,14 +102,25 @@ fn check(reports: &HashMap<String, String>, facts: &Value, case: &str) {
     }
 }
 
+fn captures(root: &Path) -> Vec<Value> {
+    let mut rows: Vec<Value> = serde_json::from_str(include_str!(
+        "fixtures/test_output_libtest_sections/wave-facts.json"
+    ))
+    .expect("facts");
+    rows.sort_by_cached_key(|row| {
+        root.join(row["raw"].as_str().expect("capture"))
+            .metadata()
+            .expect("capture metadata")
+            .len()
+    });
+    rows
+}
+
 #[test]
 fn passing_test_output_never_creates_a_failure_owner() {
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_libtest_sections");
-    let rows: Vec<Value> = serde_json::from_str(include_str!(
-        "fixtures/test_output_libtest_sections/wave-facts.json"
-    ))
-    .expect("facts");
+    let rows = captures(&root);
     for row in rows {
         let case = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(root.join(case)).expect("byte-preserved capture");
@@ -134,10 +145,7 @@ fn passing_test_output_never_creates_a_failure_owner() {
 fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_libtest_sections");
-    let rows: Vec<Value> = serde_json::from_str(include_str!(
-        "fixtures/test_output_libtest_sections/wave-facts.json"
-    ))
-    .expect("facts");
+    let rows = captures(&root);
     for row in rows {
         let case = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(root.join(case)).expect("capture");
@@ -149,6 +157,15 @@ fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
                 | "class2/class2-006.raw"
                 | "class2/class2-006-crlf.raw"
         );
+        let encoded = serde_json::to_value(&summary).expect("summary JSON");
+        assert!(
+            encoded["cargo_ambiguity"]
+                .get("owner_report_priorities")
+                .is_none()
+        );
+        let decoded: TestRunSummary = serde_json::from_value(encoded).expect("summary round trip");
+        assert_eq!(summary, decoded, "{case}: serialized summary changed");
+        assert_eq!(format!("{summary:?}"), format!("{decoded:?}"));
         let real_reports = serde_json::json!({
             "a": ["R8_A_REPORT", "src/lib.rs:13:27:"],
             "aa_result": ["R8_RESULT_REPORT"],
@@ -161,25 +178,29 @@ fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
             &row["expected"]["summary"]
         };
         check(&summary_reports(&summary), expected_summary, case);
+        let context = TestRunRenderContext {
+            call_id: "libtest-sections",
+            exit_code: Some(101),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        };
+        let decoded_public = render_test_run_output(&decoded, &raw, &context);
         let views = [
             reduce_tool_output("process_exec", &raw, true).text,
             task_completion_digest(raw.as_bytes(), true)
                 .expect("digest")
                 .0,
-            render_test_run_output(
-                &summary,
-                &raw,
-                &TestRunRenderContext {
-                    call_id: "libtest-sections",
-                    exit_code: Some(101),
-                    output_bytes: raw.len() as u64,
-                    source_unavailable_bytes_at_least: 0,
-                    capture_retained: true,
-                    limit_reached: None,
-                },
-            ),
+            render_test_run_output(&summary, &raw, &context),
         ];
         for (view, text) in ["foreground", "digest", "test-run"].into_iter().zip(views) {
+            if view == "test-run" {
+                assert_eq!(
+                    text, decoded_public,
+                    "{case}: stored summary rendering changed"
+                );
+            }
             check(
                 &view_reports(&text),
                 if strict {
@@ -190,6 +211,64 @@ fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
                 &format!("{case} {view}"),
             );
         }
+    }
+}
+
+#[test]
+fn serialized_summaries_rebuild_bounded_public_reports() {
+    let template = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/test_output_libtest_sections/class/class-041.raw"),
+    )
+    .expect("capture");
+    let mut combined = String::new();
+    for run in 0..5 {
+        let mut raw = template.clone();
+        for name in ["a", "aa_result", "aaa_should", "aaaa_last"] {
+            for (prefix, suffix) in [
+                ("test ", " "),
+                ("---- ", " stdout ----"),
+                ("thread '", "'"),
+                ("    ", "\n"),
+            ] {
+                raw = raw.replace(
+                    &format!("{prefix}{name}{suffix}"),
+                    &format!("{prefix}{name}_{run}{suffix}"),
+                );
+            }
+        }
+        combined.push_str(&raw);
+    }
+    for newline in ["\n", "\r\n"] {
+        let raw = combined.replace('\n', newline);
+        let summary = summarize_test_output(&raw);
+        assert!(
+            summary
+                .cargo_ambiguity
+                .as_ref()
+                .is_some_and(|a| a.definite_failures.len() > 1)
+        );
+        let decoded: TestRunSummary =
+            serde_json::from_value(serde_json::to_value(&summary).expect("JSON")).expect("summary");
+        let context = TestRunRenderContext {
+            call_id: "stored-output",
+            exit_code: Some(101),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        };
+        let fresh = render_test_run_output(&summary, &raw, &context);
+        assert!(fresh.contains("definite failure:"));
+        assert!(
+            !fresh.contains("repair candidates for failure owner "),
+            "exercise the bounded public view"
+        );
+        assert_eq!(
+            fresh,
+            render_test_run_output(&decoded, &raw, &context),
+            "{newline:?}: stored summary rendering changed"
+        );
     }
 }
 

@@ -125,13 +125,38 @@ pub struct CargoFailureOccurrence {
     pub repair_candidates: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct CargoAmbiguity {
     pub definite_failures: Vec<CargoFailureOccurrence>,
     pub possible_failures: Vec<CargoFailureOccurrence>,
     pub disclosure: String,
     pub printed_framing: Vec<String>,
+    // Source-qualified choices for rendering; the serialized summary is unchanged.
+    #[serde(skip)]
+    owner_report_priorities: Vec<String>,
 }
+
+impl std::fmt::Debug for CargoAmbiguity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CargoAmbiguity")
+            .field("definite_failures", &self.definite_failures)
+            .field("possible_failures", &self.possible_failures)
+            .field("disclosure", &self.disclosure)
+            .field("printed_framing", &self.printed_framing)
+            .finish()
+    }
+}
+
+impl PartialEq for CargoAmbiguity {
+    fn eq(&self, other: &Self) -> bool {
+        self.definite_failures == other.definite_failures
+            && self.possible_failures == other.possible_failures
+            && self.disclosure == other.disclosure
+            && self.printed_framing == other.printed_framing
+    }
+}
+
+impl Eq for CargoAmbiguity {}
 
 fn cargo_excerpt(text: &str, bytes: usize) -> String {
     text[..text.floor_char_boundary(bytes.min(text.len()))].to_owned()
@@ -163,6 +188,24 @@ fn cargo_report_candidate_parts_with_data(
     binary: Option<&str>,
     report_data: Option<&[bool]>,
     required_reports: &[usize],
+) -> (usize, String) {
+    cargo_report_candidate_parts_preferred(
+        parts,
+        name,
+        binary,
+        report_data,
+        required_reports,
+        false,
+    )
+}
+
+fn cargo_report_candidate_parts_preferred(
+    parts: &[&str],
+    name: &str,
+    binary: Option<&str>,
+    report_data: Option<&[bool]>,
+    required_reports: &[usize],
+    prefer_owner: bool,
 ) -> (usize, String) {
     let detail = match parts {
         [part] => Cow::Borrowed(*part),
@@ -255,10 +298,21 @@ fn cargo_report_candidate_parts_with_data(
     if candidates.is_empty() {
         return (0, String::new());
     }
-    let mut selected = vec![
+    let mut selected = Vec::new();
+    if prefer_owner {
+        for (framed, first) in first_framed_reports.into_iter().zip(first_reports) {
+            if let Some(report) = framed.or(first) {
+                selected.push(report);
+            }
+        }
+        if let Some(last) = last_thread {
+            selected.push(last);
+        }
+    }
+    selected.extend([
         wave_choice.unwrap_or(candidates[0]),
         first_original.unwrap_or(candidates[0]),
-    ];
+    ]);
     if let Some(thread) = wave_thread {
         selected.push(thread);
     }
@@ -703,8 +757,8 @@ fn cargo_sibling_failure_report(
     offsets: &[usize],
     frames: &[CargoSiblingReportFrame],
     (original, display_headers): (&[(usize, usize)], &[bool]),
-    name: &str,
-    binary: Option<&str>,
+    (name, binary): (&str, Option<&str>),
+    owner_priority: &mut String,
 ) -> (String, usize, String) {
     let mut representative: HashMap<usize, &CargoSiblingReportFrame> = HashMap::new();
     let mut ranges = Vec::new();
@@ -757,6 +811,7 @@ fn cargo_sibling_failure_report(
         .enumerate()
         .filter_map(|(n, source)| required.contains(source).then_some(n))
         .collect();
+    *owner_priority = cargo_owner_report_parts(&parts, name, binary, Some(&data), &firsts);
     let (count, priority) =
         cargo_report_candidate_parts_with_data(&parts, name, binary, Some(&data), &firsts);
     let mut chosen: Vec<_> = representative.values().copied().collect();
@@ -903,6 +958,7 @@ fn analyze_cargo_ambiguity(
     let mut list = None;
     let mut names = Vec::new();
     let mut quoted = vec![false; lines.len()];
+    let mut passing_data = vec![false; lines.len()];
     let mut unclosed_value = false;
     let mut start = 0;
     while start < lines.len() {
@@ -914,6 +970,7 @@ fn analyze_cargo_ambiguity(
             // Passing reports are captured data, including quotes and panic
             // text. They cannot open a failure value or a failure framing.
             quoted[start] = true;
+            passing_data[start] = true;
             start += 1;
             continue;
         }
@@ -1287,6 +1344,9 @@ fn analyze_cargo_ambiguity(
         // Quoting captured text does not authenticate an aborted child run.
         // Keep those observed identities possible; the selected parser still
         // treats assertion values as data for definite ownership.
+        if passing_data[n] {
+            continue;
+        }
         if candidate_endings[n]
             || parsed.detail_lines[n]
                 && line
@@ -1725,6 +1785,7 @@ fn analyze_cargo_ambiguity(
                 .push(frame);
         }
     }
+    let mut owner_report_priorities = Vec::with_capacity(entries.len());
     for (_, entry) in &mut entries {
         if let Some([statuses, listed]) =
             observed_failures.get(&key(&entry.failure.name, &entry.binary))
@@ -1739,14 +1800,15 @@ fn analyze_cargo_ambiguity(
                 .filter(|(_, _, binary, name)| key(name, binary) == identity)
                 .map(|(start, finish, _, _)| (*start, *finish))
                 .collect();
+            let mut owner_priority = String::new();
             let (detail, count, priority) = cargo_sibling_failure_report(
                 output,
                 &lines,
                 &offsets,
                 frames,
                 (&original, &display_headers),
-                &entry.failure.name,
-                entry.binary.as_deref(),
+                (&entry.failure.name, entry.binary.as_deref()),
+                &mut owner_priority,
             );
             entry.failure.detail = format!(
                 "{}{}",
@@ -1758,9 +1820,11 @@ fn analyze_cargo_ambiguity(
             );
             entry.report_candidates = count;
             entry.repair_candidates = priority;
+            owner_report_priorities.push(owner_priority);
             report_ambiguous |= count > 1;
             continue;
         }
+        let owner_priority;
         let (count, priority) = if let Some(ranges) = body_ranges.get_mut(&identity) {
             // An alternative framing may keep a captured section open
             // across later suites. That affects ownership certainty,
@@ -1808,8 +1872,22 @@ fn analyze_cargo_ambiguity(
                     detail
                 );
             }
+            owner_priority = cargo_owner_report_parts(
+                &parts,
+                &entry.failure.name,
+                entry.binary.as_deref(),
+                None,
+                &[],
+            );
             cargo_report_candidate_parts(&parts, &entry.failure.name, entry.binary.as_deref())
         } else {
+            owner_priority = cargo_owner_report_parts(
+                &[&entry.failure.detail],
+                &entry.failure.name,
+                entry.binary.as_deref(),
+                None,
+                &[],
+            );
             cargo_report_candidates(
                 &entry.failure.detail,
                 &entry.failure.name,
@@ -1818,14 +1896,21 @@ fn analyze_cargo_ambiguity(
         };
         entry.report_candidates = count;
         entry.repair_candidates = priority;
+        owner_report_priorities.push(owner_priority);
         report_ambiguous |= count > 1;
     }
     if !changed && !report_ambiguous {
         return None;
     }
+    let owner_report_priorities = entries
+        .iter()
+        .zip(owner_report_priorities)
+        .filter_map(|((definite, _), priority)| definite.then_some(priority))
+        .collect();
     let (definite, possible): (Vec<_>, Vec<_>) =
         entries.into_iter().partition(|(definite, _)| *definite);
     Some(CargoAmbiguity {
+        owner_report_priorities,
         definite_failures: definite.into_iter().map(|(_, entry)| entry).collect(),
         possible_failures: possible.into_iter().map(|(_, entry)| entry).collect(),
         disclosure: CARGO_DISCLOSURE.to_owned(),
@@ -1874,72 +1959,63 @@ fn cargo_failure_identity(label: &str, entry: &CargoFailureOccurrence) -> String
     out
 }
 
-fn cargo_owner_report_priority(entry: &CargoFailureOccurrence) -> String {
-    let lines: Vec<_> = entry.repair_candidates.lines().collect();
-    let data = cargo_closed_value_lines(&lines).0;
-    let name = failure_key(&entry.failure.name);
-    let doctest = entry.binary.as_ref().map_or_else(
+// Keep source ownership while choosing the reports used in a small view.
+// Rendered candidate text can contain quoted values and cannot supply that mask.
+fn cargo_owner_report_parts(
+    parts: &[&str],
+    name: &str,
+    binary: Option<&str>,
+    source_data: Option<&[bool]>,
+    required: &[usize],
+) -> String {
+    let lines: Vec<_> = parts.iter().flat_map(|part| part.lines()).collect();
+    let mut data = source_data.map_or_else(
+        || {
+            parts
+                .iter()
+                .flat_map(|part| cargo_closed_value_lines(&part.lines().collect::<Vec<_>>()).0)
+                .collect()
+        },
+        <[bool]>::to_vec,
+    );
+    let doctest = binary.map_or_else(
         || name.contains(" (line "),
         |binary| binary.trim_start().starts_with("Doc-tests "),
     );
-    let own_panics: Vec<_> = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(n, line)| {
-            (!data[n]
-                && (cargo_panic_matches(line, name)
-                    || doctest && cargo_panic_matches(line, "main")))
-            .then_some(n)
-        })
-        .collect();
-    let reports = if own_panics.is_empty() {
-        ["note: test did not panic as expected", "Error:"]
-            .into_iter()
-            .map(|prefix| {
-                lines
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(n, line)| {
-                        (!data[n] && line.trim_start().starts_with(prefix)).then_some(n)
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>()
-    } else {
-        vec![own_panics]
+    let own_panic = |line: &str| {
+        cargo_panic_matches(line, failure_key(name)) || doctest && cargo_panic_matches(line, "main")
     };
-    let mut selected = Vec::new();
-    let mut seen = HashSet::new();
-    for reports in reports {
-        for n in reports.first().into_iter().chain(reports.last()).copied() {
-            if seen.insert(n) {
-                selected.push(n);
-            }
-            if n + 1 < lines.len() && !cargo_report_start(lines[n + 1]) && seen.insert(n + 1) {
-                selected.push(n + 1);
-            }
+    let should_panic = name.ends_with(" - should panic");
+    for (n, line) in lines.iter().enumerate() {
+        if cargo_panic_names(line).next().is_some() && !own_panic(line)
+            || should_panic && line.trim_start().starts_with("Error:")
+        {
+            data[n] = true;
         }
     }
-    let mut out = String::new();
-    let skip = usize::from(entry.report_candidates > 1);
-    if skip > 0
-        && let Some(disclosure) = lines.first()
+    let required: Vec<_> = required.iter().copied().filter(|n| !data[*n]).collect();
+    let (count, priority) =
+        cargo_report_candidate_parts_preferred(parts, name, binary, Some(&data), &required, true);
+    if count > 1
+        && let Some((_, reports)) = priority.split_once('\n')
     {
-        let label = disclosure.split(';').next().unwrap_or(disclosure);
-        let _ = writeln!(out, "{label}; see full output");
+        reports.to_owned()
+    } else {
+        priority
     }
-    for n in selected
-        .into_iter()
-        .chain((skip..lines.len()).filter(|n| !seen.contains(n)))
-    {
-        let _ = writeln!(out, "{}", lines[n]);
-    }
-    out
 }
 
 /// Selected reports precede the possible-failure index. Printed framing stays
 /// in the full capture and cannot spend the definite failure's repair budget.
 fn cargo_definite_failure_body(entry: &CargoFailureOccurrence, budget: usize) -> String {
+    cargo_definite_failure_body_fitted(entry, budget, false)
+}
+
+fn cargo_definite_failure_body_fitted(
+    entry: &CargoFailureOccurrence,
+    budget: usize,
+    exact: bool,
+) -> String {
     if entry.repair_candidates.is_empty() {
         return cargo_failure_identity("definite failure", entry);
     }
@@ -1976,7 +2052,15 @@ fn cargo_definite_failure_body(entry: &CargoFailureOccurrence, budget: usize) ->
     let mut snippet = cargo_excerpt(text, available);
     while crate::provider_request_text_projection_bytes(&snippet) > available && !snippet.is_empty()
     {
-        snippet.truncate(snippet.floor_char_boundary(snippet.len() * 3 / 4));
+        let length = if exact {
+            let excess = crate::provider_request_text_projection_bytes(&snippet)
+                .saturating_sub(available)
+                .max(1);
+            snippet.len().saturating_sub(excess)
+        } else {
+            snippet.len() * 3 / 4
+        };
+        snippet.truncate(snippet.floor_char_boundary(length));
     }
     out.push_str(&snippet);
     out.push('\n');
@@ -1984,6 +2068,34 @@ fn cargo_definite_failure_body(entry: &CargoFailureOccurrence, budget: usize) ->
         out.push_str(CARGO_BODY_SHORTENED);
     }
     out
+}
+
+fn cargo_priority_failure_body(
+    entry: &CargoFailureOccurrence,
+    primary: &str,
+    budget: usize,
+    keep_context: bool,
+) -> String {
+    let mut prioritized = entry.clone();
+    let mut text = String::new();
+    let mut reports = entry.repair_candidates.as_str();
+    if entry.report_candidates > 1
+        && let Some((disclosure, body)) = reports.split_once('\n')
+    {
+        let _ = writeln!(
+            text,
+            "{}; see full output",
+            disclosure.split(';').next().unwrap_or(disclosure)
+        );
+        reports = body;
+    }
+    text.push_str(primary);
+    text.push('\n');
+    if keep_context {
+        text.push_str(reports);
+    }
+    prioritized.repair_candidates = text;
+    cargo_definite_failure_body_fitted(&prioritized, budget, true)
 }
 
 /// Select definite repair bodies before bounded identity indexes. The caller
@@ -2018,7 +2130,28 @@ fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget:
             })
             .sum::<usize>()
         + crate::provider_request_text_projection_bytes(&omissions([0, remaining[1]]))
-        > budget;
+        > budget
+        && !ambiguity.owner_report_priorities.is_empty()
+        && {
+            let reserved = crate::provider_request_text_projection_bytes(&out)
+                + crate::provider_request_text_projection_bytes(&omissions([
+                    remaining[0].saturating_sub(1),
+                    remaining[1],
+                ]));
+            let per_owner = budget.saturating_sub(reserved) / remaining[0].max(1);
+            ambiguity
+                .definite_failures
+                .iter()
+                .zip(&ambiguity.owner_report_priorities)
+                .all(|(entry, primary)| {
+                    let basic = primary.lines().take(2).collect::<Vec<_>>().join("\n");
+                    let body = cargo_priority_failure_body(entry, &basic, usize::MAX, false);
+                    crate::provider_request_text_projection_bytes(&body)
+                        + 2 * crate::provider_request_text_projection_bytes(CARGO_BODY_SHORTENED)
+                        + 4
+                        <= per_owner
+                })
+        };
     // Whole reports first, then shortened reports, then bare identities.
     for shorten in [false, true] {
         if share_reports && !shorten {
@@ -2043,10 +2176,14 @@ fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget:
             } else {
                 usize::MAX
             };
-            let body = if share_reports && ambiguity.definite_failures.len() > 1 {
-                let mut prioritized = entry.clone();
-                prioritized.repair_candidates = cargo_owner_report_priority(entry);
-                cargo_definite_failure_body(&prioritized, body_budget)
+            let body = if share_reports
+                && ambiguity.definite_failures.len() > 1
+                && let Some(primary) = ambiguity
+                    .owner_report_priorities
+                    .get(n)
+                    .filter(|text| !text.is_empty())
+            {
+                cargo_priority_failure_body(entry, primary, body_budget, true)
             } else {
                 cargo_definite_failure_body(entry, body_budget)
             };
@@ -4663,6 +4800,19 @@ pub fn render_test_run_output(
     safe_output: &str,
     context: &TestRunRenderContext<'_>,
 ) -> String {
+    // Stored summaries omit transient report choices. Rebuild those choices
+    // only when this capture agrees with the supplied summary.
+    let refreshed = summary
+        .cargo_ambiguity
+        .as_ref()
+        .filter(|ambiguity| {
+            !ambiguity.definite_failures.is_empty() && ambiguity.owner_report_priorities.is_empty()
+        })
+        .and_then(|_| {
+            let fresh = summarize_test_output(safe_output);
+            (fresh == *summary).then_some(fresh)
+        });
+    let summary = refreshed.as_ref().unwrap_or(summary);
     if let Some(ambiguity) = &summary.cargo_ambiguity {
         let compiler = crate::rust_output::compiler_for_test_output(
             safe_output,
