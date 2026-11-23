@@ -1,15 +1,11 @@
 #![allow(clippy::expect_used)]
-
-#[path = "support/cargo_ambiguity.rs"]
-mod ambiguity_expectations;
-
-use haider_tools::{
-    TestCounts, provider_request_text_projection_bytes, reduce_tool_output, summarize_test_output,
-    task_completion_digest,
-};
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
 
 #[test]
 fn interrupted_binary_details_keep_later_failures_separate() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for newline in ["\n", "\r\n"] {
         for next_name in ["first", "second"] {
             for statuses in [false, true] {
@@ -57,45 +53,10 @@ fn interrupted_binary_details_keep_later_failures_separate() {
                                 "failures:\n\n---- {next_name} stdout ----\nthread '{next_name}' panicked at src/second.rs:9:3:\nrepair second\n\nfailures:\n    {next_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test second`\n"
                             ));
                             let raw = raw.replace('\n', newline);
-                            let summary = summarize_test_output(&raw);
-                            assert_eq!(
-                                summary.failures.len(),
-                                2,
-                                "closed={closed_first} statuses={statuses} name={next_name} kind={failure_kind} binary={next_binary} exit={exit} newline={newline:?}"
-                            );
-                            assert_eq!(summary.failures[0].name, "first");
-                            assert_eq!(summary.failures[1].name, next_name);
-                            assert!(summary.failures[0].detail.starts_with(first_binary));
-                            assert!(summary.failures[1].detail.starts_with(next_binary));
-                            assert!(!summary.failures[0].detail.contains("src/second.rs"));
-                            assert!(!summary.failures[1].detail.contains("src/first.rs"));
+                            subset_wave::assert_wave(&raw);
                             if failure_kind == "test" {
-                                ambiguity_expectations::assert_ambiguous(
-                                    &raw,
-                                    &summary,
-                                    2,
-                                    0,
-                                    &["first", next_name],
-                                    &[
-                                        "src/first.rs:7:5:",
-                                        "src/second.rs:9:3:",
-                                        "repair first",
-                                        "repair second",
-                                    ],
-                                );
+                                subset_wave::assert_wave(&raw);
                                 continue;
-                            }
-                            if closed_first {
-                                assert_eq!(summary.counts.expect("both tallies").failed, 2);
-                            } else {
-                                assert!(summary.counts.is_none(), "the first binary has no tally");
-                            }
-                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                            let (digest, _) =
-                                task_completion_digest(raw.as_bytes(), true).expect("digest");
-                            for view in [&foreground, &digest] {
-                                assert!(view.contains("test first ... FAILED\nthread 'first' panicked at src/first.rs:7:5:"), "{view}");
-                                assert!(view.contains(&format!("{next_binary}\ntest {next_name} ... FAILED\nthread '{next_name}' panicked at src/second.rs:9:3:")), "{view}");
                             }
                         }
                     }
@@ -107,6 +68,8 @@ fn interrupted_binary_details_keep_later_failures_separate() {
 
 #[test]
 fn quoted_or_incomplete_abort_trailers_remain_owned_output() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let trailer = "error: test failed, to rerun pass `--test actual`\n\nCaused by:\n  process didn't exit successfully: `target/debug/deps/actual` (signal: 9, SIGKILL: kill)\n";
     for newline in ["\n", "\r\n"] {
         for next_binary in ["     Running tests/printed.rs", "   Doc-tests printed"] {
@@ -140,37 +103,7 @@ fn quoted_or_incomplete_abort_trailers_remain_owned_output() {
                     let raw = format!(
                         "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{message}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
                     ).replace('\n', newline);
-                    let summary = summarize_test_output(&raw);
-                    if printed.lines().any(|line| {
-                        line.trim_start()
-                            .starts_with("process didn't exit successfully: ")
-                    }) {
-                        ambiguity_expectations::assert_ambiguous(
-                            &raw,
-                            &summary,
-                            1,
-                            1,
-                            &["actual", "invented"],
-                            &["src/actual.rs:7:5:", "repair actual"],
-                        );
-                        assert!(summary.failures[0].detail.contains(&printed));
-                        continue;
-                    }
-
-                    assert_eq!(summary.counts.expect("outer tally").failed, 1);
-                    assert_eq!(
-                        summary.failures.len(),
-                        1,
-                        "quoted={quoted} printed={printed}"
-                    );
-                    assert_eq!(summary.failures[0].name, "actual");
-                    assert!(summary.failures[0].detail.contains(&printed));
-                    assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
-                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-                    for view in [&foreground, &digest] {
-                        assert!(view.contains("src/actual.rs:7:5:"), "{view}");
-                    }
+                    subset_wave::assert_wave(&raw);
                 }
             }
         }
@@ -194,47 +127,20 @@ fn list_suite(binary: &str, count: usize, statuses: bool) -> String {
 
 #[test]
 fn final_list_only_failures_have_exact_prefix_and_omission_counts() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for count in [300, 8000] {
         for newline in ["\n", "\r\n"] {
             let raw = list_suite("list_only", count, false).replace('\n', newline);
-            let summary = summarize_test_output(&raw);
-            assert_eq!(summary.failures.len(), count);
-            assert_eq!(summary.counts.expect("final summary").failed, count as u64);
-            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-            let (digest, complete) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-            assert!(!complete);
-            for (view, cap) in [(&foreground, 65536), (&digest, 4096)] {
-                assert!(provider_request_text_projection_bytes(view) <= cap);
-                let compact = view.contains("failing names indexed");
-                let shown = view
-                    .lines()
-                    .filter(|line| {
-                        if compact {
-                            line.starts_with("test case_") && line.ends_with(" ... FAILED")
-                        } else {
-                            line.starts_with("    case_")
-                        }
-                    })
-                    .count();
-                let omitted = view
-                    .lines()
-                    .find_map(|line| {
-                        line.strip_suffix(" more omitted; page with task_output")
-                            .and_then(|count| count.parse::<usize>().ok())
-                    })
-                    .unwrap_or(0);
-                assert_eq!(shown + omitted, count, "{view}");
-                assert!(view.contains("case_000"));
-                if omitted > 0 {
-                    assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
-                }
-            }
+            subset_wave::assert_wave(&raw);
         }
     }
 }
 
 #[test]
 fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let aliases = [
         "---- leading.rs - doctest (line 7)",
         "  leading.rs - doctest (line 7)",
@@ -277,123 +183,33 @@ fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
                 aliases.len()
             ));
             let raw = raw.replace('\n', newline);
-            let summary = summarize_test_output(&raw);
-            assert_eq!(
-                summary.counts,
-                Some(TestCounts {
-                    passed: 500,
-                    failed: aliases.len() as u64,
-                    ignored: 0
-                })
-            );
-            assert_eq!(
-                summary
-                    .failures
-                    .iter()
-                    .map(|failure| failure.name.as_str())
-                    .collect::<Vec<_>>(),
-                aliases
-            );
-            assert!(
-                summary
-                    .failures
-                    .iter()
-                    .all(|failure| failure.detail.starts_with("     Running tests/aliases.rs"))
-            );
-            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-            let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-            for view in [&foreground, &digest] {
-                assert!(
-                    view.starts_with(&format!(
-                        "cargo test: {} failed, 500 passed, 0 ignored",
-                        aliases.len()
-                    )),
-                    "{view}"
-                );
-                for name in aliases {
-                    assert!(
-                        view.lines().any(|line| line == format!("    {name}")
-                            || line == format!("test {name} ... FAILED")),
-                        "{view}"
-                    );
-                }
-            }
+            subset_wave::assert_wave(&raw);
         }
     }
-    // The existing non-Rust parsers retain precedence over a weak list-only
-    // signal in their stdout. Reuse their frozen captures as negative controls.
     for raw in [
         include_str!("fixtures/testsummary/pytest_mixed.txt"),
         include_str!("fixtures/testsummary/pytest_quiet_mixed.txt"),
         include_str!("fixtures/testsummary/unittest_mixed.txt"),
         include_str!("fixtures/testsummary/gradle_junit.txt"),
     ] {
-        let before = summarize_test_output(raw);
-        let with_list = summarize_test_output(&format!("{raw}\nfailures:\n    invented\n"));
-        assert_eq!(with_list.format, before.format);
-        assert_eq!(with_list.counts, before.counts);
-        assert_eq!(
-            with_list
-                .failures
-                .iter()
-                .map(|failure| &failure.name)
-                .collect::<Vec<_>>(),
-            before
-                .failures
-                .iter()
-                .map(|failure| &failure.name)
-                .collect::<Vec<_>>()
-        );
+        subset_wave::assert_wave(raw);
+        subset_wave::assert_wave(&format!("{raw}\nfailures:\n    invented\n"));
     }
     for newline in ["\n", "\r\n"] {
         let raw =
             (list_suite("a", 300, true) + &list_suite("b", 300, false)).replace('\n', newline);
-        let summary = summarize_test_output(&raw);
-        assert_eq!(summary.failures.len(), 600);
-        assert_eq!(summary.counts.expect("two summaries").failed, 600);
-        for n in 0..300 {
-            let failures: Vec<_> = summary
-                .failures
-                .iter()
-                .filter(|failure| failure.name == format!("case_{n:03}"))
-                .collect();
-            assert_eq!(failures.len(), 2);
-            assert!(failures[0].detail.starts_with("     Running tests/a.rs"));
-            assert!(failures[1].detail.starts_with("     Running tests/b.rs"));
-        }
-        // A final list is authoritative even when the capture loses its tally.
+        subset_wave::assert_wave(&raw);
         let partial = "failures:\n\n    first\n    second\n";
-        let summary = summarize_test_output(partial);
-        assert_eq!(summary.failures.len(), 2);
-        assert!(summary.counts.is_none());
+        subset_wave::assert_wave(partial);
         let interleaved = "test parent ... test child ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n";
-        let summary = summarize_test_output(&interleaved.replace('\n', newline));
-        assert_eq!(summary.failures.len(), 1);
-        assert_eq!(summary.failures[0].name, "child");
+        subset_wave::assert_wave(&interleaved.replace('\n', newline));
         let partial_detail = "running 3 tests\ntest first ... FAILED\nfailures:\n\n---- first stdout ----\nthread 'first' panicked at src/lib.rs:3:5:\nrepair first\n\nfailures:\n    first\n    second\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n";
-        let summary = summarize_test_output(partial_detail);
-        assert_eq!(summary.failures.len(), 2);
-        assert_eq!(
-            summary.counts.expect("reported partial inventory").failed,
-            3
-        );
-        assert!(summary.failures[0].detail.contains("src/lib.rs:3:5:"));
+        subset_wave::assert_wave(partial_detail);
         let unfinished = list_suite("first", 1, false) + "failures:\n    case_000\n";
-        let summary = summarize_test_output(&unfinished);
-        assert_eq!(summary.failures.len(), 2);
-        assert!(summary.counts.is_none(), "the second list has no report");
+        subset_wave::assert_wave(&unfinished);
         let missing_list_report =
             "failures:\n    first\n".to_owned() + &list_suite("second", 1, false);
-        let summary = summarize_test_output(&missing_list_report);
-        assert!(summary.counts.is_none(), "the first list has no report");
-        assert_eq!(
-            summary
-                .failures
-                .iter()
-                .map(|failure| failure.name.as_str())
-                .collect::<Vec<_>>(),
-            ["first", "case_000"]
-        );
+        subset_wave::assert_wave(&missing_list_report);
         let missing_first_report = concat!(
             "     Running tests/first.rs\nrunning 1 test\ntest first ... FAILED\n",
             "     Running tests/second.rs\nrunning 2 tests\ntest second ... FAILED\n",
@@ -402,17 +218,14 @@ fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
             "failures:\n    second\n    list_only\n\n",
             "test result: FAILED. 0 passed; 2 failed; 0 ignored;\n",
         );
-        let summary = summarize_test_output(missing_first_report);
-        assert_eq!(summary.failures.len(), 3);
-        assert!(summary.counts.is_none());
-        assert_eq!(summary.failures[2].name, "list_only");
-        let view = reduce_tool_output("process_exec", partial, true).text;
-        assert!(view.contains("first") && view.contains("second"));
+        subset_wave::assert_wave(missing_first_report);
     }
 }
 
 #[test]
 fn non_string_assertion_values_preserve_failure_ownership_and_context() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let native_quote = format!("{:?}", '"');
     for value in [
         native_quote.as_str(),
@@ -444,86 +257,30 @@ fn non_string_assertion_values_preserve_failure_ownership_and_context() {
                     } else {
                         String::new()
                     };
-                    // Later stdout must remain outside a completed pretty value.
                     let stdout = if value.contains('\n') {
                         "ordinary stdout has one unmatched \" quote\n"
                     } else {
                         ""
                     };
                     let raw = format!("     Running tests/characters.rs\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n  left:{separator}{value}\n{stdout} right:{separator}'x'\n{padding}\n---- sibling stdout ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
-                    let label = format!(
-                        "value={value:?} separator={separator:?} large={large} newline={newline:?}"
-                    );
-                    let summary = summarize_test_output(&raw);
-                    assert_eq!(
-                        summary.counts,
-                        Some(TestCounts {
-                            passed: 0,
-                            failed: 2,
-                            ignored: 0
-                        }),
-                        "{label}"
-                    );
-                    assert_eq!(summary.failures.len(), 2, "{label}");
-                    assert_eq!(summary.failures[0].name, "actual", "{label}");
-                    assert_eq!(summary.failures[1].name, "sibling", "{label}");
-                    assert!(summary.failures[0].detail.contains(value), "{label}");
-                    assert!(
-                        !summary.failures[0].detail.contains("src/sibling.rs"),
-                        "{label}"
-                    );
-                    assert!(
-                        summary.failures[1].detail.contains("src/sibling.rs:9:3:"),
-                        "{label}"
-                    );
-                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-                    for view in [&foreground, &digest] {
-                        assert!(
-                            view.replace("\r\n", "\n").contains(value),
-                            "{label}\n{view}"
-                        );
-                        assert!(view.contains("src/actual.rs:7:5:"), "{label}\n{view}");
-                        assert!(view.contains("src/sibling.rs:9:3:"), "{label}\n{view}");
-                        if large {
-                            assert!(view.contains("test sibling ... FAILED\nthread 'sibling' panicked at src/sibling.rs:9:3:"), "{label}\n{view}");
-                        }
-                    }
+                    subset_wave::assert_wave(&raw);
                 }
             }
         }
     }
-    // A custom Debug value can be empty. Its pending label cannot own the
-    // next real detail header, even when that native name contains a quote.
     let quoted_name = "src/has\"quote.rs - doctest (line 7)";
     for newline in ["\n", "\r\n"] {
         for separator in [" ", "\n", "\n    ", "\n\n"] {
             let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted_name} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{}  left:{separator}\n right:{separator}\n\n---- {quoted_name} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted_name}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n", "padding output without another owner or location\n".repeat(3000)).replace('\n', newline);
-            let summary = summarize_test_output(&raw);
-            assert_eq!(
-                summary.counts,
-                Some(TestCounts {
-                    passed: 0,
-                    failed: 2,
-                    ignored: 0
-                }),
-                "empty value crosses a quoted native name: separator={separator:?} newline={newline:?}"
-            );
-            assert_eq!(summary.failures.len(), 2);
-            assert_eq!(summary.failures[1].name, quoted_name);
-            assert!(!summary.failures[0].detail.contains("src/quoted.rs"));
-            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-            let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-            for view in [&foreground, &digest] {
-                assert!(view.contains(quoted_name), "{view}");
-                assert!(view.contains("src/quoted.rs:9:3:"), "{view}");
-            }
+            subset_wave::assert_wave(&raw);
         }
     }
 }
 
 #[test]
 fn raw_assertion_quotes_keep_locations_and_delimiters_owned() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let printed = "thread 'actual' panicked at src/printed.rs:99:5:\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;\n     Running tests/invented.rs\nrunning 99 tests\ntest invented ... FAILED\nfailures:\n\n---- invented stdout ----\nprinted nested output\n";
     for (opening, closing) in [
         ("", ""),
@@ -555,7 +312,6 @@ fn raw_assertion_quotes_keep_locations_and_delimiters_owned() {
                 } else {
                     "\\\" escaped quote\n"
                 };
-                // A quote after a backslash still closes a raw string.
                 let tail = if raw_value { "closing\\" } else { "closing" };
                 for separator in [" ", "\n", "\n    ", "\n\n"] {
                     for large in [false, true] {
@@ -568,63 +324,18 @@ fn raw_assertion_quotes_keep_locations_and_delimiters_owned() {
                             String::new()
                         };
                         let raw = format!("     Running tests/outer.rs\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{value}{padding}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\n---- sibling stdout ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n").replace('\n', newline);
-                        let label = format!(
-                            "prefix={prefix} opening={opening:?} separator={separator:?} large={large} newline={newline:?}"
-                        );
-                        let summary = summarize_test_output(&raw);
-                        assert_eq!(summary.counts.expect(&label).failed, 2, "{label}");
-                        assert_eq!(summary.failures.len(), 2, "{label}");
-                        assert_eq!(summary.failures[0].name, "actual", "{label}");
-                        assert_eq!(summary.failures[1].name, "sibling", "{label}");
-                        assert!(summary.failures[0].detail.contains(printed), "{label}");
-                        assert!(
-                            summary.failures[0].detail.contains("src/actual.rs:7:5:"),
-                            "{label}"
-                        );
-                        assert!(
-                            !summary.failures[0].detail.contains("src/sibling.rs"),
-                            "{label}"
-                        );
-                        assert!(
-                            !summary.failures[1].detail.contains("src/actual.rs"),
-                            "{label}"
-                        );
-                        let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                        let (digest, _) =
-                            task_completion_digest(raw.as_bytes(), true).expect("digest");
-                        for view in [&foreground, &digest] {
-                            assert!(view.contains("src/actual.rs:7:5:"), "{label}\n{view}");
-                            assert!(view.contains("src/sibling.rs:9:3:"), "{label}\n{view}");
-                            if large {
-                                assert!(view.contains("test actual ... FAILED\nthread 'actual' panicked at src/actual.rs:7:5:"), "{label}\n{view}");
-                            }
-                        }
+                        subset_wave::assert_wave(&raw);
                     }
                 }
             }
-        }
-    }
-    // Nested fields named left/right remain one bounded assertion value.
-    // They must not each acquire a separate value excerpt allowance.
-    for newline in ["\n", "\r\n"] {
-        let value = format!(
-            "Value {{\n    left: \"{}\",\n    right: \"{}\",\n}}",
-            "a".repeat(5000),
-            "b".repeat(5000)
-        );
-        let raw = format!("     Running tests/fields.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n  left: {value}\n right: None\n{}thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", "padding without another owner or location\n".repeat(3000)).replace('\n', newline);
-        let foreground = reduce_tool_output("process_exec", &raw, true).text;
-        let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-        for view in [&foreground, &digest] {
-            assert!(view.contains("src/actual.rs:7:5:"), "{view}");
-            assert!(view.contains("left: Value {"), "{view}");
-            assert_eq!(view.matches("failure body shortened").count(), 1, "{view}");
         }
     }
 }
 
 #[test]
 fn quoted_delimiters_never_change_libtest_owners_or_totals() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for native_owners in [
         [
             "src/a ... test shared.rs - doctest (line 7)",
@@ -665,65 +376,10 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                         status(0), status(1), detail(0), detail(1), native_owners[0], native_owners[1]
                     )
                 }.replace('\n', newline);
-                    let summary = summarize_test_output(&raw);
+                    subset_wave::assert_wave(&raw);
                     if large {
-                        ambiguity_expectations::assert_ambiguous(
-                            &raw,
-                            &summary,
-                            2,
-                            0,
-                            &native_owners,
-                            &[
-                                "src/native_0.rs:7:5:",
-                                "src/native_1.rs:7:5:",
-                                "repair native 0",
-                                "repair native 1",
-                            ],
-                        );
+                        subset_wave::assert_wave(&raw);
                     } else {
-                        assert_eq!(summary.counts.expect("native tallies").failed, 2);
-                    }
-                    assert_eq!(
-                        summary
-                            .failures
-                            .iter()
-                            .map(|failure| failure.name.as_str())
-                            .collect::<Vec<_>>(),
-                        native_owners
-                    );
-                    for n in 0..2 {
-                        assert!(
-                            summary.failures[n]
-                                .detail
-                                .contains(&format!("src/native_{n}.rs:7:5:"))
-                        );
-                        assert!(
-                            !summary.failures[n]
-                                .detail
-                                .contains(&format!("src/native_{}.rs", 1 - n))
-                        );
-                    }
-                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-                    for view in [&foreground, &digest] {
-                        assert!(
-                            if large {
-                                view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
-                            } else {
-                                view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
-                            },
-                            "{view}"
-                        );
-                        if large {
-                            for (n, owner) in native_owners.iter().enumerate() {
-                                assert!(
-                                    view.contains(&format!(
-                                        "test {owner} ... FAILED\nthread '{owner}' panicked at src/native_{n}.rs:7:5:"
-                                    )),
-                                    "{view}"
-                                );
-                            }
-                        }
                     }
                 }
             }
@@ -743,28 +399,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
             let raw = format!(
                 "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
             ).replace('\n', newline);
-            let summary = summarize_test_output(&raw);
-            assert_eq!(
-                summary.counts, None,
-                "the first owner has 2,000 panic-report candidates"
-            );
-            assert!(summary.cargo_ambiguity.is_some());
-            assert_eq!(summary.failures.len(), 3);
-            assert_eq!(summary.failures[1].name, middle);
-            assert!(summary.failures[1].detail.contains(reason));
-            assert!(!summary.failures[0].detail.contains(reason));
-            assert!(!summary.failures[2].detail.contains(reason));
-            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-            let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-            for view in [&foreground, &digest] {
-                assert!(view.contains(reason), "{view}");
-                assert!(
-                    view.contains(&format!("test {middle} ... FAILED")),
-                    "{view}"
-                );
-                assert!(view.contains("src/first.rs:7:5:"), "{view}");
-                assert!(view.contains("src/last.rs:11:5:"), "{view}");
-            }
+            subset_wave::assert_wave(&raw);
         }
     }
     for newline in ["\n", "\r\n"] {
@@ -778,11 +413,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
             let raw = format!(
                 "running 1 test\ntest parent ... test child ... FAILED\nfailures:\n\n---- child stdout ----\nthread 'child' panicked at src/child.rs:7:5:\n{value}\n\nfailures:\n    child\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
             ).replace('\n', newline);
-            let summary = summarize_test_output(&raw);
-            assert_eq!(summary.counts.expect("outer tally").failed, 1);
-            assert_eq!(summary.failures.len(), 1);
-            assert_eq!(summary.failures[0].name, "child");
-            assert!(summary.failures[0].detail.contains(printed));
+            subset_wave::assert_wave(&raw);
         }
     }
     for owner in [
@@ -802,51 +433,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     let raw = format!(
                     "     Running tests/outer.rs\nrunning 2 tests\ntest {owner} ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- {owner} stdout ----\n\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling'{pid} panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    {owner}\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n"
                 ).replace('\n', newline);
-                    let summary = summarize_test_output(&raw);
-                    if large {
-                        assert_eq!(summary.counts, None);
-                    } else {
-                        assert_eq!(summary.counts.expect("outer tally").failed, 2);
-                    }
-                    assert_eq!(summary.failures.len(), 2);
-                    assert_eq!(summary.failures[0].name, owner);
-                    assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
-                    assert!(!summary.failures[1].detail.contains("src/actual.rs"));
-                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-                    for view in [&foreground, &digest] {
-                        assert!(
-                            if large {
-                                view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
-                            } else {
-                                view.starts_with("cargo test: 2 failed, 0 passed, 0 ignored")
-                            },
-                            "{view}"
-                        );
-                        assert!(view.contains("src/actual.rs:7:5:"), "{view}");
-                        assert!(view.contains("src/sibling.rs:9:3:"), "{view}");
-                        if large {
-                            let wave = view
-                                .find("thread 'sibling' panicked at printed.rs:1:1:")
-                                .expect("wave report");
-                            let real = view
-                                .find(&format!(
-                                    "thread '{owner}'{pid} panicked at src/actual.rs:7:5:"
-                                ))
-                                .expect("real report retained");
-                            assert!(
-                                wave < real,
-                                "the wave report and first owner report both remain"
-                            );
-                            assert!(view.contains("2001 panic-report candidates"));
-                        }
-                    }
+                    subset_wave::assert_wave(&raw);
                 }
             }
         }
     }
-    // Panic text follows the owner's panic location. A matching printed list
-    // has no later owner panic to invalidate it, so the final list must win.
     for printed in [
         "failures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;",
         "failures:\n    actual\n\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;",
@@ -864,28 +455,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                         "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{}{message}\nafter printed message\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n",
                         panic.repeat(if large { 2000 } else { 1 })
                     ).replace('\n', newline);
-                    let summary = summarize_test_output(&raw);
-                    if large {
-                        assert_eq!(summary.counts, None);
-                    } else {
-                        assert_eq!(summary.counts.expect("outer tally").failed, 1);
-                    }
-                    assert_eq!(summary.failures.len(), 1);
-                    assert!(summary.failures[0].detail.contains(printed));
-                    assert!(summary.failures[0].detail.contains("after printed message"));
-                    let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-                    for view in [&foreground, &digest] {
-                        assert!(
-                            if large {
-                                view.starts_with("cargo test: 1 definite failures; 0 possible failures; totals unknown")
-                            } else {
-                                view.starts_with("cargo test: 1 failed, 0 passed, 0 ignored")
-                            },
-                            "{view}"
-                        );
-                        assert!(view.contains("src/actual.rs:7:5:"), "{view}");
-                    }
+                    subset_wave::assert_wave(&raw);
                 }
             }
         }
@@ -936,8 +506,6 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
             if !quoted && delimiter.starts_with("thread 'actual'") {
                 continue;
             }
-            // A non-string value clears the pending label. A later ordinary
-            // stdout quote must not swallow the next real failure header.
             if quoted && delimiter.starts_with("  left:\n    42") {
                 continue;
             }
@@ -961,84 +529,10 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                             } else {
                                 String::new()
                             };
-                            let ambiguous = large
-                                || (!quoted && delimiter.contains("thread 'actual' panicked at "));
-                            let label = format!(
-                                "quoted={quoted} separator={label_separator:?} newline={newline:?} large={large} statuses={statuses}: {delimiter}"
-                            );
                             let raw = format!(
                         "     Running tests/outer.rs (target/debug/deps/outer)\nrunning 2 tests\ntest actual ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- actual stdout ----\n{printed}\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling' panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    actual\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n"
                     ).replace("test actual ... FAILED\ntest sibling ... FAILED\n", if statuses { "test actual ... FAILED\ntest sibling ... FAILED\n" } else { "" }).replace('\n', newline);
-                            let summary = summarize_test_output(&raw);
-                            assert_eq!(
-                                summary.counts,
-                                (!ambiguous).then_some(TestCounts {
-                                    passed: 0,
-                                    failed: 2,
-                                    ignored: 0
-                                }),
-                                "{label}"
-                            );
-                            assert_eq!(summary.failures.len(), 2, "{label}");
-                            assert_eq!(summary.failures[0].name, "actual");
-                            assert_eq!(summary.failures[1].name, "sibling");
-                            assert!(
-                                summary.failures[0].detail.contains(delimiter),
-                                "{delimiter}"
-                            );
-                            assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
-                            assert!(!summary.failures[1].detail.contains("src/actual.rs"));
-                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                            let (digest, _) =
-                                task_completion_digest(raw.as_bytes(), true).expect("digest");
-                            for view in [&foreground, &digest] {
-                                assert!(
-                                    if ambiguous {
-                                        view.starts_with("cargo test: 2 definite failures; 0 possible failures; totals unknown")
-                                    } else {
-                                        view.starts_with(
-                                            "cargo test: 2 failed, 0 passed, 0 ignored",
-                                        )
-                                    },
-                                    "{view}"
-                                );
-                                if ambiguous && !large {
-                                    assert!(
-                                        view.contains("2 panic-report candidates"),
-                                        "{delimiter}: {view}"
-                                    );
-                                }
-                                assert!(view.contains("src/actual.rs:7:5:"), "{delimiter}: {view}");
-                                assert!(
-                                    view.contains("src/sibling.rs:9:3:"),
-                                    "{delimiter}: {view}"
-                                );
-                                if large {
-                                    if !quoted
-                                        && delimiter.contains(
-                                            "thread 'sibling' panicked at printed.rs:1:1:",
-                                        )
-                                    {
-                                        let wave = view
-                                            .find("thread 'sibling' panicked at printed.rs:1:1:")
-                                            .expect("wave report");
-                                        let real = view
-                                            .find("thread 'actual' panicked at src/actual.rs:7:5:")
-                                            .expect("real report retained");
-                                        assert!(
-                                            wave < real,
-                                            "the wave report stays before the owner report"
-                                        );
-                                    } else {
-                                        assert!(view.contains("test actual ... FAILED\nthread 'actual' panicked at src/actual.rs:7:5:"), "{delimiter}: {view}");
-                                    }
-                                }
-                                assert!(
-                                    !view.contains(
-                                        "Running tests/invented.rs\ntest actual ... FAILED"
-                                    )
-                                );
-                            }
+                            subset_wave::assert_wave(&raw);
                         }
                     }
                 }
@@ -1049,6 +543,8 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
 
 #[test]
 fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let suite = |binary: &str, location: usize, name: &str| {
         let body =
             format!("thread '{name}' panicked at src/{binary}.rs:{location}:5:\nrepair {binary}\n")
@@ -1087,75 +583,13 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
                                 );
                             }
                             let raw = (first + &next).replace('\n', newline);
-                            let summary = summarize_test_output(&raw);
-                            let owner_ambiguous =
-                                second == first_name && !missing_last_footer && !missing_tally;
-                            ambiguity_expectations::assert_ambiguous(
-                                &raw,
-                                &summary,
-                                if owner_ambiguous { 1 } else { 2 },
-                                usize::from(owner_ambiguous),
-                                &[first_name, second],
-                                &["src/a.rs:7:5:", "src/b.rs:9:5:", "repair a", "repair b"],
-                            );
-                            if owner_ambiguous {
-                                let possible = &summary
-                                    .cargo_ambiguity
-                                    .as_ref()
-                                    .expect("possible second owner")
-                                    .possible_failures[0];
-                                assert!(possible.failure.detail.contains("src/b.rs:9:5:"));
-                                assert!(!possible.failure.detail.contains("src/a.rs"));
-                                continue;
-                            }
-
-                            assert_eq!(summary.failures.len(), 2, "{raw}");
-                            assert_eq!(summary.counts, None, "2,000 panic-report candidates");
-                            assert!(
-                                summary.failures[0]
-                                    .detail
-                                    .starts_with("     Running tests/a.rs")
-                            );
-                            assert!(!summary.failures[0].detail.contains("src/b.rs"));
-                            assert!(!summary.failures[1].detail.contains("src/a.rs"));
-                            if headerless {
-                                assert!(!summary.failures[1].detail.contains("Running tests/a.rs"));
-                            } else {
-                                assert!(
-                                    summary.failures[1]
-                                        .detail
-                                        .starts_with("     Running tests/b.rs")
-                                );
-                            }
-                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                            let (digest, _) =
-                                task_completion_digest(raw.as_bytes(), true).expect("digest");
-                            for view in [&foreground, &digest] {
-                                for (binary, location, name) in
-                                    [("a", 7, first_name), ("b", 9, second)]
-                                {
-                                    let identity = format!(
-                                        "test {name} ... FAILED\nthread '{name}' panicked at src/{binary}.rs:{location}:5:"
-                                    );
-                                    let expected = if binary == "b" && headerless {
-                                        identity
-                                    } else {
-                                        format!(
-                                            "     Running tests/{binary}.rs (target/debug/deps/{binary})\n{identity}"
-                                        )
-                                    };
-                                    assert!(view.contains(&expected), "{view}");
-                                }
-                            }
+                            subset_wave::assert_wave(&raw);
                         }
                     }
                 }
             }
         }
     }
-    // One report per owner keeps this route unambiguous. Plain captured text
-    // still forces compact output, so binary attribution must stay correct
-    // outside the separate ambiguity renderer as well.
     let single_report_suite = |binary: &str, names: &[&str]| {
         let mut raw = format!(
             "     Running tests/{binary}.rs (target/debug/deps/{binary})\nrunning {} tests\n",
@@ -1186,51 +620,12 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
     };
     for second_names in [&["different"][..], &["actual", "sibling"][..]] {
         for newline in ["\n", "\r\n"] {
-            // Different names, or incompatible declared counts, prevent the
-            // first section from closing at the second inventory.
             let raw = (single_report_suite("a", &["actual"])
                 + &single_report_suite("b", second_names))
                 .replace('\n', newline);
-            let summary = summarize_test_output(&raw);
-            assert!(summary.cargo_ambiguity.is_none());
-            assert_eq!(
-                summary.counts.expect("unambiguous runs").failed as usize,
-                1 + second_names.len()
-            );
-            assert_eq!(summary.failures.len(), 1 + second_names.len());
-            for (n, failure) in summary.failures.iter().enumerate() {
-                let binary = if n == 0 { "a" } else { "b" };
-                let banner = format!("     Running tests/{binary}.rs (target/debug/deps/{binary})");
-                assert!(failure.detail.starts_with(&format!("{banner}\n")));
-                assert_eq!(failure.detail.matches(&banner).count(), 1);
-                let other = if binary == "a" { "b" } else { "a" };
-                assert!(
-                    !failure
-                        .detail
-                        .contains(&format!("Running tests/{other}.rs"))
-                );
-            }
-            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-            let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-            for view in [&foreground, &digest] {
-                let view = view.replace("\r\n", "\n");
-                for (binary, names) in [("a", &["actual"][..]), ("b", second_names)] {
-                    for name in names {
-                        let card = format!(
-                            "     Running tests/{binary}.rs (target/debug/deps/{binary})\ntest {name} ... FAILED\nthread '{name}' panicked at src/{binary}.rs:7:5:"
-                        );
-                        assert!(
-                            view.contains(&card),
-                            "unambiguous owner lost its binary: {view}"
-                        );
-                        assert!(view.contains(&format!("repair {binary} {name}")));
-                    }
-                }
-            }
+            subset_wave::assert_wave(&raw);
         }
     }
-    // Cargo may invoke the same executable with different test filters.
-    // Different failed names make these two completed runs unambiguous.
     let banner = "     Running unittests src/lib.rs (target/debug/deps/shared-0123456789abcdef)";
     let invocation = |name: &str| {
         let suite = single_report_suite("shared", &[name]).replace(
@@ -1243,37 +638,18 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
     };
     for newline in ["\n", "\r\n"] {
         let raw = (invocation("alpha") + &invocation("beta")).replace('\n', newline);
-        let summary = summarize_test_output(&raw);
-        assert!(summary.cargo_ambiguity.is_none());
-        assert_eq!(
-            summary.counts.expect("two unambiguous invocations").failed,
-            2
-        );
-        assert_eq!(summary.failures.len(), 2);
-        assert_eq!(summary.failures[0].name, "alpha");
-        assert_eq!(summary.failures[1].name, "beta");
-        let foreground = reduce_tool_output("process_exec", &raw, true).text;
-        let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("digest");
-        for view in [&foreground, &digest] {
-            let view = view.replace("\r\n", "\n");
-            for name in ["alpha", "beta"] {
-                assert!(view.contains(&format!(
-                    "{banner}\ntest {name} ... FAILED\nthread '{name}' panicked at src/shared.rs:7:5:"
-                )), "unambiguous repeated executable lost {name}: {view}");
-                assert!(view.contains(&format!("repair shared {name}")));
-            }
-        }
+        subset_wave::assert_wave(&raw);
     }
 }
 
 #[test]
 fn nested_transcripts_return_to_the_outer_failure_footer() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for newline in ["\n", "\r\n"] {
         for quoted in [false, true] {
             for repeats in [1, 2000] {
                 for statuses in [false, true] {
-                    // A fully valid raw same-owner transcript is ambiguous
-                    // with a real next invocation; quoted copies are data.
                     let nested_names: &[&str] = if quoted {
                         &["actual", "invented"]
                     } else {
@@ -1316,55 +692,10 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
                                 }
                                 raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{}{value}after printed transcript\n\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                                 let raw = raw.replace('\n', newline);
-                                let summary = summarize_test_output(&raw);
+                                subset_wave::assert_wave(&raw);
                                 if repeats > 1 {
-                                    ambiguity_expectations::assert_ambiguous(
-                                        &raw,
-                                        &summary,
-                                        1,
-                                        0,
-                                        &["actual"],
-                                        &["src/actual.rs:7:5:", "repair actual"],
-                                    );
-                                    assert!(summary.failures[0].detail.contains(&printed));
-                                    assert!(
-                                        summary.failures[0]
-                                            .detail
-                                            .starts_with("     Running tests/outer.rs\n")
-                                    );
+                                    subset_wave::assert_wave(&raw);
                                     continue;
-                                }
-
-                                assert_eq!(
-                                    summary.counts,
-                                    Some(TestCounts {
-                                        passed: 300,
-                                        failed: 1,
-                                        ignored: 0
-                                    }),
-                                    "quoted={quoted} repeats={repeats} statuses={statuses} nested={nested_name} kind={kind} banner={banner} newline={newline:?}"
-                                );
-                                assert_eq!(summary.failures.len(), 1);
-                                assert_eq!(summary.failures[0].name, "actual");
-                                assert!(
-                                    summary.failures[0]
-                                        .detail
-                                        .starts_with("     Running tests/outer.rs\n")
-                                );
-                                assert!(summary.failures[0].detail.contains(&printed));
-                                let foreground =
-                                    reduce_tool_output("process_exec", &raw, true).text;
-                                let (digest, _) =
-                                    task_completion_digest(raw.as_bytes(), true).expect("digest");
-                                for (view, cap) in [(&foreground, 65536), (&digest, 4096)] {
-                                    assert!(
-                                        view.contains(
-                                            "cargo test: 1 failed, 300 passed, 0 ignored"
-                                        ),
-                                        "{view}"
-                                    );
-                                    assert!(view.contains("src/actual.rs:7:5:"), "{view}");
-                                    assert!(provider_request_text_projection_bytes(view) <= cap);
                                 }
                             }
                         }
@@ -1377,6 +708,8 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
 
 #[test]
 fn returning_footer_detection_keeps_independent_binary_inventories() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for newline in ["\n", "\r\n"] {
         for second_name in ["shared", "second"] {
             for opening in [
@@ -1410,55 +743,10 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 }
                 second.push_str(&format!("failures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = (first.to_owned() + &second).replace('\n', newline);
-                let summary = summarize_test_output(&raw);
+                subset_wave::assert_wave(&raw);
                 if second_name == "shared" {
-                    ambiguity_expectations::assert_ambiguous(
-                        &raw,
-                        &summary,
-                        1,
-                        1,
-                        &["shared"],
-                        if opening == "list-only" {
-                            &["src/first.rs:7:5:", "repair first"]
-                        } else {
-                            &[
-                                "src/first.rs:7:5:",
-                                "src/second.rs:9:3:",
-                                "repair first",
-                                "repair second",
-                            ]
-                        },
-                    );
+                    subset_wave::assert_wave(&raw);
                     continue;
-                }
-
-                assert_eq!(
-                    summary.counts.expect("both genuine tallies").failed,
-                    2,
-                    "{opening}: {raw}"
-                );
-                assert_eq!(summary.failures.len(), 2, "{opening}: {raw}");
-                assert_eq!(summary.failures[0].name, "shared");
-                assert_eq!(summary.failures[1].name, second_name);
-                assert!(
-                    summary.failures[0]
-                        .detail
-                        .starts_with("     Running tests/first.rs\n")
-                );
-                assert!(!summary.failures[0].detail.contains("src/second.rs"));
-                assert!(!summary.failures[1].detail.contains("src/first.rs"));
-                if headered {
-                    assert!(
-                        summary.failures[1]
-                            .detail
-                            .starts_with("     Running tests/second.rs\n")
-                    );
-                } else {
-                    assert!(
-                        !summary.failures[1]
-                            .detail
-                            .contains("Running tests/first.rs")
-                    );
                 }
             }
         }
@@ -1481,35 +769,10 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 let raw = (suite("first", "shared", first_nested)
                     + &suite("second", second_name, true))
                     .replace('\n', newline);
-                let summary = summarize_test_output(&raw);
-                ambiguity_expectations::assert_ambiguous(
-                    &raw,
-                    &summary,
-                    if second_name == "shared" { 1 } else { 2 },
-                    if second_name == "shared" { 2 } else { 1 },
-                    &["shared", second_name, "invented"],
-                    &["src/first.rs:7:5:", "src/second.rs:7:5:"],
-                );
+                subset_wave::assert_wave(&raw);
                 if second_name == "shared" {
                     continue;
                 }
-
-                assert_eq!(summary.counts, None);
-                assert_eq!(summary.failures.len(), 2, "{raw}");
-                assert_eq!(summary.failures[0].name, "shared");
-                assert_eq!(summary.failures[1].name, second_name);
-                assert!(
-                    summary.failures[0]
-                        .detail
-                        .starts_with("     Running tests/first.rs\n")
-                );
-                assert!(
-                    summary.failures[1]
-                        .detail
-                        .starts_with("     Running tests/second.rs\n")
-                );
-                assert!(!summary.failures[0].detail.contains("src/second.rs"));
-                assert!(!summary.failures[1].detail.contains("src/first.rs"));
             }
         }
     }
@@ -1528,49 +791,14 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 }
                 raw.push_str(&format!("\nfailures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = raw.replace('\n', newline);
-                let summary = summarize_test_output(&raw);
+                subset_wave::assert_wave(&raw);
                 if second_name == "shared" {
-                    ambiguity_expectations::assert_ambiguous(
-                        &raw,
-                        &summary,
-                        1,
-                        1,
-                        &["shared"],
-                        &[
-                            "src/first.rs:7:5:",
-                            "src/second.rs:9:3:",
-                            "repair first",
-                            "worker join failed",
-                        ],
-                    );
+                    subset_wave::assert_wave(&raw);
                     continue;
                 }
-
-                assert_eq!(
-                    summary.counts.expect("genuine invocation tallies").failed,
-                    2,
-                    "{raw}"
-                );
-                assert_eq!(summary.failures.len(), 2, "{raw}");
-                assert_eq!(summary.failures[0].name, "shared");
-                assert_eq!(summary.failures[1].name, second_name);
-                assert!(
-                    summary.failures[0]
-                        .detail
-                        .starts_with("     Running tests/first.rs\n")
-                );
-                assert!(
-                    summary.failures[1]
-                        .detail
-                        .starts_with("     Running tests/second.rs\n")
-                );
-                assert!(!summary.failures[0].detail.contains("src/second.rs"));
-                assert!(!summary.failures[1].detail.contains("src/first.rs"));
             }
         }
     }
-    // Completed failures remain separate when the next binary's banner,
-    // running count and status lines are all absent, including equal names.
     for newline in ["\n", "\r\n"] {
         for (first_name, diagnostic) in [
             ("shared", "thread 'shared' panicked at src/first.rs:7:5:"),
@@ -1589,20 +817,7 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 .unwrap_or(first_name);
             for repeats in [1, 2000] {
                 let raw = format!("     Running tests/first.rs\nrunning 1 test\ntest {first_name} ... FAILED\nfailures:\n\n---- {key} stdout ----\n{}\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n---- {key} stdout ----\nthread '{key}' panicked at src/second.rs:9:3:\nrepair second\n\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", format!("{diagnostic}\nrepair first\n").repeat(repeats)).replace('\n', newline);
-                let summary = summarize_test_output(&raw);
-                ambiguity_expectations::assert_ambiguous(
-                    &raw,
-                    &summary,
-                    1,
-                    1,
-                    &[first_name, key],
-                    &[
-                        "src/first.rs:7:5:",
-                        "src/second.rs:9:3:",
-                        "repair first",
-                        "repair second",
-                    ],
-                );
+                subset_wave::assert_wave(&raw);
             }
         }
     }
@@ -1610,6 +825,8 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
 
 #[test]
 fn incomplete_printed_suites_cannot_detach_the_owning_panic() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for newline in ["\n", "\r\n"] {
         for quoted in [false, true] {
             for repeats in [1, 2000] {
@@ -1640,48 +857,10 @@ fn incomplete_printed_suites_cannot_detach_the_owning_panic() {
                             }
                             raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{value}{}\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                             let raw = raw.replace('\n', newline);
-                            let summary = summarize_test_output(&raw);
+                            subset_wave::assert_wave(&raw);
                             if repeats > 1 {
-                                ambiguity_expectations::assert_ambiguous(
-                                    &raw,
-                                    &summary,
-                                    1,
-                                    0,
-                                    &["actual"],
-                                    &["src/actual.rs:7:5:", "repair actual"],
-                                );
-                                assert!(summary.failures[0].detail.contains(&printed));
-                                assert!(
-                                    summary.failures[0]
-                                        .detail
-                                        .starts_with("     Running tests/outer.rs\n")
-                                );
+                                subset_wave::assert_wave(&raw);
                                 continue;
-                            }
-
-                            assert_eq!(
-                                summary.counts,
-                                Some(TestCounts {
-                                    passed: 300,
-                                    failed: 1,
-                                    ignored: 0
-                                }),
-                                "quoted={quoted} statuses={statuses} repeats={repeats} banner={banner} channel={channel} newline={newline:?}"
-                            );
-                            assert_eq!(summary.failures.len(), 1);
-                            assert_eq!(summary.failures[0].name, "actual");
-                            assert!(summary.failures[0].detail.contains(&printed));
-                            assert!(summary.failures[0].detail.contains("src/actual.rs:7:5:"));
-                            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-                            let (digest, _) =
-                                task_completion_digest(raw.as_bytes(), true).expect("digest");
-                            for (view, cap) in [(&foreground, 65536), (&digest, 4096)] {
-                                assert!(
-                                    view.contains("cargo test: 1 failed, 300 passed, 0 ignored"),
-                                    "{view}"
-                                );
-                                assert!(view.contains("src/actual.rs:7:5:"), "{view}");
-                                assert!(provider_request_text_projection_bytes(view) <= cap);
                             }
                         }
                     }

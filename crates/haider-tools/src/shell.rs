@@ -254,16 +254,11 @@ pub fn reduce_tool_output_with_budget(
             }
         }
     };
-    // An uncertainty disclosure is product information. The verbatim floor
-    // and savings fallback must retain it even for very small captures.
-    let ambiguous_test = adapter == OutputAdapter::Test
-        && selected.lines().nth(1) == Some(crate::test_summary::CARGO_DISCLOSURE);
     // Inline retention floor: an empty semantic selection used to elide the
     // whole output (retained head/tail of zero) and force a paging round-trip
     // even for sub-KiB results. Output within the retention window stays whole
     // inline; larger output keeps a bounded, deterministic head/tail window.
-    let retention_window = !ambiguous_test
-        && stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
+    let retention_window = stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
         && provider_request_text_projection_bytes(&stripped) <= rust_budget;
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
@@ -326,9 +321,6 @@ pub fn reduce_tool_output_with_budget(
     // model view no smaller, retain the stripped source instead. ANSI removal
     // is still marked because those bytes really were elided.
     let semantic_elision = semantic_elision.filter(|elided| {
-        if ambiguous_test {
-            return true;
-        }
         // Allow for the paging pointer and accounting footer that the process
         // presenter appends. A medium Rust capture stays verbatim when the
         // complete reduced view would be larger than the source.
@@ -384,7 +376,6 @@ pub fn reduce_tool_output_with_budget(
         .or(ansi_elision)
         .or_else(|| elide_text_head_tail(&selected, max_bytes, "process_output_byte_cap"));
     if recognized_rust
-        && !ambiguous_test
         && !additive_header
         && output.len() <= max_bytes
         && input_projection_bytes <= max_bytes

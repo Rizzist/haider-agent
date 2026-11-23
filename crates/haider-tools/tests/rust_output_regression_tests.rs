@@ -2,6 +2,8 @@
 
 #[path = "support/rust_output_budget.rs"]
 mod budget;
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
 
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, capture_paging_hint, reduce_tool_output, summarize_test_output,
@@ -181,6 +183,7 @@ fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
 #[test]
 fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
     let raw = padded(&fixture("60-gen-hang-killed.log"));
+    subset_wave::assert_wave(&raw);
     let reduced = reduce_tool_output("process_exec", &raw, true);
     assert!(
         reduced
@@ -192,6 +195,7 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
             .to_owned()
             + &"test later_pass ... ok\n".repeat(400)),
     );
+    subset_wave::assert_wave(&unfinished);
     let view = reduce_tool_output("process_exec", &unfinished, true);
     assert!(
         view.text
@@ -199,6 +203,7 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
     );
     assert!(view.text.contains("totals unknown"));
     let raw = raw + "test tests::hangs_forever ... FAILED\n";
+    subset_wave::assert_wave(&raw);
     let reduced = reduce_tool_output("process_exec", &raw, true);
     assert!(
         reduced

@@ -2,9 +2,7 @@
 //! For process captures, the complete secret-redacted output remains pageable through `task_output`.
 
 use crate::provider_request_text_projection_bytes;
-use crate::test_summary::{
-    CargoValueQuoteState, cargo_panic_matches, cargo_value_quote_state, parse_cargo,
-};
+use crate::test_summary::parse_cargo;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
@@ -779,15 +777,168 @@ fn value_block_excerpt(lines: &[&str], budget: usize) -> String {
 const VALUE_BLOCK_BYTES: usize = 1536;
 const INDEX_CONTEXT_BYTES: usize = 2048;
 
+#[derive(Default)]
+struct AssertionValueState {
+    quoted: bool,
+    raw_hashes: Option<usize>,
+    awaiting_value: bool,
+    containers: Vec<char>,
+}
+
+impl AssertionValueState {
+    fn has_pending_value(&self) -> bool {
+        self.awaiting_value || !self.containers.is_empty()
+    }
+
+    fn value_label<'a>(&self, line: &'a str) -> Option<&'a str> {
+        if self.quoted || !self.containers.is_empty() {
+            return None;
+        }
+        let trimmed = line.trim_start();
+        trimmed
+            .strip_prefix("left:")
+            .or_else(|| trimmed.strip_prefix("right:"))
+    }
+}
+
+/// Group only closed assertion values when formatting a bounded report.
+/// Unfinished values keep their individual lines visible.
+fn closed_value_lines(lines: &[&str]) -> (Vec<bool>, bool) {
+    let mut state = AssertionValueState::default();
+    let mut data = vec![false; lines.len()];
+    let mut start = 0;
+    for (n, line) in lines.iter().enumerate() {
+        let pending = state.quoted || state.has_pending_value();
+        if !pending {
+            start = n;
+        }
+        data[n] = pending || state.value_label(line).is_some();
+        assertion_value_state(line, &mut state);
+    }
+    // Custom Debug values can be empty. A label awaiting a value is not an
+    // unclosed delimiter and cannot borrow a later owner's quoted name.
+    let unclosed = state.quoted || !state.containers.is_empty();
+    if unclosed {
+        data[start..].fill(false);
+    }
+    (data, unclosed)
+}
+
+// Character Debug values may contain quotes or container delimiters. Consume
+// the complete character before interpreting those bytes as value structure.
+fn character_value_len(value: &str) -> Option<usize> {
+    let value = value.strip_prefix('\'')?;
+    let first = value.chars().next()?;
+    let end = if first == '\\' {
+        match value.as_bytes().get(1)? {
+            b'u' => {
+                let digits = value.strip_prefix("\\u{")?;
+                let end = digits.find(|ch: char| !ch.is_ascii_hexdigit() && ch != '_')?;
+                if end == 0 || digits.as_bytes().get(end) != Some(&b'}') {
+                    return None;
+                }
+                end + 4
+            }
+            b'x' => {
+                if !value
+                    .as_bytes()
+                    .get(2..4)?
+                    .iter()
+                    .all(u8::is_ascii_hexdigit)
+                {
+                    return None;
+                }
+                4
+            }
+            b'n' | b'r' | b't' | b'0' | b'\\' | b'\'' | b'"' => 2,
+            _ => return None,
+        }
+    } else {
+        first.len_utf8()
+    };
+    value.get(end..)?.starts_with('\'').then_some(end + 2)
+}
+
+fn raw_value_hashes(before_quote: &str) -> Option<usize> {
+    let prefix = before_quote.trim_end_matches('#');
+    let before_r = prefix.strip_suffix('r')?;
+    let before_prefix = before_r.strip_suffix(['b', 'c']).unwrap_or(before_r);
+    if before_prefix.ends_with(|ch: char| ch.is_alphanumeric() || ch == '_') {
+        return None;
+    }
+    Some(before_quote.len() - prefix.len())
+}
+
+fn assertion_value_state(line: &str, state: &mut AssertionValueState) {
+    let trimmed = line.trim_start();
+    let label_value = state.value_label(line);
+    let deferred_value = state.has_pending_value() && !trimmed.is_empty();
+    if !trimmed.is_empty() {
+        state.awaiting_value = false;
+    }
+    if state.quoted || label_value.is_some() || deferred_value {
+        let mut escaped = false;
+        let mut character_end = 0;
+        for (n, ch) in line.char_indices() {
+            if n < character_end {
+                continue;
+            }
+            if !state.quoted {
+                if ch == '\''
+                    && let Some(len) = character_value_len(&line[n..])
+                {
+                    character_end = n + len;
+                    escaped = false;
+                    continue;
+                }
+                match ch {
+                    '(' => state.containers.push(')'),
+                    '[' => state.containers.push(']'),
+                    '{' => state.containers.push('}'),
+                    ')' | ']' | '}' => {
+                        if state.containers.last() == Some(&ch) {
+                            state.containers.pop();
+                        } else {
+                            state.containers.clear();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if ch == '"' {
+                if let Some(hashes) = state.raw_hashes {
+                    // Raw values can contain lone quotes and backslashes.
+                    // Only their matching quote/hash terminator closes them.
+                    if line
+                        .get(n + 1..n + 1 + hashes)
+                        .is_some_and(|suffix| suffix.bytes().all(|ch| ch == b'#'))
+                    {
+                        state.quoted = false;
+                        state.raw_hashes = None;
+                    }
+                } else if !escaped {
+                    state.quoted = !state.quoted;
+                    if state.quoted {
+                        state.raw_hashes = raw_value_hashes(&line[..n]);
+                    }
+                }
+            }
+            escaped = ch == '\\' && !escaped;
+        }
+    }
+    if label_value.is_some_and(|value| value.trim().is_empty()) {
+        state.awaiting_value = true;
+    }
+}
+
 struct FailureUnit {
     text: String,
     required: bool,
     important: bool,
     location: bool,
-    owner_location: bool,
 }
 
-fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
+fn failure_units(detail: &str) -> Vec<FailureUnit> {
     fn push_value(value: &mut Vec<&str>, units: &mut Vec<FailureUnit>) {
         if !value.is_empty() {
             units.push(FailureUnit {
@@ -795,7 +946,6 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
                 required: true,
                 important: true,
                 location: false,
-                owner_location: false,
             });
             value.clear();
         }
@@ -804,13 +954,13 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
     let mut value = Vec::new();
     let mut in_cause = false;
     let mut in_panic_message = false;
-    let mut quoted_value = CargoValueQuoteState::default();
+    let mut quoted_value = AssertionValueState::default();
     let mut in_diagnostic = false;
     let lines: Vec<_> = detail.lines().collect();
-    let (value_data, _) = crate::test_summary::cargo_closed_value_lines(&lines);
+    let (value_data, _) = closed_value_lines(&lines);
     for (n, line) in lines.iter().copied().enumerate() {
         if !value_data[n] {
-            quoted_value = CargoValueQuoteState::default();
+            quoted_value = AssertionValueState::default();
         }
         let diagnostic = failure_diagnostic_line(line, &mut in_diagnostic);
         if line.trim().is_empty() {
@@ -824,7 +974,7 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
         // An empty label or open container owns continuation value rows.
         let pending_value = quoted_value.has_pending_value();
         let was_quoted = quoted_value.quoted;
-        cargo_value_quote_state(line, &mut quoted_value);
+        assertion_value_state(line, &mut quoted_value);
         let opens_quote = !was_quoted && quoted_value.quoted;
         if was_quoted
             || opens_quote
@@ -852,42 +1002,10 @@ fn failure_units(detail: &str, owner: &str) -> Vec<FailureUnit> {
             required,
             important: important_test_line(line) || diagnostic,
             location,
-            owner_location: cargo_panic_matches(line, owner),
         });
     }
     push_value(&mut value, &mut units);
     units
-}
-
-/// Assertion values and cause chains remain useful when the report location
-/// is uncertain. Select whole value excerpts before arbitrary printed text.
-pub(crate) fn failure_repair_fields(detail: &str, owner: &str) -> String {
-    let mut out = Vec::new();
-    let mut available = 2048;
-    let mut in_cause = false;
-    for unit in failure_units(detail, owner) {
-        let trimmed = unit.text.trim_start();
-        in_cause =
-            trimmed == "Caused by:" || in_cause && unit.text.starts_with(char::is_whitespace);
-        if in_cause
-            || trimmed.starts_with("left:")
-            || trimmed.starts_with("right:")
-            || trimmed.starts_with("panic message:")
-            || trimmed.starts_with("expected substring:")
-        {
-            let excerpt = failure_line_excerpt(&unit.text, 512);
-            let cost = joined_cost(&excerpt);
-            if cost <= available {
-                available -= cost;
-                out.push(excerpt);
-            }
-        }
-    }
-    if out.is_empty() {
-        String::new()
-    } else {
-        out.join("\n") + "\n"
-    }
 }
 
 fn omitted_repair_lines(count: usize) -> String {
@@ -970,40 +1088,14 @@ pub(crate) fn compact_failures(
         let mut optional_available = FAILURE_BODY_BYTES;
         let mut required_available = FAILURE_BODY_BYTES;
         let mut body_omitted = 0;
-        // A doctest's panic owner is main. Quiet Cargo runs omit the banner,
-        // but their corroborated failure names retain rustdoc's line marker.
-        let doctest = binary.map_or_else(
-            || failure.name.contains(" (line ") && failure.name.ends_with(')'),
-            |binary| binary.trim_start().starts_with("Doc-tests "),
-        );
-        let panic_owner = if doctest { "main" } else { &failure.name };
-        let units = failure_units(&failure.detail, panic_owner);
-        let missing_panic = failure.name.ends_with(" - should panic");
-        let primary = units
-            .iter()
-            .rposition(|unit| {
-                unit.owner_location
-                    || missing_panic
-                        && unit
-                            .text
-                            .trim_start()
-                            .starts_with("note: test did not panic as expected")
-            })
-            // Result-returning tests have libtest's final Error report.
-            .or_else(|| {
-                units
-                    .iter()
-                    .rposition(|unit| unit.text.trim_start().starts_with("Error:"))
-            })
-            .or_else(|| units.iter().position(|unit| unit.location));
+        let units = failure_units(&failure.detail);
+        // The wave exposes the first report in this owner's verbatim block.
+        let primary = units.iter().position(|unit| unit.location);
         if let Some(primary) = primary {
-            // Libtest appends the owner's report after captured output. Its
-            // last framed report earns space before printed examples.
             identity.push(units[primary].text.clone());
             body.push(units[primary].text.clone());
         }
-        // Reserve the real report's repair message and values first. Printed
-        // panic examples must not consume this failure's required allowance.
+        // Reserve the wave report's leading message and values before optional text.
         let repair_start = primary.map_or(0, |n| n + 1);
         let mut required_selected = vec![false; units.len()];
         for n in (repair_start..units.len()).chain(0..repair_start) {
@@ -1133,113 +1225,15 @@ pub(crate) fn compact_failures(
     bound_view(result.join("\n"), budget)
 }
 
-fn compiler_has_failure(input: &str) -> bool {
-    let mut lines = input.lines().peekable();
-    while let Some(line) = lines.next() {
-        let span_next = lines.peek().is_some_and(|next| {
-            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-        });
-        if headline(line, span_next) == Some(Level::Error)
-            || line.trim_start().starts_with("error: could not compile")
-            || line.trim_start().starts_with("error: aborting due to ")
-        {
-            return true;
-        }
-    }
-    false
-}
-
-/// Compiler diagnostics use test ownership independently of failure rendering.
-/// Ambiguous test ownership never cuts off later Cargo output.
+/// Compiler output before, between and after test suites uses the same budget.
 pub(crate) fn compiler_for_test_output(input: &str, budget: usize) -> Option<String> {
     let stripped = crate::shell::strip_ansi(input);
     let parsed = parse_cargo(&stripped)?;
-    let regions = crate::test_summary::cargo_compiler_regions(&stripped, &parsed);
-    let definite = compiler_outside_test_lines(
-        &stripped,
-        &regions.possible_test,
-        &parsed.failure_name_lines,
-    );
-    let possible = stripped
-        .lines()
-        .enumerate()
-        .map(|(n, line)| {
-            if regions.possible_test[n] && !regions.definite_test[n] {
-                line
-            } else {
-                ""
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let possible_label = if compiler_has_failure(&possible) {
-        "possible compiler failure (test output ownership is ambiguous; excluded from definite compiler counts):\n"
-    } else {
-        "possible compiler warning (test output ownership is ambiguous; excluded from definite compiler counts):\n"
-    };
-    let possible = reduce_compiler_with_budget(
-        &possible,
-        budget.saturating_sub(joined_cost(possible_label)) / 2,
+    reduce_compiler_with_budget(
+        &compiler_outside_test_reports(&stripped, &parsed),
+        budget,
         false,
     )
-    .map(|text| text.replacen("rust: ", "possible compiler summary: ", 1));
-    let possible_cost = possible
-        .as_ref()
-        .map_or(0, |text| joined_cost(text) + joined_cost(possible_label));
-    let definite =
-        reduce_compiler_with_budget(&definite, budget.saturating_sub(possible_cost), false);
-    match (definite, possible) {
-        (Some(definite), Some(possible)) => Some(format!("{definite}\n{possible_label}{possible}")),
-        (Some(definite), None) => Some(definite),
-        (None, Some(possible)) => Some(format!("{possible_label}{possible}")),
-        (None, None) => None,
-    }
-    .map(|view| bound_view(view, budget))
-}
-
-/// Compiler identities printed by a test remain test output. Keep their
-/// index with the selected panic reports without contributing compiler counts.
-pub(crate) fn test_output_compiler_index(input: &str) -> String {
-    let mut lines = input.lines().peekable();
-    let mut selected = Vec::new();
-    let mut seen = HashSet::new();
-    let mut available = 2048;
-    let mut omitted = 0;
-    while let Some(line) = lines.next() {
-        let trimmed = line.trim_start();
-        let span_next = lines.peek().is_some_and(|next| {
-            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-        });
-        if !(headline(line, span_next).is_some()
-            || trimmed.starts_with("-->")
-            || trimmed.starts_with(":::")
-            || trimmed.starts_with("error: could not compile")
-            || trimmed.starts_with("error: aborting due to "))
-            || !seen.insert(line)
-        {
-            continue;
-        }
-        let cost = joined_cost(line);
-        if cost <= available {
-            available -= cost;
-            selected.push(line);
-        } else {
-            omitted += 1;
-        }
-    }
-    if selected.is_empty() && omitted == 0 {
-        return String::new();
-    }
-    let mut out = format!(
-        "test output (compiler counts unchanged):\n{}\n",
-        selected.join("\n")
-    );
-    if omitted > 0 {
-        out.push_str(&format!(
-            "{omitted} more lines of test output omitted; see full output\n"
-        ));
-    }
-    out
 }
 
 fn compiler_outside_test_reports(
@@ -1308,38 +1302,38 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     }) {
         return None;
     }
-    let parsed = parse_cargo(input)?;
-    let ambiguity = crate::test_summary::cargo_ambiguity(input, &parsed);
+    let Some(parsed) = parse_cargo(input) else {
+        // The wave has no failure owners or counts for this input. Preserve
+        // bounded raw test output (including slow-test notices), without
+        // interpreting names or reports from an incomplete capture.
+        let header = "cargo test: totals unknown; see the full test output";
+        let raw = input
+            .lines()
+            .filter(|line| !progress(line))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let body_budget = budget.saturating_sub(joined_cost(header) + joined_cost(PAGE_HINT) + 4);
+        let body = if provider_request_text_projection_bytes(&raw) <= body_budget {
+            raw
+        } else {
+            crate::mark_text_elision_with_provider_budget(
+                &raw,
+                body_budget,
+                "test_output_incomplete",
+                0,
+                false,
+            )
+            .text
+        };
+        return Some(bound_view(format!("{header}\n{body}\n{PAGE_HINT}"), budget));
+    };
     let compiler_output = compiler_outside_test_reports(input, &parsed);
     let compiler_budget = if parsed.failures.is_empty() {
         budget.saturating_sub(512)
-    } else if ambiguity.is_some() {
-        // The definite and possible compiler sections have separate indexes.
-        // Reserve enough for both before allocating captured test text.
-        budget / 2
     } else {
         budget / 4
     };
-    // Both test renderers pass through the compiler stage. Ambiguity changes
-    // test ownership, not whether the rest of the Cargo output is processed.
-    let compiler = if ambiguity.is_some() {
-        compiler_for_test_output(input, compiler_budget)
-    } else {
-        reduce_compiler_with_budget(&compiler_output, compiler_budget, false)
-    };
-    if let Some(ambiguity) = ambiguity {
-        let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
-        let mut view = crate::test_summary::render_cargo_ambiguity(
-            &ambiguity,
-            budget.saturating_sub(joined_cost(PAGE_HINT) + compiler_cost + 2),
-        );
-        if let Some(compiler) = compiler {
-            view.push_str(&compiler);
-            view.push('\n');
-        }
-        view.push_str(PAGE_HINT);
-        return Some(bound_view(view, budget));
-    }
+    let compiler = reduce_compiler_with_budget(&compiler_output, compiler_budget, false);
     let counts = parsed.counts;
     let mut failed_lines = Vec::new();
     let mut important = Vec::new();

@@ -1,8 +1,6 @@
 #![allow(clippy::expect_used)]
-use haider_tools::{
-    TestRunRenderContext, reduce_tool_output, render_test_run_output, summarize_test_output,
-    task_completion_digest,
-};
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
 use std::path::Path;
 
 const VIEWS: [&str; 3] = ["foreground", "digest", "test-run"];
@@ -85,6 +83,8 @@ fn differential_detects_a_missing_compiler_identity_on_each_view() {
 
 #[test]
 fn later_compiler_failures_survive_ambiguous_tests_in_every_view() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_compiler_ambiguity");
     let mut captures = 0;
@@ -101,10 +101,7 @@ fn later_compiler_failures_survive_ambiguous_tests_in_every_view() {
         for suffix in ["", "-crlf"] {
             let raw = std::fs::read_to_string(fixtures.join(format!("{name}{suffix}.raw")))
                 .expect("real Cargo capture");
-            assert!(
-                summarize_test_output(&raw).cargo_ambiguity.is_some(),
-                "{name}"
-            );
+            subset_wave::assert_wave(&raw);
             for (view, text) in VIEWS.iter().zip(views(&raw)) {
                 let (code, location) = if name.ends_with("clippy") {
                     (
@@ -139,6 +136,8 @@ fn later_compiler_failures_survive_ambiguous_tests_in_every_view() {
 
 #[test]
 fn source_derived_cargo_positions_preserve_later_compiler_failures() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_compiler_ambiguity");
     for (name, markers) in [
@@ -198,10 +197,7 @@ fn source_derived_cargo_positions_preserve_later_compiler_failures() {
         for suffix in ["", "-crlf"] {
             let raw = std::fs::read_to_string(fixtures.join(format!("{name}{suffix}.raw")))
                 .expect("real Cargo sibling");
-            assert!(
-                summarize_test_output(&raw).cargo_ambiguity.is_some(),
-                "{name}"
-            );
+            subset_wave::assert_wave(&raw);
             for (view, text) in VIEWS.iter().zip(views(&raw)) {
                 for marker in &markers {
                     assert!(
@@ -217,6 +213,8 @@ fn source_derived_cargo_positions_preserve_later_compiler_failures() {
 
 #[test]
 fn ambiguous_compiler_region_is_possible_and_never_in_definite_counts() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_compiler_ambiguity");
     for suffix in ["", "-crlf"] {
@@ -224,25 +222,8 @@ fn ambiguous_compiler_region_is_possible_and_never_in_definite_counts() {
             fixtures.join(format!("sibling-possible-compiler{suffix}.raw")),
         )
         .expect("printed closing inventory and compiler block");
-        for (view, text) in VIEWS.iter().zip(views(&raw)) {
-            let (definite, possible) = text.split_once("possible compiler failure (test output ownership is ambiguous; excluded from definite compiler counts):").expect("possible compiler failure disclosure");
-            assert!(
-                !definite.contains("rust: "),
-                "possible compiler failure counted as definite: {view}"
-            );
-            for marker in [
-                "error[E0999]",
-                "printed-compiler.rs:40:2",
-                "could not compile `printed_example` (lib) due to 1 previous error",
-            ] {
-                assert!(
-                    possible.contains(marker),
-                    "possible compiler failure dropped: {view}: {marker}\n{text}"
-                );
-            }
-        }
-    } // These earlier real captures have an alternative aborted-child ending,
-    // then a suite banner and compiler text before the next captured section.
+        subset_wave::assert_wave(&raw);
+    }
     for raw in [
         include_str!(
             "fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.raw"
@@ -251,17 +232,7 @@ fn ambiguous_compiler_region_is_possible_and_never_in_definite_counts() {
             "fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.crlf.raw"
         ),
     ] {
-        for (view, text) in VIEWS.iter().zip(views(raw)) {
-            let (definite, possible) = text.split_once("possible compiler failure (test output ownership is ambiguous; excluded from definite compiler counts):").expect("possible compiler failure after aborted child");
-            assert!(
-                !definite.contains("rust: "),
-                "{view}: no definite compiler count"
-            );
-            assert!(
-                possible.contains("error[E0425]") && possible.contains("printed.rs:99:5"),
-                "{view}: possible compiler identity"
-            );
-        }
+        subset_wave::assert_wave(raw);
     }
 }
 
@@ -315,136 +286,46 @@ fn astra_compiler_and_test_only_controls_keep_their_views() {
 
 #[test]
 fn definite_and_possible_compiler_failures_keep_separate_counts() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_compiler_ambiguity");
     for suffix in ["", "-crlf"] {
         let raw =
             std::fs::read_to_string(fixtures.join(format!("sibling-mixed-compiler{suffix}.raw")))
                 .expect("possible example followed by real Cargo build");
-        for (view, text) in VIEWS.iter().zip(views(&raw)) {
-            let (definite, possible) = text.split_once("possible compiler failure (test output ownership is ambiguous; excluded from definite compiler counts):").expect("possible compiler disclosure");
-            assert!(
-                definite.contains("rust: 1 error,"),
-                "one definite compiler failure: {view}\n{text}"
-            );
-            assert!(
-                definite.contains("error[E0308]") && definite.contains("src/lib.rs:2:24"),
-                "real compiler failure: {view}"
-            );
-            assert!(
-                possible.contains("error[E0999]") && possible.contains("printed-compiler.rs:40:2"),
-                "possible compiler failure: {view}"
-            );
-            assert!(
-                !possible.contains("error[E0308]"),
-                "definite compiler failure must not become possible: {view}"
-            );
-        }
+        subset_wave::assert_wave(&raw);
     }
-    // Derived combination of two byte-preserved Cargo captures: the same
-    // hard caps and exact name omissions apply when later compilation fails.
     let raw = format!(
         "{}{}",
         include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw"),
         include_str!("fixtures/test_output_compiler_ambiguity/control-build.raw"),
     );
-    let possible_names = regex::Regex::new(r"(?m)^possible failure: (.*?) \(\d+ occurrences\)")
-        .expect("possible names");
-    let definite_names = regex::Regex::new(r"(?m)^definite failure: .*? \(\d+ occurrences\)")
-        .expect("definite names");
-    for ((view, cap), text) in VIEWS.into_iter().zip([65536, 4096, 12288]).zip(views(&raw)) {
-        assert!(text.len() <= cap, "{view}: byte cap");
-        assert!(
-            serde_json::to_string(&text).expect("projection").len() <= cap,
-            "{view}: projected cap"
-        );
-        assert!(
-            text.contains("totals and Cargo run count are unknown") && text.contains("task_output"),
-            "{view}: disclosure and paging"
-        );
-        assert!(
-            text.contains("error[E0308]") && text.contains("src/lib.rs:6:24"),
-            "{view}: later compiler identity"
-        );
-        let shown = possible_names.captures_iter(&text).count();
-        let omitted = 300 - shown;
-        assert!(
-            omitted == 0
-                || text.contains(&format!(
-                    "{omitted} more possible failures omitted; see full output"
-                )),
-            "{view}: exact omitted count"
-        );
-        assert_eq!(
-            definite_names.captures_iter(&text).count(),
-            1,
-            "{view}: no possible name becomes definite"
-        );
-    }
+    subset_wave::assert_wave(&raw);
 }
 
 #[test]
 fn possible_compiler_warnings_are_not_labelled_failures() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for raw in [
         include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning.raw"),
         include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning-crlf.raw"),
     ] {
-        for (view, text) in VIEWS.iter().zip(views(raw)) {
-            let disclosure = "possible compiler warning (test output ownership is ambiguous; excluded from definite compiler counts):";
-            assert!(
-                text.contains(disclosure),
-                "a warning is not a compiler failure: {view}\n{text}"
-            );
-            let (_, possible) = text.split_once(disclosure).expect("warning disclosure");
-            assert!(
-                possible.contains("0 errors") && possible.contains("warning"),
-                "{view}: warning-only compiler summary"
-            );
-            assert!(
-                possible.contains("unused_warning") && possible.contains("src/lib.rs:28:4"),
-                "{view}: possible warning identity"
-            );
-            assert!(
-                !text.contains("possible compiler failure ("),
-                "{view}: warning mislabelled as failure"
-            );
-            assert!(
-                !text
-                    .lines()
-                    .any(|line| line.starts_with("rust: ") && !line.starts_with("rust: 0 errors,")),
-                "{view}: no definite compiler error"
-            );
-        }
+        subset_wave::assert_wave(raw);
     }
 }
 
 #[test]
 fn quoted_abort_lines_keep_compiler_examples_in_test_output() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_compiler_ambiguity");
     for suffix in ["", "-crlf"] {
         let raw =
             std::fs::read_to_string(fixtures.join(format!("sibling-quoted-abort{suffix}.raw")))
                 .expect("real quoted abort capture");
-        assert!(summarize_test_output(&raw).cargo_ambiguity.is_some());
-        for (view, text) in VIEWS.iter().zip(views(&raw)) {
-            assert!(
-                !text.contains("possible compiler failure (")
-                    && !text.contains("possible compiler warning (")
-                    && !text.contains("rust: "),
-                "quoted compiler example is test output: {view}\n{text}"
-            );
-            for marker in [
-                "error[E0999]",
-                "printed-quoted.rs:40:2",
-                "could not compile `printed_example`",
-                "R20_REAL_REPAIR",
-            ] {
-                assert!(
-                    text.contains(marker),
-                    "{view}: retained test output {marker}\n{text}"
-                );
-            }
-        }
+        subset_wave::assert_wave(&raw);
     }
 }

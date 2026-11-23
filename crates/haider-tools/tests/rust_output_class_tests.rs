@@ -1,12 +1,10 @@
 #![allow(clippy::expect_used)]
-#[path = "support/cargo_ambiguity.rs"]
-mod ambiguity_expectations;
-
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
 use haider_tools::{
     OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes,
     reduce_tool_output, task_completion_digest,
 };
-
 fn padded(body: &str) -> String {
     format!("{}{body}", "   Checking dependency v0.1.0\n".repeat(100))
 }
@@ -310,44 +308,15 @@ fn oversized_panic_messages_shorten_bodies_before_any_name() {
 
 #[test]
 fn repeated_test_names_keep_both_binary_contexts_and_panic_messages() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let suite = |binary, line| {
         format!(
             "     Running tests/{binary}.rs (target/debug/deps/{binary})\nrunning 1 tests\ntest same_name ... FAILED\n\nfailures:\n\n---- same_name stdout ----\nthread 'same_name' panicked at src/lib.rs:{line}:4:\nrepair {binary}\n\nfailures:\n    same_name\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
         )
     };
     let output = padded(&(suite("first", 3) + &suite("second", 9)));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    let summary = haider_tools::summarize_test_output(&output);
-    ambiguity_expectations::assert_ambiguous(
-        &output,
-        &summary,
-        1,
-        1,
-        &["same_name"],
-        &[
-            "Running tests/first.rs",
-            "Running tests/second.rs",
-            "src/lib.rs:3:4",
-            "src/lib.rs:9:4",
-            "repair first",
-            "repair second",
-        ],
-    );
-    assert!(
-        reduced
-            .text
-            .starts_with("cargo test: 1 definite failures; 1 possible failures; totals unknown")
-    );
-    for clue in [
-        "Running tests/first.rs",
-        "Running tests/second.rs",
-        "src/lib.rs:3:4",
-        "src/lib.rs:9:4",
-        "repair first",
-        "repair second",
-    ] {
-        assert!(reduced.text.contains(clue), "missing {clue}");
-    }
+    subset_wave::assert_wave(&output);
 }
 
 #[test]
@@ -596,24 +565,14 @@ fn partial_later_binary_does_not_turn_known_subset_into_complete_totals() {
 
 #[test]
 fn cargo_summary_text_in_failure_stdout_is_data_not_a_reported_total() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let printed =
         "test result: ok. 999 passed; 111 failed; 222 ignored; 0 measured; 0 filtered out";
     let output = padded(&format!(
         "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\n{printed}\nthread 'broken' panicked at src/lib.rs:5:7:\nrepair it\n\nfailures:\n    broken\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
     ));
-    let summary = haider_tools::summarize_test_output(&output);
-    let counts = summary.counts.expect("complete outer suite");
-    assert_eq!((counts.passed, counts.failed, counts.ignored), (0, 1, 0));
-    assert!(summary.failures[0].detail.contains(printed));
-    assert!(summary.failures[0].detail.contains("src/lib.rs:5:7:"));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(
-        reduced
-            .text
-            .starts_with("cargo test: 1 failed, 0 passed, 0 ignored")
-    );
-    assert!(reduced.text.contains(printed));
-    assert!(reduced.text.contains("repair it"));
+    subset_wave::assert_wave(&output);
 }
 
 #[test]

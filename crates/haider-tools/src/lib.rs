@@ -165,10 +165,10 @@ pub use tasks::{
     task_completion_digest, task_kill_channel, task_kill_manifest, task_output_manifest,
 };
 pub use test_summary::{
-    CargoAmbiguity, CargoFailureOccurrence, TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
-    TEST_RUN_MAX_LISTED_FAILURES, TEST_RUN_MAX_OUTPUT_BYTES, TEST_RUN_UNKNOWN_TAIL_MAX_BYTES,
-    TEST_RUN_WALL_TIMEOUT_SECS, TestCounts, TestFailure, TestOutputFormat, TestRunRenderContext,
-    TestRunSummary, render_test_run_output, summarize_test_output, test_run_process_bounds,
+    TEST_RUN_FAILURE_DETAIL_MAX_BYTES, TEST_RUN_MAX_LISTED_FAILURES, TEST_RUN_MAX_OUTPUT_BYTES,
+    TEST_RUN_UNKNOWN_TAIL_MAX_BYTES, TEST_RUN_WALL_TIMEOUT_SECS, TestCounts, TestFailure,
+    TestOutputFormat, TestRunRenderContext, TestRunSummary, render_test_run_output,
+    summarize_test_output, test_run_process_bounds,
 };
 pub use todo_write::{MAX_TODO_ITEMS, MAX_TODO_TEXT_CHARS, TodoWrite, todo_write_manifest};
 pub use usage_reset::{UsageResetApply, usage_reset_apply_manifest};
