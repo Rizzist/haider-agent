@@ -205,7 +205,16 @@ fn check(raw: &str, row: &Value, case: &str) -> usize {
                 "{case} {view}: lost compiler identity {marker}"
             );
         }
+        // The adapter may retain the complete native transcript after its
+        // one-line summary. That is the same complete-source case as `raw`,
+        // and quoted headers must not be reinterpreted as physical owners.
+        let normalized = raw.replace("\r\n", "\n");
+        let complete_native = text.split_once('\n').is_some_and(|(header, body)| {
+            header.starts_with("cargo test:")
+                && body.trim_end_matches('\n') == normalized.trim_end_matches('\n')
+        });
         if text == raw
+            || complete_native
             || text
                 .split_once("full output (raw text):\n")
                 .is_some_and(|(_, full)| full == raw)

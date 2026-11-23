@@ -928,7 +928,7 @@ fn failure_index(identity: &[String], context: &[String], cap: usize) -> String 
 /// One identity/location/value index per failure, without the three redundant
 /// copies of each name in libtest. Whole-line body selection never lets the
 /// generic cap cut a panic or assertion in half.
-fn compact_failures(
+pub(crate) fn compact_failures(
     parsed: &crate::test_summary::ParsedTestOutput,
     prior: &[String],
     parsed_failed: usize,

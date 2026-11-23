@@ -399,8 +399,11 @@ fn cargo_sibling_headers<'a>(
                 let open_value = value.quoted || !value.containers.is_empty();
                 if failure_key(name) != failure_key(owner) && names.contains(failure_key(name)) {
                     siblings.push((n, scope));
-                    if open_value
-                        && (report_seen || !selected_owners.contains(&(scope, failure_key(name))))
+                    // A listed failure with no selected report must keep
+                    // its headed reading even after an earlier value closed.
+                    // Another owner's pending panic cannot swallow this one.
+                    if open_value && report_seen
+                        || !selected_owners.contains(&(scope, failure_key(name)))
                     {
                         // A later selected report cannot prove an earlier
                         // sibling header was inside a completed value once
@@ -978,7 +981,7 @@ fn analyze_cargo_ambiguity(
     let mut candidate_headers = headers.clone();
     let mut display_headers = vec![false; lines.len()];
     let mut sibling_origins = CargoFramingOrigins::default();
-    let sibling_boundaries = if unclosed_value || quoted.iter().any(|data| *data) {
+    let sibling_boundaries = if !parsed.failures.is_empty() {
         let _ = parse_cargo_with_origins(output, Some(&mut origins));
         cargo_sibling_headers(
             &lines,
@@ -3329,12 +3332,10 @@ fn cargo_detail_lines(
     }
     let mut following_detail = vec![lines.len(); lines.len()];
     let mut next_detail = lines.len();
-    let mut following_panic = vec![None; lines.len()];
     let mut following_header = vec![None; lines.len()];
     let mut following_boundary = vec![lines.len(); lines.len()];
     let mut following_cargo_boundary = vec![lines.len(); lines.len()];
     let mut panic_positions: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut next_panic = None;
     let mut next_header = None;
     let mut next_boundary = lines.len();
     let mut next_cargo_boundary = lines.len();
@@ -3343,13 +3344,11 @@ fn cargo_detail_lines(
         if cargo_detail_name(line).is_some() {
             next_detail = n;
         }
-        following_panic[n] = next_panic;
         following_header[n] = next_header;
         following_boundary[n] = next_boundary;
         following_cargo_boundary[n] = next_cargo_boundary;
         let cargo_boundary = suite_boundary(n);
         if cargo_boundary || independent_headers[n] {
-            next_panic = None;
             next_header = None;
             next_boundary = n;
             if cargo_boundary {
@@ -3358,7 +3357,6 @@ fn cargo_detail_lines(
         } else if let Some(name) = cargo_detail_name(line) {
             next_header = Some(failure_key(name));
         } else if cargo_panic_names(line).next().is_some() {
-            next_panic = Some(*line);
             for name in cargo_panic_names(line) {
                 panic_positions
                     .entry(failure_key(name))
@@ -3461,6 +3459,7 @@ fn cargo_detail_lines(
     let mut unmatched_exit = false;
     let mut quoted_value = CargoValueQuoteState::default();
     let mut abort_trailer = CargoAbortTrailer::default();
+    let mut successes = false;
     let list_has_name = |start: usize, name: &str| {
         lists
             .binary_search_by_key(&start, |(start, _)| *start)
@@ -3580,6 +3579,20 @@ fn cargo_detail_lines(
             .or(Some(fallback))
     };
     for (n, line) in lines.iter().enumerate() {
+        // --show-output prints passing reports before the failure section.
+        // Their headers and even successful should_panic panics are test
+        // output, never failure owners. A success inventory is owned too.
+        if owner.is_none() && *line == "successes:" {
+            successes = true;
+        }
+        if successes {
+            if *line == "failures:" || cargo_summary_counts(line).is_some() {
+                successes = false;
+            } else {
+                owned[n] = true;
+                continue;
+            }
+        }
         let running_count = cargo_running_count(line.trim_start());
         // The process must be this binary's, and a matching final inventory,
         // tally and Cargo rerun must not return to the still-open binary.
@@ -3702,6 +3715,8 @@ fn cargo_detail_lines(
                     && key.contains(" ... test ")
                     && closing_list(n, &HashSet::new(), binary_banner, declared_count)
                         .is_some_and(|end| list_has_name(end, key)));
+            // A corroborated sibling can report Error: or a should_panic
+            // note without any panic, or immediately follow such a note.
             if owner.is_none()
                 || (owner != Some(key)
                     && corroborated
@@ -3709,19 +3724,7 @@ fn cargo_detail_lines(
                     // test's output when its own panic still follows.
                     && owner.is_none_or(|name| {
                         !has_later_panic(name, n, closing.unwrap_or(following_boundary[n]))
-                    })
-                    && following_panic[n].is_none_or(|panic| {
-                        // A Result error or should_panic failure may have no
-                        // named panic. The next detail's panic belongs there.
-                        let belongs_to_next_header = following_header[n]
-                            .is_some_and(|next| next != key && cargo_panic_matches(panic, next));
-                        cargo_panic_matches(panic, key)
-                            || belongs_to_next_header
-                            || cargo_panic_names(panic)
-                                .all(|name| !expected.contains(failure_key(name)))
-                    })
-                    && n > 0
-                    && lines[n - 1].trim().is_empty())
+                    }))
             {
                 if !expected.contains(key)
                     && let Some((_, suffix)) = key.rsplit_once(" ... test ")
@@ -4562,13 +4565,58 @@ pub fn render_test_run_output(
                 summary.failures.len() - TEST_RUN_MAX_LISTED_FAILURES
             );
         }
-        match elide_text_head_tail(
-            &section,
-            TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
-            "test_run_failure_detail",
-        ) {
-            Some(elided) => out.push_str(&elided.text),
-            None => out.push_str(&section),
+        // Long printed output must not spend the report allowance before
+        // the owner's Result error or should_panic note. A quoted header in
+        // front of such a report also needs an explicit owner index.
+        let needs_index = summary.failures.iter().any(|failure| {
+            let lines: Vec<_> = failure.detail.lines().collect();
+            let data = cargo_closed_value_lines(&lines).0;
+            let printed_header = lines
+                .iter()
+                .zip(&data)
+                .any(|(line, data)| *data && cargo_detail_name(line).is_some());
+            (printed_header || section.len() > TEST_RUN_FAILURE_DETAIL_MAX_BYTES)
+                && lines.iter().zip(&data).any(|(line, data)| {
+                    !data
+                        && (line.trim_start().starts_with("Error:")
+                            || line
+                                .trim_start()
+                                .starts_with("note: test did not panic as expected"))
+                })
+        });
+        if summary.format == TestOutputFormat::CargoTest
+            && needs_index
+            && let Some(mut parsed) = parse_cargo(safe_output)
+        {
+            let total = parsed.failures.len();
+            parsed.failures.truncate(TEST_RUN_MAX_LISTED_FAILURES);
+            parsed
+                .failure_binaries
+                .truncate(TEST_RUN_MAX_LISTED_FAILURES);
+            out.push_str("failing test reports:\n");
+            out.push_str(&crate::rust_output::compact_failures(
+                &parsed,
+                &[],
+                parsed.failures.len(),
+                TEST_RUN_FAILURE_DETAIL_MAX_BYTES.saturating_sub(256),
+            ));
+            out.push('\n');
+            if total > TEST_RUN_MAX_LISTED_FAILURES {
+                let _ = writeln!(
+                    out,
+                    "[... {} more failing tests; page the capture for the rest]",
+                    total - TEST_RUN_MAX_LISTED_FAILURES
+                );
+            }
+        } else {
+            match elide_text_head_tail(
+                &section,
+                TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
+                "test_run_failure_detail",
+            ) {
+                Some(elided) => out.push_str(&elided.text),
+                None => out.push_str(&section),
+            }
         }
     } else if summary.counts.is_some_and(|counts| counts.failed > 0) {
         out.push_str(
