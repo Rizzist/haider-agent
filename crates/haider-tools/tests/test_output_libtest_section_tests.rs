@@ -253,60 +253,84 @@ fn passing_test_values_do_not_make_failure_reports_ambiguous() {
         "left: Some([r##\"passing output",
         "Error: passing Result output",
         "thread 'passing' panicked at src/passing.rs:1:2:\nexpected successful panic",
+        "failures:\n\n---- passing stdout ----\nprinted passing header",
+        "failures:\n\n---- passing stderr ----\nprinted passing header",
+        "test result: ok. 1 passed; 0 failed; 0 ignored;\n---- passing stdout ----\nprinted summary",
+        "failures:\n    passing\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n---- passing stdout ----\nprinted inventory",
     ] {
         for stream in ["stdout", "stderr"] {
             for newline in ["\n", "\r\n"] {
                 for failed in [false, true] {
-                    let failing_status = if failed {
-                        "test failing ... FAILED\n"
-                    } else {
-                        ""
-                    };
-                    let failure = if failed {
-                        "\nfailures:\n\n---- failing stdout ----\nthread 'failing' panicked at src/failing.rs:2:3:\nREAL_FAILURE_REPORT\n\nfailures:\n    failing\n"
-                    } else {
-                        ""
-                    };
-                    let raw = format!("running {} tests\ntest passing ... ok\n{failing_status}\nsuccesses:\n\n---- passing {stream} ----\n{text}\n\nsuccesses:\n    passing\n{failure}\ntest result: {}. 1 passed; {} failed; 0 ignored;\n", 1 + usize::from(failed), if failed { "FAILED" } else { "ok" }, usize::from(failed)).replace('\n', newline);
-                    let summary = summarize_test_output(&raw);
-                    assert_eq!(
-                        summary.counts,
-                        Some(haider_tools::TestCounts {
-                            passed: 1,
-                            failed: u64::from(failed),
-                            ignored: 0
-                        }),
-                        "{raw}"
-                    );
-                    assert!(summary.cargo_ambiguity.is_none(), "{raw}");
-                    assert_eq!(summary.failures.len(), usize::from(failed));
-                    if failed {
-                        assert_eq!(summary.failures[0].name, "failing");
-                        assert!(summary.failures[0].detail.contains("REAL_FAILURE_REPORT"));
-                    }
-                    for view in [
-                        reduce_tool_output("process_exec", &raw, failed).text,
-                        task_completion_digest(raw.as_bytes(), failed)
-                            .expect("digest")
-                            .0,
-                        render_test_run_output(
-                            &summary,
-                            &raw,
-                            &TestRunRenderContext {
-                                call_id: "passing-data",
-                                exit_code: Some(if failed { 101 } else { 0 }),
-                                output_bytes: raw.len() as u64,
-                                source_unavailable_bytes_at_least: 0,
-                                capture_retained: true,
-                                limit_reached: None,
-                            },
-                        ),
-                    ] {
-                        assert!(
-                            !view.contains("totals and Cargo run count are unknown"),
-                            "{view}"
+                    for quiet in [false, true] {
+                        let passing_status = if quiet { "." } else { "test passing ... ok" };
+                        let failing_status = if failed {
+                            if quiet {
+                                "failing --- FAILED\n"
+                            } else {
+                                "test failing ... FAILED\n"
+                            }
+                        } else {
+                            ""
+                        };
+                        let failure = if failed {
+                            "\nfailures:\n\n---- failing stdout ----\nthread 'failing' panicked at src/failing.rs:2:3:\nREAL_FAILURE_REPORT\n\nfailures:\n    failing\n"
+                        } else {
+                            ""
+                        };
+                        let raw = format!("running {} tests\n{passing_status}\n{failing_status}\nsuccesses:\n\n---- passing {stream} ----\n{text}\n\nsuccesses:\n    passing\n{failure}\ntest result: {}. 1 passed; {} failed; 0 ignored;\n", 1 + usize::from(failed), if failed { "FAILED" } else { "ok" }, usize::from(failed)).replace('\n', newline);
+                        let summary = summarize_test_output(&raw);
+                        assert_eq!(
+                            summary.counts,
+                            Some(haider_tools::TestCounts {
+                                passed: 1,
+                                failed: u64::from(failed),
+                                ignored: 0
+                            }),
+                            "{raw}"
                         );
-                        assert!(!view.contains("test passing ... FAILED"), "{view}");
+                        assert!(summary.cargo_ambiguity.is_none(), "{raw}");
+                        assert_eq!(summary.failures.len(), usize::from(failed), "{raw}");
+                        if failed {
+                            assert_eq!(summary.failures[0].name, "failing");
+                            assert!(summary.failures[0].detail.contains("REAL_FAILURE_REPORT"));
+                            if quiet {
+                                let inventory = format!("failures:{newline}    failing");
+                                let partial =
+                                    raw.rsplit_once(&inventory).expect("final inventory").0;
+                                let partial = summarize_test_output(partial);
+                                let reports = summary_reports(&partial);
+                                assert!(!reports.contains_key("passing"));
+                                assert!(
+                                    reports.get("failing").is_some_and(
+                                        |report| report.contains("REAL_FAILURE_REPORT")
+                                    )
+                                );
+                            }
+                        }
+                        for view in [
+                            reduce_tool_output("process_exec", &raw, failed).text,
+                            task_completion_digest(raw.as_bytes(), failed)
+                                .expect("digest")
+                                .0,
+                            render_test_run_output(
+                                &summary,
+                                &raw,
+                                &TestRunRenderContext {
+                                    call_id: "passing-data",
+                                    exit_code: Some(if failed { 101 } else { 0 }),
+                                    output_bytes: raw.len() as u64,
+                                    source_unavailable_bytes_at_least: 0,
+                                    capture_retained: true,
+                                    limit_reached: None,
+                                },
+                            ),
+                        ] {
+                            assert!(
+                                !view.contains("totals and Cargo run count are unknown"),
+                                "{view}"
+                            );
+                            assert!(!view.contains("test passing ... FAILED"), "{view}");
+                        }
                     }
                 }
             }

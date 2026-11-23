@@ -1874,6 +1874,69 @@ fn cargo_failure_identity(label: &str, entry: &CargoFailureOccurrence) -> String
     out
 }
 
+fn cargo_owner_report_priority(entry: &CargoFailureOccurrence) -> String {
+    let lines: Vec<_> = entry.repair_candidates.lines().collect();
+    let data = cargo_closed_value_lines(&lines).0;
+    let name = failure_key(&entry.failure.name);
+    let doctest = entry.binary.as_ref().map_or_else(
+        || name.contains(" (line "),
+        |binary| binary.trim_start().starts_with("Doc-tests "),
+    );
+    let own_panics: Vec<_> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| {
+            (!data[n]
+                && (cargo_panic_matches(line, name)
+                    || doctest && cargo_panic_matches(line, "main")))
+            .then_some(n)
+        })
+        .collect();
+    let reports = if own_panics.is_empty() {
+        ["note: test did not panic as expected", "Error:"]
+            .into_iter()
+            .map(|prefix| {
+                lines
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(n, line)| {
+                        (!data[n] && line.trim_start().starts_with(prefix)).then_some(n)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    } else {
+        vec![own_panics]
+    };
+    let mut selected = Vec::new();
+    let mut seen = HashSet::new();
+    for reports in reports {
+        for n in reports.first().into_iter().chain(reports.last()).copied() {
+            if seen.insert(n) {
+                selected.push(n);
+            }
+            if n + 1 < lines.len() && !cargo_report_start(lines[n + 1]) && seen.insert(n + 1) {
+                selected.push(n + 1);
+            }
+        }
+    }
+    let mut out = String::new();
+    let skip = usize::from(entry.report_candidates > 1);
+    if skip > 0
+        && let Some(disclosure) = lines.first()
+    {
+        let label = disclosure.split(';').next().unwrap_or(disclosure);
+        let _ = writeln!(out, "{label}; see full output");
+    }
+    for n in selected
+        .into_iter()
+        .chain((skip..lines.len()).filter(|n| !seen.contains(n)))
+    {
+        let _ = writeln!(out, "{}", lines[n]);
+    }
+    out
+}
+
 /// Selected reports precede the possible-failure index. Printed framing stays
 /// in the full capture and cannot spend the definite failure's repair budget.
 fn cargo_definite_failure_body(entry: &CargoFailureOccurrence, budget: usize) -> String {
@@ -1943,8 +2006,24 @@ fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget:
             .collect()
     };
     let mut retained_bodies = vec![false; ambiguity.definite_failures.len()];
+    let share_reports = crate::provider_request_text_projection_bytes(&out)
+        + ambiguity
+            .definite_failures
+            .iter()
+            .map(|entry| {
+                crate::provider_request_text_projection_bytes(&cargo_definite_failure_body(
+                    entry,
+                    usize::MAX,
+                ))
+            })
+            .sum::<usize>()
+        + crate::provider_request_text_projection_bytes(&omissions([0, remaining[1]]))
+        > budget;
     // Whole reports first, then shortened reports, then bare identities.
     for shorten in [false, true] {
+        if share_reports && !shorten {
+            continue;
+        }
         for (n, entry) in ambiguity.definite_failures.iter().enumerate() {
             if retained_bodies[n] {
                 continue;
@@ -1953,11 +2032,24 @@ fn bounded_cargo_failure_index(ambiguity: &CargoAmbiguity, header: &str, budget:
             let reserved = crate::provider_request_text_projection_bytes(&out)
                 + crate::provider_request_text_projection_bytes(&omissions(after));
             let body_budget = if shorten {
-                budget.saturating_sub(reserved)
+                let available = budget.saturating_sub(reserved);
+                if share_reports {
+                    // Every remaining owner gets a report allowance before
+                    // earlier owners can spend it on additional candidates.
+                    available / remaining[0].max(1)
+                } else {
+                    available
+                }
             } else {
                 usize::MAX
             };
-            let body = cargo_definite_failure_body(entry, body_budget);
+            let body = if share_reports && ambiguity.definite_failures.len() > 1 {
+                let mut prioritized = entry.clone();
+                prioritized.repair_candidates = cargo_owner_report_priority(entry);
+                cargo_definite_failure_body(&prioritized, body_budget)
+            } else {
+                cargo_definite_failure_body(entry, body_budget)
+            };
             if reserved + crate::provider_request_text_projection_bytes(&body) <= budget {
                 out.push_str(&body);
                 retained_bodies[n] = true;
@@ -3394,10 +3486,12 @@ fn cargo_detail_lines(
     let mut following_header = vec![None; lines.len()];
     let mut following_boundary = vec![lines.len(); lines.len()];
     let mut following_cargo_boundary = vec![lines.len(); lines.len()];
+    let mut final_summary = vec![None; lines.len()];
     let mut panic_positions: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut next_header = None;
     let mut next_boundary = lines.len();
     let mut next_cargo_boundary = lines.len();
+    let mut last_summary = None;
     for (n, line) in lines.iter().enumerate().rev() {
         following_detail[n] = next_detail;
         if cargo_detail_name(line).is_some() {
@@ -3407,6 +3501,12 @@ fn cargo_detail_lines(
         following_boundary[n] = next_boundary;
         following_cargo_boundary[n] = next_cargo_boundary;
         let cargo_boundary = suite_boundary(n);
+        if cargo_boundary {
+            last_summary = None;
+        } else if last_summary.is_none() && cargo_summary_counts(line).is_some() {
+            last_summary = Some(n);
+        }
+        final_summary[n] = last_summary;
         if cargo_boundary || independent_headers[n] {
             next_header = None;
             next_boundary = n;
@@ -3645,7 +3745,33 @@ fn cargo_detail_lines(
             successes = true;
         }
         if successes {
-            if *line == "failures:" || cargo_summary_counts(line).is_some() {
+            // Passing output can print section names and detail headers too.
+            // Only this binary's FAILED names can start failure reports.
+            let failure_boundary = *line == "failures:" && {
+                let next_name = lines
+                    .get(following_detail[n])
+                    .and_then(|line| cargo_detail_name(line))
+                    .map(failure_key);
+                next_name.is_some_and(|name| expected.contains(name))
+                    || final_summary[n]
+                        .and_then(|summary| cargo_summary_counts(lines[summary]))
+                        .is_none_or(|counts| counts.failed > 0)
+                        && {
+                            let inventory = closing_list(
+                                n.saturating_sub(1),
+                                &expected,
+                                binary_banner,
+                                declared_count,
+                            );
+                            inventory == Some(n)
+                                || next_name.is_some_and(|name| {
+                                    inventory.is_some_and(|end| list_has_name(end, name))
+                                })
+                        }
+            };
+            let summary_boundary =
+                final_summary[n] == Some(n) && following_detail[n] >= following_cargo_boundary[n];
+            if failure_boundary || summary_boundary {
                 successes = false;
             } else {
                 owned[n] = true;
@@ -3844,6 +3970,7 @@ fn cargo_detail_lines(
         } else if let Some(name) = line
             .strip_prefix("test ")
             .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+            .or_else(|| line.strip_suffix(" --- FAILED"))
         {
             expected.insert(failure_key(status_names.status_name(name)));
         } else if line.starts_with("test result: ")
@@ -3999,6 +4126,11 @@ fn parse_cargo_framed_with_origins(
     let mut current_start = 0;
     for (line_number, line) in lines.iter().copied().enumerate() {
         let in_detail = detail_lines[line_number];
+        if in_detail && !detail_headers[line_number] && current.is_none() {
+            // Passing output has no failure owner. Its printed summaries and
+            // banners cannot split this binary or introduce failure names.
+            continue;
+        }
         if !in_detail && let Some((name, block)) = current.take() {
             if let Some(origins) = origins.as_mut() {
                 origins.details.push((
