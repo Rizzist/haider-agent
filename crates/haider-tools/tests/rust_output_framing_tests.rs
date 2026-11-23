@@ -377,10 +377,6 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     )
                 }.replace('\n', newline);
                     subset_wave::assert_presentation_bounds(&raw);
-                    if large {
-                        subset_wave::assert_presentation_bounds(&raw);
-                    } else {
-                    }
                 }
             }
         }
