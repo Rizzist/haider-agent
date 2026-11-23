@@ -518,9 +518,13 @@ pub fn assert_caps(raw: &str) {
             .filter_map(|line| {
                 line.strip_prefix("test ")
                     .and_then(|s| s.strip_suffix(" ... FAILED"))
+                    .or_else(|| {
+                        line.strip_prefix("--- ")
+                            .and_then(|s| s.strip_suffix(" ---"))
+                    })
             })
             .collect::<Vec<_>>();
-        assert!(!shown.is_empty(), "failure index");
+        assert!(!shown.is_empty(), "failure index at cap {cap}: {view}");
         for name in &shown {
             assert!(summary.failures.iter().any(|f| f.name == *name));
         }

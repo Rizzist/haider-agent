@@ -1061,6 +1061,8 @@ pub(crate) fn compact_failures(
                 || (in_cause && line.starts_with(char::is_whitespace));
             in_cause
                 || line.starts_with("test result:")
+                || line.trim_start().starts_with("Running ")
+                || line.trim_start().starts_with("Doc-tests ")
                 || line.starts_with("error: ")
                 || line.contains("has been running for over ")
                 || line.trim_start().starts_with('`')
@@ -1291,6 +1293,71 @@ fn compiler_outside_test_lines(input: &str, details: &[bool], names: &[bool]) ->
     compiler_lines.join("\n")
 }
 
+/// Bounded verbatim context has no parsed failure-owner association. This
+/// retains source lines even when the wave parser merges repeated names.
+fn raw_test_context(input: &str, rendered: &str, budget: usize) -> String {
+    if budget < 256 {
+        return String::new();
+    }
+    let existing: HashSet<_> = rendered.lines().collect();
+    let mut seen = HashSet::new();
+    let mut rows = Vec::new();
+    let mut after_panic = false;
+    for line in input.lines() {
+        let status =
+            rendered.is_empty() && line.starts_with("test ") && line.ends_with(" ... FAILED");
+        let priority = line.contains("panicked at ")
+            || line.contains("test did not panic as expected")
+            || line.trim_start().starts_with("Error:")
+            || line.contains("panic message:")
+            || line.contains("expected substring:")
+            || line.contains("panic did not contain expected string")
+            || status;
+        if (priority || important_test_line(line) || after_panic)
+            && !line.trim().is_empty()
+            && !existing.contains(line)
+            && seen.insert(line)
+        {
+            rows.push((line, priority));
+        }
+        after_panic = line.contains("panicked at ");
+    }
+    if rows.is_empty() {
+        return String::new();
+    }
+    let header = "test output (verbatim excerpts):\n```text";
+    let omission = |count| format!("{count} more test output lines omitted; page with task_output");
+    let reserve = joined_cost(header)
+        + joined_cost("```")
+        + joined_cost(PAGE_HINT)
+        + joined_cost(&omission(rows.len()))
+        + 8;
+    let mut available = budget.saturating_sub(reserve);
+    let mut selected = vec![None; rows.len()];
+    for priority in [true, false] {
+        for (n, (line, required)) in rows.iter().enumerate() {
+            if *required != priority {
+                continue;
+            }
+            let text = failure_line_excerpt(line, VALUE_BLOCK_BYTES);
+            let cost = joined_cost(&text);
+            if cost <= available {
+                available -= cost;
+                selected[n] = Some(text);
+            }
+        }
+    }
+    let omitted = selected.iter().filter(|line| line.is_none()).count();
+    let mut result = vec![header.to_owned()];
+    result.extend(selected.into_iter().flatten());
+    result.push("```".to_owned());
+    if omitted > 0 {
+        result.push(omission(omitted));
+    }
+    result.push(PAGE_HINT.to_owned());
+    bound_view(result.join("\n"), budget)
+}
+
 /// Cargo/libtest only. Other test frameworks keep their existing adapter.
 pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     if !input.lines().any(|line| {
@@ -1313,20 +1380,18 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
             .collect::<Vec<_>>()
             .join("\n");
         let body_budget = budget.saturating_sub(joined_cost(header) + joined_cost(PAGE_HINT) + 4);
-        let body = if provider_request_text_projection_bytes(&raw) <= body_budget {
-            raw
-        } else {
-            crate::mark_text_elision_with_provider_budget(
-                &raw,
-                body_budget,
-                "test_output_incomplete",
-                0,
-                false,
-            )
-            .text
-        };
-        return Some(bound_view(format!("{header}\n{body}\n{PAGE_HINT}"), budget));
+        if provider_request_text_projection_bytes(&raw) > body_budget {
+            let context = raw_test_context(input, "", body_budget);
+            return Some(bound_view(format!("{header}\n{context}"), budget));
+        }
+        return Some(bound_view(format!("{header}\n{raw}\n{PAGE_HINT}"), budget));
     };
+    let context_budget = if budget >= 4096 {
+        (budget / 4).min(4096)
+    } else {
+        0
+    };
+    let budget = budget.saturating_sub(context_budget);
     let compiler_output = compiler_outside_test_reports(input, &parsed);
     let compiler_budget = if parsed.failures.is_empty() {
         budget.saturating_sub(512)
@@ -1435,6 +1500,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
     let test_budget = budget.saturating_sub(compiler_cost);
     let mut controls = lines.clone();
+    controls.extend(running.clone());
     controls.extend(summary_lines.clone());
     controls.extend(rerun.clone());
     controls.extend(cargo_errors.clone());
@@ -1458,6 +1524,8 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
             compiler,
             compiler_budget,
             budget,
+            input,
+            context_budget,
         ));
     }
 
@@ -1537,6 +1605,8 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         compiler,
         compiler_budget,
         budget,
+        input,
+        context_budget,
     ))
 }
 
@@ -1546,6 +1616,8 @@ fn finish_libtest(
     compiler: Option<String>,
     compiler_budget: usize,
     budget: usize,
+    input: &str,
+    context_budget: usize,
 ) -> String {
     // A small test section must not leave most of a mixed capture's budget
     // idle. Reclaim its unused reservation for complete compiler bodies in
@@ -1558,7 +1630,13 @@ fn finish_libtest(
             previous
         }
     });
-    bound_view(combine_test_compiler(test, compiler.as_deref()), budget)
+    let rendered = bound_view(combine_test_compiler(test, compiler.as_deref()), budget);
+    let context = raw_test_context(input, &rendered, context_budget);
+    if context.is_empty() {
+        rendered
+    } else {
+        bound_view(format!("{rendered}\n{context}"), budget + context_budget)
+    }
 }
 
 fn combine_test_compiler(test: String, compiler: Option<&str>) -> String {

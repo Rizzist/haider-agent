@@ -162,11 +162,10 @@ fn ordinary_repair_context_keeps_source_order() {
         let panic = "thread 'actual' (26347031) panicked at src/lib.rs:23:5:";
         let cause = digest.find("Caused by:").expect("cause remains available");
         let message = digest.find("REAL_REPAIR_MARKER").expect("message head");
-        assert!(digest.find(panic).expect("wave location") < message);
-        assert!(
-            message < cause,
-            "repair message precedes printed cause text"
-        );
+        assert!(digest.find(panic).expect("raw location") < message);
+        // The wave's first owner report contains the earlier printed cause.
+        // Later raw context stays visible without reassigning that report.
+        assert!(cause < message);
         assert!(digest[cause..].contains("process didn't exit successfully:"));
         assert!(digest[cause..].contains("Running tests/printed.rs"));
     }

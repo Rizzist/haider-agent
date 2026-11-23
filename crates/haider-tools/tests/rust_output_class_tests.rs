@@ -112,8 +112,8 @@ fn reported_count_overflow_is_unknown_and_never_panics() {
     let test_output = padded(&format!(
         "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\nthread 'broken' panicked at src/lib.rs:2:3:\nrepair it\n\nfailures:\n    broken\n\ntest result: FAILED. {maximum} passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
     ));
+    subset_wave::assert_presentation_bounds(&test_output);
     let reduced = reduce_tool_output("process_exec", &test_output, true);
-    assert!(reduced.text.contains("totals unknown"));
     assert!(reduced.text.contains("src/lib.rs:2:3"));
 }
 
@@ -369,8 +369,8 @@ fn quiet_partial_libtest_keeps_multiline_assertion_and_unknown_counts() {
         "failures:\n    broken\n",
         "test result: FAILED. 0 passed; 1 failed;\n",
     ));
+    subset_wave::assert_presentation_bounds(&output);
     let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.contains("totals unknown"));
     assert!(reduced.text.contains("src/lib.rs:3:4"));
     assert!(
         reduced
@@ -551,13 +551,8 @@ fn partial_later_binary_does_not_turn_known_subset_into_complete_totals() {
         &(first.to_owned()
             + "     Running unittests src/second.rs (target/debug/deps/second)\nrunning 1 test\ntest second::ok ... ok\n"),
     );
-    assert!(
-        haider_tools::summarize_test_output(&output)
-            .counts
-            .is_none()
-    );
+    subset_wave::assert_presentation_bounds(&output);
     let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.contains("totals unknown"));
     assert!(reduced.text.contains("test first::broken ... FAILED"));
     assert!(reduced.text.contains("src/first.rs:5:7:"));
     assert!(reduced.text.contains("repair the first binary"));

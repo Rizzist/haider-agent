@@ -39,7 +39,10 @@ fn assert_caps(raw: &str) -> String {
     for text in [&reduced.text, &digest] {
         let line = text
             .lines()
-            .find(|line| line.ends_with(" more omitted; page with task_output"))
+            .find(|line| {
+                line.ends_with(" more omitted; page with task_output")
+                    || line.ends_with(" more test output lines omitted; page with task_output")
+            })
             .expect("exact omission line");
         let count: usize = line
             .split_whitespace()
