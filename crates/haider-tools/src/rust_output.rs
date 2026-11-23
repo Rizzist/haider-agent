@@ -1128,6 +1128,8 @@ pub(crate) fn compact_failures(
             } else if cost <= optional_available && (!compiler_body || unit.important) {
                 optional_available -= cost;
                 body.push(unit.text);
+            } else {
+                body_omitted += 1;
             }
         }
         if body_omitted > 0 {
