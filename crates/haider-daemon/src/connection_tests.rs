@@ -408,6 +408,7 @@ fn welcome_features_pin_served_management_families() {
             haider_rpc::FEATURE_FALLBACK_CHAIN_V1.to_owned(),
             haider_rpc::FEATURE_HEADLESS_RUN_V1.to_owned(),
             haider_rpc::FEATURE_AGENT_CLI_V1.to_owned(),
+            haider_rpc::FEATURE_AGENT_RESOLVE_V1.to_owned(),
             haider_rpc::FEATURE_HAIDER_CODE_PLAN_STATUS_V1.to_owned(),
             haider_rpc::FEATURE_LOOM_AUTHORING_V1.to_owned(),
             haider_rpc::FEATURE_LOOM_CLI_PRESENCE_V1.to_owned(),

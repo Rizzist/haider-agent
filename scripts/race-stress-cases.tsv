@@ -201,3 +201,12 @@ exec-pipe-drain-deadline-retains-live-writers	all	haider-tools	lib	pipe_drain_de
 exec-linux-probe-resolves-removed-rows	linux	haider-platform	lib	linux_android_group_probe_resolves_removed_rows_and_retains_visible_uncertainty	crates/haider-platform/src/process_tests.rs
 exec-linux-zombie-main-retains-live-workers	linux	haider-platform	lib	linux_android_group_probe_keeps_zombie_leaders_with_live_workers	crates/haider-platform/src/process_tests.rs
 exec-linux-main-thread-exit-retains-worker	linux	haider-platform	lib	linux_group_probe_keeps_live_workers_after_main_thread_exit	crates/haider-platform/src/process_tests.rs
+cli-wait-pending-spawn	all	haider-cli	lib	wait_resolves_committed_child_after_spawn_publication	crates/haider-cli/src/agent_tests.rs
+cli-wait-nonchild-fast	all	haider-cli	lib	wait_unknown_or_nonchild_fails_without_observation_delay	crates/haider-cli/src/agent_tests.rs
+cli-wait-pending-deadline	all	haider-cli	lib	wait_pending_spawn_preserves_observation_deadline	crates/haider-cli/src/agent_tests.rs
+cli-wait-paged-spawn	all	haider-cli	lib	wait_replays_spawn_beyond_first_page_without_lookup	crates/haider-cli/src/agent_tests.rs
+daemon-resolve-pending-spawn	all	haider-daemon	lib	committed_child_resolves_before_spawn_fact_for_root_and_nested_parent	crates/haider-daemon/src/subagent_core_tests.rs
+cli-holder-main-stop	all	haider-cli	test:agent_cli_tests	run_stop_main_leaves_children_running_and_delivers_waited_on_result	crates/haider-cli/tests/agent_cli_tests.rs
+cli-holder-named-cancel	all	haider-cli	test:agent_cli_tests	named_agent_cancel_stops_only_that_subagent	crates/haider-cli/tests/agent_cli_tests.rs
+cli-holder-messaged-grandchild	all	haider-cli	test:agent_cli_tests	run_stop_reaches_messaged_childs_grandchild_and_agent_wait_resolves	crates/haider-cli/tests/agent_cli_tests.rs
+cli-holder-monitor-relay	all	haider-cli	test:agent_cli_tests	run_stop_reaches_monitor_woken_relay_and_removes_descendant_monitors	crates/haider-cli/tests/agent_cli_tests.rs

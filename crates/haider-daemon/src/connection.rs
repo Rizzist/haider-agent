@@ -2457,6 +2457,7 @@ fn welcome_features_for(hello: &Hello) -> BTreeSet<String> {
 
 fn welcome_features() -> BTreeSet<String> {
     BTreeSet::from([
+        haider_rpc::FEATURE_AGENT_RESOLVE_V1.to_owned(),
         haider_rpc::FEATURE_AGENT_CANCEL_V1.to_owned(),
         haider_rpc::FEATURE_RUN_STOP_SCOPE_V1.to_owned(),
         haider_rpc::FEATURE_HELPER_STOP_V1.to_owned(),

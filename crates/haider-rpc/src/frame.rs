@@ -417,6 +417,9 @@ pub const FEATURE_HOOKS_V1: &str = "hooks_v1";
 pub const FEATURE_HOOKS_SERVER_V1: &str = "hooks_server_v1";
 /// Daemon implements owned direct-child messaging for tools and chip composers.
 pub const FEATURE_AGENT_MESSAGE_V1: &str = "agent_message_v1";
+/// Exact durable direct-child lookup, including children awaiting spawn publication.
+pub const FEATURE_AGENT_RESOLVE_V1: &str = "agent_resolve_v1";
+
 /// Daemon implements receipt-backed cancellation of an owned direct child.
 /// The child remains visible and reaches a durable terminal run state.
 pub const FEATURE_AGENT_CANCEL_V1: &str = "agent_cancel_v1";
@@ -4335,6 +4338,14 @@ pub enum RequestBody {
         /// Digest of the complete source/name/description/proposal review.
         accepted_proposal_digest: Option<String>,
     },
+    /// Point lookup of a committed direct-child delegation. A present manifest
+    /// may precede the parent's AgentSpawned fact; observers must wait for that
+    /// fact within their existing observation bound. No fleet truncation applies.
+    #[serde(rename = "agent.resolve")]
+    AgentResolve {
+        session_id: SessionId,
+        agent: AgentId,
+    },
     /// Message one direct child of the named parent session. The daemon
     /// chooses current-round STEER versus an immediate fresh child turn.
     #[serde(rename = "agent.message")]
@@ -5248,6 +5259,7 @@ impl RequestBody {
                 close_session: true,
                 ..
             } => Some(FEATURE_SESSION_CLOSE_V1),
+            Self::AgentResolve { .. } => Some(FEATURE_AGENT_RESOLVE_V1),
             Self::TurnRetract { .. } => Some(FEATURE_TURN_RETRACT_V1),
             Self::HeadlessRunStart { spec, .. } if spec.agent_spawn.is_some() => {
                 Some(FEATURE_AGENT_CLI_V1)
@@ -5633,6 +5645,11 @@ pub enum ResponseBody {
     },
     #[serde(rename = "agent.message")]
     AgentMessage { receipt: AgentMessageReceipt },
+    /// None means absent or owned by another parent; Some includes pending spawn.
+    #[serde(rename = "agent.resolve")]
+    AgentResolve {
+        manifest: Option<haider_protocol::agent::AgentManifest>,
+    },
     /// Result of `agent.cancel_all`.
     #[serde(rename = "agent.cancel_all")]
     AgentCancelAll {
