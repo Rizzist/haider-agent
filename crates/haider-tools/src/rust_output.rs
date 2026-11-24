@@ -1452,6 +1452,10 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     let mut in_panic_message = false;
     let mut cause_lines = Vec::new();
     let mut in_cause = false;
+    let has_report_detail = parsed
+        .failures
+        .iter()
+        .any(|failure| !failure.detail.is_empty());
     for ((line, in_detail), in_failure_name) in input
         .lines()
         .zip(&parsed.detail_lines)
@@ -1469,7 +1473,10 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
             failure_names.push(line.to_owned());
             continue;
         }
-        if *in_detail && !status {
+        // Compact/truncated output can contain a panic without a named report.
+        // Keep that context in the test presentation when the wave has no body
+        // to render. It remains excluded from compiler accounting above.
+        if *in_detail && !status && has_report_detail {
             continue;
         }
         let trimmed = line.trim_start();
