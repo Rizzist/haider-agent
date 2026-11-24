@@ -1552,12 +1552,16 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         if line.starts_with("error: test failed, to rerun pass")
             || line.starts_with("error: doctest failed, to rerun pass")
         {
-            rerun.push(line.to_owned());
+            // Cargo-level verdicts are already retained in the verbatim
+            // context. Only report-owned text needs the test control copy.
+            if *in_detail {
+                rerun.push(line.to_owned());
+            }
         } else {
             in_target_failures = cargo_targets_failed(line)
                 || (in_target_failures
                     && (line.trim_start().starts_with('`') || line.trim().is_empty()));
-            if in_target_failures && !line.trim().is_empty() {
+            if in_target_failures && !line.trim().is_empty() && *in_detail {
                 cargo_errors.push(line.to_owned());
             }
         }
