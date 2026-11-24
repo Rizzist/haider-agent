@@ -676,15 +676,9 @@ pub fn render_test_run_output(
             "run terminated early by {limit}; the transcript is incomplete and parsing was skipped — the partial capture is authoritative"
         );
     }
-    let complete_inline = context.limit_reached.is_none()
+    let complete_inline_candidate = context.limit_reached.is_none()
         && context.source_unavailable_bytes_at_least == 0
-        && safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES
-        // Escaping and the failing-test section can duplicate a small raw
-        // capture. Reserve both before promising complete inline output.
-        && provider_request_text_projection_bytes(safe_output).saturating_mul(2)
-            + provider_request_text_projection_bytes(&out)
-            + 1024
-            <= TEST_RUN_FAILURE_DETAIL_MAX_BYTES;
+        && safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES;
     let silent_failure = context.exit_code != Some(0)
         && context.limit_reached.is_none()
         && summary.format != TestOutputFormat::Unknown
@@ -696,14 +690,21 @@ pub fn render_test_run_output(
             "command exited with a failure outside the recognized test summary (exit_code={exit}); see the output below"
         );
     }
-    let mut cargo = (summary.format == TestOutputFormat::CargoTest && !complete_inline)
-        .then(|| {
-            crate::rust_output::cargo_context_for_test_output(
-                safe_output,
-                TEST_RUN_FAILURE_DETAIL_MAX_BYTES / 4,
-            )
-        })
-        .flatten();
+    let cargo_context = || {
+        (summary.format == TestOutputFormat::CargoTest)
+            .then(|| {
+                crate::rust_output::cargo_context_for_test_output(
+                    safe_output,
+                    TEST_RUN_FAILURE_DETAIL_MAX_BYTES / 4,
+                )
+            })
+            .flatten()
+    };
+    let mut cargo = if complete_inline_candidate {
+        None
+    } else {
+        cargo_context()
+    };
     let cargo_cost = cargo.as_ref().map_or(0, |text| {
         crate::provider_request_text_projection_bytes(text)
     });
@@ -772,13 +773,19 @@ pub fn render_test_run_output(
             "failing-test details were not found in the recognized output sections; page the capture\n",
         );
     }
-    if complete_inline {
-        out.push_str("full output (complete):\n");
-        out.push_str(safe_output);
+    if complete_inline_candidate {
+        let mut full = out.clone();
+        full.push_str("full output (complete):\n");
+        full.push_str(safe_output);
         if !safe_output.ends_with('\n') {
-            out.push('\n');
+            full.push('\n');
         }
-        return out;
+        // Missing-report notices and escaping can expand even a small
+        // capture. Only the complete assembled view can prove it fits.
+        if provider_request_text_projection_bytes(&full) <= TEST_RUN_FAILURE_DETAIL_MAX_BYTES {
+            return full;
+        }
+        cargo = cargo_context();
     }
     let tail_source =
         (summary.format == TestOutputFormat::Unknown || silent_failure).then_some(safe_output);

@@ -12756,7 +12756,19 @@
       "sha256": "d4f07214b00be82337141d25e6ca6bb48fd8a6cdd0dd096ae2222336f13ddb9b",
       "derived_from": "38-astra-r11/own/warning-quiet.raw",
       "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "39-sol-r28-inline/absent-reports-lf.raw",
+      "raw": "subset_wave_captures/sol-r28-inline/absent-reports-lf.raw",
+      "sha256": "21752fbc1ef7d9ab1a063301edee5123c61cba6af438fb4d74ad6e5616142152",
+      "provenance": "constructed 48 failed statuses, one captured report and 47 absent reports; not a native Cargo capture"
+    },
+    {
+      "source": "39-sol-r28-inline/absent-reports-crlf.raw",
+      "raw": "subset_wave_captures/sol-r28-inline/absent-reports-crlf.raw",
+      "sha256": "498acdf5cb7e45f7b3582422d1d9be7fdbf3defb7dc4acee9b0bbb47171b90e5",
+      "provenance": "constructed 48 failed statuses, one captured report and 47 absent reports; not a native Cargo capture"
     }
   ],
-  "test_command_views": 7359
+  "test_command_views": 7365
 }

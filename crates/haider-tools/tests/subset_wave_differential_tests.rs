@@ -419,3 +419,34 @@ fn escaped_small_and_failed_test_output_keep_the_public_cap_and_repair_text() {
         }
     }
 }
+
+#[test]
+fn small_test_output_with_absent_reports_checks_the_complete_view_cap() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+    for raw in [
+        include_str!("fixtures/subset_wave_captures/sol-r28-inline/absent-reports-lf.raw"),
+        include_str!("fixtures/subset_wave_captures/sol-r28-inline/absent-reports-crlf.raw"),
+    ] {
+        assert!(raw.len() <= haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+        let summary = subset_wave::assert_wave(raw);
+        assert_eq!(summary.failures.len(), 48);
+        let view = subset_wave::public_view(raw, &summary);
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&view) <= 12_288,
+            "complete public view exceeded cap: {}",
+            haider_tools::provider_request_text_projection_bytes(&view)
+        );
+        for failure in &summary.failures {
+            assert!(
+                view.contains(&format!("--- {} ---", failure.name)),
+                "lost owner {}",
+                failure.name
+            );
+            if !failure.detail.is_empty() {
+                assert!(view.contains(&failure.detail));
+            }
+        }
+        assert!(!view.contains("full output (complete):"));
+        assert!(view.contains("task_output"));
+    }
+}
