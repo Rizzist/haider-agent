@@ -98,6 +98,8 @@ fn printed_summary_in_a_truncated_report_does_not_start_compiler_output() {
                 !text.lines().any(|line| line.starts_with("rust:")),
                 "truncated test view parsed compiler output: {text}"
             );
+            assert!(text.contains("error[E0999]: printed or rustdoc setup error"));
+            assert!(text.contains("--> printed.rs:99:1"));
         }
     }
 }
@@ -108,10 +110,11 @@ fn mixed_test_commands_retain_verbatim_cargo_lines_in_every_view() {
         for position in 0..3 {
             let test = "running 1 test\ntest actual ... FAILED\nfailures:\n---- actual stdout ----\nthread 'actual' panicked at actual.rs:1:1:\nrepair actual\nfailures:\n    actual\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n";
             let compiler = "error: test failed, to rerun pass `--lib`\n       CARGO_CONTINUATION\n --> cargo.rs:7:8\n";
+            let noisy_compiler = format!("{}{compiler}", "ordinary Cargo chatter\n".repeat(600));
             let parts = match position {
-                0 => [compiler, test, ""],
-                1 => [test, compiler, test],
-                _ => [test, compiler, ""],
+                0 => [noisy_compiler.as_str(), test, ""],
+                1 => [test, noisy_compiler.as_str(), test],
+                _ => [test, noisy_compiler.as_str(), ""],
             };
             let raw = format!("{}{}", parts.concat(), "ordinary progress\n".repeat(200))
                 .replace('\n', newline);

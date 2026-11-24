@@ -662,7 +662,7 @@ fn failure_diagnostic_line(line: &str, in_diagnostic: &mut bool) -> bool {
         || trimmed.starts_with('|')
         || ["help:", "note:", "= help:", "= note:"]
             .iter()
-            .any(|prefix| trimmed.starts_with(prefix))
+            .any(|prefix| trimmed.starts_with(*prefix))
         || line.split_once('|').is_some_and(|(number, _)| {
             !number.trim().is_empty() && number.trim().bytes().all(|ch| ch.is_ascii_digit())
         })
@@ -1337,14 +1337,44 @@ fn verbatim_cargo_context(input: &str, budget: usize) -> Option<String> {
         + 8;
     let mut available = budget.saturating_sub(reserve);
     let mut selected = vec![false; lines.len()];
-    // Keep substantive text before progress chatter, preserving source order
-    // in the result. Every excluded line is included in the omitted count.
-    for chatter in [false, true] {
-        for (n, line) in lines.iter().enumerate() {
-            let cost = joined_cost(line);
-            if progress(line) == chatter && cost <= available {
+    // Prioritize repair text and indented context over ordinary Cargo
+    // chatter. This selects whole verbatim lines; it never parses counts or
+    // promotes a compiler-looking message into a diagnostic summary.
+    let mut after_panic = false;
+    let ranks: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            let message = after_panic;
+            after_panic = line.contains("panicked at ");
+            let source_row = trimmed.split_once('|').is_some_and(|(number, _)| {
+                !number.trim().is_empty() && number.trim().bytes().all(|byte| byte.is_ascii_digit())
+            });
+            if progress(line) {
+                3
+            } else if message
+                || important_test_line(line)
+                || source_row
+                || [
+                    "error:", "error[", "warning:", "warning[", "-->", ":::", "|", "help:", "note:",
+                ]
+                .iter()
+                .any(|prefix| trimmed.starts_with(*prefix))
+            {
+                0
+            } else if line.starts_with(char::is_whitespace) {
+                1
+            } else {
+                2
+            }
+        })
+        .collect();
+    let costs: Vec<_> = lines.iter().map(|line| joined_cost(line)).collect();
+    for rank in 0..4 {
+        for n in 0..lines.len() {
+            if ranks[n] == rank && costs[n] <= available {
                 selected[n] = true;
-                available -= cost;
+                available -= costs[n];
             }
         }
     }
@@ -1454,19 +1484,8 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         // bounded raw test output (including slow-test notices), without
         // interpreting names or reports from an incomplete capture.
         let header = "cargo test: totals unknown; see the full test output";
-        let raw = input
-            .lines()
-            .filter(|line| !progress(line))
-            .collect::<Vec<_>>()
-            .join("\n");
         let body_budget = budget.saturating_sub(joined_cost(header) + joined_cost(PAGE_HINT) + 4);
-        if provider_request_text_projection_bytes(&raw) > body_budget {
-            let context = raw_test_context(input, "", body_budget);
-            if context.is_empty() {
-                return Some(bound_view(format!("{header}\n{raw}\n{PAGE_HINT}"), budget));
-            }
-            return Some(bound_view(format!("{header}\n{context}"), budget));
-        }
+        let raw = verbatim_cargo_context(input, body_budget).unwrap_or_default();
         return Some(bound_view(format!("{header}\n{raw}\n{PAGE_HINT}"), budget));
     };
     let context_budget = if budget >= 2048 {
