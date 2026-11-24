@@ -313,7 +313,7 @@ async fn wait_resolves_committed_child_after_spawn_publication() {
             )
             .await;
             let document = if cancelled {
-                let failure = result.err().expect("cancelled child");
+                let failure = result.expect_err("cancelled child");
                 assert_eq!(failure.exit, 130);
                 assert_eq!(failure.code, "child_cancelled");
                 failure.result
@@ -358,8 +358,7 @@ async fn wait_unknown_or_nonchild_fails_without_observation_delay() {
         started + Duration::from_secs(30),
     )
     .await
-    .err()
-    .expect("not owned");
+    .expect_err("not owned");
     assert_eq!(failure.code, "not_found");
     assert_eq!(failure.exit, 70);
     assert_eq!(
@@ -390,8 +389,7 @@ async fn wait_pending_spawn_preserves_observation_deadline() {
             started + Duration::from_millis(200),
         )
         .await
-        .err()
-        .expect("deadline");
+        .expect_err("deadline");
         assert_eq!(failure.code, "timeout");
         assert_eq!(failure.exit, 124);
         assert!(failure.retryable);
