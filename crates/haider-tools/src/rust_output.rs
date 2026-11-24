@@ -1883,7 +1883,9 @@ mod ownership_tests {
                 continue;
             }
             let text = if raw.len() < 2048 {
-                crate::reduce_tool_output("process_exec", &raw, true).text
+                // This assertion exercises a known test command. The wave
+                // parser can also read a summary quoted by a compiler error.
+                crate::reduce_tool_output("test_run", &raw, true).text
             } else {
                 cargo_context_for_test_output(&raw, 65_536).unwrap_or_default()
             };
