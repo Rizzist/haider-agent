@@ -1305,17 +1305,22 @@ fn compiler_outside_test_reports(
 fn compiler_outside_test_lines(input: &str, sections: &[bool], names: &[bool]) -> String {
     // Only the Cargo parser decides which lines belong to tests. Compiler
     // headlines, totals and Cargo-looking text inside those sections are data.
-    input
-        .lines()
+    let lines: Vec<_> = input.lines().collect();
+    lines
+        .iter()
+        .enumerate()
         .zip(sections)
         .zip(names)
-        .filter_map(|((line, in_test), in_names)| {
-            (!in_test
-                && !in_names
-                && !cargo_targets_failed(line)
-                && !line.starts_with("error: test failed, to rerun pass")
-                && !line.starts_with("error: doctest failed, to rerun pass"))
-            .then_some(line)
+        .filter_map(|(((index, line), in_test), in_names)| {
+            // A compile_error! message can use Cargo's footer wording. Its
+            // source span distinguishes the real diagnostic from a verdict.
+            let source_location_next = lines.get(index + 1).is_some_and(|next| {
+                next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+            });
+            let cargo_footer = cargo_targets_failed(line)
+                || line.starts_with("error: test failed, to rerun pass")
+                || line.starts_with("error: doctest failed, to rerun pass");
+            (!in_test && !in_names && (!cargo_footer || source_location_next)).then_some(*line)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1799,16 +1804,21 @@ mod ownership_tests {
             let Some(parsed) = parse_cargo(&raw) else {
                 continue;
             };
-            let expected = raw
-                .lines()
+            let lines: Vec<_> = raw.lines().collect();
+            let expected = lines
+                .iter()
                 .enumerate()
                 .filter_map(|(n, line)| {
+                    let source_location_next = lines.get(n + 1).is_some_and(|next| {
+                        next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
+                    });
+                    let cargo_footer = cargo_targets_failed(line)
+                        || line.starts_with("error: test failed, to rerun pass")
+                        || line.starts_with("error: doctest failed, to rerun pass");
                     (!parsed.detail_lines[n]
                         && !parsed.failure_name_lines[n]
-                        && !cargo_targets_failed(line)
-                        && !line.starts_with("error: test failed, to rerun pass")
-                        && !line.starts_with("error: doctest failed, to rerun pass"))
-                    .then_some(line)
+                        && (!cargo_footer || source_location_next))
+                        .then_some(*line)
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -1819,7 +1829,7 @@ mod ownership_tests {
                 capture["source"]
             );
         }
-        assert_eq!(captures.len(), 2264);
+        assert_eq!(captures.len(), 2267);
     }
 
     #[test]

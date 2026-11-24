@@ -40,7 +40,7 @@ fn every_capture_compiler_summary_uses_only_cargo_regions() {
         subset_wave::assert_compiler_regions(raw, row["source"].as_str().expect("source"));
         checked += 1;
     }
-    assert!(checked >= 2264);
+    assert!(checked >= 2267);
     println!("compiler regions: {checked} captures, 3 views each");
 }
 
