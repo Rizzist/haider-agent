@@ -707,30 +707,30 @@ pub fn assert_compiler_regions(raw: &str, label: &str) -> usize {
             || (line.starts_with("Starting ") || line.starts_with("    Starting "))
                 && (line.contains(" tests across ") || line.contains(" test across "))
     });
-    let summary = haider_tools::summarize_test_output(raw);
     let mut checked = 0;
-    for (view, text) in [
-        reduce_tool_output("process_exec", raw, true).text,
-        task_completion_digest(raw.as_bytes(), true)
-            .expect("digest")
-            .0,
-        render_test_run_output(
-            &summary,
-            raw,
-            &TestRunRenderContext {
-                call_id: "test-command",
-                exit_code: Some(101),
-                output_bytes: raw.len() as u64,
-                source_unavailable_bytes_at_least: 0,
-                capture_retained: true,
-                limit_reached: None,
-            },
-        ),
-    ]
-    .iter()
-    .enumerate()
-    {
-        if test_command {
+    if test_command {
+        let summary = haider_tools::summarize_test_output(raw);
+        for (view, text) in [
+            reduce_tool_output("process_exec", raw, true).text,
+            task_completion_digest(raw.as_bytes(), true)
+                .expect("digest")
+                .0,
+            render_test_run_output(
+                &summary,
+                raw,
+                &TestRunRenderContext {
+                    call_id: "test-command",
+                    exit_code: Some(101),
+                    output_bytes: raw.len() as u64,
+                    source_unavailable_bytes_at_least: 0,
+                    capture_retained: true,
+                    limit_reached: None,
+                },
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
             assert!(
                 !text.lines().any(|line| line.starts_with("rust:")),
                 "{label} view {view}: test command invented compiler summary: {text}"
