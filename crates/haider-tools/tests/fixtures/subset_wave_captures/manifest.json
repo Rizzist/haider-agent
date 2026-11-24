@@ -11335,6 +11335,491 @@
       "source": "35-sol-r26/native-footer-target.raw",
       "raw": "subset_wave_captures/58e8253fe7ee9cc8adadee9dc5589a2324cc582524e9391a22917682efeaf823.raw",
       "sha256": "58e8253fe7ee9cc8adadee9dc5589a2324cc582524e9391a22917682efeaf823"
+    },
+    {
+      "source": "36-astra-r10/boundary/ansi-printed.raw",
+      "raw": "subset_wave_captures/f133c31ea331dd0577d8108795e444b2a8da30a082797332753841d8c495551c.raw",
+      "sha256": "f133c31ea331dd0577d8108795e444b2a8da30a082797332753841d8c495551c"
+    },
+    {
+      "source": "36-astra-r10/boundary/doctest-crlf.raw",
+      "raw": "subset_wave_captures/772e03de4d699a181942b68083692449ca006907bf30d5ac03e24ec8715371b5.raw",
+      "sha256": "772e03de4d699a181942b68083692449ca006907bf30d5ac03e24ec8715371b5"
+    },
+    {
+      "source": "36-astra-r10/boundary/doctest.raw",
+      "raw": "subset_wave_captures/671cdd2c0e967c895f82c996eb2b115d5c98130fc44023b50b156ca2824e7e79.raw",
+      "sha256": "671cdd2c0e967c895f82c996eb2b115d5c98130fc44023b50b156ca2824e7e79"
+    },
+    {
+      "source": "36-astra-r10/boundary/mixed-crlf.raw",
+      "raw": "subset_wave_captures/0259399f6f340c963b89a6db761d9856ad42bdbb590342eeaa9d4eb8c00c59d8.raw",
+      "sha256": "0259399f6f340c963b89a6db761d9856ad42bdbb590342eeaa9d4eb8c00c59d8"
+    },
+    {
+      "source": "36-astra-r10/boundary/mixed.raw",
+      "raw": "subset_wave_captures/382cb945513522021e62ac9982cd813ff20e739fcda806b02e4364855bf28e52.raw",
+      "sha256": "382cb945513522021e62ac9982cd813ff20e739fcda806b02e4364855bf28e52"
+    },
+    {
+      "source": "36-astra-r10/boundary/no-next-run-crlf.raw",
+      "raw": "subset_wave_captures/fd77ab4d0d011d867aadcfb647426addee515855dc7f648b89ba7a0ed16c9d7b.raw",
+      "sha256": "fd77ab4d0d011d867aadcfb647426addee515855dc7f648b89ba7a0ed16c9d7b"
+    },
+    {
+      "source": "36-astra-r10/boundary/no-next-run.raw",
+      "raw": "subset_wave_captures/e1ae4abed10af73ae20d413979b6f7179f3cc87b2c83d65fb9bb849e5acfc510.raw",
+      "sha256": "e1ae4abed10af73ae20d413979b6f7179f3cc87b2c83d65fb9bb849e5acfc510"
+    },
+    {
+      "source": "36-astra-r10/boundary/nocapture-crlf.raw",
+      "raw": "subset_wave_captures/fcce6c725577ed4708b53a6063c0e52f93ec5eff06a88f4cf7f6eb614e71b3f8.raw",
+      "sha256": "fcce6c725577ed4708b53a6063c0e52f93ec5eff06a88f4cf7f6eb614e71b3f8"
+    },
+    {
+      "source": "36-astra-r10/boundary/nocapture.raw",
+      "raw": "subset_wave_captures/d423148d92d4739e3094ae1031a9a582a2ef102264acce1df5255f84a1268c2b.raw",
+      "sha256": "d423148d92d4739e3094ae1031a9a582a2ef102264acce1df5255f84a1268c2b"
+    },
+    {
+      "source": "36-astra-r10/boundary/open-crlf.raw",
+      "raw": "subset_wave_captures/6eca850463b86e5e0b2f6aed0e5b7d251d0486c7d571263a3e3de223395fe95a.raw",
+      "sha256": "6eca850463b86e5e0b2f6aed0e5b7d251d0486c7d571263a3e3de223395fe95a"
+    },
+    {
+      "source": "36-astra-r10/boundary/open.raw",
+      "raw": "subset_wave_captures/2b0b18ef785d83fbad75877cfee28f33f6cad253c9275c8e2381c5f8917603af.raw",
+      "sha256": "2b0b18ef785d83fbad75877cfee28f33f6cad253c9275c8e2381c5f8917603af"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-doc-crlf.raw",
+      "raw": "subset_wave_captures/764c84b493060875cda5e3fd01f88bb288194f656cb1906725c3f07f3d650a18.raw",
+      "sha256": "764c84b493060875cda5e3fd01f88bb288194f656cb1906725c3f07f3d650a18"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-doc.raw",
+      "raw": "subset_wave_captures/81c3e2f7933b498b015935ccd49b7aaad41f7f3652f7bfddda20505db366c3d1.raw",
+      "sha256": "81c3e2f7933b498b015935ccd49b7aaad41f7f3652f7bfddda20505db366c3d1"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-linker-crlf.raw",
+      "raw": "subset_wave_captures/0f2fe093a93f9384f5fcfee7c9bca3e53335400f0eae090525e5dff1780dfe91.raw",
+      "sha256": "0f2fe093a93f9384f5fcfee7c9bca3e53335400f0eae090525e5dff1780dfe91"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-linker.raw",
+      "raw": "subset_wave_captures/44603b0026ca71f824963a574fda61efd5f3bc76de994ebb705bf1b061a0e888.raw",
+      "sha256": "44603b0026ca71f824963a574fda61efd5f3bc76de994ebb705bf1b061a0e888"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-plain-crlf.raw",
+      "raw": "subset_wave_captures/f42ad825b7bbec2a27bc97b38b0aae07bb40d009631d3d350483a97a1d30b6a7.raw",
+      "sha256": "f42ad825b7bbec2a27bc97b38b0aae07bb40d009631d3d350483a97a1d30b6a7"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-plain.raw",
+      "raw": "subset_wave_captures/6062cb43ba5c4cdca59800a952663e0100106d78d2ebd641aba9d8f55a317e20.raw",
+      "sha256": "6062cb43ba5c4cdca59800a952663e0100106d78d2ebd641aba9d8f55a317e20"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-running-crlf.raw",
+      "raw": "subset_wave_captures/073d9b5c98c9e72eacf185f6ab078bb2d3248d3b681593a687376bef968cc2ef.raw",
+      "sha256": "073d9b5c98c9e72eacf185f6ab078bb2d3248d3b681593a687376bef968cc2ef"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-running.raw",
+      "raw": "subset_wave_captures/f9cfc5bd445bbe12dec8f6225e5da1febcc0834eced8e98530157aad65e3f4c4.raw",
+      "sha256": "f9cfc5bd445bbe12dec8f6225e5da1febcc0834eced8e98530157aad65e3f4c4"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-script-crlf.raw",
+      "raw": "subset_wave_captures/553ce814d47611c400c134cee709061f837bf8409dd0e878be5de129cc34e550.raw",
+      "sha256": "553ce814d47611c400c134cee709061f837bf8409dd0e878be5de129cc34e550"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-script.raw",
+      "raw": "subset_wave_captures/49e4a8f70b38c7fc4bd9b66496bf9aab89cadfe3c9fc5d0183bf966d52a562b9.raw",
+      "sha256": "49e4a8f70b38c7fc4bd9b66496bf9aab89cadfe3c9fc5d0183bf966d52a562b9"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-test-count-crlf.raw",
+      "raw": "subset_wave_captures/ea051bc5d1a6c767eaaa85ee4b7b578554099c14d6931ca4523c842b7fb99feb.raw",
+      "sha256": "ea051bc5d1a6c767eaaa85ee4b7b578554099c14d6931ca4523c842b7fb99feb"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-test-count.raw",
+      "raw": "subset_wave_captures/881b53207a98f5f55a11f474cec927e50781eaa903ae5966713ed06150da746f.raw",
+      "sha256": "881b53207a98f5f55a11f474cec927e50781eaa903ae5966713ed06150da746f"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-total-crlf.raw",
+      "raw": "subset_wave_captures/bd1fa0d71bc733003aad07c4ad7c97ed1c073b8859595f534199c3915f197692.raw",
+      "sha256": "bd1fa0d71bc733003aad07c4ad7c97ed1c073b8859595f534199c3915f197692"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-total.raw",
+      "raw": "subset_wave_captures/96e87a0c3d3311dc5f0c4abdb8b49117927ec146523469614f56b990deaad20f.raw",
+      "sha256": "96e87a0c3d3311dc5f0c4abdb8b49117927ec146523469614f56b990deaad20f"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-warning-crlf.raw",
+      "raw": "subset_wave_captures/97d1c0e47101ab937e9f5459111db69904abc21ac67a6f8c50e0f0c77e70e01e.raw",
+      "sha256": "97d1c0e47101ab937e9f5459111db69904abc21ac67a6f8c50e0f0c77e70e01e"
+    },
+    {
+      "source": "36-astra-r10/boundary/printed-warning.raw",
+      "raw": "subset_wave_captures/b88324257b5dd33f3a0663ffe2a45f7e48da26865aae8f622a232041f06b7d81.raw",
+      "sha256": "b88324257b5dd33f3a0663ffe2a45f7e48da26865aae8f622a232041f06b7d81"
+    },
+    {
+      "source": "36-astra-r10/boundary/quiet-crlf.raw",
+      "raw": "subset_wave_captures/d35e1c52f067ca19924ea5ed5b290f916845fdd35e48bf30d6e7636199b1a580.raw",
+      "sha256": "d35e1c52f067ca19924ea5ed5b290f916845fdd35e48bf30d6e7636199b1a580"
+    },
+    {
+      "source": "36-astra-r10/boundary/quiet.raw",
+      "raw": "subset_wave_captures/449ff2ed7b1879194dd905694c515af6eb2577f182ef7d4bd8c222f36a5d6ca4.raw",
+      "sha256": "449ff2ed7b1879194dd905694c515af6eb2577f182ef7d4bd8c222f36a5d6ca4"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-list-crlf.raw",
+      "raw": "subset_wave_captures/ff0a10275a2fae56f786a82f28bc24442adffabede4b0c6f2b29b291e2443d30.raw",
+      "sha256": "ff0a10275a2fae56f786a82f28bc24442adffabede4b0c6f2b29b291e2443d30"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-list.raw",
+      "raw": "subset_wave_captures/0694d000de216bb668f3f68837d35bc21c728475e599ac586cc5827e401d36f0.raw",
+      "sha256": "0694d000de216bb668f3f68837d35bc21c728475e599ac586cc5827e401d36f0"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-plain-crlf.raw",
+      "raw": "subset_wave_captures/d5949078ebebcc164f7b85cf54deeb4a217ca7c6a0bc130e3c3c3f916b11c70a.raw",
+      "sha256": "d5949078ebebcc164f7b85cf54deeb4a217ca7c6a0bc130e3c3c3f916b11c70a"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-plain.raw",
+      "raw": "subset_wave_captures/ff8eded645db29c0402e32832c894729eb76d064a54129be298999d810087b7f.raw",
+      "sha256": "ff8eded645db29c0402e32832c894729eb76d064a54129be298999d810087b7f"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-report-crlf.raw",
+      "raw": "subset_wave_captures/96c5849bb7c5aafe0ce7475071efce83ec010151c42c2247cc97d2a27eaf5474.raw",
+      "sha256": "96c5849bb7c5aafe0ce7475071efce83ec010151c42c2247cc97d2a27eaf5474"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-report.raw",
+      "raw": "subset_wave_captures/40f8ce547d3cc548d19838594638673b3ec977f9ac8b4fea715287eb666d3d53.raw",
+      "sha256": "40f8ce547d3cc548d19838594638673b3ec977f9ac8b4fea715287eb666d3d53"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-running-crlf.raw",
+      "raw": "subset_wave_captures/a8271adbedaca298bf2e30eb939c3289e8f79a31cb2ec4d3a962e62d85c0eeb1.raw",
+      "sha256": "a8271adbedaca298bf2e30eb939c3289e8f79a31cb2ec4d3a962e62d85c0eeb1"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-running.raw",
+      "raw": "subset_wave_captures/7e672ed93099f042f53843a237f160d645ce05750f8b28f8cd72809ed55660b2.raw",
+      "sha256": "7e672ed93099f042f53843a237f160d645ce05750f8b28f8cd72809ed55660b2"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-summary-crlf.raw",
+      "raw": "subset_wave_captures/e29387a2da1dad15b71b2a119b6cc34c3acfcb6dea305c013a7507d17d2f53bd.raw",
+      "sha256": "e29387a2da1dad15b71b2a119b6cc34c3acfcb6dea305c013a7507d17d2f53bd"
+    },
+    {
+      "source": "36-astra-r10/boundary/real-summary.raw",
+      "raw": "subset_wave_captures/fd50fe3513654f4c122642ee09095d22897350ea1503961650cf1144ee8f9279.raw",
+      "sha256": "fd50fe3513654f4c122642ee09095d22897350ea1503961650cf1144ee8f9279"
+    },
+    {
+      "source": "36-astra-r10/boundary/sequential-crlf.raw",
+      "raw": "subset_wave_captures/411f4325d95304f296f71432627257f1134859bb1a4cad2d9034b393dee04c36.raw",
+      "sha256": "411f4325d95304f296f71432627257f1134859bb1a4cad2d9034b393dee04c36"
+    },
+    {
+      "source": "36-astra-r10/boundary/sequential.raw",
+      "raw": "subset_wave_captures/5004db994af4076702d918a55b009bfcf42cedd2bb51eb2c7b158a218320c800.raw",
+      "sha256": "5004db994af4076702d918a55b009bfcf42cedd2bb51eb2c7b158a218320c800"
+    },
+    {
+      "source": "36-astra-r10/boundary/show-output-crlf.raw",
+      "raw": "subset_wave_captures/30bc732e957f30dd0ae78b9b80c3df7b1815f220f0e47eb02cd1b2e33bb7145d.raw",
+      "sha256": "30bc732e957f30dd0ae78b9b80c3df7b1815f220f0e47eb02cd1b2e33bb7145d"
+    },
+    {
+      "source": "36-astra-r10/boundary/show-output.raw",
+      "raw": "subset_wave_captures/89c8eee8cff1d38c0f39c1763cb54b99b19d94b699d896931227ba51b8b97901.raw",
+      "sha256": "89c8eee8cff1d38c0f39c1763cb54b99b19d94b699d896931227ba51b8b97901"
+    },
+    {
+      "source": "36-astra-r10/boundary/small-crlf.raw",
+      "raw": "subset_wave_captures/1fe6c2e22974512de6ec2649125c96212785f0dc71363d8a3b27978688b14234.raw",
+      "sha256": "1fe6c2e22974512de6ec2649125c96212785f0dc71363d8a3b27978688b14234"
+    },
+    {
+      "source": "36-astra-r10/boundary/small.raw",
+      "raw": "subset_wave_captures/3c2730b254793457782bef64f261269eae628bd4832345b23e4fd94c1b2592ea.raw",
+      "sha256": "3c2730b254793457782bef64f261269eae628bd4832345b23e4fd94c1b2592ea"
+    },
+    {
+      "source": "36-astra-r10/boundary/stderr-crlf.raw",
+      "raw": "subset_wave_captures/32d3a9de68affa9f0d2a0750d78715180c94bc88d252b4733a0373b06f819898.raw",
+      "sha256": "32d3a9de68affa9f0d2a0750d78715180c94bc88d252b4733a0373b06f819898"
+    },
+    {
+      "source": "36-astra-r10/boundary/stderr.raw",
+      "raw": "subset_wave_captures/ba876d01b9f44fcc9023b6ff8246ab6ccbe384e6ee0190a280b132b573099532.raw",
+      "sha256": "ba876d01b9f44fcc9023b6ff8246ab6ccbe384e6ee0190a280b132b573099532"
+    },
+    {
+      "source": "36-astra-r10/boundary/success-list-crlf.raw",
+      "raw": "subset_wave_captures/d508d1d110e9de2cd7b2e826803a2cdcc588312a539c253aa28be4d035d5d4ae.raw",
+      "sha256": "d508d1d110e9de2cd7b2e826803a2cdcc588312a539c253aa28be4d035d5d4ae"
+    },
+    {
+      "source": "36-astra-r10/boundary/success-list.raw",
+      "raw": "subset_wave_captures/a60876f49d0a77934ab7e848bd09bc71addf1e30cf6642da345aec0511397eb7.raw",
+      "sha256": "a60876f49d0a77934ab7e848bd09bc71addf1e30cf6642da345aec0511397eb7"
+    },
+    {
+      "source": "36-astra-r10/boundary/successful-crlf.raw",
+      "raw": "subset_wave_captures/97aece9f95df71ee9a000dd50cd890a9099fa166def27d489d156c9390909ef0.raw",
+      "sha256": "97aece9f95df71ee9a000dd50cd890a9099fa166def27d489d156c9390909ef0"
+    },
+    {
+      "source": "36-astra-r10/boundary/successful.raw",
+      "raw": "subset_wave_captures/2cb21b04abc11d4d502ac8182bdb84a50149c96c21a90a6717e66094d1e43cd2.raw",
+      "sha256": "2cb21b04abc11d4d502ac8182bdb84a50149c96c21a90a6717e66094d1e43cd2"
+    },
+    {
+      "source": "36-astra-r10/boundary/truncated-list-no-run-crlf.raw",
+      "raw": "subset_wave_captures/39d9c249f0dc516fc9f6a57f56eed393f9dbc9c56e2ca40668f1458b7e789790.raw",
+      "sha256": "39d9c249f0dc516fc9f6a57f56eed393f9dbc9c56e2ca40668f1458b7e789790"
+    },
+    {
+      "source": "36-astra-r10/boundary/truncated-list-no-run.raw",
+      "raw": "subset_wave_captures/f11d22701ec879a3c7fcfc7059451f26d5204b7d4dd489cfe1840337bad26e50.raw",
+      "sha256": "f11d22701ec879a3c7fcfc7059451f26d5204b7d4dd489cfe1840337bad26e50"
+    },
+    {
+      "source": "36-astra-r10/boundary/truncated-list-run-crlf.raw",
+      "raw": "subset_wave_captures/857a8265f45e4afbca4721aa1c213a688dfb17a1af28f4118e7e48df20cdd3de.raw",
+      "sha256": "857a8265f45e4afbca4721aa1c213a688dfb17a1af28f4118e7e48df20cdd3de"
+    },
+    {
+      "source": "36-astra-r10/boundary/truncated-list-run.raw",
+      "raw": "subset_wave_captures/9794c54121f41a87ac05f593e898005d9bcd8f3f06a60afdffebe16368b376ce.raw",
+      "sha256": "9794c54121f41a87ac05f593e898005d9bcd8f3f06a60afdffebe16368b376ce"
+    },
+    {
+      "source": "36-astra-r10/boundary/without-list-crlf.raw",
+      "raw": "subset_wave_captures/4701d1e953ba0a33d818eb6d17706ba3090ccb3e1a702d59a0da38368fa4095f.raw",
+      "sha256": "4701d1e953ba0a33d818eb6d17706ba3090ccb3e1a702d59a0da38368fa4095f"
+    },
+    {
+      "source": "36-astra-r10/boundary/without-list.raw",
+      "raw": "subset_wave_captures/3ceb30b464187e533b54bea75b21961e2dfae9852bd4f1d2f4e601a40e1b91ed.raw",
+      "sha256": "3ceb30b464187e533b54bea75b21961e2dfae9852bd4f1d2f4e601a40e1b91ed"
+    },
+    {
+      "source": "36-astra-r10/controls/abort-total-multiline-crlf.raw",
+      "raw": "subset_wave_captures/e4ff38fb1d4552855fd5840b1ba1eee9f882188ff523fbda7085d0ab85f91e71.raw",
+      "sha256": "e4ff38fb1d4552855fd5840b1ba1eee9f882188ff523fbda7085d0ab85f91e71"
+    },
+    {
+      "source": "36-astra-r10/controls/abort-total-multiline.raw",
+      "raw": "subset_wave_captures/c92e0b47462958d0ae5b362bf7aebd9c30f2fb2db1dd6765d4f7d15142ae3a49.raw",
+      "sha256": "c92e0b47462958d0ae5b362bf7aebd9c30f2fb2db1dd6765d4f7d15142ae3a49"
+    },
+    {
+      "source": "36-astra-r10/controls/after-crlf.raw",
+      "raw": "subset_wave_captures/b0093dd775fe2f45fa40118e57a6a286648785412b8252cb7e8de4f439a43919.raw",
+      "sha256": "b0093dd775fe2f45fa40118e57a6a286648785412b8252cb7e8de4f439a43919"
+    },
+    {
+      "source": "36-astra-r10/controls/after-multiline-crlf.raw",
+      "raw": "subset_wave_captures/4a8a74d7b8bf238734fe5fbfc307ba40ee4f4200faeed30c3eca8443266f49d6.raw",
+      "sha256": "4a8a74d7b8bf238734fe5fbfc307ba40ee4f4200faeed30c3eca8443266f49d6"
+    },
+    {
+      "source": "36-astra-r10/controls/after-multiline.raw",
+      "raw": "subset_wave_captures/e84c0723d51fb1f4577a61de87ee6adab23867822bca453eecb0f7dbac89bf06.raw",
+      "sha256": "e84c0723d51fb1f4577a61de87ee6adab23867822bca453eecb0f7dbac89bf06"
+    },
+    {
+      "source": "36-astra-r10/controls/after.raw",
+      "raw": "subset_wave_captures/6af96deb18e6615eaefde61bab3ba1dc08d55c1bb8c7a3657ffa91e835f6b552.raw",
+      "sha256": "6af96deb18e6615eaefde61bab3ba1dc08d55c1bb8c7a3657ffa91e835f6b552"
+    },
+    {
+      "source": "36-astra-r10/controls/before-crlf.raw",
+      "raw": "subset_wave_captures/5c1d014715a609ebd099b2c87fcffd913328cfa5a8ddb6e4fe71e65494b713e5.raw",
+      "sha256": "5c1d014715a609ebd099b2c87fcffd913328cfa5a8ddb6e4fe71e65494b713e5"
+    },
+    {
+      "source": "36-astra-r10/controls/before-multiline-crlf.raw",
+      "raw": "subset_wave_captures/c1421a5b3c4aafbd4ca86ab720f2af514174f562cf2fe6f14c2783fd1440dc11.raw",
+      "sha256": "c1421a5b3c4aafbd4ca86ab720f2af514174f562cf2fe6f14c2783fd1440dc11"
+    },
+    {
+      "source": "36-astra-r10/controls/before-multiline.raw",
+      "raw": "subset_wave_captures/8c586aae7700b2915f792c4f64f188f58e76eeec4f3a4ad756c192c90db60b03.raw",
+      "sha256": "8c586aae7700b2915f792c4f64f188f58e76eeec4f3a4ad756c192c90db60b03"
+    },
+    {
+      "source": "36-astra-r10/controls/before.raw",
+      "raw": "subset_wave_captures/504a0afdeea807350da1f3ec44782127c27287b38c2cd159837965a4eb455185.raw",
+      "sha256": "504a0afdeea807350da1f3ec44782127c27287b38c2cd159837965a4eb455185"
+    },
+    {
+      "source": "36-astra-r10/controls/between-crlf.raw",
+      "raw": "subset_wave_captures/623be2af51fd2579be3bc8b0235705bb5f59a7ee392f2963be2f8015ab987a94.raw",
+      "sha256": "623be2af51fd2579be3bc8b0235705bb5f59a7ee392f2963be2f8015ab987a94"
+    },
+    {
+      "source": "36-astra-r10/controls/between-multiline-crlf.raw",
+      "raw": "subset_wave_captures/1e0eea2c10eefab764693e48ee90c3dedf06c09188b87cc68209e5f26d0d47d1.raw",
+      "sha256": "1e0eea2c10eefab764693e48ee90c3dedf06c09188b87cc68209e5f26d0d47d1"
+    },
+    {
+      "source": "36-astra-r10/controls/between-multiline.raw",
+      "raw": "subset_wave_captures/49b9a41e1ad310c05f1c0767bc46df7ced451549abae632b4e50f91b936826cb.raw",
+      "sha256": "49b9a41e1ad310c05f1c0767bc46df7ced451549abae632b4e50f91b936826cb"
+    },
+    {
+      "source": "36-astra-r10/controls/between.raw",
+      "raw": "subset_wave_captures/512b4bdc4f2fa554b8e0ef5752e4f061d7450aaf5faea93e83774ea6ebb551f8.raw",
+      "sha256": "512b4bdc4f2fa554b8e0ef5752e4f061d7450aaf5faea93e83774ea6ebb551f8"
+    },
+    {
+      "source": "36-astra-r10/controls/build-script-crlf.raw",
+      "raw": "subset_wave_captures/10bc5e3463da72e489c1b59fde8f9712fca5520771b9d3477e3754c7565c628f.raw",
+      "sha256": "10bc5e3463da72e489c1b59fde8f9712fca5520771b9d3477e3754c7565c628f"
+    },
+    {
+      "source": "36-astra-r10/controls/build-script.raw",
+      "raw": "subset_wave_captures/6f93064d916bb35cd0de4c7c649cabef9cb98618a4e36b70a9e49b5f1199cdde.raw",
+      "sha256": "6f93064d916bb35cd0de4c7c649cabef9cb98618a4e36b70a9e49b5f1199cdde"
+    },
+    {
+      "source": "36-astra-r10/controls/clippy-crlf.raw",
+      "raw": "subset_wave_captures/14fc8a93cb825c45a57238c2f0bf029014d00ee3a7ce9a7e49f74ae7a2086dba.raw",
+      "sha256": "14fc8a93cb825c45a57238c2f0bf029014d00ee3a7ce9a7e49f74ae7a2086dba"
+    },
+    {
+      "source": "36-astra-r10/controls/clippy.raw",
+      "raw": "subset_wave_captures/db3b4811784b036c317c5c3d6264473fdbc21809ecd279b76890441888424fd4.raw",
+      "sha256": "db3b4811784b036c317c5c3d6264473fdbc21809ecd279b76890441888424fd4"
+    },
+    {
+      "source": "36-astra-r10/controls/compile-total-multiline-crlf.raw",
+      "raw": "subset_wave_captures/c24e805c2a33b824281a1e32bc168fb801254af32566b84892d1cf1258746740.raw",
+      "sha256": "c24e805c2a33b824281a1e32bc168fb801254af32566b84892d1cf1258746740"
+    },
+    {
+      "source": "36-astra-r10/controls/compile-total-multiline.raw",
+      "raw": "subset_wave_captures/74c0233eb6e4a69b31a17a640b757eabf20a8be05c4f58e1287b4bfd6ba0bc3d.raw",
+      "sha256": "74c0233eb6e4a69b31a17a640b757eabf20a8be05c4f58e1287b4bfd6ba0bc3d"
+    },
+    {
+      "source": "36-astra-r10/controls/doc-footer-crlf.raw",
+      "raw": "subset_wave_captures/ad3a24aa65b19323a42fda45b138914aa61349311529fd014a116cf8c4caa364.raw",
+      "sha256": "ad3a24aa65b19323a42fda45b138914aa61349311529fd014a116cf8c4caa364"
+    },
+    {
+      "source": "36-astra-r10/controls/doc-footer-multiline-crlf.raw",
+      "raw": "subset_wave_captures/0fa072688f2931141049eb6ef8a8154de84421ca0eb5cf72afe359863b04b0ca.raw",
+      "sha256": "0fa072688f2931141049eb6ef8a8154de84421ca0eb5cf72afe359863b04b0ca"
+    },
+    {
+      "source": "36-astra-r10/controls/doc-footer-multiline.raw",
+      "raw": "subset_wave_captures/747d8db86561e30e55e3340e133d527e70cc94bdfa4fbc4e9ea145aba9f286ba.raw",
+      "sha256": "747d8db86561e30e55e3340e133d527e70cc94bdfa4fbc4e9ea145aba9f286ba"
+    },
+    {
+      "source": "36-astra-r10/controls/doc-footer.raw",
+      "raw": "subset_wave_captures/4a9be17bac1945288d420012d97b6c07071946ff989b1b52aeca795125a302ef.raw",
+      "sha256": "4a9be17bac1945288d420012d97b6c07071946ff989b1b52aeca795125a302ef"
+    },
+    {
+      "source": "36-astra-r10/controls/linker-crlf.raw",
+      "raw": "subset_wave_captures/3294c7703a2510ee131dd6d768df5668a2b7f6ed63f68e21cc5f6f9b05e90a82.raw",
+      "sha256": "3294c7703a2510ee131dd6d768df5668a2b7f6ed63f68e21cc5f6f9b05e90a82"
+    },
+    {
+      "source": "36-astra-r10/controls/linker.raw",
+      "raw": "subset_wave_captures/ea1938475dd6fd4f707fa812732ff283008b5174ab95844231c4425cbfc7bd91.raw",
+      "sha256": "ea1938475dd6fd4f707fa812732ff283008b5174ab95844231c4425cbfc7bd91"
+    },
+    {
+      "source": "36-astra-r10/controls/multiline-framing-crlf.raw",
+      "raw": "subset_wave_captures/089cb072132022d1274ae74ebae823c4eb475dfea20143eed2cccc720d21e3d4.raw",
+      "sha256": "089cb072132022d1274ae74ebae823c4eb475dfea20143eed2cccc720d21e3d4"
+    },
+    {
+      "source": "36-astra-r10/controls/multiline-framing.raw",
+      "raw": "subset_wave_captures/afd0320712beeab172d0e77164fbb83de997d478085d9518eb7475786c760a09.raw",
+      "sha256": "afd0320712beeab172d0e77164fbb83de997d478085d9518eb7475786c760a09"
+    },
+    {
+      "source": "36-astra-r10/controls/success-build-crlf.raw",
+      "raw": "subset_wave_captures/3eb5a533d9860716c52d9eb55dd016cca0838015dda84b770e324b363a0d9ec7.raw",
+      "sha256": "3eb5a533d9860716c52d9eb55dd016cca0838015dda84b770e324b363a0d9ec7"
+    },
+    {
+      "source": "36-astra-r10/controls/success-build.raw",
+      "raw": "subset_wave_captures/c0b057a7c15249dbc5fe9e4f50256a1a11c7e3f21cca0cc55cd65893c2fc0773.raw",
+      "sha256": "c0b057a7c15249dbc5fe9e4f50256a1a11c7e3f21cca0cc55cd65893c2fc0773"
+    },
+    {
+      "source": "36-astra-r10/controls/target-footer-crlf.raw",
+      "raw": "subset_wave_captures/52f74270b4cfd7e2476ac62cc110ab54ce295cbaff9cb25b0d6948821952ce1a.raw",
+      "sha256": "52f74270b4cfd7e2476ac62cc110ab54ce295cbaff9cb25b0d6948821952ce1a"
+    },
+    {
+      "source": "36-astra-r10/controls/target-footer-multiline-crlf.raw",
+      "raw": "subset_wave_captures/e751737dfc03efcf87e8ebf70b8d08525cb37cc3a3b0ece4ec1dc0ed3c8678c8.raw",
+      "sha256": "e751737dfc03efcf87e8ebf70b8d08525cb37cc3a3b0ece4ec1dc0ed3c8678c8"
+    },
+    {
+      "source": "36-astra-r10/controls/target-footer-multiline.raw",
+      "raw": "subset_wave_captures/bc0535ac7c5b91b3ca17664de689df2faa3e6f102418bff877905c0b5372b85b.raw",
+      "sha256": "bc0535ac7c5b91b3ca17664de689df2faa3e6f102418bff877905c0b5372b85b"
+    },
+    {
+      "source": "36-astra-r10/controls/target-footer.raw",
+      "raw": "subset_wave_captures/dd25d72cbed55d7ebec2b59fbfc90574455c7ad2a1c26461738860ccc3fc1fa9.raw",
+      "sha256": "dd25d72cbed55d7ebec2b59fbfc90574455c7ad2a1c26461738860ccc3fc1fa9"
+    },
+    {
+      "source": "36-astra-r10/controls/test-footer-crlf.raw",
+      "raw": "subset_wave_captures/a6d3ea0c1523f8d34d895d2966b43a2269c25cafc3a234caf6b6594353cd380f.raw",
+      "sha256": "a6d3ea0c1523f8d34d895d2966b43a2269c25cafc3a234caf6b6594353cd380f"
+    },
+    {
+      "source": "36-astra-r10/controls/test-footer-multiline-crlf.raw",
+      "raw": "subset_wave_captures/070cde4f8c11001509d875de1a0d104d08a0b7494c5d2c6dd2e4026208e4b660.raw",
+      "sha256": "070cde4f8c11001509d875de1a0d104d08a0b7494c5d2c6dd2e4026208e4b660"
+    },
+    {
+      "source": "36-astra-r10/controls/test-footer-multiline.raw",
+      "raw": "subset_wave_captures/e60c40d2733638662efc1567368876578db625fe351d33da7c81701ed364f340.raw",
+      "sha256": "e60c40d2733638662efc1567368876578db625fe351d33da7c81701ed364f340"
+    },
+    {
+      "source": "36-astra-r10/controls/test-footer.raw",
+      "raw": "subset_wave_captures/e18084c23ff5f782cd17a0c573558cb1269f11fdeaca662d22b675cd0b392d23.raw",
+      "sha256": "e18084c23ff5f782cd17a0c573558cb1269f11fdeaca662d22b675cd0b392d23"
+    },
+    {
+      "source": "36-astra-r10/controls/warnings-build-crlf.raw",
+      "raw": "subset_wave_captures/fba57bf866a82524ae5b141d55aeceeb69b1a2fa86777785cad1c1033ca6a939.raw",
+      "sha256": "fba57bf866a82524ae5b141d55aeceeb69b1a2fa86777785cad1c1033ca6a939"
+    },
+    {
+      "source": "36-astra-r10/controls/warnings-build.raw",
+      "raw": "subset_wave_captures/2deb35a6c4d469886b23d106250d9279fb76004ee4707a5cfa17dccd910551df.raw",
+      "sha256": "2deb35a6c4d469886b23d106250d9279fb76004ee4707a5cfa17dccd910551df"
     }
   ]
 }

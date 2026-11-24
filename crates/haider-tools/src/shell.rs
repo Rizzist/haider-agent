@@ -477,8 +477,13 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
         || output.lines().any(|line| {
             line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
         }) && output.lines().any(|line| {
-            line.starts_with("---- ") || line.starts_with("test ") && line.ends_with(" ... FAILED")
+            line.starts_with("---- ")
+                || line.starts_with("test ")
+                    && (line.ends_with(" ... FAILED") || line.ends_with(" ... ok"))
         })
+        || output
+            .lines()
+            .any(|line| line.starts_with("   Doc-tests ") || line.starts_with("Doc-tests "))
     {
         OutputAdapter::Test
     } else if crate::rust_output::has_compiler_output(output) {

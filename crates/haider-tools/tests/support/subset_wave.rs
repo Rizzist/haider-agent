@@ -685,133 +685,18 @@ impl Default for FixtureGuard {
     }
 }
 
-// Independent section oracle for the frozen wave summary. This is kept in test
-// support so production cannot supply its own compiler-retention expectations.
+// Rendered-output invariant independent of production section boundaries.
+// A test-command view never adds a compiler count, even for mixed commands.
 #[allow(dead_code)]
 pub fn assert_compiler_regions(raw: &str, label: &str) {
     use haider_tools::{
         TestRunRenderContext, reduce_tool_output, render_test_run_output, task_completion_digest,
     };
-    let stripped = wave_strip_ansi(raw);
-    let lines: Vec<_> = stripped.lines().collect();
-    let end = |first: usize, last: usize| {
-        let report = lines[first..last].iter().any(|line| {
-            line.starts_with("---- ") || line.starts_with("test ") && line.ends_with(" ... FAILED")
-        });
-        let preceding: Vec<_> = lines[..last]
-            .iter()
-            .rev()
-            .filter(|line| !line.trim().is_empty())
-            .collect();
-        let names = preceding
-            .iter()
-            .take_while(|line| line.starts_with(char::is_whitespace))
-            .count();
-        let closed = names > 0
-            && preceding
-                .get(names)
-                .is_some_and(|line| matches!(**line, "failures:" | "successes:"));
-        (!report || closed).then_some(last + 1)
-    };
-    let mut ranges = Vec::new();
-    let mut first = None;
-    let mut summary = None;
-    for (n, line) in lines.iter().enumerate() {
-        let start =
-            line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"));
-        let cargo_run = line.trim_start().starts_with("Running ")
-            || line.trim_start().starts_with("Doc-tests ");
-        if (start || cargo_run)
-            && let (Some(begin), Some(last)) = (first, summary)
-            && let Some(stop) = end(begin, last)
-        {
-            ranges.push(begin..stop);
-            first = None;
-            summary = None;
-        }
-        if start
-            || line.starts_with("test ")
-            || line.starts_with("---- ")
-            || *line == "failures:"
-            || line.starts_with("test result: ")
-        {
-            first.get_or_insert(n);
-        }
-        if line.starts_with("test result: ") {
-            summary = Some(n);
-        }
-    }
-    if let Some(begin) = first {
-        ranges.push(
-            begin
-                ..summary
-                    .and_then(|last| end(begin, last))
-                    .unwrap_or(lines.len()),
-        );
-    }
-    let cargo_test = parse_cargo(&stripped).is_some();
-    if !cargo_test {
-        ranges.clear();
-    }
-    let cargo: Vec<_> = lines
-        .iter()
-        .enumerate()
-        .filter(|(n, _)| !ranges.iter().any(|r| r.contains(n)))
-        .map(|(_, line)| *line)
-        .collect();
-    let mut errors = Vec::new();
-    let mut warnings = Vec::new();
-    let mut locations = Vec::new();
-    for (n, line) in cargo.iter().enumerate() {
-        let text = line.trim();
-        let span = cargo.get(n + 1).is_some_and(|l| {
-            l.trim_start().starts_with("-->") || l.trim_start().starts_with(":::")
-        });
-        let total = [
-            "error: could not compile",
-            "error: aborting due to",
-            "error: test failed",
-            "error: doctest failed",
-        ]
-        .iter()
-        .any(|p| text.starts_with(p))
-            || text.contains("targets failed:")
-            || text.contains("target failed:");
-        if text.starts_with("error[") || text.starts_with("error:") && (!total || span) {
-            errors.push(text);
-            if span {
-                locations.push(cargo[n + 1].trim());
-            }
-        }
-        if text.starts_with("warning[")
-            || text.starts_with("warning:")
-                && !text.contains(" generated ")
-                && !text.contains("build failed, waiting")
-        {
-            warnings.push(text);
-            if span {
-                locations.push(cargo[n + 1].trim());
-            }
-        }
-    }
-    if label.starts_with("34-astra-r9/") {
-        let real = label.contains("class/real-")
-            || label.contains("class/build-test")
-            || label.contains("class/test-clippy")
-            || label.contains("class/test-build-test")
-            || label.contains("derived/");
-        assert_eq!(
-            errors.len(),
-            usize::from(real),
-            "r9 known real compiler count: {label}"
-        );
-        assert!(
-            warnings.is_empty(),
-            "r9 has no real compiler warnings: {label}"
-        );
+    if parse_cargo(&wave_strip_ansi(raw)).is_none() {
+        return;
     }
     let summary = haider_tools::summarize_test_output(raw);
-    let views = [
+    for (view, text) in [
         reduce_tool_output("process_exec", raw, true).text,
         task_completion_digest(raw.as_bytes(), true)
             .expect("digest")
@@ -820,7 +705,7 @@ pub fn assert_compiler_regions(raw: &str, label: &str) {
             &summary,
             raw,
             &TestRunRenderContext {
-                call_id: "compiler-regions",
+                call_id: "test-command",
                 exit_code: Some(101),
                 output_bytes: raw.len() as u64,
                 source_unavailable_bytes_at_least: 0,
@@ -828,63 +713,13 @@ pub fn assert_compiler_regions(raw: &str, label: &str) {
                 limit_reached: None,
             },
         ),
-    ];
-    for (view, text) in views.iter().enumerate() {
-        if label.starts_with("34-astra-r9/") && cargo_test && !errors.is_empty() && raw.len() > 2048
-        {
-            assert!(
-                text.lines().any(|line| line.starts_with("rust: ")),
-                "{label} view {view}: lost Cargo compiler summary"
-            );
-        }
-        for header in text.lines().filter(|line| line.starts_with("rust: ")) {
-            let error_count = header
-                .strip_prefix("rust: ")
-                .expect("prefix")
-                .trim_start_matches("parsed ")
-                .split_whitespace()
-                .next()
-                .expect("count")
-                .parse::<usize>()
-                .expect("numeric count");
-            assert_eq!(
-                error_count,
-                errors.len(),
-                "{label} view {view}: invented or missing compiler diagnostics: {header}"
-            );
-            let warning_part = header
-                .split_once(", ")
-                .expect("warning count")
-                .1
-                .trim_start_matches("parsed ");
-            let warning_count = warning_part
-                .split_whitespace()
-                .next()
-                .expect("warnings")
-                .parse::<usize>()
-                .expect("numeric warning count");
-            assert_eq!(
-                warning_count,
-                warnings.len(),
-                "{label} view {view}: {header}"
-            );
-        }
-        // Full Cargo bytes are checked by the private all-capture adapter
-        // assertion. These identities also fit the smallest mixed-view
-        // reservation; large compiler bursts use bounded diagnostic indexes.
-        let identity_bytes: usize = errors
-            .iter()
-            .chain(&warnings)
-            .chain(&locations)
-            .map(|line| haider_tools::provider_request_text_projection_bytes(line) + 2)
-            .sum();
-        if cargo_test && identity_bytes <= 512 {
-            for identity in errors.iter().chain(&warnings).chain(&locations) {
-                assert!(
-                    text.contains(identity),
-                    "{label} view {view}: lost Cargo compiler identity {identity}"
-                );
-            }
-        }
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(
+            !text.lines().any(|line| line.starts_with("rust:")),
+            "{label} view {view}: test command invented compiler summary: {text}"
+        );
     }
 }

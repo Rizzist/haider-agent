@@ -20,7 +20,7 @@ struct Diagnostic {
     text: String,
 }
 
-fn headline(line: &str, source_location_next: bool) -> Option<Level> {
+fn headline(line: &str, source_location_follows: bool) -> Option<Level> {
     let line = line.trim();
     let cargo_error = [
         "error: could not compile",
@@ -34,16 +34,31 @@ fn headline(line: &str, source_location_next: bool) -> Option<Level> {
     let cargo_warning = line == "warning: build failed, waiting for other jobs to finish..."
         || cargo_warning_summary(line);
     if line.starts_with("error[")
-        || (line.starts_with("error:") && (source_location_next || !cargo_error))
+        || (line.starts_with("error:") && (source_location_follows || !cargo_error))
     {
         Some(Level::Error)
     } else if line.starts_with("warning[")
-        || (line.starts_with("warning:") && (source_location_next || !cargo_warning))
+        || (line.starts_with("warning:") && (source_location_follows || !cargo_warning))
     {
         Some(Level::Warning)
     } else {
         None
     }
+}
+
+fn diagnostic_spans(lines: &[&str]) -> Vec<bool> {
+    let mut spans = vec![false; lines.len()];
+    let mut span = false;
+    for (index, line) in lines.iter().enumerate().rev() {
+        spans[index] = span;
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("-->") || trimmed.starts_with(":::") {
+            span = true;
+        } else if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
+            span = false;
+        }
+    }
+    spans
 }
 
 /// Cargo's aggregate target failure is a test verdict, not a rustc error.
@@ -313,10 +328,6 @@ pub(crate) fn has_compiler_output(input: &str) -> bool {
 /// Returns `None` when no Rust diagnostic was parsed, so content detection can
 /// fall back to the previous generic or non-Rust route without losing output.
 pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
-    reduce_compiler_with_budget(input, budget, true)
-}
-
-fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool) -> Option<String> {
     let mut blocks = Vec::new();
     let mut block = Vec::new();
     let mut level = None;
@@ -330,16 +341,14 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     let mut reported_error_lines = 0;
     let mut cargo_failed = false;
     let mut last_was_blank = false;
-    let mut in_cause = false;
-    let mut lines = input.split('\n').peekable();
-    while let Some(line) = lines.next() {
+    let lines: Vec<_> = input.split('\n').collect();
+    let spans = diagnostic_spans(&lines);
+    for (index, line) in lines.iter().copied().enumerate() {
         let trimmed = line.trim_start();
-        // `compile_error!` and macro diagnostics can contain the exact text
-        // of a Cargo control banner. Its following span identifies the block.
-        let source_location_next = lines.peek().is_some_and(|next| {
-            next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-        });
-        if let Some(next) = headline(line, source_location_next) {
+        // Multiline rustc messages can put indented continuation lines before
+        // the span, including messages shaped exactly like Cargo totals.
+        let source_location_follows = spans[index];
+        if let Some(next) = headline(line, source_location_follows) {
             finish_block(&mut block, &mut blocks, level);
             level = Some(next);
             block.push(line);
@@ -406,11 +415,7 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
         // diagnostic (for example, a signal or linker exit). Its `Caused by:`
         // lines are the only explanation and must survive progress removal.
         if level.is_none() && !trimmed.is_empty() {
-            in_cause = trimmed == "Caused by:"
-                || (in_cause && line.chars().next().is_some_and(char::is_whitespace));
-            if retain_unknown || in_cause {
-                summaries.push(line.to_owned());
-            }
+            summaries.push(line.to_owned());
         }
         last_was_blank = line.trim().is_empty();
     }
@@ -483,8 +488,6 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
         format!("parsed {parsed_errors} {error_noun}; rustc total unknown (count overflow)")
     } else if cargo_failed && reported_error_lines == 0 {
         format!("parsed {parsed_errors} {error_noun}; cargo total unknown")
-    } else if !retain_unknown && reported_errors > parsed_errors {
-        format!("{parsed_errors} {error_noun} (parsed; rustc total unverified)")
     } else if reported_error_lines > 0 && reported_errors != parsed_errors {
         let reported_noun = if reported_errors == 1 {
             "error"
@@ -501,8 +504,6 @@ fn reduce_compiler_with_budget(input: &str, budget: usize, retain_unknown: bool)
     };
     let warning_count = if warnings_overflow {
         format!("parsed {parsed_warnings} {warning_noun}; rustc total unknown (count overflow)")
-    } else if !retain_unknown && reported_warnings > parsed_warnings {
-        format!("{parsed_warnings} {warning_noun} (parsed; rustc total unverified)")
     } else if reported_warnings > 0 && reported_warnings != parsed_warnings {
         let reported_noun = if reported_warnings == 1 {
             "warning"
@@ -1284,46 +1285,84 @@ pub(crate) fn compact_failures(
     bound_view(result.join("\n"), budget)
 }
 
-/// Compiler output before, between and after test suites uses the same budget.
-pub(crate) fn compiler_for_test_output(input: &str, budget: usize) -> Option<String> {
+/// Cargo-level text in a test command is always verbatim, never a parsed
+/// compiler diagnostic or total. Only the frozen wave attribution parse labels
+/// report bodies; printed control banners cannot enable compiler parsing.
+pub(crate) fn cargo_context_for_test_output(input: &str, budget: usize) -> Option<String> {
     let stripped = crate::shell::strip_ansi(input);
     let parsed = parse_cargo(&stripped)?;
-    reduce_compiler_with_budget(
-        &compiler_outside_test_reports(&stripped, &parsed),
-        budget,
-        false,
-    )
+    verbatim_cargo_context(&cargo_outside_test_reports(&stripped, &parsed), budget)
 }
 
-fn compiler_outside_test_reports(
+fn cargo_outside_test_reports(
     input: &str,
     parsed: &crate::test_summary::ParsedTestOutput,
 ) -> String {
-    compiler_outside_test_lines(input, &parsed.detail_lines, &parsed.failure_name_lines)
-}
-
-fn compiler_outside_test_lines(input: &str, sections: &[bool], names: &[bool]) -> String {
-    // Only the Cargo parser decides which lines belong to tests. Compiler
-    // headlines, totals and Cargo-looking text inside those sections are data.
-    let lines: Vec<_> = input.lines().collect();
-    lines
-        .iter()
-        .enumerate()
-        .zip(sections)
-        .zip(names)
-        .filter_map(|(((index, line), in_test), in_names)| {
-            // A compile_error! message can use Cargo's footer wording. Its
-            // source span distinguishes the real diagnostic from a verdict.
-            let source_location_next = lines.get(index + 1).is_some_and(|next| {
-                next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-            });
-            let cargo_footer = cargo_targets_failed(line)
-                || line.starts_with("error: test failed, to rerun pass")
-                || line.starts_with("error: doctest failed, to rerun pass");
-            (!in_test && !in_names && (!cargo_footer || source_location_next)).then_some(*line)
+    input
+        .lines()
+        .zip(&parsed.detail_lines)
+        .zip(&parsed.failure_name_lines)
+        .filter_map(|((line, report), name)| {
+            let test_framing = line.starts_with("test ")
+                || line.starts_with("test result:")
+                || line == "failures:"
+                || line.starts_with("running ")
+                    && (line.ends_with(" test") || line.ends_with(" tests"));
+            (!report && !name && !test_framing).then_some(line)
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn verbatim_cargo_context(input: &str, budget: usize) -> Option<String> {
+    if input.trim().is_empty() {
+        return None;
+    }
+    if joined_cost(input) <= budget {
+        return Some(input.to_owned());
+    }
+    let lines: Vec<_> = input.lines().collect();
+    if budget < 256 {
+        return Some(bound_view(
+            format!("{} Cargo lines omitted; task_output", lines.len()),
+            budget,
+        ));
+    }
+    let header = "Cargo output (verbatim):\n```text";
+    let omission = |n| format!("{n} more Cargo output lines omitted; page with task_output");
+    let reserve = joined_cost(header)
+        + joined_cost("```")
+        + joined_cost(PAGE_HINT)
+        + joined_cost(&omission(lines.len()))
+        + 8;
+    let mut available = budget.saturating_sub(reserve);
+    let mut selected = vec![false; lines.len()];
+    // Keep substantive text before progress chatter, preserving source order
+    // in the result. Every excluded line is included in the omitted count.
+    for chatter in [false, true] {
+        for (n, line) in lines.iter().enumerate() {
+            let cost = joined_cost(line);
+            if progress(line) == chatter && cost <= available {
+                selected[n] = true;
+                available -= cost;
+            }
+        }
+    }
+    let omitted = selected.iter().filter(|shown| !**shown).count();
+    let mut result = vec![header.to_owned()];
+    result.extend(
+        lines
+            .iter()
+            .zip(selected)
+            .filter(|(_, shown)| *shown)
+            .map(|(line, _)| (*line).to_owned()),
+    );
+    result.push("```".to_owned());
+    if omitted > 0 {
+        result.push(omission(omitted));
+        result.push(PAGE_HINT.to_owned());
+    }
+    Some(bound_view(result.join("\n"), budget))
 }
 
 /// Bounded verbatim context has no parsed failure-owner association. This
@@ -1436,13 +1475,13 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         0
     };
     let budget = budget.saturating_sub(context_budget);
-    let compiler_output = compiler_outside_test_reports(input, &parsed);
-    let compiler_budget = if parsed.failures.is_empty() {
-        budget.saturating_sub(512)
+    let cargo_output = cargo_outside_test_reports(input, &parsed);
+    let cargo_budget = if parsed.failures.is_empty() {
+        budget.saturating_sub(512).max(budget / 2)
     } else {
         budget / 4
     };
-    let compiler = reduce_compiler_with_budget(&compiler_output, compiler_budget, false);
+    let cargo = verbatim_cargo_context(&cargo_output, cargo_budget);
     let counts = parsed.counts;
     let mut failed_lines = Vec::new();
     let mut important = Vec::new();
@@ -1480,7 +1519,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         }
         // Compact/truncated output can contain a panic without a named report.
         // Keep that context in the test presentation when the wave has no body
-        // to render. It remains excluded from compiler accounting above.
+        // to render. It remains excluded from cargo accounting above.
         if *in_detail && !status && has_report_detail {
             continue;
         }
@@ -1554,8 +1593,8 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         )
     };
     let mut lines = vec![summary];
-    let compiler_cost = compiler.as_ref().map_or(0, |text| joined_cost(text));
-    let test_budget = budget.saturating_sub(compiler_cost);
+    let cargo_cost = cargo.as_ref().map_or(0, |text| joined_cost(text));
+    let test_budget = budget.saturating_sub(cargo_cost);
     let mut controls = lines.clone();
     controls.extend(running.clone());
     controls.extend(summary_lines.clone());
@@ -1577,9 +1616,9 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
         let compact = compact_failures(&parsed, &controls, parsed_failed, test_budget);
         return Some(finish_libtest(
             compact,
-            &compiler_output,
-            compiler,
-            compiler_budget,
+            &cargo_output,
+            cargo,
+            cargo_budget,
             budget,
             input,
             context_budget,
@@ -1642,7 +1681,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     lines.extend(summary_lines);
     lines.extend(rerun);
     lines.extend(cargo_errors);
-    if compiler.is_none() {
+    if cargo.is_none() {
         let mut seen: HashSet<String> = lines.iter().cloned().collect();
         for line in cause_lines {
             if seen.insert(line.clone()) {
@@ -1658,9 +1697,9 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     };
     Some(finish_libtest(
         output,
-        &compiler_output,
-        compiler,
-        compiler_budget,
+        &cargo_output,
+        cargo,
+        cargo_budget,
         budget,
         input,
         context_budget,
@@ -1669,28 +1708,25 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
 
 fn finish_libtest(
     test: String,
-    compiler_output: &str,
-    compiler: Option<String>,
-    compiler_budget: usize,
+    cargo_output: &str,
+    cargo: Option<String>,
+    cargo_budget: usize,
     budget: usize,
     input: &str,
     context_budget: usize,
 ) -> String {
     // A small test section must not leave most of a mixed capture's budget
-    // idle. Reclaim its unused reservation for complete compiler bodies in
+    // idle. Reclaim its unused reservation for verbatim Cargo text in
     // one further linear pass, rather than repeatedly shrinking/rejoining.
     let available = budget.saturating_sub(joined_cost(&test));
-    let mut compiler = compiler.map(|previous| {
-        if available > compiler_budget && joined_cost(compiler_output) > compiler_budget {
-            reduce_compiler_with_budget(compiler_output, available, false).unwrap_or(previous)
+    let mut cargo = cargo.map(|previous| {
+        if available > cargo_budget && joined_cost(cargo_output) > cargo_budget {
+            verbatim_cargo_context(cargo_output, available).unwrap_or(previous)
         } else {
             previous
         }
     });
-    let rendered = bound_view(
-        combine_test_compiler(test.clone(), compiler.as_deref()),
-        budget,
-    );
+    let rendered = bound_view(combine_test_cargo(test.clone(), cargo.as_deref()), budget);
     let context = raw_test_context(input, &rendered, context_budget);
     let context_cost = if context.is_empty() {
         0
@@ -1698,14 +1734,14 @@ fn finish_libtest(
         joined_cost(&context)
     };
     let available = (budget + context_budget).saturating_sub(joined_cost(&test) + context_cost);
-    if let Some(previous) = compiler.as_ref()
+    if let Some(previous) = cargo.as_ref()
         && available > joined_cost(previous)
-        && joined_cost(compiler_output) > joined_cost(previous)
+        && joined_cost(cargo_output) > joined_cost(previous)
     {
-        compiler = reduce_compiler_with_budget(compiler_output, available, false);
+        cargo = verbatim_cargo_context(cargo_output, available);
     }
     let rendered = bound_view(
-        combine_test_compiler(test, compiler.as_deref()),
+        combine_test_cargo(test, cargo.as_deref()),
         (budget + context_budget).saturating_sub(context_cost),
     );
     if context.is_empty() {
@@ -1715,15 +1751,15 @@ fn finish_libtest(
     }
 }
 
-fn combine_test_compiler(test: String, compiler: Option<&str>) -> String {
-    let Some(compiler) = compiler else {
+fn combine_test_cargo(test: String, cargo: Option<&str>) -> String {
+    let Some(cargo) = cargo else {
         return test;
     };
     let (header, rest) = test.split_once('\n').unwrap_or((&test, ""));
     if rest.is_empty() {
-        format!("{header}\n{compiler}")
+        format!("{header}\n{cargo}")
     } else {
-        format!("{header}\n{compiler}\n{rest}")
+        format!("{header}\n{cargo}\n{rest}")
     }
 }
 
@@ -1755,7 +1791,7 @@ mod ownership_tests {
                     .detail
                     .contains("PRINTED_COMPILER_MARKER")
             );
-            let compiler = compiler_outside_test_reports(&raw, &parsed);
+            let compiler = cargo_outside_test_reports(&raw, &parsed);
             assert!(compiler.contains("BEFORE_TEST_COMPILER_MARKER"));
             assert!(compiler.contains("AFTER_TEST_COMPILER_MARKER"));
             assert!(!compiler.contains("PRINTED_COMPILER_MARKER"));
@@ -1773,8 +1809,8 @@ mod ownership_tests {
                 "error: aborting due to 1 previous error\n"
             )
             .replace('\n', newline);
-            let text = compiler_for_test_output(&raw, 4096).expect("Cargo rustdoc diagnostic");
-            assert!(text.starts_with("rust: 1 error, 0 warnings"));
+            let text = cargo_context_for_test_output(&raw, 4096).expect("Cargo rustdoc diagnostic");
+            assert!(!text.lines().any(|line| line.starts_with("rust:")));
             assert!(text.contains("setup.rs:1:1"));
             let report = concat!(
                 "   Doc-tests fixture\nrunning 1 test\ntest example ... FAILED\n",
@@ -1785,12 +1821,17 @@ mod ownership_tests {
                 "test result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
             )
             .replace('\n', newline);
-            assert!(compiler_for_test_output(&report, 4096).is_none());
+            assert!(
+                !cargo_context_for_test_output(&report, 4096)
+                    .unwrap_or_default()
+                    .lines()
+                    .any(|line| line.starts_with("rust:"))
+            );
         }
     }
 
     #[test]
-    fn every_capture_compiler_adapter_receives_exact_parser_cargo_regions() {
+    fn every_capture_test_context_retains_cargo_text_without_parsing_counts() {
         let manifest: serde_json::Value = serde_json::from_str(include_str!(
             "../tests/fixtures/subset_wave_captures/manifest.json"
         ))
@@ -1801,35 +1842,38 @@ mod ownership_tests {
             let raw = std::fs::read_to_string(root.join(capture["raw"].as_str().expect("path")))
                 .expect("raw");
             let raw = crate::shell::strip_ansi(&raw);
-            let Some(parsed) = parse_cargo(&raw) else {
+            if parse_cargo(&raw).is_none() {
                 continue;
+            }
+            let text = if raw.len() < 2048 {
+                crate::reduce_tool_output("process_exec", &raw, true).text
+            } else {
+                cargo_context_for_test_output(&raw, 65_536).unwrap_or_default()
             };
-            let lines: Vec<_> = raw.lines().collect();
-            let expected = lines
-                .iter()
-                .enumerate()
-                .filter_map(|(n, line)| {
-                    let source_location_next = lines.get(n + 1).is_some_and(|next| {
-                        next.trim_start().starts_with("-->") || next.trim_start().starts_with(":::")
-                    });
-                    let cargo_footer = cargo_targets_failed(line)
-                        || line.starts_with("error: test failed, to rerun pass")
-                        || line.starts_with("error: doctest failed, to rerun pass");
-                    (!parsed.detail_lines[n]
-                        && !parsed.failure_name_lines[n]
-                        && (!cargo_footer || source_location_next))
-                        .then_some(*line)
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            assert_eq!(
-                compiler_outside_test_reports(&raw, &parsed),
-                expected,
-                "compiler adapter must receive every Cargo-level byte and no test-section byte: {}",
+            assert!(
+                !text
+                    .lines()
+                    .any(|line| line.starts_with("rust:")
+                        && !raw.lines().any(|source| source == line)),
+                "invented compiler summary: {}",
                 capture["source"]
             );
+            // A small rendered capture retains every source diagnostic line,
+            // including orphan report text the wave does not assign an owner.
+            if raw.len() < 2048 {
+                for line in raw
+                    .lines()
+                    .filter(|line| line.starts_with("error:") || line.starts_with("error["))
+                {
+                    assert!(
+                        text.contains(line),
+                        "lost rendered source line in {}: {line}",
+                        capture["source"]
+                    );
+                }
+            }
         }
-        assert_eq!(captures.len(), 2267);
+        assert!(captures.len() >= 2267);
     }
 
     #[test]
@@ -1840,8 +1884,8 @@ mod ownership_tests {
             "running 1 test\ntest passing ... ok\n",
             "test result: ok. 1 passed; 0 failed; 0 ignored;\n"
         );
-        let text = compiler_for_test_output(raw, 4096).expect("real compiler output");
-        assert!(text.starts_with("rust: 1 error (parsed; rustc total unverified)"));
+        let text = cargo_context_for_test_output(raw, 4096).expect("real compiler output");
+        assert!(!text.lines().any(|line| line.starts_with("rust:")));
         assert!(!text.contains("rustc reported 7"));
         assert!(text.contains("error[E0001]: real compiler error"));
     }

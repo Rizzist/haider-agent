@@ -28,7 +28,7 @@ fn every_lane_and_astra_capture_has_wave_identical_attribution() {
 use sha2::Digest as _;
 
 #[test]
-fn every_capture_compiler_summary_uses_only_cargo_regions() {
+fn every_test_command_view_has_no_parsed_compiler_summary() {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/subset_wave_captures/manifest.json"))
             .expect("manifest");
@@ -74,6 +74,184 @@ fn printed_summary_in_a_truncated_report_does_not_start_compiler_output() {
                     );
                 }
             }
+        }
+    }
+
+    // Truncated passing and rustdoc-setup output still belongs to a test
+    // command even before the wave has an aggregate summary to attribute.
+    for start in [
+        "running 1 test\ntest passing ... ok",
+        "   Doc-tests fixture",
+    ] {
+        let raw = format!(
+            "{start}\n{}error[E0999]: printed or rustdoc setup error\n --> printed.rs:99:1\n",
+            "ordinary progress\n".repeat(600)
+        );
+        for text in [
+            haider_tools::reduce_tool_output("process_exec", &raw, false).text,
+            haider_tools::task_completion_digest(raw.as_bytes(), false)
+                .expect("digest")
+                .0,
+            subset_wave::public_view(&raw, &haider_tools::summarize_test_output(&raw)),
+        ] {
+            assert!(
+                !text.lines().any(|line| line.starts_with("rust:")),
+                "truncated test view parsed compiler output: {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mixed_test_commands_retain_verbatim_cargo_lines_in_every_view() {
+    for newline in ["\n", "\r\n"] {
+        for position in 0..3 {
+            let test = "running 1 test\ntest actual ... FAILED\nfailures:\n---- actual stdout ----\nthread 'actual' panicked at actual.rs:1:1:\nrepair actual\nfailures:\n    actual\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n";
+            let compiler = "error: test failed, to rerun pass `--lib`\n       CARGO_CONTINUATION\n --> cargo.rs:7:8\n";
+            let parts = match position {
+                0 => [compiler, test, ""],
+                1 => [test, compiler, test],
+                _ => [test, compiler, ""],
+            };
+            let raw = format!("{}{}", parts.concat(), "ordinary progress\n".repeat(200))
+                .replace('\n', newline);
+            let summary = haider_tools::summarize_test_output(&raw);
+            for text in [
+                haider_tools::reduce_tool_output("process_exec", &raw, true).text,
+                haider_tools::task_completion_digest(raw.as_bytes(), true)
+                    .expect("digest")
+                    .0,
+                subset_wave::public_view(&raw, &summary),
+            ] {
+                for line in compiler.lines() {
+                    assert!(
+                        text.contains(line),
+                        "lost verbatim Cargo line {line}: {text}"
+                    );
+                }
+                assert!(
+                    !text.lines().any(|line| line.starts_with("rust:")),
+                    "parsed compiler count in test view: {text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn multiline_compiler_control_messages_keep_spans_without_false_totals() {
+    for message in [
+        "test failed, to rerun pass `--lib`",
+        "doctest failed, to rerun pass `--doc`",
+        "2 targets failed:",
+        "could not compile `fixture` due to 7 previous errors",
+        "aborting due to 7 previous errors",
+    ] {
+        for continuation in [
+            "       SECOND_LINE\n",
+            "       SECOND_LINE\n       THIRD_LINE\n",
+            "\n       SECOND_LINE\n",
+            "       Doc-tests printed\n       SECOND_LINE\n",
+        ] {
+            for newline in ["\n", "\r\n"] {
+                let raw = format!("{}\nerror: {message}\n{continuation} --> multiline.rs:7:8\n  |\n7 | compile_error!(...)\n  | ^^^^^^^^^^^^^^^^^^^\n\nerror: could not compile `fixture` due to 1 previous error\n", "   Compiling fixture\n".repeat(250)).replace('\n', newline);
+                for text in [
+                    haider_tools::reduce_tool_output("process_exec", &raw, true).text,
+                    haider_tools::task_completion_digest(raw.as_bytes(), true)
+                        .expect("digest")
+                        .0,
+                ] {
+                    assert!(
+                        text.contains("--> multiline.rs:7:8"),
+                        "lost multiline span: {text}"
+                    );
+                    assert!(text.contains("SECOND_LINE"), "lost continuation: {text}");
+                    let header = text
+                        .lines()
+                        .find(|line| line.starts_with("rust:"))
+                        .expect("non-test compiler summary");
+                    assert!(
+                        header.starts_with("rust: 1 error, 0 warnings"),
+                        "false compiler total: {header}"
+                    );
+                    assert!(
+                        !header.contains("rustc reported"),
+                        "message parsed as a total: {header}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn verbatim_cargo_omissions_count_every_source_line_and_offer_paging() {
+    for failed in [false, true] {
+        let mut raw = if failed {
+            String::from(
+                "running 1 test\ntest actual ... FAILED\nfailures:\n---- actual stdout ----\nthread 'actual' panicked at actual.rs:1:1:\nrepair actual\nfailures:\n    actual\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+            )
+        } else {
+            String::from(
+                "running 1 test\ntest actual ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n",
+            )
+        };
+        for n in 0..2000 {
+            raw.push_str(&format!(
+                "CARGO_ROW_{n:04}: {}\n",
+                "ordinary Cargo output ".repeat(8)
+            ));
+        }
+        let summary = haider_tools::summarize_test_output(&raw);
+        let public = haider_tools::render_test_run_output(
+            &summary,
+            &raw,
+            &haider_tools::TestRunRenderContext {
+                call_id: "verbatim-cargo",
+                exit_code: Some(if failed { 101 } else { 0 }),
+                output_bytes: raw.len() as u64,
+                source_unavailable_bytes_at_least: 0,
+                capture_retained: true,
+                limit_reached: None,
+            },
+        );
+        for (text, cap) in [
+            (
+                haider_tools::reduce_tool_output("process_exec", &raw, failed).text,
+                65_536,
+            ),
+            (
+                haider_tools::task_completion_digest(raw.as_bytes(), failed)
+                    .expect("digest")
+                    .0,
+                4096,
+            ),
+            (public, 12_288),
+            (
+                haider_tools::reduce_tool_output_with_budget("process_exec", &raw, failed, 512)
+                    .text,
+                512,
+            ),
+        ] {
+            let shown = text
+                .lines()
+                .filter(|line| line.starts_with("CARGO_ROW_"))
+                .count();
+            let omitted: usize = text
+                .lines()
+                .filter_map(|line| {
+                    line.split_once(" more Cargo output lines omitted;")
+                        .or_else(|| line.split_once(" Cargo lines omitted;"))
+                })
+                .map(|(count, _)| count.parse::<usize>().expect("omitted count"))
+                .sum();
+            assert_eq!(
+                shown + omitted,
+                2000,
+                "inexact verbatim Cargo accounting: {text}"
+            );
+            assert!(omitted > 0 && text.contains("task_output"));
+            assert!(haider_tools::provider_request_text_projection_bytes(&text) <= cap);
         }
     }
 }

@@ -1,0 +1,10 @@
+   Compiling r10-controls v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-crate)
+error: failed to run custom build command for `r10-controls v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-crate)`
+
+Caused by:
+  process didn't exit successfully: `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-target/debug/build/r10-controls-9e8905292dba2fe4/build-script-build` (exit status: 101)
+  --- stderr
+
+  thread 'main' (95991105) panicked at build.rs:1:11:
+  R10_REAL_BUILD_SCRIPT
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

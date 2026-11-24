@@ -204,9 +204,10 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
     }
     // Per-test verbatim blocks: `---- <name> stdout ----` up to the next
     // block header, the final `failures:` name list, or a suite summary.
+    let mut detail_lines = vec![false; output.lines().count()];
     let mut details: Vec<(String, String)> = Vec::new();
     let mut current: Option<(String, Vec<&str>)> = None;
-    for line in output.lines() {
+    for (index, line) in output.lines().enumerate() {
         if let Some(inner) = line
             .strip_prefix("---- ")
             .and_then(|rest| rest.strip_suffix(" ----"))
@@ -218,6 +219,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
                 Some((name, "stdout" | "stderr")) => name,
                 _ => inner,
             };
+            detail_lines[index] = true;
             current = Some((name.to_owned(), Vec::new()));
             continue;
         }
@@ -228,6 +230,7 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             continue;
         }
         if let Some((_, block)) = current.as_mut() {
+            detail_lines[index] = true;
             block.push(line);
         }
     }
@@ -253,7 +256,23 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
             push_unique_failure(&mut failures, name, detail);
         }
     }
-    let (detail_lines, failure_name_lines) = cargo_test_sections(output);
+    // Label the final name list for presentation only. Report bodies above
+    // follow the wave attribution parse; no presentation boundary can reopen
+    // compiler parsing in a test-command view.
+    let mut in_names = false;
+    let failure_name_lines = output
+        .lines()
+        .map(|line| {
+            if line == "failures:" {
+                in_names = true;
+                return false;
+            }
+            if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
+                in_names = false;
+            }
+            in_names && !line.trim().is_empty()
+        })
+        .collect();
     Some(ParsedTestOutput {
         counts: Some(counts),
         failure_binaries: vec![None; failures.len()],
@@ -261,83 +280,6 @@ pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
         failure_name_lines,
         failures,
     })
-}
-
-// The Cargo parse owns section boundaries for every consumer. A test section
-// extends through its last summary before the next run (or end of capture),
-// with an unfinished report extending to the end of its run. A truncated
-// printed summary is not evidence that a report has ended.
-// In particular, a printed summary/failure delimiter cannot reopen Cargo output.
-// The attribution loops above deliberately retain the wave's exact behaviour.
-fn cargo_test_sections(output: &str) -> (Vec<bool>, Vec<bool>) {
-    let lines: Vec<_> = output.lines().collect();
-    let mut sections = vec![false; lines.len()];
-    let mut names = vec![false; lines.len()];
-    let mut end = |first: usize, summary: usize| {
-        // A completed report has its final name list before the summary.
-        // Without that list, a summary printed inside a truncated report
-        // cannot close the section. Passing binaries need no failure list.
-        let report = lines[first..summary].iter().any(|line| {
-            line.starts_with("---- ") || line.starts_with("test ") && line.ends_with(" ... FAILED")
-        });
-        let tail = lines[..summary]
-            .iter()
-            .enumerate()
-            .rev()
-            .filter(|(_, line)| !line.trim().is_empty());
-        let mut list = Vec::new();
-        let mut listed = false;
-        let mut failure_list = false;
-        for (index, line) in tail {
-            if line.starts_with(char::is_whitespace) {
-                list.push(index);
-            } else {
-                listed = !list.is_empty() && matches!(*line, "failures:" | "successes:");
-                failure_list = *line == "failures:";
-                break;
-            }
-        }
-        if listed && failure_list {
-            for index in list {
-                names[index] = true;
-            }
-        }
-        (!report || listed).then_some(summary + 1)
-    };
-    let mut start = None;
-    let mut last_summary = None;
-    for (index, line) in lines.iter().enumerate() {
-        let trimmed = line.trim_start();
-        let run =
-            line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"));
-        let cargo_run = trimmed.starts_with("Running ") || trimmed.starts_with("Doc-tests ");
-        if (run || cargo_run)
-            && let (Some(first), Some(last)) = (start, last_summary)
-            && let Some(limit) = end(first, last)
-        {
-            sections[first..limit].fill(true);
-            start = None;
-            last_summary = None;
-        }
-        if run
-            || line.starts_with("test ")
-            || line.starts_with("---- ")
-            || *line == "failures:"
-            || line.starts_with("test result: ")
-        {
-            start.get_or_insert(index);
-        }
-        if line.starts_with("test result: ") {
-            last_summary = Some(index);
-        }
-    }
-    if let Some(first) = start {
-        let limit = last_summary
-            .and_then(|last| end(first, last))
-            .unwrap_or(lines.len());
-        sections[first..limit].fill(true);
-    }
-    (sections, names)
 }
 
 // -------------------------------------------------------------------- pytest
@@ -746,19 +688,19 @@ pub fn render_test_run_output(
             "command exited with a failure outside the recognized test summary (exit_code={exit}); see the output below"
         );
     }
-    let compiler = (summary.format == TestOutputFormat::CargoTest && !complete_inline)
+    let cargo = (summary.format == TestOutputFormat::CargoTest && !complete_inline)
         .then(|| {
-            crate::rust_output::compiler_for_test_output(
+            crate::rust_output::cargo_context_for_test_output(
                 safe_output,
                 TEST_RUN_FAILURE_DETAIL_MAX_BYTES / 4,
             )
         })
         .flatten();
-    let compiler_cost = compiler.as_ref().map_or(0, |text| {
+    let cargo_cost = cargo.as_ref().map_or(0, |text| {
         crate::provider_request_text_projection_bytes(text)
     });
     let failure_budget = TEST_RUN_FAILURE_DETAIL_MAX_BYTES
-        .saturating_sub(compiler_cost + crate::provider_request_text_projection_bytes(&out) + 1024);
+        .saturating_sub(cargo_cost + crate::provider_request_text_projection_bytes(&out) + 1024);
     if !summary.failures.is_empty() {
         let mut section = String::from("failing tests (verbatim):\n");
         for failure in summary.failures.iter().take(TEST_RUN_MAX_LISTED_FAILURES) {
@@ -818,8 +760,8 @@ pub fn render_test_run_output(
             "failing-test details were not found in the recognized output sections; page the capture\n",
         );
     }
-    if let Some(compiler) = compiler {
-        out.push_str(&compiler);
+    if let Some(cargo) = cargo {
+        out.push_str(&cargo);
         out.push('\n');
     }
     if complete_inline {
