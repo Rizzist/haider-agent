@@ -220,6 +220,7 @@ fn long_snapshot_values_are_excerpted_in_the_compact_view() {
 
 #[test]
 fn complete_bodies_fill_the_three_hundred_error_budget() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
     // The real round-1 300-error capture is also used by the evidence probe.
     let raw = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -230,15 +231,56 @@ fn complete_bodies_fill_the_three_hundred_error_budget() {
         "",
         "     Running tests/extra.rs (target/debug/deps/extra)\nrunning 1 test\ntest extra ... FAILED\n\nfailures:\n\n---- extra stdout ----\nthread 'extra' panicked at tests/extra.rs:9:5:\nrepair extra\n\nfailures:\n    extra\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test extra`\n",
     ] {
-        let view = reduce_tool_output("process_exec", &(raw.clone() + tests), true).text;
-        let complete = view.matches("expected due to this").count();
-        assert!(complete >= 155, "only {complete} complete bodies");
+        let combined = raw.clone() + tests;
+        subset_wave::assert_wave(&combined);
+        let view = reduce_tool_output("process_exec", &combined, true).text;
         assert!(view.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
         let used = provider_request_text_projection_bytes(&view);
-        assert!(used >= 64_000, "unused body budget: {used}");
-        if !tests.is_empty() {
+        assert!(used <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+        if tests.is_empty() {
+            // Non-test compiler output still compacts complete diagnostics
+            // and fills the original foreground budget.
+            let complete = view.matches("expected due to this").count();
+            assert!(complete >= 155, "only {complete} complete bodies");
+            assert!(used >= 64_000, "unused body budget: {used}");
+        } else {
+            // A mixed test command keeps Cargo text verbatim, without a
+            // compiler summary or a promise to compact 300 compiler bodies.
+            subset_wave::assert_compiler_regions(&combined, "300-error mixed test command");
             assert!(view.contains("cargo test: 1 failed"));
             assert!(view.contains("repair extra"));
+            let (_, context) = view
+                .split_once("Cargo output (verbatim):\n```text\n")
+                .expect("verbatim Cargo context");
+            let (body, _) = context.split_once("\n```").expect("closed context");
+            assert!(provider_request_text_projection_bytes(body) <= 8192);
+            let source: std::collections::HashSet<_> = combined.lines().collect();
+            assert!(
+                body.split('\n').all(|line| source.contains(line)),
+                "Cargo text was rewritten"
+            );
+            let omitted = view
+                .lines()
+                .find_map(|line| {
+                    line.split_once(" more Cargo output lines omitted;")
+                        .map(|(count, _)| count.parse::<usize>().expect("exact omitted count"))
+                })
+                .expect("Cargo omission count");
+            // This fixed transcript adds one Running banner, three framing
+            // blank lines and one Cargo rerun footer to the compiler capture.
+            assert!(raw.ends_with('\n'));
+            assert_eq!(body.split('\n').count() + omitted, raw.lines().count() + 5);
+            for marker in [
+                raw.lines()
+                    .find(|line| line.starts_with("error["))
+                    .expect("compiler error"),
+                raw.lines()
+                    .find(|line| line.trim_start().starts_with("-->"))
+                    .expect("compiler span"),
+            ] {
+                assert!(view.contains(marker), "lost compiler identity: {marker}");
+            }
+            assert!(view.contains("task_output"));
         }
     }
 }
