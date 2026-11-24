@@ -62,6 +62,11 @@ Any tool whose schema is already present in the current provider request can be
 called immediately. A name returned by the unfiltered catalog has no schema
 until `list_tools(filter="name")` promotes it. This is the deliberate context
 saving boundary; discovery never adds permission.
+Committed discovery also refreshes the `tool_script` wrapper schemas, wrapper
+admission snapshot and automatic compactor's tool pack within that turn. A
+discovered `todo_write` can therefore pass wrapper admission on the next
+request; `task_outcome` remains excluded from orchestration wrappers. Every
+projection uses the currently authorized and exposed names.
 Those discoveries survive subsequent requests, turns, compaction, provider
 refresh and workspace selection, subject to the current grant; forks retain the
 existing new-session consent boundary. Catalog order determines schema order,

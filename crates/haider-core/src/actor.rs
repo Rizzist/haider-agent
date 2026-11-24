@@ -41,7 +41,7 @@ mod peer_prompt_tests;
 
 #[path = "tool_exposure.rs"]
 mod tool_exposure;
-pub use tool_exposure::ToolCapabilityProfile;
+pub use tool_exposure::{ToolCapabilityProfile, ToolCatalogProjection};
 
 #[path = "task_outcome.rs"]
 mod task_outcome;
@@ -2701,6 +2701,9 @@ pub struct HarnessConfig {
     /// Daemon-owned immutable pack; standalone embedders keep using `tools`.
     shared_tools: Option<Arc<[ToolDefinition]>>,
     tool_exposure: Option<tool_exposure::ToolExposure>,
+    /// Projects nested catalogs from the active authorized surface and publishes
+    /// the same surface to the dispatcher's admission snapshot.
+    pub tool_catalog_projection: Option<Arc<dyn ToolCatalogProjection>>,
     /// Canonical digest of `tools` when the daemon installed an immutable
     /// tool-pack view. Standalone embedders that mutate `tools` directly leave
     /// this unset and retain canonical on-demand behavior.
@@ -2924,6 +2927,7 @@ impl HarnessConfig {
             tools: Vec::new(),
             shared_tools: None,
             tool_exposure: None,
+            tool_catalog_projection: None,
             tool_pack_digest: None,
             enforce_advertised_tool_ceiling: false,
             provider_lockdown: false,
@@ -3172,6 +3176,9 @@ impl HarnessConfig {
             std::mem::take(&mut self.provider_tool_fallback_tools)
         };
         self.tool_pack_digest = self.provider_tool_fallback_digest.take();
+        if self.tool_catalog_projection.is_some() || self.tool_exposure.is_some() {
+            self.publish_tool_catalog(self.shared_tool_definitions());
+        }
     }
 
     /// Returns the pinned tool-pack digest, or canonicalizes directly for a
@@ -3898,6 +3905,11 @@ pub struct ContextCompactionOutcome {
 
 #[async_trait]
 pub trait ToolDispatcher: Send + Sync {
+    /// Optional nested catalog owned by this dispatcher. Turn setup installs it
+    /// before selecting the initial exposure and keeps it current thereafter.
+    fn tool_catalog_projection(&self) -> Option<Arc<dyn ToolCatalogProjection>> {
+        None
+    }
     /// Returns activity only for a route owned and registered by this
     /// dispatcher. The actor never classifies the model's requested name.
     fn activity_for_route(&self, _name: &str) -> Option<haider_protocol::activity::ActivityKind> {

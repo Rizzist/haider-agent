@@ -53,6 +53,9 @@ mod session_transcript_runtime_tests;
 #[path = "wd_pdf_runtime_tests.rs"]
 mod wd_pdf_runtime_tests;
 #[cfg(test)]
+#[path = "worker_tool_catalog_refresh_tests.rs"]
+mod worker_tool_catalog_refresh_tests;
+#[cfg(test)]
 #[path = "worker_tool_catalog_tests.rs"]
 mod worker_tool_catalog_tests;
 #[cfg(test)]
@@ -2786,9 +2789,8 @@ pub struct WorkerToolContext {
     /// The provider and static actor-owned tool pack were constructed with
     /// Loom's fail-closed restrictions before this turn started.
     pub(crate) loom_provider_fenced: bool,
-    /// Entry-time presentation ceiling for orchestration children. The
-    /// wrapper digest remains the published catalog revision, while source
-    /// names outside this snapshot fail admission before any child effect.
+    /// Initial presentation ceiling for orchestration children. Committed
+    /// discoveries re-project the authorized surface before later admission.
     pub(crate) orchestration_child_tools: Vec<String>,
     /// W-B: the client web_search executor for this turn (None = typed
     /// unavailable result).
@@ -10049,6 +10051,10 @@ async fn start_turn(
     );
     let shared_tool_packs =
         scoped_orchestration_tool_packs(shared_tool_packs.as_ref(), &orchestration_child_tools);
+    config.tool_catalog_projection = Some(tool_catalog_projection_for_turn(
+        dispatcher.as_ref(),
+        &orchestration_child_tools,
+    ));
     config.install_shared_tool_packs(shared_tool_packs, &provider_request_state);
     if let Some(configured) = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
@@ -15499,6 +15505,78 @@ fn orchestration_wrapper_snapshot(child_tools: &[String]) -> crate::orchestratio
     }
 }
 
+#[derive(Debug)]
+struct OrchestrationToolCatalog {
+    active: StdMutex<Arc<crate::orchestration::WrapperSnapshot>>,
+}
+
+fn tool_catalog_projection_for_turn(
+    dispatcher: Option<&Arc<dyn ToolDispatcher>>,
+    initial_children: &[String],
+) -> Arc<dyn haider_core::ToolCatalogProjection> {
+    dispatcher
+        .and_then(|dispatcher| dispatcher.tool_catalog_projection())
+        .unwrap_or_else(|| Arc::new(OrchestrationToolCatalog::new(initial_children)))
+}
+
+impl OrchestrationToolCatalog {
+    fn new(child_tools: &[String]) -> Self {
+        Self {
+            active: StdMutex::new(Arc::new(orchestration_wrapper_snapshot(child_tools))),
+        }
+    }
+
+    fn snapshot(&self) -> Arc<crate::orchestration::WrapperSnapshot> {
+        Arc::clone(
+            &self
+                .active
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    fn child_names(exposed: &[ToolDefinition]) -> Vec<String> {
+        exposed
+            .iter()
+            .filter(|tool| {
+                registered_tool_by_name(&tool.name)
+                    .is_some_and(|entry| orchestration_bindable(entry.route))
+            })
+            .map(|tool| tool.name.clone())
+            .collect()
+    }
+}
+
+impl haider_core::ToolCatalogProjection for OrchestrationToolCatalog {
+    fn project(
+        &self,
+        authorized: &[ToolDefinition],
+        exposed: &[ToolDefinition],
+    ) -> Arc<[ToolDefinition]> {
+        let children = Self::child_names(exposed);
+        let definition = tool_script_definition_for_names(registered_tools(), Some(&children));
+        authorized
+            .iter()
+            .map(|tool| {
+                if tool.name == "tool_script" {
+                    definition.clone()
+                } else {
+                    tool.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    fn activate(&self, exposed: &[ToolDefinition]) {
+        let snapshot = orchestration_wrapper_snapshot(&Self::child_names(exposed));
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(snapshot);
+    }
+}
+
 fn tool_script_definition(entries: &[RegisteredTool]) -> ToolDefinition {
     tool_script_definition_for_names(entries, None)
 }
@@ -17674,7 +17752,9 @@ async fn create_broker_tool_dispatcher(
         lockdown: context.lockdown,
         deferred: Mutex::new(HashMap::new()),
         orchestrations: Mutex::new(HashMap::new()),
-        orchestration_wrappers: orchestration_wrapper_snapshot(&context.orchestration_child_tools),
+        orchestration_catalog: Arc::new(OrchestrationToolCatalog::new(
+            &context.orchestration_child_tools,
+        )),
         active_tool_name,
     })))
 }
@@ -17952,7 +18032,7 @@ struct BrokerToolDispatcher {
     lockdown: Option<crate::lockdown::LockdownTurn>,
     deferred: Mutex<HashMap<AgentId, DeferredTicket>>,
     orchestrations: Mutex<HashMap<OrchestrationExecutionKey, crate::orchestration::RuntimeStateV1>>,
-    orchestration_wrappers: crate::orchestration::WrapperSnapshot,
+    orchestration_catalog: Arc<OrchestrationToolCatalog>,
     /// The journal sink reads this only while `broker` is held. Setting it
     /// after acquiring that mutex keeps concurrent tool calls correctly named.
     active_tool_name: Arc<StdMutex<Option<String>>>,
@@ -20414,6 +20494,7 @@ impl BrokerToolDispatcher {
         group: &haider_protocol::orchestration::ReadGroupV1,
         cancel: &CancelToken,
     ) -> Result<Option<ToolDispatchResult>, HaiderError> {
+        let orchestration_wrappers = self.orchestration_catalog.snapshot();
         let resume_slot = state.next_slot.saturating_add(1);
         let mut pending = Vec::new();
         let mut starts = Vec::new();
@@ -20461,17 +20542,13 @@ impl BrokerToolDispatcher {
                 )
             })?;
             let tool = node.config.0["tool"].as_str().unwrap_or_default();
-            let wrapper = self
-                .orchestration_wrappers
-                .wrappers
-                .get(tool)
-                .ok_or_else(|| {
-                    HaiderError::new(
-                        ErrorCode::StoreCorrupt,
-                        "admitted read-group wrapper disappeared",
-                        false,
-                    )
-                })?;
+            let wrapper = orchestration_wrappers.wrappers.get(tool).ok_or_else(|| {
+                HaiderError::new(
+                    ErrorCode::StoreCorrupt,
+                    "admitted read-group wrapper disappeared",
+                    false,
+                )
+            })?;
             if let Err(reason) = crate::orchestration::validate_wrapper_argument(wrapper, &args) {
                 let terminal = orchestration_terminal(
                     state,
@@ -20505,7 +20582,7 @@ impl BrokerToolDispatcher {
         }
 
         let approval_may_pause = pending.iter().any(|(_, call)| {
-            self.orchestration_wrappers
+            orchestration_wrappers
                 .wrappers
                 .get(&call.tool)
                 .is_some_and(|wrapper| wrapper.may_ask)
@@ -20690,6 +20767,7 @@ impl BrokerToolDispatcher {
         args: &serde_json::Value,
         cancel: &CancelToken,
     ) -> Result<ToolDispatchResult, HaiderError> {
+        let orchestration_wrappers = self.orchestration_catalog.snapshot();
         let raw = match args.as_str() {
             Some(raw) => raw.as_bytes(),
             None => {
@@ -20758,7 +20836,7 @@ impl BrokerToolDispatcher {
         } else if let Some(state) = crate::orchestration::recover_checkpoint(
             &self.output.store,
             &script_id,
-            Some(&self.orchestration_wrappers),
+            Some(&orchestration_wrappers),
         )
         .await?
         {
@@ -20769,7 +20847,7 @@ impl BrokerToolDispatcher {
             let admission_started = Instant::now();
             match crate::orchestration::admit(
                 raw,
-                &self.orchestration_wrappers,
+                &orchestration_wrappers,
                 &self.output.store,
                 script_id.clone(),
                 admitted_at_ms,
@@ -20843,8 +20921,7 @@ impl BrokerToolDispatcher {
             state.interaction_observation_invalidated = true;
             let pending_calls = state.pending_calls.values().cloned().collect::<Vec<_>>();
             for pending in pending_calls {
-                let effectless_actor = self
-                    .orchestration_wrappers
+                let effectless_actor = orchestration_wrappers
                     .wrappers
                     .get(&pending.tool)
                     .is_some_and(|wrapper| wrapper.effectless_actor);
@@ -21007,17 +21084,13 @@ impl BrokerToolDispatcher {
                     .as_str()
                     .unwrap_or_default()
                     .to_owned();
-                let wrapper = self
-                    .orchestration_wrappers
-                    .wrappers
-                    .get(&tool)
-                    .ok_or_else(|| {
-                        HaiderError::new(
-                            ErrorCode::StoreCorrupt,
-                            "admitted orchestration wrapper disappeared",
-                            false,
-                        )
-                    })?;
+                let wrapper = orchestration_wrappers.wrappers.get(&tool).ok_or_else(|| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        "admitted orchestration wrapper disappeared",
+                        false,
+                    )
+                })?;
                 if let Err(reason) = crate::orchestration::validate_wrapper_argument(wrapper, &args)
                 {
                     let terminal = orchestration_terminal(
@@ -21824,6 +21897,10 @@ fn live_activity_respects_lockdown_and_backend_availability() {
 
 #[async_trait]
 impl ToolDispatcher for BrokerToolDispatcher {
+    fn tool_catalog_projection(&self) -> Option<Arc<dyn haider_core::ToolCatalogProjection>> {
+        Some(self.orchestration_catalog.clone())
+    }
+
     fn activity_for_route(&self, name: &str) -> Option<haider_protocol::activity::ActivityKind> {
         registered_tool_route(name).and_then(RegisteredToolRoute::activity)
     }
