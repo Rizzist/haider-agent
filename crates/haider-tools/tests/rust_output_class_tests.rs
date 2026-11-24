@@ -435,6 +435,7 @@ fn small_ansi_rust_accounts_for_transformation_and_keeps_source_lines() {
 
 #[test]
 fn non_rust_and_unparsed_output_keep_existing_routes() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
     for (input, adapter) in [
         ("command completed\n", OutputAdapter::Generic),
         ("npm WARN deprecated thing\n", OutputAdapter::PackageManager),
@@ -442,12 +443,20 @@ fn non_rust_and_unparsed_output_keep_existing_routes() {
             "Traceback\nCaused by: bad input\n",
             OutputAdapter::StackTrace,
         ),
-        ("running 3 tests\n", OutputAdapter::Generic),
     ] {
         let reduced = reduce_tool_output("process_exec", input, false);
         assert_eq!(reduced.adapter, adapter);
         assert_eq!(reduced.text, input);
     }
+    let unfinished = "running 3 tests\n";
+    assert!(subset_wave::assert_wave(unfinished).counts.is_none());
+    let reduced = reduce_tool_output("process_exec", unfinished, false);
+    assert_eq!(reduced.adapter, OutputAdapter::Test);
+    assert!(reduced.text.ends_with(unfinished));
+    assert_eq!(
+        subset_wave::assert_compiler_regions(unfinished, "bare test header"),
+        3
+    );
     for line in [
         "external application could not compile its settings\n",
         "rust: external application could not compile its settings\n",
