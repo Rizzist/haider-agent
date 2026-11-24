@@ -236,6 +236,15 @@ fn verbatim_cargo_omissions_count_every_source_line_and_offer_paging() {
                 512,
             ),
         ] {
+            if let Some((_, context)) = text.split_once("Cargo output (verbatim):\n```text\n") {
+                let (body, _) = context
+                    .split_once("\n```")
+                    .expect("closed verbatim context");
+                assert!(
+                    haider_tools::provider_request_text_projection_bytes(body) <= 8192,
+                    "verbatim Cargo context exceeded 8 KiB"
+                );
+            }
             let shown = text
                 .lines()
                 .filter(|line| line.starts_with("CARGO_ROW_"))

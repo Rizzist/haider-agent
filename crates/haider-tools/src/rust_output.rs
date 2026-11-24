@@ -8,6 +8,7 @@ use std::io::{self, Write};
 
 const WARNING_LOCATION_CAP: usize = 10;
 const FAILURE_BODY_BYTES: usize = 4096;
+const TEST_CARGO_CONTEXT_BYTES: usize = 8192;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Level {
@@ -1315,6 +1316,9 @@ fn cargo_outside_test_reports(
 }
 
 fn verbatim_cargo_context(input: &str, budget: usize) -> Option<String> {
+    // A separate context ceiling keeps Cargo chatter from dominating a test
+    // view. Excluded source lines are counted exactly and remain pageable.
+    let budget = budget.min(TEST_CARGO_CONTEXT_BYTES);
     if input.trim().is_empty() {
         return None;
     }
