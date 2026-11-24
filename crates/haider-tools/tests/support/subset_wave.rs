@@ -696,13 +696,15 @@ pub fn assert_compiler_regions(raw: &str, label: &str) -> usize {
     // Input recognition is independent of production routing and never
     // requires an aggregate summary or a completed test status.
     let test_command = stripped.lines().any(|line| {
-        let line = line.trim_start();
         line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
             || line.starts_with("Doc-tests ")
+            || line.starts_with("   Doc-tests ")
             || line.starts_with("test result: ")
             || line.starts_with("Running unittests ")
+            || line.starts_with("     Running unittests ")
             || line.starts_with("Running tests/")
-            || line.starts_with("Starting ")
+            || line.starts_with("     Running tests/")
+            || (line.starts_with("Starting ") || line.starts_with("    Starting "))
                 && (line.contains(" tests across ") || line.contains(" test across "))
     });
     let summary = haider_tools::summarize_test_output(raw);
