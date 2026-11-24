@@ -155,6 +155,12 @@ fn multiline_compiler_control_messages_keep_spans_without_false_totals() {
             "       SECOND_LINE\n       THIRD_LINE\n",
             "\n       SECOND_LINE\n",
             "       Doc-tests printed\n       SECOND_LINE\n",
+            "       Running printed\n       SECOND_LINE\n",
+            "       Compiling printed\n       SECOND_LINE\n",
+            "       error: could not compile `printed` due to 7 previous errors\n       SECOND_LINE\n",
+            "       error[E0999]: printed code\n       SECOND_LINE\n",
+            "       warning: printed warning\n       SECOND_LINE\n",
+            "       error: 2 targets failed:\n       SECOND_LINE\n",
         ] {
             for newline in ["\n", "\r\n"] {
                 let raw = format!("{}\nerror: {message}\n{continuation} --> multiline.rs:7:8\n  |\n7 | compile_error!(...)\n  | ^^^^^^^^^^^^^^^^^^^\n\nerror: could not compile `fixture` due to 1 previous error\n", "   Compiling fixture\n".repeat(250)).replace('\n', newline);

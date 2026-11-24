@@ -344,14 +344,24 @@ pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
     let mut last_was_blank = false;
     let lines: Vec<_> = input.split('\n').collect();
     let spans = diagnostic_spans(&lines);
+    let mut awaiting_span = false;
     for (index, line) in lines.iter().copied().enumerate() {
         let trimmed = line.trim_start();
+        if awaiting_span {
+            // Rustc indents every continuation before the source span. A
+            // message may itself contain diagnostic or Cargo-control text.
+            block.push(line);
+            awaiting_span = !trimmed.starts_with("-->") && !trimmed.starts_with(":::");
+            last_was_blank = line.trim().is_empty();
+            continue;
+        }
         // Multiline rustc messages can put indented continuation lines before
         // the span, including messages shaped exactly like Cargo totals.
         let source_location_follows = spans[index];
         if let Some(next) = headline(line, source_location_follows) {
             finish_block(&mut block, &mut blocks, level);
             level = Some(next);
+            awaiting_span = source_location_follows;
             block.push(line);
             last_was_blank = false;
             continue;
