@@ -34,14 +34,19 @@ fn every_test_command_view_has_no_parsed_compiler_summary() {
             .expect("manifest");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut checked = 0;
+    let expected = manifest["test_command_views"]
+        .as_u64()
+        .expect("expected views") as usize;
     for row in manifest["captures"].as_array().expect("captures") {
         let data = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("bytes");
         let raw = std::str::from_utf8(&data).expect("UTF-8");
-        subset_wave::assert_compiler_regions(raw, row["source"].as_str().expect("source"));
-        checked += 1;
+        let views =
+            subset_wave::assert_compiler_regions(raw, row["source"].as_str().expect("source"));
+        checked += views;
     }
-    assert!(checked >= 2267);
-    println!("compiler regions: {checked} captures, 3 views each");
+    assert_eq!(checked, expected, "unchecked manifest views");
+    assert!(checked >= 6801);
+    println!("test output: {checked}/{expected} views checked");
 }
 
 #[test]
@@ -270,6 +275,147 @@ fn verbatim_cargo_omissions_count_every_source_line_and_offer_paging() {
             );
             assert!(omitted > 0 && text.contains("task_output"));
             assert!(haider_tools::provider_request_text_projection_bytes(&text) <= cap);
+        }
+    }
+}
+
+#[test]
+fn unfinished_test_output_retains_printed_text_without_compiler_summaries() {
+    for start in [
+        "running 0 tests",
+        "running 1 test",
+        "running 12 tests",
+        "   Doc-tests fixture",
+        "     Running unittests src/lib.rs (target/debug/deps/fixture)",
+        "     Running tests/integration.rs (target/debug/deps/fixture)",
+        "Starting 12 tests across 2 binaries",
+    ] {
+        for diagnostic in [
+            "error[E0999]: PRINTED_EXAMPLE\n --> printed.rs:99:1",
+            "error: PRINTED_EXAMPLE\n --> printed.rs:99:1",
+            "warning: PRINTED_EXAMPLE\n --> printed.rs:99:1",
+            "error: aborting due to 7 previous errors",
+        ] {
+            for newline in ["\n", "\r\n"] {
+                let raw = format!("{start}\n{diagnostic}\n").replace('\n', newline);
+                // There is deliberately no completed status or summary.
+                assert!(subset_wave::assert_wave(&raw).counts.is_none());
+                assert_eq!(subset_wave::assert_compiler_regions(&raw, "unfinished"), 3);
+                for failed in [false, true] {
+                    for view in [
+                        haider_tools::reduce_tool_output("process_exec", &raw, failed).text,
+                        haider_tools::task_completion_digest(raw.as_bytes(), failed)
+                            .expect("digest")
+                            .0,
+                        haider_tools::render_test_run_output(
+                            &haider_tools::summarize_test_output(&raw),
+                            &raw,
+                            &haider_tools::TestRunRenderContext {
+                                call_id: "unfinished",
+                                exit_code: Some(if failed { 9 } else { 0 }),
+                                output_bytes: raw.len() as u64,
+                                source_unavailable_bytes_at_least: 0,
+                                capture_retained: true,
+                                limit_reached: None,
+                            },
+                        ),
+                    ] {
+                        assert!(
+                            !view.lines().any(|line| line.starts_with("rust:")),
+                            "{view}"
+                        );
+                        for line in diagnostic.lines() {
+                            assert!(view.contains(line), "lost printed test text {line}: {view}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn astra_escaped_public_test_output_fits_the_total_cap_with_exact_omissions() {
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_wave_captures/manifest.json"))
+            .expect("manifest");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let mut checked = 0;
+    for row in manifest["captures"].as_array().expect("captures") {
+        if !row["source"]
+            .as_str()
+            .expect("source")
+            .starts_with("38-astra-r11/constructed-caps/")
+        {
+            continue;
+        }
+        let raw = std::fs::read_to_string(root.join(row["raw"].as_str().expect("path")))
+            .expect("capture");
+        subset_wave::assert_wave(&raw);
+        let rendered = subset_wave::public_view(&raw, &haider_tools::summarize_test_output(&raw));
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&rendered) <= 12_288,
+            "public cap exceeded for {}: {}",
+            row["source"],
+            haider_tools::provider_request_text_projection_bytes(&rendered)
+        );
+        assert!(rendered.contains("task_output"), "paging hint: {rendered}");
+        let tail = rendered.split_once("output tail:\n").expect("tail").1;
+        let marker = tail
+            .lines()
+            .find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .expect("exact omission marker");
+        let info = &marker["haider_elision_v1"];
+        assert_eq!(info["omitted_bytes_exact"], true);
+        let head = info["retained_head_bytes"].as_u64().expect("head") as usize;
+        let kept_tail = info["retained_tail_bytes"].as_u64().expect("tail") as usize;
+        let omitted = info["omitted_bytes"].as_u64().expect("omitted") as usize;
+        assert_eq!(
+            head + kept_tail + omitted,
+            raw.len(),
+            "inexact output omissions"
+        );
+        assert!(tail.starts_with(&raw[..head]));
+        if kept_tail > 0 {
+            assert!(tail.contains(&raw[raw.len() - kept_tail..]));
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 36);
+    println!("escaped public cap: {checked}/36; exact omitted bytes and paging");
+}
+
+#[test]
+fn escaped_small_and_failed_test_output_keep_the_public_cap_and_repair_text() {
+    for code in [1u8, 2, 7, 11, 31, 8, 12, 9, b'"', b'\\'] {
+        for count in [80, 1800, 5000] {
+            for failed in [false, true] {
+                let raw = if failed {
+                    format!(
+                        "running 1 test\ntest owner ... FAILED\nfailures:\n---- owner stdout ----\nthread 'owner' panicked at owner.rs:7:8:\nREPAIR_TEXT\n{}\nfailures:\n    owner\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+                        char::from(code).to_string().repeat(count)
+                    )
+                } else {
+                    format!(
+                        "running 1 test\ntest owner ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n{}",
+                        char::from(code).to_string().repeat(count)
+                    )
+                };
+                let summary = haider_tools::summarize_test_output(&raw);
+                let view = subset_wave::public_view(&raw, &summary);
+                assert!(
+                    haider_tools::provider_request_text_projection_bytes(&view) <= 12_288,
+                    "public cap: {view}"
+                );
+                if failed {
+                    for text in ["owner", "owner.rs:7:8", "REPAIR_TEXT"] {
+                        assert!(view.contains(text), "lost repair text {text}: {view}");
+                    }
+                }
+                if !view.contains("full output (complete):") {
+                    assert!(view.contains("task_output"));
+                }
+            }
         }
     }
 }

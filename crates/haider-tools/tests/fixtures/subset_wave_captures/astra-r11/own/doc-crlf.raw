@@ -1,0 +1,27 @@
+   Compiling r11_extended_output v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/extended-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.27s
+   Doc-tests r11_extended_output
+
+running 1 test
+test src/lib.rs - documented (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - documented (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (98562867) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestOLIYl5/doctest_bundle_2024.rs:6:1:
+R11_DOC_PANIC
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - documented (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.55s; merged doctests compilation took 0.52s
+error: doctest failed, to rerun pass `--doc`

@@ -11820,6 +11820,943 @@
       "source": "36-astra-r10/controls/warnings-build.raw",
       "raw": "subset_wave_captures/2deb35a6c4d469886b23d106250d9279fb76004ee4707a5cfa17dccd910551df.raw",
       "sha256": "2deb35a6c4d469886b23d106250d9279fb76004ee4707a5cfa17dccd910551df"
+    },
+    {
+      "source": "38-astra-r11/own/build-script-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/build-script-nocapture-crlf.raw",
+      "sha256": "971496c7f2f0c39cbf197b37ab8fd454f58d0b859890777eb5811c392f40d146"
+    },
+    {
+      "source": "38-astra-r11/own/build-script-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/own/build-script-nocapture.raw",
+      "sha256": "b24472bb670931fe9b647f5f1bdd67b13376f722e3bffa08454619109cba64b2"
+    },
+    {
+      "source": "38-astra-r11/own/build-script-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/build-script-ordinary-crlf.raw",
+      "sha256": "29884c8ee2ef31a77f9a729ab150a84d6890dbfeea4654b45db5ae6f8bcbe741"
+    },
+    {
+      "source": "38-astra-r11/own/build-script-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/own/build-script-ordinary.raw",
+      "sha256": "73d8c7409bef8cd9621789213a89837742c1b5d5b6ebd245f549c8d58c5d00fd"
+    },
+    {
+      "source": "38-astra-r11/own/build-script-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/build-script-quiet-crlf.raw",
+      "sha256": "c83f1febb17f1cd92bdff1b37c50de93423f8b03ebaf84687130af215ea6cfbc"
+    },
+    {
+      "source": "38-astra-r11/own/build-script-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/own/build-script-quiet.raw",
+      "sha256": "c5ef66c8f02369279113a49d1db00e66e478d0343306127df6dbf6cd21529cd0"
+    },
+    {
+      "source": "38-astra-r11/own/coded-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/coded-nocapture-crlf.raw",
+      "sha256": "74901068e74aa25f300ce98645f687026e94d171e97cfbadfb449894f7784af5"
+    },
+    {
+      "source": "38-astra-r11/own/coded-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/own/coded-nocapture.raw",
+      "sha256": "35d79b1adf77a7718930f0efaee7d0085e221add8836ddbd5d9b64b0a23d96d7"
+    },
+    {
+      "source": "38-astra-r11/own/coded-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/coded-ordinary-crlf.raw",
+      "sha256": "b2380730f64ea61e2cb3c56eecc2717707bc08f370f6da3ee80f65e80a031747"
+    },
+    {
+      "source": "38-astra-r11/own/coded-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/own/coded-ordinary.raw",
+      "sha256": "376397cf0423e856333f828efdf0df806890050ea5bc3dc2e0c856fee41a8f96"
+    },
+    {
+      "source": "38-astra-r11/own/coded-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/coded-quiet-crlf.raw",
+      "sha256": "3178f8d56f95ce12232f112cc9e94f282beb8c4328dfc1cfdabb6793264c3671"
+    },
+    {
+      "source": "38-astra-r11/own/coded-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/own/coded-quiet.raw",
+      "sha256": "58004e32620e6cde2229c19657c6cfc316225d9ddc73d47b566a08dc85633360"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-ordinary-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-ordinary-exit-fail-crlf.raw",
+      "sha256": "96259a1baa205e26e8f99bcfeeb00d9a7fc3427f78ecb49dd49abecbd698e0dc"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-ordinary-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-ordinary-exit-fail.raw",
+      "sha256": "c46e436351d72f58e7d7b15fcfd7af22bdbacfa1638cd62b078dc4ea57accc8e"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-ordinary-exit-pass-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-ordinary-exit-pass-crlf.raw",
+      "sha256": "26fc8c096ae0cea18c80b366175ae5fbd994aae8b8aab281369658bdb3a638be"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-ordinary-exit-pass.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-ordinary-exit-pass.raw",
+      "sha256": "4575d4dc0f5ec7b79580c7bf17ffa52128954aa8ca799d635bf8bd3a2ee049f2"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-ordinary-panic-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-ordinary-panic-crlf.raw",
+      "sha256": "c3eca8c2c2ebd7f4bfc0fad0a77b7515e01af68223d4f556ecbc16ec91d5af14"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-ordinary-panic.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-ordinary-panic.raw",
+      "sha256": "27b8a5bea103aa31608385d06f17b93e99d8d4c3d0ccc00328ef17be22d60a5e"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-quiet-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-quiet-exit-fail-crlf.raw",
+      "sha256": "f226bc6fe9a0df32ddff2744a70565335b46f8721ce839132e08b13bc8d1147e"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-quiet-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-quiet-exit-fail.raw",
+      "sha256": "dd192d05626a63b8f74331955eb7b6f8e5f709f407cb7a16b570b7d68a4c72a0"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-quiet-exit-pass-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-quiet-exit-pass-crlf.raw",
+      "sha256": "af95419830a6195b99e8421edee3caf305cfcdfe0bf3e69ec012cae2e8889db9"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-quiet-exit-pass.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-quiet-exit-pass.raw",
+      "sha256": "47904ee9b04177271eaec9df12ce8fa9295c359d554fd8667d8645341b1e4683"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-quiet-panic-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-quiet-panic-crlf.raw",
+      "sha256": "fb7c0aa1cc9b17f807a8212913d4f9c4d3276fc0fd8ed4edd8cfb19df2856eb7"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-quiet-panic.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-quiet-panic.raw",
+      "sha256": "19641ff9155993ffb3ccc2206508ad14a7adf797f3fc14fbaf606741036769e9"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-show-output-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-show-output-exit-fail-crlf.raw",
+      "sha256": "acd6afa3e4eb3968e798aa4c4b751efc4edb137341c5a3f54bddc91e75fe68d2"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-show-output-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-show-output-exit-fail.raw",
+      "sha256": "6621b1d0b98d76cf2eb66ec02213fa524b72197de1b3d19b749349724276e431"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-show-output-exit-pass-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-show-output-exit-pass-crlf.raw",
+      "sha256": "05c875c048fe568c5826b5a5f270a549f92974aebabe2b1ce5a7a03d01220c41"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-show-output-exit-pass.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-show-output-exit-pass.raw",
+      "sha256": "9c54e69da0cebff3267d69686a2b0096bdc6ba0949797051660495081325d175"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-show-output-panic-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-show-output-panic-crlf.raw",
+      "sha256": "92459e7b6bb21b9a5e8b57466b1e3220cd088d706d939eae84ff246fe0b7944f"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stderr-show-output-panic.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stderr-show-output-panic.raw",
+      "sha256": "41c6626cded2214a5c7ef139d08ca309481895c3c980c319617ced9b60068b82"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-ordinary-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-ordinary-exit-fail-crlf.raw",
+      "sha256": "fa08babff0d8353412123f8c56a150e4d487933d65afcd89207da1f64dc51606"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-ordinary-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-ordinary-exit-fail.raw",
+      "sha256": "3e92db8f4e407db305dcf11a4e05d6ced9d95e608b3a0240a73b3bda475a4a7e"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-ordinary-exit-pass-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-ordinary-exit-pass-crlf.raw",
+      "sha256": "3806a70b569ae42b51796cb550f2fe6fe301d2511e3790fad02b6cb3632a2473"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-ordinary-exit-pass.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-ordinary-exit-pass.raw",
+      "sha256": "fc44a5b42e3e2ed94dcb8956fe4447d17e3e41a3aaa620e489244af8cfd9197d"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-ordinary-panic-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-ordinary-panic-crlf.raw",
+      "sha256": "4519d77ba6a2665c81388d10d86246fa85ea0dd44074636163fb467ea6ace49b"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-ordinary-panic.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-ordinary-panic.raw",
+      "sha256": "9601f0faca62f4477b2660259b61925889fb2f20161b2c17cd43e09f3413a1fc"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-quiet-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-quiet-exit-fail-crlf.raw",
+      "sha256": "aef8f29241f4150a2c2c4c23a1fc9ee03927bbbd6b3b625744c04a4facc113aa"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-quiet-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-quiet-exit-fail.raw",
+      "sha256": "1dccce447060537009354f6df43be7d43d12e6eb007d51c7807110f4fffde276"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-quiet-exit-pass-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-quiet-exit-pass-crlf.raw",
+      "sha256": "dc071aab658bedd19d2d6929d497975c12d605c7ae01be9358af0103eb46a05a"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-quiet-exit-pass.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-quiet-exit-pass.raw",
+      "sha256": "dbc84c6474421431ff950a199ce5e9f2a357e4440895b4c37e74bf729d2c2285"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-quiet-panic-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-quiet-panic-crlf.raw",
+      "sha256": "751d6f652ffc223d39a3999ab70a998441dc3a48e50947ffb62c5eeb7e38695c"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-quiet-panic.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-quiet-panic.raw",
+      "sha256": "f39bf8d8fe1a775274eff90d6d43d53a7397f447dd2a000ac323aab367166111"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-show-output-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-show-output-exit-fail-crlf.raw",
+      "sha256": "ba566b151f5ef5ffb311b60b994aaac292bae18eab777c941c4c790d1a8341cf"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-show-output-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-show-output-exit-fail.raw",
+      "sha256": "833341f45df5f9e368977aad36bcd309140924e2ec41afa82060b1514e4daeb7"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-show-output-exit-pass-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-show-output-exit-pass-crlf.raw",
+      "sha256": "8d5b96bb9497a9c53751070e0e03d7c28bd079ed9f7583cb573097050b6feee5"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-show-output-exit-pass.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-show-output-exit-pass.raw",
+      "sha256": "b2f8cd65e374f9ce45c3132ff94f372d8c9238a38c3e00d61dc4fd75e2cac940"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-show-output-panic-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-show-output-panic-crlf.raw",
+      "sha256": "747e61223cf71f814f53da43d7c194fb35c9e412cb7743391c86f0e6023f238a"
+    },
+    {
+      "source": "38-astra-r11/own/direct-stdout-show-output-panic.raw",
+      "raw": "subset_wave_captures/astra-r11/own/direct-stdout-show-output-panic.raw",
+      "sha256": "844b901f0509467c4d72101a219e3bcf1e515dfbe4f768d628b3cfdc7f081a05"
+    },
+    {
+      "source": "38-astra-r11/own/doc-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/doc-crlf.raw",
+      "sha256": "10df16ba42d034a4ceb59764c6d55131bcbc57fb002291e619bfc2b9aebc6d93"
+    },
+    {
+      "source": "38-astra-r11/own/doc.raw",
+      "raw": "subset_wave_captures/astra-r11/own/doc.raw",
+      "sha256": "c5e1d7c2269de2b067d8eab927560b72db88bbacabd508287feb5c433e3cebb5"
+    },
+    {
+      "source": "38-astra-r11/own/escaped-1-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/escaped-1-crlf.raw",
+      "sha256": "ee7d341ae3c4a9958f669907a63df826313c7c8219751f2a3b5bc5fd96fc5ac4"
+    },
+    {
+      "source": "38-astra-r11/own/escaped-1.raw",
+      "raw": "subset_wave_captures/astra-r11/own/escaped-1.raw",
+      "sha256": "c1c23cb24394eab7bfb66f143e732e2b9404e77b7d2cd3faa67f4f3dcbfeed0f"
+    },
+    {
+      "source": "38-astra-r11/own/escaped-11-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/escaped-11-crlf.raw",
+      "sha256": "671a21741abfdd301fbdcd36fb4c7efd3a7de6a6f99cf26c37c6a5dfe4e036cc"
+    },
+    {
+      "source": "38-astra-r11/own/escaped-11.raw",
+      "raw": "subset_wave_captures/astra-r11/own/escaped-11.raw",
+      "sha256": "8e73aac897d0f91e671b8975f96652df0fa2beda2314f90f6d6d9b9aba8b9ab8"
+    },
+    {
+      "source": "38-astra-r11/own/escaped-8-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/escaped-8-crlf.raw",
+      "sha256": "c162470f7412d707bb72b36c558b31b29ec0c6783cf61bb520754a2008cb228a"
+    },
+    {
+      "source": "38-astra-r11/own/escaped-8.raw",
+      "raw": "subset_wave_captures/astra-r11/own/escaped-8.raw",
+      "sha256": "85718b2db19542c1eb16b9275c9a183be2371568f696ca82cc91d82d3611fb86"
+    },
+    {
+      "source": "38-astra-r11/own/linker-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/linker-nocapture-crlf.raw",
+      "sha256": "fd28bf083d0d44ae04bb731cc67cbbc70e502c6256f572058dae88664cb5a689"
+    },
+    {
+      "source": "38-astra-r11/own/linker-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/own/linker-nocapture.raw",
+      "sha256": "eb117a05a1114590bab0687dd6cbe76ad0062aca64839d56fb74fbfacd49472b"
+    },
+    {
+      "source": "38-astra-r11/own/linker-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/linker-ordinary-crlf.raw",
+      "sha256": "29884c8ee2ef31a77f9a729ab150a84d6890dbfeea4654b45db5ae6f8bcbe741"
+    },
+    {
+      "source": "38-astra-r11/own/linker-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/own/linker-ordinary.raw",
+      "sha256": "73d8c7409bef8cd9621789213a89837742c1b5d5b6ebd245f549c8d58c5d00fd"
+    },
+    {
+      "source": "38-astra-r11/own/linker-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/linker-quiet-crlf.raw",
+      "sha256": "e4c9773588242a493eac5c404b02e39183fa5cf31cb4d02b71e0cac0f8be6214"
+    },
+    {
+      "source": "38-astra-r11/own/linker-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/own/linker-quiet.raw",
+      "sha256": "c7abad2120d025fdac6082d3f7b20c621528949d850881dc8b557742b16264b9"
+    },
+    {
+      "source": "38-astra-r11/own/mixed-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/mixed-crlf.raw",
+      "sha256": "321db154f893d02df8ec7979d3fc0b5f5fcd0fea0b03da5580d14c2e1805bffb"
+    },
+    {
+      "source": "38-astra-r11/own/mixed-show-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/mixed-show-crlf.raw",
+      "sha256": "af3809adf7b0e2befea76b7a0a043911cd645662f925ef4fcaebe39b4b803f36"
+    },
+    {
+      "source": "38-astra-r11/own/mixed-show.raw",
+      "raw": "subset_wave_captures/astra-r11/own/mixed-show.raw",
+      "sha256": "1358d3bb73474b89849895fcb22bfc59cf725c6410266faa7538bc2624dbe929"
+    },
+    {
+      "source": "38-astra-r11/own/mixed.raw",
+      "raw": "subset_wave_captures/astra-r11/own/mixed.raw",
+      "sha256": "0273c66b7d2e5b9c043fa1e145f94ccca2537d0be43f3e388e638ff5769ae717"
+    },
+    {
+      "source": "38-astra-r11/own/plain-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/plain-nocapture-crlf.raw",
+      "sha256": "bc201310190245a89d6004ee6a3348e139828064fbda4724625c8ef692754af6"
+    },
+    {
+      "source": "38-astra-r11/own/plain-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/own/plain-nocapture.raw",
+      "sha256": "0bd2699bfe18b1dc6560e691cb544dfe75ecd59120836ed714f467a18a914cfb"
+    },
+    {
+      "source": "38-astra-r11/own/plain-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/plain-ordinary-crlf.raw",
+      "sha256": "9736fd2b2f1ec7c9366a4ec3bfa4daa98ef70345bf84b3bd42f47c653ab558f9"
+    },
+    {
+      "source": "38-astra-r11/own/plain-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/own/plain-ordinary.raw",
+      "sha256": "d0d38234bd40b13c58297c87911b2d5b1e6f8d62ffcbfd7eefc407876c6b4f53"
+    },
+    {
+      "source": "38-astra-r11/own/plain-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/plain-quiet-crlf.raw",
+      "sha256": "9f5f42f94169e748b226511d9b82b902267ce2125e30c8178b90c69068f21790"
+    },
+    {
+      "source": "38-astra-r11/own/plain-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/own/plain-quiet.raw",
+      "sha256": "a41d62ff647f505adf8cb2b47cc6a4ce3f62600a42afec59deeadf072f2bb68c"
+    },
+    {
+      "source": "38-astra-r11/own/total-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/total-nocapture-crlf.raw",
+      "sha256": "216643911e7496d6cf3fb5a5be8f3d948dc2d95f93d2620c7436ad0c9505d192"
+    },
+    {
+      "source": "38-astra-r11/own/total-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/own/total-nocapture.raw",
+      "sha256": "0662e79b73fbab6501be93e3427516a0668cee5cd0e6f0f1c05b7ee6ef08f574"
+    },
+    {
+      "source": "38-astra-r11/own/total-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/total-ordinary-crlf.raw",
+      "sha256": "c79ec2c53505b86fc2cd11858a0bf9fbc1c7775c14dbd136e54d1e3e755e55a1"
+    },
+    {
+      "source": "38-astra-r11/own/total-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/own/total-ordinary.raw",
+      "sha256": "36d5048f7da64c7b58a1a3e291bcec79be9bc9d6d2998742d811e7ca715d651c"
+    },
+    {
+      "source": "38-astra-r11/own/total-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/total-quiet-crlf.raw",
+      "sha256": "9f5f42f94169e748b226511d9b82b902267ce2125e30c8178b90c69068f21790"
+    },
+    {
+      "source": "38-astra-r11/own/total-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/own/total-quiet.raw",
+      "sha256": "a41d62ff647f505adf8cb2b47cc6a4ce3f62600a42afec59deeadf072f2bb68c"
+    },
+    {
+      "source": "38-astra-r11/own/warning-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/warning-nocapture-crlf.raw",
+      "sha256": "1b0fe911a85d4f4dc3f605249ce560ee7a831806f6eadb0cf73637ee734bf614"
+    },
+    {
+      "source": "38-astra-r11/own/warning-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/own/warning-nocapture.raw",
+      "sha256": "5ac396390e91728240be01c8c2d3cb773af6addc68970114902e57306377c6d8"
+    },
+    {
+      "source": "38-astra-r11/own/warning-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/warning-ordinary-crlf.raw",
+      "sha256": "29884c8ee2ef31a77f9a729ab150a84d6890dbfeea4654b45db5ae6f8bcbe741"
+    },
+    {
+      "source": "38-astra-r11/own/warning-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/own/warning-ordinary.raw",
+      "sha256": "73d8c7409bef8cd9621789213a89837742c1b5d5b6ebd245f549c8d58c5d00fd"
+    },
+    {
+      "source": "38-astra-r11/own/warning-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/own/warning-quiet-crlf.raw",
+      "sha256": "71302e383ddb8912d060e542586e82a06761ec84b128fe0a528530aa6ae3bfd7"
+    },
+    {
+      "source": "38-astra-r11/own/warning-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/own/warning-quiet.raw",
+      "sha256": "e56cbafcf47ff8906425ae0c873bec9b610931d623c484160dc7e4ddca2fa376"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-1-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-1-rows-100-crlf.raw",
+      "sha256": "672940c59adf19aecd5280d0bc67bd0785ce8eab705af01cebe10a83a88bf5b4"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-1-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-1-rows-100-lf.raw",
+      "sha256": "80dcd23bd0548e8906b9e7ab1c6682665c355affb4a6ff2f3c56fa1d7f9c0b49"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-1-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-1-rows-500-crlf.raw",
+      "sha256": "d182201d967804955fa67708d469933f972efea34cf5777b73e48862e23e33aa"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-1-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-1-rows-500-lf.raw",
+      "sha256": "734e5192f0e34ca4e9f87bb9c264aae67248ae16812316787c7637058183afb7"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-11-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-11-rows-100-crlf.raw",
+      "sha256": "e524d7bb1ee1c10b6650ddc015f61416f55a6d13b87728bd9659d64d495ea6fa"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-11-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-11-rows-100-lf.raw",
+      "sha256": "b3e3a86810485fcd83a7a01e4d904fb93a4d8d4d77e6000969f39537c3c894b3"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-11-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-11-rows-500-crlf.raw",
+      "sha256": "70c766c6670e9aa118be028b80aa0e50b2a150c63143c1a8dc5c37b15244effd"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-11-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-11-rows-500-lf.raw",
+      "sha256": "af61757e5b8b30af61e939b0dfcd0640ff7ef71357c47fa3dcb1060b353e38d6"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-12-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-12-rows-100-crlf.raw",
+      "sha256": "094c490d8b2b17e888c256024e33cb47553413e29c9121f29aa099293e9eeb0f"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-12-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-12-rows-100-lf.raw",
+      "sha256": "24276e424d2cccc2abf4a2a5f2aced64e463fae51d3cc82e5fe9277fdce048cf"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-12-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-12-rows-500-crlf.raw",
+      "sha256": "fa3ca2c9977adabf57f12fbfc21da8e662acc98162f0dfd6b8437fc95f2845cf"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-12-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-12-rows-500-lf.raw",
+      "sha256": "448c652f104942fe4b371356c5627f75c1c149e963c2d547b4d8b15b9b2ab4dd"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-2-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-2-rows-100-crlf.raw",
+      "sha256": "c0de94f5a6198930407492620cbf25b5855908187a0b0a3256e1cd71e5f5dee3"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-2-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-2-rows-100-lf.raw",
+      "sha256": "2a45fbbc66b6ee1c9c25b1aa5fd3fa015358e7f09eda8741732439461580bf01"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-2-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-2-rows-500-crlf.raw",
+      "sha256": "369b2e9f537f0f95e296e45d7337f5239f564f0490d22e19271a6b0ee61f8149"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-2-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-2-rows-500-lf.raw",
+      "sha256": "8bcf2aecf5ce6c5dea7c47c40bb699b613b41d82a35e58549008868a0a1c61bd"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-31-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-31-rows-100-crlf.raw",
+      "sha256": "0e8446a864409c38ca6250b39873c57941c89c773f19ce7c747121525676d55f"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-31-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-31-rows-100-lf.raw",
+      "sha256": "3e0ca6e51ae1f4daa58e53b946e0ebf4a53d62ce0b50e97422bb142190648fa5"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-31-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-31-rows-500-crlf.raw",
+      "sha256": "122049054885a30fdfebc548254ea2820a992eefcdaa025645ea0383114fd7fa"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-31-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-31-rows-500-lf.raw",
+      "sha256": "35c97a4e9952b0912c913ce9d5eb5865c15c1335010ae68b43a41fb89bbda737"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-7-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-7-rows-100-crlf.raw",
+      "sha256": "caf043ab2070a4b6a87e89dabfc963a5e438e55c17be7e4943c764fc9dc9f75a"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-7-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-7-rows-100-lf.raw",
+      "sha256": "47e87755ccb73321c0a7d009be8578428f5218fec751f445677b7e255710b73f"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-7-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-7-rows-500-crlf.raw",
+      "sha256": "5c4c96d8a19aeead25ab42cfc30fa7c8c45f56625888b7bb38bbb0d58e3bdf00"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-7-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-7-rows-500-lf.raw",
+      "sha256": "637311e2c5630299c585259b45247ecd9d9b795b7edc56f614e6e92a02bf76e4"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-8-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-8-rows-100-crlf.raw",
+      "sha256": "69dba07ae7b571332fb3677c391c9bbd82f57483dc1ff45aa980b95a073516d9"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-8-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-8-rows-100-lf.raw",
+      "sha256": "fc53a96502ab78fcdf4272a373fcbe1ca8b8e89ab3668ec86dcc3c6b67c79b28"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-8-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-8-rows-500-crlf.raw",
+      "sha256": "dd079010cd9f14c0d6498db779f4bbe3c4daae4cbbdbfeb6d93a8efb2fb15855"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-8-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-8-rows-500-lf.raw",
+      "sha256": "d66b0ee04e846803134debaa0ccc0c0d5dfe605543168f8a48cdd183a906484f"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-9-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-9-rows-100-crlf.raw",
+      "sha256": "e1b29e0da5ddc5e85cc60851d0c277f069d0248b3d7955a6c47eb0c07ddfac04"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-9-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-9-rows-100-lf.raw",
+      "sha256": "3e92a1c823adb3d20a0c12e497478ba1f79fe5887a05d91bb58cc71ab7a480de"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-9-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-9-rows-500-crlf.raw",
+      "sha256": "84c16dafd8e3f034df43b77ae1fbc3186ed9276af1c9bb9f3e3722930c8fdb41"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-9-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-9-rows-500-lf.raw",
+      "sha256": "dc1ef675ced2ca25e7b958cbf06829fcd59d430b52e311057bbaf243914915c6"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-97-rows-100-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-97-rows-100-crlf.raw",
+      "sha256": "14c65c7bb6358e1783fe1613e3a056e82666c191e488b4e4e2d5ed3d933fc495"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-97-rows-100-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-97-rows-100-lf.raw",
+      "sha256": "d2a4a4405a4f29dba9cda74210d4d2602d1bab2cceee92d88083b9637f1a84a7"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-97-rows-500-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-97-rows-500-crlf.raw",
+      "sha256": "9672af888c07f60f8caa7951576469f8811ef9e7f48890f753093b9d7e4c4cb4"
+    },
+    {
+      "source": "38-astra-r11/constructed-caps/code-97-rows-500-lf.raw",
+      "raw": "subset_wave_captures/astra-r11/constructed-caps/code-97-rows-500-lf.raw",
+      "sha256": "92b31c17421a839a962f15f162093d121b967e8e51195afdeddb406cdccbc145"
+    },
+    {
+      "source": "38-astra-r11/cut-off/build-script-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/build-script-nocapture-crlf.raw",
+      "sha256": "c31b0b341af85fa61c9a15bcb2795c8acfa4e071b55154b4607ac4cec93ba6a6",
+      "derived_from": "38-astra-r11/own/build-script-nocapture-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/build-script-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/build-script-nocapture.raw",
+      "sha256": "bf5b6b9c222dba5ac400c845a55f5864445ff83f33c97c58e486bfff4180c893",
+      "derived_from": "38-astra-r11/own/build-script-nocapture.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/build-script-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/build-script-ordinary-crlf.raw",
+      "sha256": "5e684d6777391c10be5155b5b1ceeda9f8b955b5c9a18002d48c42c12dadd066",
+      "derived_from": "38-astra-r11/own/build-script-ordinary-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/build-script-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/build-script-ordinary.raw",
+      "sha256": "931338ce15b663be5e253d5753260e73c8de9d83150ae2b0f1173b303af4c526",
+      "derived_from": "38-astra-r11/own/build-script-ordinary.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/build-script-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/build-script-quiet-crlf.raw",
+      "sha256": "833a607c8aae38b3a03fd41d6bce74d10f8b62d8c5a88d7ef6506d433002e051",
+      "derived_from": "38-astra-r11/own/build-script-quiet-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/build-script-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/build-script-quiet.raw",
+      "sha256": "09ccacb6c3bc367e984a2e2becb81a1734b70e4b50cc3e2ec7e50077437395cd",
+      "derived_from": "38-astra-r11/own/build-script-quiet.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/coded-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/coded-nocapture-crlf.raw",
+      "sha256": "4bc463c19d8f4fd0bd0736f6559c0c017d090cacd691e2c2c66260ec557620e6",
+      "derived_from": "38-astra-r11/own/coded-nocapture-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/coded-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/coded-nocapture.raw",
+      "sha256": "0dd8f0546d9d2f97b1c0dde2c0906289bd379fbd55c362c12192f2a342e8d7d2",
+      "derived_from": "38-astra-r11/own/coded-nocapture.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/coded-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/coded-ordinary-crlf.raw",
+      "sha256": "aabc75a57fb858154f17b94a06626f3a251a4de5003739fb980283301fe8ac73",
+      "derived_from": "38-astra-r11/own/coded-ordinary-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/coded-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/coded-ordinary.raw",
+      "sha256": "f16a28a09f0d860d6fbac1ea58cb64a2d7b3efcf5b9794ead0660f973b7441ec",
+      "derived_from": "38-astra-r11/own/coded-ordinary.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/coded-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/coded-quiet-crlf.raw",
+      "sha256": "0854f06b20122552a97e8fd11d08ea177d530244e094083c95fc7054f74e2ab7",
+      "derived_from": "38-astra-r11/own/coded-quiet-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/coded-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/coded-quiet.raw",
+      "sha256": "3a74312925b8079e069a12be9adc36a4f0f40ffe31cdc295cdadbb4da06d65c6",
+      "derived_from": "38-astra-r11/own/coded-quiet.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stderr-ordinary-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stderr-ordinary-exit-fail-crlf.raw",
+      "sha256": "3806a70b569ae42b51796cb550f2fe6fe301d2511e3790fad02b6cb3632a2473",
+      "derived_from": "38-astra-r11/own/direct-stderr-ordinary-exit-fail-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stderr-ordinary-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stderr-ordinary-exit-fail.raw",
+      "sha256": "fc44a5b42e3e2ed94dcb8956fe4447d17e3e41a3aaa620e489244af8cfd9197d",
+      "derived_from": "38-astra-r11/own/direct-stderr-ordinary-exit-fail.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stderr-quiet-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stderr-quiet-exit-fail-crlf.raw",
+      "sha256": "8271c02eb690d05a2c65f68a96cca2efb1b4f2ece6bfa4e60ddcaefad17ced65",
+      "derived_from": "38-astra-r11/own/direct-stderr-quiet-exit-fail-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stderr-quiet-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stderr-quiet-exit-fail.raw",
+      "sha256": "c5cfba4a30ba3768551f48992cf225865c694eb8ca984edf1fa13894b25f56aa",
+      "derived_from": "38-astra-r11/own/direct-stderr-quiet-exit-fail.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stderr-show-output-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stderr-show-output-exit-fail-crlf.raw",
+      "sha256": "05c875c048fe568c5826b5a5f270a549f92974aebabe2b1ce5a7a03d01220c41",
+      "derived_from": "38-astra-r11/own/direct-stderr-show-output-exit-fail-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stderr-show-output-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stderr-show-output-exit-fail.raw",
+      "sha256": "9c54e69da0cebff3267d69686a2b0096bdc6ba0949797051660495081325d175",
+      "derived_from": "38-astra-r11/own/direct-stderr-show-output-exit-fail.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stdout-ordinary-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stdout-ordinary-exit-fail-crlf.raw",
+      "sha256": "c8a34ef7333d011953d4463932ef28294ff9ba7e31cbaa0d3f1d197dc452af08",
+      "derived_from": "38-astra-r11/own/direct-stdout-ordinary-exit-fail-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stdout-ordinary-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stdout-ordinary-exit-fail.raw",
+      "sha256": "1afc5fb705412feaf7672f863b82d51aba5dbfbab039b403b51121cebf3a165b",
+      "derived_from": "38-astra-r11/own/direct-stdout-ordinary-exit-fail.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stdout-quiet-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stdout-quiet-exit-fail-crlf.raw",
+      "sha256": "e252bfd161fd00672e5a332fd7c42acdd170b0500ad54532d63918952574e9a9",
+      "derived_from": "38-astra-r11/own/direct-stdout-quiet-exit-fail-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stdout-quiet-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stdout-quiet-exit-fail.raw",
+      "sha256": "395dd0498ff13e6d381d2b764fbbc47b2fae39c6f780e103925f9020c36d300a",
+      "derived_from": "38-astra-r11/own/direct-stdout-quiet-exit-fail.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stdout-show-output-exit-fail-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stdout-show-output-exit-fail-crlf.raw",
+      "sha256": "26fc8c096ae0cea18c80b366175ae5fbd994aae8b8aab281369658bdb3a638be",
+      "derived_from": "38-astra-r11/own/direct-stdout-show-output-exit-fail-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/direct-stdout-show-output-exit-fail.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/direct-stdout-show-output-exit-fail.raw",
+      "sha256": "4575d4dc0f5ec7b79580c7bf17ffa52128954aa8ca799d635bf8bd3a2ee049f2",
+      "derived_from": "38-astra-r11/own/direct-stdout-show-output-exit-fail.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/linker-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/linker-nocapture-crlf.raw",
+      "sha256": "6b96c29b72ceadc5d04d883af116e1945a513988e6e0378520cbd6fd1b5b3df1",
+      "derived_from": "38-astra-r11/own/linker-nocapture-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/linker-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/linker-nocapture.raw",
+      "sha256": "2ab45cb3af477949b8d86ac4ef10f03916bb497dc64212512eb4a1edb7e4f0dc",
+      "derived_from": "38-astra-r11/own/linker-nocapture.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/linker-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/linker-ordinary-crlf.raw",
+      "sha256": "5e684d6777391c10be5155b5b1ceeda9f8b955b5c9a18002d48c42c12dadd066",
+      "derived_from": "38-astra-r11/own/linker-ordinary-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/linker-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/linker-ordinary.raw",
+      "sha256": "931338ce15b663be5e253d5753260e73c8de9d83150ae2b0f1173b303af4c526",
+      "derived_from": "38-astra-r11/own/linker-ordinary.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/linker-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/linker-quiet-crlf.raw",
+      "sha256": "e8141698e51cd4599ce73eb3e89b1aca517eb8d82187a65419fc7e95c5a4e070",
+      "derived_from": "38-astra-r11/own/linker-quiet-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/linker-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/linker-quiet.raw",
+      "sha256": "697491e465af0ed4e1f7d22bbfef8fdf21e826cb3c71c82681c460547df149c0",
+      "derived_from": "38-astra-r11/own/linker-quiet.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/plain-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/plain-nocapture-crlf.raw",
+      "sha256": "e48c47b560e597f816d7555b24f006162a6353c99917458ea4f1924eed3276cf",
+      "derived_from": "38-astra-r11/own/plain-nocapture-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/plain-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/plain-nocapture.raw",
+      "sha256": "43ad12eee58f6e3ae8d01533e0fa101e5d3b3f8af435235cf2c284d42c5c1fcc",
+      "derived_from": "38-astra-r11/own/plain-nocapture.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/plain-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/plain-ordinary-crlf.raw",
+      "sha256": "602e74e329b6a2c5c29202082feafdcc5e9617a9d8a8103deb5d3962c2ecb352",
+      "derived_from": "38-astra-r11/own/plain-ordinary-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/plain-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/plain-ordinary.raw",
+      "sha256": "fcc9dde3d614793312a8ab7b1b7a2b0d6006772f6f8ee7ef5daaba6ea7d31b56",
+      "derived_from": "38-astra-r11/own/plain-ordinary.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/plain-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/plain-quiet-crlf.raw",
+      "sha256": "a440e789bc0b8071c120fc8b662e547956a4ce81ccc2de6f0861be3af8122b55",
+      "derived_from": "38-astra-r11/own/plain-quiet-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/plain-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/plain-quiet.raw",
+      "sha256": "1f3dc3472e5c4cf71ac111e57eb9c4e49a81d3b8923037989313aedc289edab0",
+      "derived_from": "38-astra-r11/own/plain-quiet.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/total-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/total-nocapture-crlf.raw",
+      "sha256": "397c1cd8105a27c4e29fd5dc15ce0c952930d08f6ebb92086cf6cfaabf3d3667",
+      "derived_from": "38-astra-r11/own/total-nocapture-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/total-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/total-nocapture.raw",
+      "sha256": "eeca541ecb327036fbb05e2cd029a2d9b60743cded451f3a7ccc3c1d39a9cd52",
+      "derived_from": "38-astra-r11/own/total-nocapture.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/total-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/total-ordinary-crlf.raw",
+      "sha256": "1d3f748b084de5c38563bf6c997f552f286a500c5cef8063bd7ee2b9f987bf53",
+      "derived_from": "38-astra-r11/own/total-ordinary-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/total-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/total-ordinary.raw",
+      "sha256": "1d4508d3f9865279eef8cf93c188b451c80a0ab37231661af8285888b6573ec1",
+      "derived_from": "38-astra-r11/own/total-ordinary.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/total-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/total-quiet-crlf.raw",
+      "sha256": "a440e789bc0b8071c120fc8b662e547956a4ce81ccc2de6f0861be3af8122b55",
+      "derived_from": "38-astra-r11/own/total-quiet-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/total-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/total-quiet.raw",
+      "sha256": "1f3dc3472e5c4cf71ac111e57eb9c4e49a81d3b8923037989313aedc289edab0",
+      "derived_from": "38-astra-r11/own/total-quiet.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/warning-nocapture-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/warning-nocapture-crlf.raw",
+      "sha256": "704d0741456ef2559f05c0662dd3e885301d1011917a893197554ec7460fa68c",
+      "derived_from": "38-astra-r11/own/warning-nocapture-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/warning-nocapture.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/warning-nocapture.raw",
+      "sha256": "2c03b822a5168c7f8b874b7430359df57682e795fd34b867f9749ebe022f9a18",
+      "derived_from": "38-astra-r11/own/warning-nocapture.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/warning-ordinary-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/warning-ordinary-crlf.raw",
+      "sha256": "5e684d6777391c10be5155b5b1ceeda9f8b955b5c9a18002d48c42c12dadd066",
+      "derived_from": "38-astra-r11/own/warning-ordinary-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/warning-ordinary.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/warning-ordinary.raw",
+      "sha256": "931338ce15b663be5e253d5753260e73c8de9d83150ae2b0f1173b303af4c526",
+      "derived_from": "38-astra-r11/own/warning-ordinary.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/warning-quiet-crlf.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/warning-quiet-crlf.raw",
+      "sha256": "77557938fc98f98cfcfdc6e44277b3a5c890e44604b5fde08d9404432ed53f80",
+      "derived_from": "38-astra-r11/own/warning-quiet-crlf.raw",
+      "operation": "byte prefix before Cargo status"
+    },
+    {
+      "source": "38-astra-r11/cut-off/warning-quiet.raw",
+      "raw": "subset_wave_captures/astra-r11/cut-off/warning-quiet.raw",
+      "sha256": "d4f07214b00be82337141d25e6ca6bb48fd8a6cdd0dd096ae2222336f13ddb9b",
+      "derived_from": "38-astra-r11/own/warning-quiet.raw",
+      "operation": "byte prefix before Cargo status"
     }
-  ]
+  ],
+  "test_command_views": 7377
 }

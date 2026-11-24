@@ -10,8 +10,10 @@
 //! conversation-local `cap:<call_id>` alias.
 
 use crate::process::capture_paging_hint;
-use crate::shell::{PROCESS_INLINE_RETENTION_BYTES, strip_ansi};
-use haider_protocol::context::elide_text_head_tail;
+use crate::shell::{
+    PROCESS_INLINE_RETENTION_BYTES, mark_text_elision_with_provider_budget, strip_ansi,
+};
+use haider_protocol::context::{elide_text_head_tail, provider_request_text_projection_bytes};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -676,7 +678,13 @@ pub fn render_test_run_output(
     }
     let complete_inline = context.limit_reached.is_none()
         && context.source_unavailable_bytes_at_least == 0
-        && safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES;
+        && safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES
+        // Escaping and the failing-test section can duplicate a small raw
+        // capture. Reserve both before promising complete inline output.
+        && provider_request_text_projection_bytes(safe_output).saturating_mul(2)
+            + provider_request_text_projection_bytes(&out)
+            + 1024
+            <= TEST_RUN_FAILURE_DETAIL_MAX_BYTES;
     let silent_failure = context.exit_code != Some(0)
         && context.limit_reached.is_none()
         && summary.format != TestOutputFormat::Unknown
@@ -688,7 +696,7 @@ pub fn render_test_run_output(
             "command exited with a failure outside the recognized test summary (exit_code={exit}); see the output below"
         );
     }
-    let cargo = (summary.format == TestOutputFormat::CargoTest && !complete_inline)
+    let mut cargo = (summary.format == TestOutputFormat::CargoTest && !complete_inline)
         .then(|| {
             crate::rust_output::cargo_context_for_test_output(
                 safe_output,
@@ -745,24 +753,24 @@ pub fn render_test_run_output(
                     );
                 }
             }
+        } else if provider_request_text_projection_bytes(&section) > failure_budget {
+            out.push_str(
+                &mark_text_elision_with_provider_budget(
+                    &section,
+                    failure_budget,
+                    "test_run_failure_detail",
+                    0,
+                    true,
+                )
+                .text,
+            );
         } else {
-            match elide_text_head_tail(
-                &section,
-                TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
-                "test_run_failure_detail",
-            ) {
-                Some(elided) => out.push_str(&elided.text),
-                None => out.push_str(&section),
-            }
+            out.push_str(&section);
         }
     } else if summary.counts.is_some_and(|counts| counts.failed > 0) {
         out.push_str(
             "failing-test details were not found in the recognized output sections; page the capture\n",
         );
-    }
-    if let Some(cargo) = cargo {
-        out.push_str(&cargo);
-        out.push('\n');
     }
     if complete_inline {
         out.push_str("full output (complete):\n");
@@ -772,27 +780,75 @@ pub fn render_test_run_output(
         }
         return out;
     }
-    if summary.format == TestOutputFormat::Unknown || silent_failure {
-        out.push_str("output tail:\n");
-        match elide_text_head_tail(
-            safe_output,
+    let tail_source =
+        (summary.format == TestOutputFormat::Unknown || silent_failure).then_some(safe_output);
+    let mut tail = tail_source.map_or_else(String::new, |source| {
+        let body = elide_text_head_tail(
+            source,
             TEST_RUN_UNKNOWN_TAIL_MAX_BYTES,
             "test_run_unknown_format_tail",
-        ) {
-            Some(elided) => out.push_str(&elided.text),
-            None => out.push_str(safe_output),
-        }
-        if !out.ends_with('\n') {
+        )
+        .map_or_else(|| source.to_owned(), |elided| elided.text);
+        format!("output tail:\n{body}\n")
+    });
+    let paging = if context.capture_retained {
+        format!(
+            "{}\n",
+            capture_paging_hint(
+                context.call_id,
+                context.output_bytes,
+                context.source_unavailable_bytes_at_least,
+            )
+        )
+    } else {
+        String::new()
+    };
+    let append_context = |out: &mut String, cargo: &Option<String>, tail: &str| {
+        if let Some(cargo) = cargo {
+            out.push_str(cargo);
             out.push('\n');
         }
+        out.push_str(tail);
+        out.push_str(&paging);
+    };
+    let mut complete = out.clone();
+    append_context(&mut complete, &cargo, &tail);
+    if provider_request_text_projection_bytes(&complete) > TEST_RUN_FAILURE_DETAIL_MAX_BYTES {
+        // Failure identities and repair text have already earned their space.
+        // Shrink the lower-priority tail first. Re-render from the source so
+        // omitted-byte counts remain exact rather than nesting elisions.
+        let tail_marker_budget = 256;
+        let fixed_cost = provider_request_text_projection_bytes(&out)
+            + provider_request_text_projection_bytes(&paging);
+        let cargo_budget = TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+            .saturating_sub(fixed_cost + usize::from(tail_source.is_some()) * tail_marker_budget);
+        if cargo
+            .as_ref()
+            .is_some_and(|cargo| provider_request_text_projection_bytes(cargo) + 2 > cargo_budget)
+        {
+            // Cargo context is selected again from the original lines so its
+            // omitted-line count and paging hint remain intact too.
+            cargo = crate::rust_output::cargo_context_for_test_output(
+                safe_output,
+                cargo_budget.saturating_sub(2),
+            );
+        }
+        if let Some(source) = tail_source {
+            let mut fixed = out.clone();
+            append_context(&mut fixed, &cargo, "output tail:\n\n");
+            let budget = TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+                .saturating_sub(provider_request_text_projection_bytes(&fixed));
+            let body = mark_text_elision_with_provider_budget(
+                source,
+                budget,
+                "test_run_unknown_format_tail",
+                0,
+                true,
+            );
+            tail = format!("output tail:\n{}\n", body.text);
+        }
+        complete = out;
+        append_context(&mut complete, &cargo, &tail);
     }
-    if context.capture_retained {
-        out.push_str(&capture_paging_hint(
-            context.call_id,
-            context.output_bytes,
-            context.source_unavailable_bytes_at_least,
-        ));
-        out.push('\n');
-    }
-    out
+    complete
 }

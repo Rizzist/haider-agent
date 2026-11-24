@@ -688,14 +688,25 @@ impl Default for FixtureGuard {
 // Rendered-output invariant independent of production section boundaries.
 // A test-command view never adds a compiler count, even for mixed commands.
 #[allow(dead_code)]
-pub fn assert_compiler_regions(raw: &str, label: &str) {
+pub fn assert_compiler_regions(raw: &str, label: &str) -> usize {
     use haider_tools::{
         TestRunRenderContext, reduce_tool_output, render_test_run_output, task_completion_digest,
     };
-    if parse_cargo(&wave_strip_ansi(raw)).is_none() {
-        return;
-    }
+    let stripped = wave_strip_ansi(raw);
+    // Input recognition is independent of production routing and never
+    // requires an aggregate summary or a completed test status.
+    let test_command = stripped.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
+            || line.starts_with("Doc-tests ")
+            || line.starts_with("test result: ")
+            || line.starts_with("Running unittests ")
+            || line.starts_with("Running tests/")
+            || line.starts_with("Starting ")
+                && (line.contains(" tests across ") || line.contains(" test across "))
+    });
     let summary = haider_tools::summarize_test_output(raw);
+    let mut checked = 0;
     for (view, text) in [
         reduce_tool_output("process_exec", raw, true).text,
         task_completion_digest(raw.as_bytes(), true)
@@ -717,9 +728,13 @@ pub fn assert_compiler_regions(raw: &str, label: &str) {
     .iter()
     .enumerate()
     {
-        assert!(
-            !text.lines().any(|line| line.starts_with("rust:")),
-            "{label} view {view}: test command invented compiler summary: {text}"
-        );
+        if test_command {
+            assert!(
+                !text.lines().any(|line| line.starts_with("rust:")),
+                "{label} view {view}: test command invented compiler summary: {text}"
+            );
+            checked += 1;
+        }
     }
+    checked
 }
