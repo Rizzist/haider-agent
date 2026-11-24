@@ -473,21 +473,14 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
     if tool == "test_run"
         || output.lines().any(|line| {
             let line = line.trim_start();
-            line.starts_with("Running unittests ")
+            line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
+                || line.starts_with("Doc-tests ")
+                || line.starts_with("test result:")
+                || line.starts_with("Running unittests ")
                 || line.starts_with("Running tests/")
                 || line.starts_with("Starting ")
                     && (line.contains(" tests across ") || line.contains(" test across "))
         })
-        || lower
-            .lines()
-            .any(|line| line.trim_start().starts_with("test result:"))
-            && crate::test_summary::parse_cargo(output).is_some()
-        || output.lines().any(|line| {
-            line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
-        })
-        || output
-            .lines()
-            .any(|line| line.starts_with("   Doc-tests ") || line.starts_with("Doc-tests "))
     {
         OutputAdapter::Test
     } else if crate::rust_output::has_compiler_output(output) {
