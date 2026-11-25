@@ -8566,7 +8566,8 @@ async fn perform_shell_exec(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
     )
-    .finish(
+    .finish_for_command(
+        &pending.command,
         failed,
         u64::try_from(result.source_output_elided_bytes_at_least).unwrap_or(u64::MAX),
         source_complete,
