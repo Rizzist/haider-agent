@@ -176,7 +176,11 @@ impl<'ast> Visit<'ast> for Policy<'_> {
         if contains_lint(attr.meta.to_token_stream()) && !self.test && !test_conditional_allow(attr)
         {
             // The approved list records the exact item, not a file-wide waiver.
-            let key = format!("{}|{}", self.file.display(), self.scope.join("::"));
+            let key = format!(
+                "{}|{}",
+                self.file.to_string_lossy().replace('\\', "/"),
+                self.scope.join("::")
+            );
             assert!(
                 attr.meta.to_token_stream().to_string().contains("reason"),
                 "suppression needs a reason: {key}"
@@ -363,6 +367,26 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
 
 #[test]
 fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
+    let ast =
+        syn::parse_file("#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}")
+            .expect("Windows path fixture");
+    let mut allows = BTreeSet::new();
+    Policy {
+        file: Path::new(r"vendor\crossterm\src\lib.rs"),
+        base: PathBuf::new(),
+        scope: Vec::new(),
+        inline: 0,
+        test: false,
+        allows: &mut allows,
+        modules: &mut Vec::new(),
+    }
+    .visit_file(&ast);
+    assert_eq!(
+        allows,
+        BTreeSet::from(["vendor/crossterm/src/lib.rs|f".to_owned()]),
+        "approval keys must be identical on Windows and Unix"
+    );
+
     for source in [
         "#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}",
         "#[expect (clippy :: disallowed_methods, reason = \"fixture\")] fn f() {}",
