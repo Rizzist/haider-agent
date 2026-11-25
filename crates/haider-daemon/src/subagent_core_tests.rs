@@ -8289,7 +8289,7 @@ async fn explicit_child_provider_pick_clears_inherited_route_and_reapplies_budge
 
 #[test]
 fn test_command_process_presentation_retains_unframed_diagnostics() {
-    let raw = (0..40)
+    let raw = (0..80)
         .map(|n| format!("error[E0308]: process_{n}\n --> src/lib.rs:{n}:59\n"))
         .collect::<String>();
     assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);

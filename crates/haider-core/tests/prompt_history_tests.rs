@@ -7817,7 +7817,7 @@ async fn clipped_legacy_process_envelopes_replay_with_their_capture_paging_hint(
 
 #[test]
 fn test_command_replay_retains_medium_unframed_diagnostics() {
-    let raw = (0..40)
+    let raw = (0..80)
         .map(|n| format!("error[E0308]: replay_{n}\n --> src/lib.rs:{n}:59\n"))
         .collect::<String>();
     assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
