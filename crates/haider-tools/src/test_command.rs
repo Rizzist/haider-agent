@@ -37,7 +37,7 @@ fn cargo_test(words: &[String]) -> bool {
     while let Some(word) = words.next() {
         match word.as_str() {
             "test" | "t" | "bench" => return true,
-            "nextest" => return words.any(|word| word == "run"),
+            "nextest" => return nextest_run(words),
             // These global options consume a separate value. Other global
             // flags and --option=value spellings occupy only one word.
             "--color" | "--config" | "--manifest-path" | "--target-dir" | "--lockfile-path"
@@ -46,6 +46,21 @@ fn cargo_test(words: &[String]) -> bool {
             }
             _ if word.starts_with('-') || word.starts_with('+') => {}
             _ => return false,
+        }
+    }
+    false
+}
+
+fn nextest_run<'a>(mut words: impl Iterator<Item = &'a String>) -> bool {
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            // Nextest global options can precede the subcommand. A later
+            // argument named `run` cannot change `list` or `help` into tests.
+            "--color" | "--manifest-path" | "--config-file" | "--tool-config" | "--profile" => {
+                words.next();
+            }
+            _ if word.starts_with('-') => {}
+            _ => return word == "run",
         }
     }
     false

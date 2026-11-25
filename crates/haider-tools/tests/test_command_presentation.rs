@@ -24,6 +24,8 @@ fn command_routing_without_output_framing() {
         "cargo t --lib",
         "cargo bench --bench custom",
         "cargo nextest run",
+        "cargo nextest --color always --config-file nextest.toml run",
+        "cargo nextest --manifest-path /tmp/Cargo.toml run --profile ci",
         "cargo +nightly --color always --config build.jobs=2 test -q",
         "cargo --locked --offline -v nextest --color=never run",
         "cargo check --features bad; cargo test --lib",
@@ -102,6 +104,9 @@ fn non_test_commands_keep_real_compiler_counts() {
         "cargo check # cargo test",
         "cargo --config test check",
         "cargo nextest list",
+        "cargo nextest list --test run",
+        "cargo nextest help run",
+        "cargo nextest --color always list --test run",
     ] {
         assert!(!is_test_command(command), "{command}");
         let view = reduce_command_output(
