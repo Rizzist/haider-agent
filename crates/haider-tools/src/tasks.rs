@@ -418,9 +418,7 @@ pub fn task_completion_digest_for_command(
                 crate::OutputAdapter::RustCompiler => {
                     crate::rust_output::reduce_compiler(&output, digest_budget).is_some()
                 }
-                crate::OutputAdapter::Test => {
-                    crate::rust_output::reduce_libtest(&output, digest_budget).is_some()
-                }
+                crate::OutputAdapter::Test => true,
                 _ => false,
             });
     let text = if reduced.text.len() > digest_budget && rust_reduction {

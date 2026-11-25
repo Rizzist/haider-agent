@@ -247,10 +247,28 @@ pub fn reduce_command_output(
     let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
     let adapter = detect_output_adapter(tool, command, &stripped);
+    let attributed_test = (adapter == OutputAdapter::Test)
+        .then(|| crate::rust_output::reduce_libtest(&stripped, rust_budget))
+        .flatten();
+    let unknown_test = adapter == OutputAdapter::Test && attributed_test.is_none();
+    if unknown_test && input_projection_bytes <= max_bytes {
+        let tokens = estimated_tokens(input_projection_bytes);
+        return ReducedToolOutput {
+            text: output.to_owned(),
+            adapter,
+            before_tokens: tokens,
+            after_tokens: tokens,
+            saved_tokens_estimate: 0,
+            measurement: ContextSavingsMeasurement::ProviderRequestBytesDivFourV1,
+            savings: None,
+        };
+    }
     let selected = match adapter {
         OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(&stripped, rust_budget)
             .unwrap_or_else(|| stripped.clone()),
-        OutputAdapter::Test => reduce_test_output(&stripped, rust_budget),
+        OutputAdapter::Test => attributed_test.unwrap_or_else(|| {
+            crate::rust_output::verbatim_cargo_context(&stripped, rust_budget).unwrap_or_default()
+        }),
         OutputAdapter::GithubJson => reduce_github_json(&stripped),
         OutputAdapter::Git => reduce_git_output(&stripped),
         OutputAdapter::PackageManager => reduce_package_output(&stripped),
@@ -275,11 +293,12 @@ pub fn reduce_command_output(
         && provider_request_text_projection_bytes(&stripped) <= rust_budget;
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
-    let rust_header = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
-        .then(|| selected.lines().next())
-        .flatten()
-        .filter(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
-        .map(str::to_owned);
+    let rust_header = (!unknown_test
+        && matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test))
+    .then(|| selected.lines().next())
+    .flatten()
+    .filter(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
+    .map(str::to_owned);
     let additive_header = retention_window && rust_header.is_some();
     let selected = if additive_header {
         let header = rust_header.as_deref().unwrap_or_default();
@@ -297,8 +316,9 @@ pub fn reduce_command_output(
     } else {
         selected
     };
-    let recognized_rust = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
-        && (selected.starts_with("rust:") || selected.starts_with("cargo test:"));
+    let recognized_rust = unknown_test
+        || (matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
+            && (selected.starts_with("rust:") || selected.starts_with("cargo test:")));
     let semantic_elision =
         (selected != stripped && (!additive_header || output != stripped)).then(|| {
             if selected.trim().is_empty() && !stripped.trim().is_empty() {
@@ -586,12 +606,6 @@ pub(crate) fn strip_ansi(input: &str) -> String {
         }
     }
     String::from_utf8_lossy(&output).into_owned()
-}
-
-fn reduce_test_output(input: &str, rust_budget: usize) -> String {
-    // All test routes share the same bounded verbatim fallback. Incomplete
-    // libtest framing must never select a lossy framework-specific filter.
-    crate::rust_output::reduce_libtest(input, rust_budget).unwrap_or_else(|| input.to_owned())
 }
 
 fn reduce_github_json(input: &str) -> String {

@@ -395,15 +395,35 @@ fn empty_semantic_selection_keeps_a_bounded_inline_window() {
     let first = reduce_tool_output("process_exec", &large, false);
     let second = reduce_tool_output("process_exec", &large, false);
     assert_eq!(first.text, second.text, "window must be deterministic");
-    assert!(first.text.len() <= PROCESS_INLINE_RETENTION_BYTES);
-    assert!(first.text.starts_with("test_case_000"));
-    assert!(first.text.ends_with("OK\n"), "tail keeps the verdict");
-    let payload = marker(&first.text);
-    let elision = &payload["haider_elision_v1"];
-    assert_eq!(elision["scope"], "process_output_retention_window:test");
-    assert_eq!(elision["omitted_bytes_exact"], true);
-    assert!(elision["retained_head_bytes"].as_u64().expect("head") > 0);
-    assert!(elision["retained_tail_bytes"].as_u64().expect("tail") > 0);
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(&first.text)
+            <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+    );
+    let body = first
+        .text
+        .split_once("```text\n")
+        .expect("verbatim test output")
+        .1
+        .split_once("\n```")
+        .expect("complete fence")
+        .0;
+    assert!(body.starts_with("test_case_000"));
+    let omitted: usize = first
+        .text
+        .lines()
+        .find(|line| line.contains("more Cargo output lines omitted"))
+        .expect("omitted lines")
+        .split_whitespace()
+        .next()
+        .expect("count")
+        .parse()
+        .expect("number");
+    assert_eq!(body.lines().count() + omitted, large.lines().count());
+    assert!(
+        body.lines()
+            .all(|line| large.lines().any(|raw| raw == line))
+    );
+    assert!(first.text.contains("task_output"));
 }
 
 #[test]

@@ -1486,15 +1486,7 @@ fn raw_test_context(input: &str, rendered: &str, budget: usize) -> String {
 
 /// Test presentation. Attribution is Cargo/libtest only; unknown output is verbatim.
 pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
-    let Some(parsed) = parse_cargo(input) else {
-        // The wave has no failure owners or counts for this input. Preserve
-        // bounded raw test output (including slow-test notices), without
-        // interpreting names or reports from an incomplete capture.
-        let header = "cargo test: totals unknown; see the full test output";
-        let body_budget = budget.saturating_sub(joined_cost(header) + joined_cost(PAGE_HINT) + 4);
-        let raw = verbatim_cargo_context(input, body_budget).unwrap_or_default();
-        return Some(bound_view(format!("{header}\n{raw}\n{PAGE_HINT}"), budget));
-    };
+    let parsed = parse_cargo(input)?;
     let context_budget = if budget >= 2048 {
         (budget / 4).min(4096)
     } else {
