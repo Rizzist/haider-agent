@@ -413,7 +413,8 @@ pub fn task_completion_digest_for_command(
             .savings
             .as_ref()
             .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"))
-        || (reduced.text.len() > digest_budget
+        || (haider_protocol::context::provider_request_text_projection_bytes(&reduced.text)
+            > digest_budget
             && match reduced.adapter {
                 crate::OutputAdapter::RustCompiler => {
                     crate::rust_output::reduce_compiler(&output, digest_budget).is_some()
@@ -421,7 +422,10 @@ pub fn task_completion_digest_for_command(
                 crate::OutputAdapter::Test => true,
                 _ => false,
             });
-    let text = if reduced.text.len() > digest_budget && rust_reduction {
+    let text = if haider_protocol::context::provider_request_text_projection_bytes(&reduced.text)
+        > digest_budget
+        && rust_reduction
+    {
         crate::shell::reduce_command_output("process_exec", command, &output, failed, digest_budget)
             .text
     } else {

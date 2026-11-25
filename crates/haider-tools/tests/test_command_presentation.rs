@@ -133,6 +133,15 @@ fn explicit_test_route_retains_medium_output_without_framing() {
 
 #[test]
 fn unknown_test_output_has_exact_omitted_lines() {
+    // Escaping is part of the digest budget even when the source is short.
+    let escaped = format!("{}\n", "error[E0308]: ".to_owned() + &"\u{1}".repeat(50)).repeat(20);
+    for command in ["cargo test", "cargo bench", "cargo nextest run"] {
+        let digest = task_completion_digest_for_command(command, escaped.as_bytes(), true)
+            .expect("escaped digest")
+            .0;
+        assert!(provider_request_text_projection_bytes(&digest) <= 4096);
+        assert!(digest.contains("omitted") && digest.contains("task_output"));
+    }
     let raw = diagnostics().repeat(100);
     for command in ["cargo test", "cargo bench", "cargo nextest run"] {
         let view = reduce_command_output("process_exec", command, &raw, true, 4096);
