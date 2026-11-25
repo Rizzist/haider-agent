@@ -15,7 +15,7 @@ fn test_invocation(words: &[String]) -> bool {
     let mut index = 0;
     while let Some(word) = words.get(index) {
         let executable = word.rsplit(['/', '\\']).next().unwrap_or(word);
-        match executable {
+        match executable.to_ascii_lowercase().as_str() {
             "cargo" | "cargo.exe" => return cargo_test(&words[index + 1..]),
             "sh" | "bash" | "zsh" | "dash" => {
                 return words[index + 1..].windows(2).any(|pair| {
@@ -65,7 +65,8 @@ fn shell_commands(command: &str) -> Vec<Vec<String>> {
             words.push(std::mem::take(word));
         }
     };
-    for ch in command.chars() {
+    let mut chars = command.chars().peekable();
+    while let Some(ch) = chars.next() {
         if comment && ch != '\n' {
             continue;
         }
@@ -76,7 +77,18 @@ fn shell_commands(command: &str) -> Vec<Vec<String>> {
             }
             escaped = false;
         } else if ch == '\\' && quote != Some('\'') {
-            escaped = true;
+            // In double quotes POSIX shells preserve a backslash unless it
+            // escapes a shell metacharacter. This also preserves quoted
+            // Windows executable paths for the presentation classifier.
+            if quote.is_none()
+                || chars
+                    .peek()
+                    .is_some_and(|next| matches!(next, '$' | '`' | '"' | '\\' | '\n'))
+            {
+                escaped = true;
+            } else {
+                word.push(ch);
+            }
         } else if quote == Some(ch) {
             quote = None;
         } else if quote.is_some() {

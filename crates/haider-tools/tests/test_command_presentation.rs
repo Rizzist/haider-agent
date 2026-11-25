@@ -43,6 +43,9 @@ fn command_routing_without_output_framing() {
         "cargo \\\n        test",
         "'cargo' \"test\"",
         "cargo.exe test",
+        "CARGO test",
+        "\"C:\\Tools\\cargo.EXE\" test",
+        "\"/tmp/tool chain/Cargo\" t",
     ] {
         assert!(is_test_command(command), "missed test command: {command}");
         for failed in [false, true] {
