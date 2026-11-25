@@ -56,7 +56,8 @@ fn nextest_run<'a>(mut words: impl Iterator<Item = &'a String>) -> bool {
         match word.as_str() {
             // Nextest global options can precede the subcommand. A later
             // argument named `run` cannot change `list` or `help` into tests.
-            "--color" | "--manifest-path" | "--config-file" | "--tool-config" | "--profile" => {
+            "--color" | "--manifest-path" | "--config-file" | "--user-config-file"
+            | "--tool-config-file" | "--profile" | "-P" => {
                 words.next();
             }
             _ if word.starts_with('-') => {}

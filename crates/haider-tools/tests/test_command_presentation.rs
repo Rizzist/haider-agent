@@ -25,6 +25,7 @@ fn command_routing_without_output_framing() {
         "cargo bench --bench custom",
         "cargo nextest run",
         "cargo nextest --color always --config-file nextest.toml run",
+        "cargo nextest -P ci --tool-config-file probe:/tmp/tool.toml --user-config-file none run",
         "cargo nextest --manifest-path /tmp/Cargo.toml run --profile ci",
         "cargo +nightly --color always --config build.jobs=2 test -q",
         "cargo --locked --offline -v nextest --color=never run",
