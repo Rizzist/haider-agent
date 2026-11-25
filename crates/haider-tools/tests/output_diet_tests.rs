@@ -395,10 +395,13 @@ fn empty_semantic_selection_keeps_a_bounded_inline_window() {
     let first = reduce_tool_output("process_exec", &large, false);
     let second = reduce_tool_output("process_exec", &large, false);
     assert_eq!(first.text, second.text, "window must be deterministic");
-    assert!(
-        haider_tools::provider_request_text_projection_bytes(&first.text)
-            <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
-    );
+    assert_eq!(first.text, large, "fitting test output stays whole");
+    assert!(first.savings.is_none());
+
+    let first = haider_tools::reduce_tool_output_with_budget("process_exec", &large, false, 4096);
+    let second = haider_tools::reduce_tool_output_with_budget("process_exec", &large, false, 4096);
+    assert_eq!(first.text, second.text, "bounded output is deterministic");
+    assert!(haider_tools::provider_request_text_projection_bytes(&first.text) <= 4096);
     let body = first
         .text
         .split_once("```text\n")
