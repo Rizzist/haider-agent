@@ -130,6 +130,7 @@ fn non_test_commands_keep_real_compiler_counts() {
 fn explicit_test_route_retains_medium_output_without_framing() {
     let raw = diagnostics();
     let view = reduce_tool_output("test_run", &raw, true);
+    assert_eq!(view.text, raw, "fitting test output stays byte-identical");
     assert_eq!(view.adapter, OutputAdapter::Test);
     for line in raw.lines() {
         assert!(view.text.contains(line), "lost {line}");

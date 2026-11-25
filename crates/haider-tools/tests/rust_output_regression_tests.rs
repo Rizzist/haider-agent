@@ -210,6 +210,10 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
             .contains("test hangs_without_failure has been running for over 60 seconds")
     );
     assert!(view.text.contains("totals unknown"));
+    assert!(
+        view.text.contains(&unfinished),
+        "fitting unfinished test output stays whole"
+    );
     let raw = raw + "test tests::hangs_forever ... FAILED\n";
     subset_wave::assert_presentation_bounds(&raw);
     let reduced = reduce_tool_output("process_exec", &raw, true);

@@ -253,11 +253,19 @@ pub fn reduce_command_output(
     let unknown_test = adapter == OutputAdapter::Test && attributed_test.is_none();
     if unknown_test && input_projection_bytes <= max_bytes {
         let tokens = estimated_tokens(input_projection_bytes);
+        let mut text = output.to_owned();
+        if has_test_framing(command, &stripped) {
+            let complete = format!("test output: totals unknown\n{output}");
+            if provider_request_text_projection_bytes(&complete) <= max_bytes {
+                text = complete;
+            }
+        }
+        let after_tokens = estimated_text_tokens(&text);
         return ReducedToolOutput {
-            text: output.to_owned(),
+            text,
             adapter,
             before_tokens: tokens,
-            after_tokens: tokens,
+            after_tokens,
             saved_tokens_estimate: 0,
             measurement: ContextSavingsMeasurement::ProviderRequestBytesDivFourV1,
             savings: None,
@@ -267,7 +275,12 @@ pub fn reduce_command_output(
         OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(&stripped, rust_budget)
             .unwrap_or_else(|| stripped.clone()),
         OutputAdapter::Test => attributed_test.unwrap_or_else(|| {
-            crate::rust_output::verbatim_cargo_context(&stripped, rust_budget).unwrap_or_default()
+            let header = "test output: totals unknown";
+            let body_budget =
+                rust_budget.saturating_sub(provider_request_text_projection_bytes(header) + 2);
+            let body = crate::rust_output::verbatim_cargo_context(&stripped, body_budget)
+                .unwrap_or_default();
+            format!("{header}\n{body}")
         }),
         OutputAdapter::GithubJson => reduce_github_json(&stripped),
         OutputAdapter::Git => reduce_git_output(&stripped),
@@ -501,11 +514,10 @@ const fn output_adapter_name(adapter: OutputAdapter) -> &'static str {
     }
 }
 
-fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapter {
-    let lower = output.to_ascii_lowercase();
-    if tool == "test_run"
-        || crate::is_test_command(command)
-        || output.lines().any(|line| {
+// Framing can add test routing and explain unknown totals. A test command
+// keeps its presentation when no framing has arrived.
+fn has_test_framing(command: &str, output: &str) -> bool {
+    output.lines().any(|line| {
             line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
                 || line.starts_with("Doc-tests ")
                 || line.starts_with("   Doc-tests ")
@@ -517,7 +529,11 @@ fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapt
                 || (line.starts_with("Starting ") || line.starts_with("    Starting "))
                     && (line.contains(" tests across ") || line.contains(" test across "))
         })
-    {
+}
+
+fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapter {
+    let lower = output.to_ascii_lowercase();
+    if tool == "test_run" || crate::is_test_command(command) || has_test_framing(command, output) {
         OutputAdapter::Test
     } else if crate::rust_output::has_compiler_output(output) {
         OutputAdapter::RustCompiler
