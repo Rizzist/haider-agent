@@ -54,7 +54,8 @@ fn every_account_mutation_is_disallowed() {
 
 fn contains_lint(tokens: TokenStream) -> bool {
     tokens.into_iter().any(|token| match token {
-        TokenTree::Ident(ident) => ident == "disallowed_methods",
+        // Raw identifiers resolve to the same lint in Rust attributes.
+        TokenTree::Ident(ident) => ident == "disallowed_methods" || ident == "r#disallowed_methods",
         TokenTree::Group(group) => contains_lint(group.stream()),
         _ => false,
     })
@@ -390,6 +391,8 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
     for source in [
         "#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}",
         "#[expect (clippy :: disallowed_methods, reason = \"fixture\")] fn f() {}",
+        "#[allow(clippy::r#disallowed_methods, reason = \"fixture\")] fn f() {}",
+        "#[expect(clippy::r#disallowed_methods, reason = \"fixture\")] fn f() {}",
         "#![allow(clippy::disallowed_methods, reason = \"fixture\")]",
         "#[cfg_attr(unix, allow(clippy::disallowed_methods, reason = \"fixture\"))] fn f() {}",
     ] {
