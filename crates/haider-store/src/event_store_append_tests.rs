@@ -26,6 +26,113 @@ fn raw_with_payload(payload: serde_json::Value) -> RawEnvelope {
     }
 }
 
+fn assert_event_write_vm_reused(name: &str, sql: &str) {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = Store::open(root.path()).expect("store opens");
+    store
+        .connection()
+        .expect("connection")
+        .flush_prepared_statement_cache();
+    for index in 0..3 {
+        let mut envelope = raw_with_payload(serde_json::json!({
+            "type": "future_event_write_cache_probe",
+            "text": format!("unknown payload {index}: \u{0} اتصال"),
+        }));
+        envelope.event_id = EventId::new(format!("event-write-cache-{index}"));
+        store.append(&mut [envelope]).expect("append probe");
+    }
+    let connection = store.connection().expect("connection");
+    let statement = connection.prepare_cached(sql).expect("retrieve hot VM");
+    assert!(
+        statement.get_status(rusqlite::StatementStatus::Run) >= 3,
+        "{name} must reuse its SQLite VM across journal commits"
+    );
+}
+
+// MUTATION CHECK: use `execute`/`query_row` instead of `prepare_cached` on
+// each hot statement. The matching actual SQLite VM run count becomes zero:
+// repeated journal writes prepared and discarded another VM.
+#[test]
+fn event_write_journal_insert_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("journal insert", INSERT_ENCODED_EVENT_SQL);
+}
+
+#[test]
+fn event_write_scope_insert_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("scope insert", INSERT_EVENT_SCOPE_SQL);
+}
+
+#[test]
+fn event_write_scope_ready_mark_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("scope readiness write", MARK_EVENT_SCOPES_READY_SQL);
+}
+
+#[test]
+fn event_write_empty_scope_backfill_ready_mark_reuses_sqlite_vm() {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = Store::open(root.path()).expect("store opens");
+    let connection = store.connection().expect("connection");
+    let events: i64 = connection
+        .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
+        .expect("empty journal count");
+    assert_eq!(
+        events, 0,
+        "backfill fixture must not reach per-row scope writes"
+    );
+    connection.flush_prepared_statement_cache();
+    for _ in 0..3 {
+        connection
+            .execute("DELETE FROM event_scopes_ready", [])
+            .expect("invalidate readiness");
+        backfill_event_scopes(&connection).expect("empty scope backfill");
+    }
+    let statement = connection
+        .prepare_cached(MARK_EVENT_SCOPES_READY_SQL)
+        .expect("retrieve backfill completion VM");
+    assert!(
+        statement.get_status(rusqlite::StatementStatus::Run) >= 3,
+        "empty scope backfill completion must reuse its SQLite VM"
+    );
+}
+
+#[test]
+fn event_write_scope_ready_read_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("scope readiness read", EVENT_SCOPES_READY_SQL);
+}
+
+#[test]
+fn event_write_cache_keeps_rollback_and_unknown_payload_bytes() {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = Store::open(root.path()).expect("store opens");
+    let mut first = raw_with_payload(serde_json::json!({
+        "type": "future_cached_write",
+        "nested": { "text": "\u{0} اتصال", "numbers": [1, 2, 3] },
+    }));
+    store
+        .append(std::slice::from_mut(&mut first))
+        .expect("first write");
+    let mut rolled_back = first.clone();
+    assert!(
+        store
+            .append(std::slice::from_mut(&mut rolled_back))
+            .is_err()
+    );
+    assert_eq!(store.latest_seq(&first.session_id).expect("head"), 1);
+
+    let mut second = first.clone();
+    second.event_id = EventId::new("cached-write-after-rollback");
+    second.payload =
+        serde_json::json!({"type": "another_future_cached_write", "text": "next"}).into();
+    store
+        .append(std::slice::from_mut(&mut second))
+        .expect("write after rollback");
+    assert_eq!(second.seq, 2);
+    assert_eq!(
+        store.read(&first.session_id, 0, 10).expect("durable rows"),
+        vec![first, second]
+    );
+}
+
 /// MUTATION CHECK: turn the workflow kind gate into fail-open handling or
 /// remap its borrowed decode failure. Reserved malformed graph facts must keep
 /// the store-corruption code used before append decode coalescing.

@@ -27747,6 +27747,18 @@ fn encoded_envelope_len(envelope: &RawEnvelope) -> io::Result<usize> {
     Ok(counter.len)
 }
 
+const INSERT_ENCODED_EVENT_SQL: &str = "INSERT INTO events(
+    session_id, seq, envelope_json, event_id, committed_at_ms, payload_kind
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+const INSERT_EVENT_SCOPE_SQL: &str = "INSERT OR REPLACE INTO event_scopes(
+    session_id, seq, run_id, branch_id, agent_id, payload_kind, queue_revision,
+    usage_run_id, budget_attempt, user_command
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
+const MARK_EVENT_SCOPES_READY_SQL: &str =
+    "INSERT OR IGNORE INTO event_scopes_ready(singleton) VALUES (1)";
+const EVENT_SCOPES_READY_SQL: &str =
+    "SELECT EXISTS(SELECT 1 FROM event_scopes_ready WHERE singleton = 1)";
+
 /// Inserts an event through SQLite's incremental BLOB API. Inline rows count
 /// and stream the serializer; large text first becomes durable in CAS and the
 /// small private reference record fills the zeroblob.
@@ -27769,20 +27781,20 @@ fn insert_encoded_event(connection: &Connection, envelope: &RawEnvelope) -> Stor
             false,
         )
     })?;
+    // The journal's authority triggers and projection indexes make preparing
+    // this statement substantial work. Reuse its VM across rows and commits;
+    // the connection lock still owns the transaction and every binding.
     connection
-        .execute(
-            "INSERT INTO events(
-                session_id, seq, envelope_json, event_id, committed_at_ms, payload_kind
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                envelope.session_id.as_str(),
-                to_sqlite_integer(envelope.seq)?,
-                ZeroBlob(blob_len),
-                envelope.event_id.as_str(),
-                to_sqlite_integer(envelope.committed_at_ms)?,
-                payload_kind(envelope),
-            ],
-        )
+        .prepare_cached(INSERT_ENCODED_EVENT_SQL)
+        .map_err(map_sqlite_error)?
+        .execute(params![
+            envelope.session_id.as_str(),
+            to_sqlite_integer(envelope.seq)?,
+            ZeroBlob(blob_len),
+            envelope.event_id.as_str(),
+            to_sqlite_integer(envelope.committed_at_ms)?,
+            payload_kind(envelope),
+        ])
         .map_err(map_sqlite_error)?;
     let row_id = connection.last_insert_rowid();
     let mut blob = connection
@@ -27847,41 +27859,32 @@ fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreRe
         None
     };
     connection
-        .execute(
-            "INSERT OR REPLACE INTO event_scopes(
-            session_id, seq, run_id, branch_id, agent_id, payload_kind, queue_revision,
-                usage_run_id, budget_attempt, user_command
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                envelope.session_id.as_str(),
-                to_sqlite_integer(envelope.seq)?,
-                envelope.run_id.as_ref().map(RunId::as_str),
-                envelope.branch_id.as_ref().map(BranchId::as_str),
-                envelope.agent_id.as_ref().map(AgentId::as_str),
-                payload_kind(envelope),
-                queue_revision,
-                usage_run_id,
-                budget_attempt,
-                user_command,
-            ],
-        )
+        .prepare_cached(INSERT_EVENT_SCOPE_SQL)
+        .map_err(map_sqlite_error)?
+        .execute(params![
+            envelope.session_id.as_str(),
+            to_sqlite_integer(envelope.seq)?,
+            envelope.run_id.as_ref().map(RunId::as_str),
+            envelope.branch_id.as_ref().map(BranchId::as_str),
+            envelope.agent_id.as_ref().map(AgentId::as_str),
+            payload_kind(envelope),
+            queue_revision,
+            usage_run_id,
+            budget_attempt,
+            user_command,
+        ])
         .map_err(map_sqlite_error)?;
     connection
-        .execute(
-            "INSERT OR IGNORE INTO event_scopes_ready(singleton) VALUES (1)",
-            [],
-        )
+        .prepare_cached(MARK_EVENT_SCOPES_READY_SQL)
+        .and_then(|mut statement| statement.execute([]))
         .map_err(map_sqlite_error)?;
     Ok(())
 }
 
 fn backfill_event_scopes(connection: &Connection) -> StoreResult<()> {
     let ready: bool = connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM event_scopes_ready WHERE singleton = 1)",
-            [],
-            |row| row.get(0),
-        )
+        .prepare_cached(EVENT_SCOPES_READY_SQL)
+        .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
         .map_err(map_sqlite_error)?;
     if ready {
         return Ok(());
@@ -27912,10 +27915,8 @@ fn backfill_event_scopes(connection: &Connection) -> StoreResult<()> {
             write_event_scope(connection, &envelope)?;
         }
         connection
-            .execute(
-                "INSERT OR IGNORE INTO event_scopes_ready(singleton) VALUES (1)",
-                [],
-            )
+            .prepare_cached(MARK_EVENT_SCOPES_READY_SQL)
+            .and_then(|mut statement| statement.execute([]))
             .map_err(map_sqlite_error)?;
         Ok(())
     })();
