@@ -678,7 +678,8 @@ pub fn render_test_run_output(
     }
     let complete_inline_candidate = context.limit_reached.is_none()
         && context.source_unavailable_bytes_at_least == 0
-        && safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES;
+        && (safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES
+            || summary.format == TestOutputFormat::Unknown);
     let silent_failure = context.exit_code != Some(0)
         && context.limit_reached.is_none()
         && summary.format != TestOutputFormat::Unknown
@@ -790,12 +791,21 @@ pub fn render_test_run_output(
     let tail_source =
         (summary.format == TestOutputFormat::Unknown || silent_failure).then_some(safe_output);
     let mut tail = tail_source.map_or_else(String::new, |source| {
-        let body = elide_text_head_tail(
-            source,
-            TEST_RUN_UNKNOWN_TAIL_MAX_BYTES,
-            "test_run_unknown_format_tail",
-        )
-        .map_or_else(|| source.to_owned(), |elided| elided.text);
+        let body = if summary.format == TestOutputFormat::Unknown {
+            crate::rust_output::verbatim_cargo_context(
+                source,
+                TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+                    .saturating_sub(provider_request_text_projection_bytes(&out) + 512),
+            )
+            .unwrap_or_default()
+        } else {
+            elide_text_head_tail(
+                source,
+                TEST_RUN_UNKNOWN_TAIL_MAX_BYTES,
+                "test_run_unknown_format_tail",
+            )
+            .map_or_else(|| source.to_owned(), |elided| elided.text)
+        };
         format!("output tail:\n{body}\n")
     });
     let paging = if context.capture_retained {
@@ -845,14 +855,19 @@ pub fn render_test_run_output(
             append_context(&mut fixed, &cargo, "output tail:\n\n");
             let budget = TEST_RUN_FAILURE_DETAIL_MAX_BYTES
                 .saturating_sub(provider_request_text_projection_bytes(&fixed));
-            let body = mark_text_elision_with_provider_budget(
-                source,
-                budget,
-                "test_run_unknown_format_tail",
-                0,
-                true,
-            );
-            tail = format!("output tail:\n{}\n", body.text);
+            let body = if summary.format == TestOutputFormat::Unknown {
+                crate::rust_output::verbatim_cargo_context(source, budget).unwrap_or_default()
+            } else {
+                mark_text_elision_with_provider_budget(
+                    source,
+                    budget,
+                    "test_run_unknown_format_tail",
+                    0,
+                    true,
+                )
+                .text
+            };
+            tail = format!("output tail:\n{body}\n");
         }
         complete = out;
         append_context(&mut complete, &cargo, &tail);
