@@ -1,3 +1,4 @@
+#![cfg(test)]
 #![allow(
     clippy::disallowed_methods,
     reason = "Synthetic integration fixtures and fault injection exercise raw account persistence ports."

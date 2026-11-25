@@ -1,3 +1,4 @@
+#![cfg(test)]
 #![allow(
     clippy::disallowed_methods,
     reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."

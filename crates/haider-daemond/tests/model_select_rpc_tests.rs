@@ -1,3 +1,4 @@
+#![cfg(test)]
 #![allow(
     clippy::disallowed_methods,
     reason = "Synthetic RPC fixture setup writes raw account catalogs before starting the daemon."

@@ -2,7 +2,7 @@
 #![allow(clippy::expect_used)]
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
@@ -121,12 +121,9 @@ fn test_conditional_allow(attr: &Attribute) -> bool {
 
 struct Policy<'a> {
     file: &'a Path,
-    base: PathBuf,
     scope: Vec<String>,
-    inline: usize,
     test: bool,
     allows: &'a mut BTreeSet<String>,
-    modules: &'a mut Vec<(PathBuf, bool)>,
 }
 impl Policy<'_> {
     fn scoped(&mut self, name: String, test: bool, visit: impl FnOnce(&mut Self)) {
@@ -139,6 +136,13 @@ impl Policy<'_> {
     }
 }
 impl<'ast> Visit<'ast> for Policy<'_> {
+    fn visit_file(&mut self, file: &'ast syn::File) {
+        let prior = self.test;
+        self.test |= test_only(&file.attrs);
+        visit::visit_file(self, file);
+        self.test = prior;
+    }
+
     fn visit_item(&mut self, item: &'ast syn::Item) {
         let attrs: &[Attribute] = match item {
             syn::Item::Const(i) => &i.attrs,
@@ -224,50 +228,9 @@ impl<'ast> Visit<'ast> for Policy<'_> {
         });
     }
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
-        let test = self.test || test_only(&item.attrs);
-        if item.content.is_none() && !self.base.as_os_str().is_empty() {
-            let explicit = item
-                .attrs
-                .iter()
-                .find(|a| a.path().is_ident("path"))
-                .map(|a| {
-                    let Meta::NameValue(value) = &a.meta else {
-                        panic!("path attribute");
-                    };
-                    let syn::Expr::Lit(value) = &value.value else {
-                        panic!("literal path");
-                    };
-                    let syn::Lit::Str(value) = &value.lit else {
-                        panic!("string path");
-                    };
-                    if self.inline > 0 {
-                        self.base.join(value.value())
-                    } else {
-                        self.file.parent().expect("parent").join(value.value())
-                    }
-                });
-            let path = explicit.unwrap_or_else(|| {
-                let direct = self.base.join(format!("{}.rs", item.ident));
-                if root().join(&direct).is_file() {
-                    direct
-                } else {
-                    self.base.join(item.ident.to_string()).join("mod.rs")
-                }
-            });
-            self.modules.push((path, test));
-        }
-        let prior = self.base.clone();
-        if item.content.is_some() {
-            self.base.push(item.ident.to_string());
-            self.inline += 1;
-        }
-        self.scoped(item.ident.to_string(), test, |v| {
+        self.scoped(item.ident.to_string(), test_only(&item.attrs), |v| {
             visit::visit_item_mod(v, item)
         });
-        self.base = prior;
-        if item.content.is_some() {
-            self.inline -= 1;
-        }
     }
 }
 
@@ -287,72 +250,21 @@ fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
 #[test]
 fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
     let mut files = Vec::new();
-    // Include vendored members and future source modules anywhere in the repo.
     sources(&root(), &mut files);
-    let mut test_files = BTreeSet::new();
-    let mut edges = BTreeMap::new();
-    // Discover cfg(test) external modules, including test directories whose
-    // filenames do not end in _tests.rs. Propagate through their module graph.
-    for path in &files {
-        let ast = syn::parse_file(&fs::read_to_string(root().join(path)).expect("Rust source"))
-            .expect("valid Rust syntax");
-        let base = if matches!(
-            path.file_stem().and_then(|s| s.to_str()),
-            Some("lib" | "main" | "mod")
-        ) {
-            path.parent().expect("parent").into()
-        } else {
-            path.with_extension("")
-        };
-        let mut modules = Vec::new();
-        Policy {
-            file: path,
-            base,
-            scope: Vec::new(),
-            inline: 0,
-            test: false,
-            allows: &mut BTreeSet::new(),
-            modules: &mut modules,
-        }
-        .visit_file(&ast);
-        for (child, test) in &modules {
-            if *test {
-                test_files.insert(child.clone());
-            }
-        }
-        edges.insert(path.clone(), modules);
-        if path.components().any(|p| p.as_os_str() == "tests") {
-            test_files.insert(path.clone());
-        }
-    }
-    loop {
-        let prior = test_files.len();
-        for (parent, children) in &edges {
-            if test_files.contains(parent) {
-                test_files.extend(children.iter().map(|(p, _)| p.clone()));
-            }
-        }
-        if prior == test_files.len() {
-            break;
-        }
-    }
     let mut actual = BTreeSet::new();
     for path in &files {
         let source = fs::read_to_string(root().join(path)).expect("Rust source");
-        // An attribute must spell this Rust identifier, even with arbitrary
-        // whitespace/comments around the path. Parse every candidate as Rust.
         if !source.contains("disallowed_methods") {
             continue;
         }
         let ast = syn::parse_file(&source).expect("valid Rust syntax");
+        // Only explicit cfg(test) can exempt an allowance. Test directories and
+        // module reachability do not prevent production include/path imports.
         Policy {
             file: path,
-            base: PathBuf::new(),
             scope: Vec::new(),
-            inline: 0,
-            test: test_files.contains(path),
+            test: false,
             allows: &mut actual,
-            modules: &mut Vec::new(),
         }
         .visit_file(&ast);
     }
@@ -374,12 +286,9 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
     let mut allows = BTreeSet::new();
     Policy {
         file: Path::new(r"vendor\crossterm\src\lib.rs"),
-        base: PathBuf::new(),
         scope: Vec::new(),
-        inline: 0,
         test: false,
         allows: &mut allows,
-        modules: &mut Vec::new(),
     }
     .visit_file(&ast);
     assert_eq!(
@@ -387,6 +296,24 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         BTreeSet::from(["vendor/crossterm/src/lib.rs|f".to_owned()]),
         "approval keys must be identical on Windows and Unix"
     );
+
+    let ast =
+        syn::parse_file("#![allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}")
+            .expect("production helper in a test directory");
+    for path in [
+        "crates/demo/tests/helper.rs",
+        "crates/demo/src/tests/helper.rs",
+    ] {
+        let mut allows = BTreeSet::new();
+        Policy {
+            file: Path::new(path),
+            scope: Vec::new(),
+            test: false,
+            allows: &mut allows,
+        }
+        .visit_file(&ast);
+        assert_eq!(allows.len(), 1, "a test path does not make code test-only");
+    }
 
     for source in [
         "#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}",
@@ -400,12 +327,9 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         let mut allows = BTreeSet::new();
         Policy {
             file: Path::new("fixture.rs"),
-            base: PathBuf::new(),
             scope: Vec::new(),
-            inline: 0,
             test: false,
             allows: &mut allows,
-            modules: &mut Vec::new(),
         }
         .visit_file(&ast);
         assert_eq!(
@@ -417,6 +341,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
     for source in [
         "// #[allow(clippy::disallowed_methods)]\nfn f() { let _ = \"disallowed_methods\"; }",
         "#[cfg(test)] mod tests { #![allow(clippy::disallowed_methods)] } ",
+        "#![cfg(test)]\n#![allow(clippy::disallowed_methods)]",
         "#[cfg_attr(test, allow(clippy::disallowed_methods))] fn f() {}",
         "#[cfg_attr(not(not(test)), allow(clippy::disallowed_methods))] fn f() {}",
         "#[cfg(not(any(not(test), unix)))] #[allow(clippy::disallowed_methods)] fn f() {}",
@@ -426,12 +351,9 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         let mut allows = BTreeSet::new();
         Policy {
             file: Path::new("fixture.rs"),
-            base: PathBuf::new(),
             scope: Vec::new(),
-            inline: 0,
             test: false,
             allows: &mut allows,
-            modules: &mut Vec::new(),
         }
         .visit_file(&ast);
         assert!(
@@ -447,12 +369,9 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
             .expect("macro fixture");
             Policy {
                 file: Path::new("fixture.rs"),
-                base: PathBuf::new(),
                 scope: Vec::new(),
-                inline: 0,
                 test: false,
                 allows: &mut BTreeSet::new(),
-                modules: &mut Vec::new(),
             }
             .visit_file(&ast);
         })

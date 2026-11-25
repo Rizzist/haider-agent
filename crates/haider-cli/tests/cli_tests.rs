@@ -1,3 +1,4 @@
+#![cfg(test)]
 #![allow(
     clippy::disallowed_methods,
     reason = "Synthetic CLI integration modules seed raw account/catalog fixtures and persistence failures."

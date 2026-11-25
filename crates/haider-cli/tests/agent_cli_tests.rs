@@ -1,3 +1,4 @@
+#![cfg(test)]
 #![allow(
     clippy::disallowed_methods,
     reason = "Synthetic CLI integration fixtures seed raw provider catalogs; production writes use the daemon lifecycle wrapper."
