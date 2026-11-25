@@ -8337,15 +8337,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -8356,15 +8353,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -8375,15 +8369,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -8394,15 +8385,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -8590,137 +8578,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_04 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_04.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_05 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_05.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_06 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_06.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_07 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_07.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_08 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_08.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_09 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_09.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_10 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_10.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_11 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_11.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_12 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_12.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_13 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_13.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_14 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_14.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_15 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_15.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_16 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_16.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_17 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_17.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_18 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_18.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_19 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_19.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_20 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_20.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_21 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_21.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_22 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_22.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_23 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_23.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_24 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_24.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_25 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_25.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_26 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_26.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_27 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "test-run": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {
@@ -8728,137 +8588,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_04 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_04.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_05 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_05.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_06 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_06.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_07 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_07.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_08 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_08.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_09 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_09.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_10 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_10.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_11 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_11.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_12 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_12.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_13 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_13.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_14 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_14.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_15 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_15.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_16 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_16.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_17 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_17.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_18 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_18.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_19 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_19.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_20 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_20.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_21 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_21.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_22 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_22.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_23 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_23.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_24 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_24.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_25 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_25.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_26 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_26.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_27 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "test-run": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {
@@ -8866,136 +8598,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_04 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_04.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_05 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_05.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_06 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_06.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_07 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_07.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_08 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_08.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_09 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_09.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_10 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_10.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_11 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_11.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_12 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_12.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_13 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_13.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_14 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_14.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_15 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_15.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_16 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_16.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_17 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_17.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_18 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_18.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_19 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_19.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_20 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_20.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_21 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_21.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_22 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_22.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_23 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_23.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_24 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_24.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_25 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_25.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_26 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_26.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_27 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "test-run": [
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {
@@ -9003,137 +8608,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_04 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_04.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_05 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_05.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_06 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_06.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_07 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_07.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_08 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_08.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_09 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_09.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_10 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_10.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_11 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_11.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_12 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_12.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_13 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_13.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_14 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_14.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_15 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_15.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_16 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_16.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_17 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_17.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_18 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_18.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_19 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_19.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_20 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_20.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_21 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_21.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_22 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_22.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_23 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_23.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_24 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_24.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_25 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_25.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_26 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_26.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_27 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_02 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_02.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_03 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_03.rs:99:1",
-        "--> manual_example_27.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_28 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_28.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_29 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_29.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_30 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_30.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_31 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_31.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_32 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_32.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_33 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_33.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_34 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ],
-      "test-run": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_34.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_35 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_35.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_36 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_36.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_37 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_37.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_38 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_38.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_39 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_39.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {
@@ -9142,15 +8619,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -9161,15 +8635,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -9382,19 +8853,16 @@
       "foreground": [
         "error[E0308]: mismatched types",
         "--> src/lib.rs:5:52",
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
         "error[E0308]: mismatched types",
         "--> src/lib.rs:5:52",
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
         "error[E0308]: mismatched types",
         "--> src/lib.rs:5:52",
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -9407,19 +8875,16 @@
       "foreground": [
         "error[E0308]: mismatched types",
         "--> src/lib.rs:5:52",
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
         "error[E0308]: mismatched types",
         "--> src/lib.rs:5:52",
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
         "error[E0308]: mismatched types",
         "--> src/lib.rs:5:52",
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -9430,15 +8895,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -9449,15 +8911,12 @@
     "tool": "process_exec",
     "required": {
       "foreground": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "digest": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ],
       "test-run": [
-        "error[E0999]: R12_PRINTED",
         "--> example.rs:99:1"
       ]
     }
@@ -10363,24 +9822,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "test-run": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {
@@ -10388,24 +9832,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "test-run": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {
@@ -10413,24 +9842,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "test-run": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {
@@ -10438,24 +9852,9 @@
     "command": "cargo test",
     "tool": "process_exec",
     "required": {
-      "foreground": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "digest": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ],
-      "test-run": [
-        "error[E0999]: R12_MANUAL_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_00.rs:99:1",
-        "error[E0999]: R12_MANUAL_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails",
-        "--> manual_example_01.rs:99:1"
-      ]
+      "foreground": [],
+      "digest": [],
+      "test-run": []
     }
   },
   {

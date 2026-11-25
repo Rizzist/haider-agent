@@ -85,6 +85,28 @@ fn astra_r12_test_output_retains_wave_compiler_text() {
                 "{} {name}: {view}",
                 row["raw"]
             );
+            // With no wave attribution, a fitting capture is verbatim. The
+            // native marker ledger below distinguishes real compiler output
+            // from examples printed by test binaries when a view is capped.
+            if summary.counts.is_none()
+                && summary.failures.is_empty()
+                && haider_tools::provider_request_text_projection_bytes(raw) + 512
+                    <= if name == "foreground" {
+                        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+                    } else if name == "test-run" {
+                        haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+                    } else {
+                        0
+                    }
+            {
+                for line in raw.lines().filter(|line| !line.is_empty()) {
+                    assert!(
+                        view.contains(line),
+                        "{} {name}: fitting test output lost {line}: {view}",
+                        row["raw"]
+                    );
+                }
+            }
             for marker in required {
                 let marker = marker.as_str().expect("marker");
                 assert!(
