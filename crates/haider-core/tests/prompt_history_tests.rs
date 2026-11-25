@@ -7820,6 +7820,13 @@ fn test_command_replay_retains_medium_unframed_diagnostics() {
     let raw = (0..80)
         .map(|n| format!("error[E0308]: replay_{n}\n --> src/lib.rs:{n}:59\n"))
         .collect::<String>();
+    // Each progress row is 64 bytes, so the replay buffer's 2 KiB stream
+    // boundary falls between rows rather than splitting a diagnostic.
+    let raw = format!(
+        "{}{}",
+        format!("{:<63}\n", "    Checking dependency v0.1.0").repeat(64),
+        raw
+    );
     assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
     for command in [
         "cargo check; cargo test --lib",

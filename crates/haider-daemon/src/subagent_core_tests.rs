@@ -8303,6 +8303,7 @@ fn test_command_process_presentation_retains_unframed_diagnostics() {
             crate::worker::process_result_with_command(command, input, None, Some(raw.clone()));
         let envelope: serde_json::Value =
             serde_json::from_str(result.payload_text()).expect("process result");
+        assert_eq!(envelope["output_adapter"], "test");
         let view = envelope["output"].as_str().expect("output");
         assert!(!view.lines().any(|line| line.starts_with("rust:")));
         for line in raw.lines() {
