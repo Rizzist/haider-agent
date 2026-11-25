@@ -73,17 +73,23 @@ fn command_routing_without_output_framing() {
                 "{command}: {digest}"
             );
             assert!(provider_request_text_projection_bytes(&digest) <= 4096);
-            assert!(
-                digest.contains("omitted") && digest.contains("task_output"),
-                "{digest}"
-            );
+            if !raw.lines().all(|line| digest.contains(line)) {
+                assert!(
+                    digest.contains("omitted") && digest.contains("task_output"),
+                    "{digest}"
+                );
+            }
         }
     }
 }
 
 #[test]
 fn non_test_commands_keep_real_compiler_counts() {
-    let raw = diagnostics();
+    let raw = format!(
+        "{}{}",
+        "    Checking dependency v0.1.0\n".repeat(300),
+        diagnostics()
+    );
     for command in [
         "cargo check",
         "cargo build -v",
