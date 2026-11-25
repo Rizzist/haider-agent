@@ -270,7 +270,7 @@ fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("source directory").flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().is_none_or(|n| n != "target") {
+            if path != root().join("target") && path.file_name().is_none_or(|n| n != ".git") {
                 sources(&path, files);
             }
         } else if path.extension().is_some_and(|e| e == "rs") {
@@ -282,8 +282,8 @@ fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
 #[test]
 fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
     let mut files = Vec::new();
-    sources(&root().join("crates"), &mut files);
-    sources(&root().join("xtask/src"), &mut files);
+    // Include vendored members and future source modules anywhere in the repo.
+    sources(&root(), &mut files);
     let mut test_files = BTreeSet::new();
     let mut edges = BTreeMap::new();
     // Discover cfg(test) external modules, including test directories whose
