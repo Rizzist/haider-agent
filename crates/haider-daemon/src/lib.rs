@@ -48,6 +48,14 @@
 //! The phase machine itself lives in `lifecycle.rs`; its legal transitions are
 //! documented on [`DaemonState`] and enforced by the state publisher.
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "Test-only builds exercise raw account persistence for synthetic fixtures and fault injection."
+    )
+)]
+
 #[cfg(all(feature = "legacy-termux", feature = "android-standalone"))]
 compile_error!("android-standalone and legacy-termux are mutually exclusive");
 

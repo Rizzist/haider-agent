@@ -1,0 +1,95 @@
+crates/haider-accounts/src/env_bridge.rs|import_env
+crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::enroll
+crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::ensure_default
+crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::remove
+crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::update
+crates/haider-accounts/src/source_registry.rs|impl  for CredentialSourceRegistry::upsert
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::add
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::backfill_identity
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::bump_incarnation
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::commit
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::invalidate_incarnation
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::mint_incarnation
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::new
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::next_incarnation
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::reconcile_identity
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::remove
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::replace
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::replace_and_select
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::replace_with_activity
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::select
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::set_identity
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::set_label
+crates/haider-accounts/src/store.rs|impl  for AccountStore < S >::set_status
+crates/haider-accounts/src/store.rs|impl StoreLike for Box < dyn StoreLike >::reserve_incarnation
+crates/haider-accounts/src/store.rs|impl StoreLike for Box < dyn StoreLike >::save
+crates/haider-accounts/src/store.rs|impl StoreLike for std :: sync :: Arc < dyn StoreLike >::reserve_incarnation
+crates/haider-accounts/src/store.rs|impl StoreLike for std :: sync :: Arc < dyn StoreLike >::save
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::account_add_claim_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::account_remove_claim_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::advance_management_revision
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::begin_account_lifecycle_change_blocking
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::begin_account_lifecycle_change_with_state_blocking
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::complete_account_lifecycle_change
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::delete_provider_models
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::ensure_committed_management_revision
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::fail_login_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_account_add_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_account_remove_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_login_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_management_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_provider_remove_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::finalize_provider_trust_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::login_claim_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::management_claim_receipt
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::prepare_account_add_target
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::prune_provider_model_caches
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::put_provider_models
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::put_provider_models_and_advance_management_revision
+crates/haider-core/src/sqlite_store.rs|impl  for SqliteStoreHandle::set_account_catalog_update_pending
+crates/haider-daemon/examples/limit_wait_accounts.rs|main
+crates/haider-daemon/src/accounts/lifecycle.rs|
+crates/haider-daemon/src/haider_code_plan.rs|validate_api_key
+crates/haider-daemon/src/oauth.rs|load_or_create_kimi_device_id
+crates/haider-daemon/src/provider_registry.rs|ProviderRegistryStoreLike::save_bootstrap
+crates/haider-daemon/src/provider_registry.rs|impl  for JsonProviderRegistryStore::save_with_policy
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::clear_catalog_evidence
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::clear_discovered_models
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::configure
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::configure_with_inventory
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::models_rejected
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::models_unavailable
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::models_unsupported
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::new
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::persist_catalog_evidence
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_catalog_scope
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_catalog_scope_inner
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_configure
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_discovered_configure
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_remove
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_set_default_model
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::reconcile_startup_catalog_scope
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::remove_custom
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::remove_profile
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::replace_owned_discovered_models
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::restore_catalog_evidence
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::restore_claimed_default_model
+crates/haider-daemon/src/provider_registry.rs|impl  for ProviderRegistry < S >::set_default_model
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike >::save
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike >::save_bootstrap
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Arc < dyn ProviderRegistryStoreLike >::set_catalog_evidence
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike >::save
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike >::save_bootstrap
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for Box < dyn ProviderRegistryStoreLike >::set_catalog_evidence
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for JsonProviderRegistryStore::save
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for JsonProviderRegistryStore::save_bootstrap
+crates/haider-daemon/src/provider_registry.rs|impl ProviderRegistryStoreLike for JsonProviderRegistryStore::set_catalog_evidence
+crates/haider-daemon/src/session_hub/rpc.rs|impl  for HubConnection::transcription_secret_set
+crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::delete_session_scope
+crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::discard_auth_secret
+crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::put_auth_secret
+crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::remove
+crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::retire_replaced_secrets
+crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::set_session_scope
+crates/haider-daemon/src/ssh/store.rs|impl  for SshProfileStore::write
+crates/haider-store/src/event_store.rs|impl  for Store::begin_account_lifecycle_change

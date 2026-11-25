@@ -15,6 +15,14 @@
 //! - `migrations` — the schema changes only through the numbered registry;
 //!   profile metadata durably fences worker generations across opens.
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "Test-only builds exercise raw account persistence for synthetic fixtures and fault injection."
+    )
+)]
+
 mod cas;
 mod event_store;
 mod migrations;

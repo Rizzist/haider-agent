@@ -1,265 +1,435 @@
-//! Account mutation call graph and the single command completion boundary.
+//! Typed account mutation policy and the scopes allowed to implement it.
 #![allow(clippy::expect_used)]
-use std::collections::BTreeSet;
+use proc_macro2::{TokenStream, TokenTree};
+use quote::ToTokens;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use syn::visit::{self, Visit};
+use syn::{Attribute, ItemImpl, ItemMod, Meta};
 
-fn inventory(source: &str, file: &str) -> BTreeSet<String> {
-    let mut name = "";
-    let mut body = String::new();
-    let mut functions = Vec::new();
-    for line in source.lines() {
-        let trimmed = line.trim_start();
-        let signature = trimmed
-            .strip_prefix("pub(crate) ")
-            .or_else(|| trimmed.strip_prefix("pub(super) "))
-            .or_else(|| trimmed.strip_prefix("pub "))
-            .unwrap_or(trimmed);
-        let signature = signature.strip_prefix("async ").unwrap_or(signature);
-        if let Some(signature) = signature.strip_prefix("fn ") {
-            functions.push((name.to_owned(), std::mem::take(&mut body)));
-            name = signature.split('(').next().expect("function name");
-        }
-        if !trimmed.starts_with("//") {
-            body.push_str(line);
-        }
-    }
-    functions.push((name.to_owned(), body));
-    let mut calls = BTreeSet::new();
-    let methods = [
-        "add",
-        "remove",
-        "replace",
-        "replace_and_select",
-        "set_status",
-        "set_identity",
-        "reconcile_identity",
-        "invalidate_incarnation",
-        "mint_incarnation",
-        "configure",
-        "save",
-        "put",
-        "delete",
-        "select",
-        "set_label",
-        "backfill_identity",
-        "set_default_model",
-        "set_trust",
-    ];
-    for (name, body) in functions {
-        let compact = body;
-        for method in methods {
-            let call = format!(".{method}(");
-            for (offset, _) in compact.match_indices(&call) {
-                let prefix = compact[..offset].trim_end();
-                let receiver = prefix
-                    .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                    .next()
-                    .expect("receiver");
-                let receiver = if receiver.is_empty() {
-                    "<expression>"
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .into()
+}
+
+#[test]
+fn every_account_mutation_is_disallowed() {
+    let config = include_str!("../../../clippy.toml");
+    let document: toml_edit::DocumentMut = config.parse().expect("valid Clippy TOML");
+    let entries = document["disallowed-methods"]
+        .as_array()
+        .expect("disallowed methods array");
+    let actual: BTreeSet<_> = entries
+        .iter()
+        .map(|entry| {
+            let table = entry.as_inline_table().expect("method entry with reason");
+            assert!(
+                !table
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .expect("reason")
+                    .trim()
+                    .is_empty()
+            );
+            table
+                .get("path")
+                .and_then(|v| v.as_str())
+                .expect("method path")
+                .to_owned()
+        })
+        .collect();
+    let required: BTreeSet<_> = include_str!("fixtures/account_mutation_methods.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        actual, required,
+        "account mutation policy changed; lifecycle participation review is required"
+    );
+}
+
+fn contains_lint(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Ident(ident) => ident == "disallowed_methods",
+        TokenTree::Group(group) => contains_lint(group.stream()),
+        _ => false,
+    })
+}
+
+// Evaluate the cfg with `test` false. Unknown platform/feature predicates
+// remain unknown; only a definitely false condition exempts production lint.
+fn cfg_without_test(meta: &Meta) -> Option<bool> {
+    match meta {
+        Meta::Path(path) if path.is_ident("test") => Some(false),
+        Meta::List(list) => {
+            let nested = list
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
+                )
+                .expect("cfg arguments");
+            let values: Vec<_> = nested.iter().map(cfg_without_test).collect();
+            if list.path.is_ident("all") {
+                if values.contains(&Some(false)) {
+                    Some(false)
+                } else if values.iter().all(|v| *v == Some(true)) {
+                    Some(true)
                 } else {
-                    receiver
-                };
-                calls.insert(format!("{file}:{name}:{receiver}.{method}"));
+                    None
+                }
+            } else if list.path.is_ident("any") {
+                if values.contains(&Some(true)) {
+                    Some(true)
+                } else if values.iter().all(|v| *v == Some(false)) {
+                    Some(false)
+                } else {
+                    None
+                }
+            } else if list.path.is_ident("not") && values.len() == 1 {
+                values[0].map(|value| !value)
+            } else {
+                None
             }
         }
+        _ => None,
     }
-    calls
+}
+fn implies_test(meta: &Meta) -> bool {
+    cfg_without_test(meta) == Some(false)
+}
+
+fn test_only(attrs: &[Attribute]) -> bool {
+    attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("cfg"))
+        .any(|attr| implies_test(&attr.parse_args::<Meta>().expect("cfg")))
+}
+
+fn test_conditional_allow(attr: &Attribute) -> bool {
+    if !attr.path().is_ident("cfg_attr") {
+        return false;
+    }
+    let args = attr
+        .parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
+        .expect("cfg_attr");
+    args.first().is_some_and(implies_test)
+}
+
+struct Policy<'a> {
+    file: &'a Path,
+    base: PathBuf,
+    scope: Vec<String>,
+    inline: usize,
+    test: bool,
+    allows: &'a mut BTreeSet<String>,
+    modules: &'a mut Vec<(PathBuf, bool)>,
+}
+impl Policy<'_> {
+    fn scoped(&mut self, name: String, test: bool, visit: impl FnOnce(&mut Self)) {
+        let prior = self.test;
+        self.test |= test;
+        self.scope.push(name);
+        visit(self);
+        self.scope.pop();
+        self.test = prior;
+    }
+}
+impl<'ast> Visit<'ast> for Policy<'_> {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        let attrs: &[Attribute] = match item {
+            syn::Item::Const(i) => &i.attrs,
+            syn::Item::Enum(i) => &i.attrs,
+            syn::Item::ExternCrate(i) => &i.attrs,
+            syn::Item::Fn(i) => &i.attrs,
+            syn::Item::ForeignMod(i) => &i.attrs,
+            syn::Item::Impl(i) => &i.attrs,
+            syn::Item::Macro(i) => &i.attrs,
+            syn::Item::Mod(i) => &i.attrs,
+            syn::Item::Static(i) => &i.attrs,
+            syn::Item::Struct(i) => &i.attrs,
+            syn::Item::Trait(i) => &i.attrs,
+            syn::Item::TraitAlias(i) => &i.attrs,
+            syn::Item::Type(i) => &i.attrs,
+            syn::Item::Union(i) => &i.attrs,
+            syn::Item::Use(i) => &i.attrs,
+            _ => &[],
+        };
+        let prior = self.test;
+        self.test |= test_only(attrs);
+        visit::visit_item(self, item);
+        self.test = prior;
+    }
+
+    fn visit_macro(&mut self, item: &'ast syn::Macro) {
+        assert!(
+            self.test || !contains_lint(item.tokens.clone()),
+            "mutation lint suppression in production macro: {}|{}",
+            self.file.display(),
+            self.scope.join("::")
+        );
+        visit::visit_macro(self, item);
+    }
+    fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        if contains_lint(attr.meta.to_token_stream()) && !self.test && !test_conditional_allow(attr)
+        {
+            // The approved list records the exact item, not a file-wide waiver.
+            let key = format!("{}|{}", self.file.display(), self.scope.join("::"));
+            assert!(
+                attr.meta.to_token_stream().to_string().contains("reason"),
+                "suppression needs a reason: {key}"
+            );
+            self.allows.insert(key);
+        }
+        visit::visit_attribute(self, attr);
+    }
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        self.scoped(item.sig.ident.to_string(), test_only(&item.attrs), |v| {
+            visit::visit_item_fn(v, item)
+        });
+    }
+    fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
+        self.scoped(item.sig.ident.to_string(), test_only(&item.attrs), |v| {
+            visit::visit_impl_item_fn(v, item)
+        });
+    }
+    fn visit_trait_item_fn(&mut self, item: &'ast syn::TraitItemFn) {
+        self.scoped(item.sig.ident.to_string(), test_only(&item.attrs), |v| {
+            visit::visit_trait_item_fn(v, item)
+        });
+    }
+    fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
+        let name = format!(
+            "impl {} for {}",
+            item.trait_
+                .as_ref()
+                .map(|(_, p, _)| p.to_token_stream().to_string())
+                .unwrap_or_default(),
+            item.self_ty.to_token_stream()
+        );
+        self.scoped(name, test_only(&item.attrs), |v| {
+            visit::visit_item_impl(v, item)
+        });
+    }
+    fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+        self.scoped(item.ident.to_string(), test_only(&item.attrs), |v| {
+            visit::visit_item_trait(v, item)
+        });
+    }
+    fn visit_item_mod(&mut self, item: &'ast ItemMod) {
+        let test = self.test || test_only(&item.attrs);
+        if item.content.is_none() && !self.base.as_os_str().is_empty() {
+            let explicit = item
+                .attrs
+                .iter()
+                .find(|a| a.path().is_ident("path"))
+                .map(|a| {
+                    let Meta::NameValue(value) = &a.meta else {
+                        panic!("path attribute");
+                    };
+                    let syn::Expr::Lit(value) = &value.value else {
+                        panic!("literal path");
+                    };
+                    let syn::Lit::Str(value) = &value.lit else {
+                        panic!("string path");
+                    };
+                    if self.inline > 0 {
+                        self.base.join(value.value())
+                    } else {
+                        self.file.parent().expect("parent").join(value.value())
+                    }
+                });
+            let path = explicit.unwrap_or_else(|| {
+                let direct = self.base.join(format!("{}.rs", item.ident));
+                if root().join(&direct).is_file() {
+                    direct
+                } else {
+                    self.base.join(item.ident.to_string()).join("mod.rs")
+                }
+            });
+            self.modules.push((path, test));
+        }
+        let prior = self.base.clone();
+        if item.content.is_some() {
+            self.base.push(item.ident.to_string());
+            self.inline += 1;
+        }
+        self.scoped(item.ident.to_string(), test, |v| {
+            visit::visit_item_mod(v, item)
+        });
+        self.base = prior;
+        if item.content.is_some() {
+            self.inline -= 1;
+        }
+    }
+}
+
+fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).expect("source directory").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().is_none_or(|n| n != "target") {
+                sources(&path, files);
+            }
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            files.push(path.strip_prefix(root()).expect("workspace file").into());
+        }
+    }
 }
 
 #[test]
-fn account_mutation_entry_points_use_the_lifecycle_boundary() {
-    let accounts = include_str!("../../haider-daemon/src/accounts.rs");
-    let oauth = include_str!("../../haider-daemon/src/oauth.rs");
-    let boundary = include_str!("../../haider-daemon/src/accounts/lifecycle_command.rs");
-    assert!(accounts.contains("lifecycle::install(config)"));
-    assert!(accounts.contains("lifecycle_command::begin(command, management.as_ref())"));
-    assert!(
-        accounts.contains("completion\n") || accounts.contains("completion.complete("),
-        "all commands finish before delivering replies"
-    );
-    assert!(boundary.contains("lifecycle::complete_command("));
-    assert!(
-        boundary.contains("AccountCommand::ReconcileSources => completion.automatic = true"),
-        "automatic changes use the common completion boundary too"
-    );
-    assert!(
-        !boundary.contains("_ =>"),
-        "commands must register completion explicitly"
-    );
-    assert!(
-        !oauth.contains("async fn refresh_gcloud")
-            || oauth.contains("AccountCommand::RefreshGcloud")
-    );
-    let command_body = accounts
-        .split("pub(crate) enum AccountCommand {")
-        .nth(1)
-        .expect("command registry")
-        .split("\n}")
-        .next()
-        .expect("enum body");
-    let commands: BTreeSet<&str> = command_body
+fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
+    let mut files = Vec::new();
+    sources(&root().join("crates"), &mut files);
+    sources(&root().join("xtask/src"), &mut files);
+    let mut test_files = BTreeSet::new();
+    let mut edges = BTreeMap::new();
+    // Discover cfg(test) external modules, including test directories whose
+    // filenames do not end in _tests.rs. Propagate through their module graph.
+    for path in &files {
+        let ast = syn::parse_file(&fs::read_to_string(root().join(path)).expect("Rust source"))
+            .expect("valid Rust syntax");
+        let base = if matches!(
+            path.file_stem().and_then(|s| s.to_str()),
+            Some("lib" | "main" | "mod")
+        ) {
+            path.parent().expect("parent").into()
+        } else {
+            path.with_extension("")
+        };
+        let mut modules = Vec::new();
+        Policy {
+            file: path,
+            base,
+            scope: Vec::new(),
+            inline: 0,
+            test: false,
+            allows: &mut BTreeSet::new(),
+            modules: &mut modules,
+        }
+        .visit_file(&ast);
+        for (child, test) in &modules {
+            if *test {
+                test_files.insert(child.clone());
+            }
+        }
+        edges.insert(path.clone(), modules);
+        if path.components().any(|p| p.as_os_str() == "tests") {
+            test_files.insert(path.clone());
+        }
+    }
+    loop {
+        let prior = test_files.len();
+        for (parent, children) in &edges {
+            if test_files.contains(parent) {
+                test_files.extend(children.iter().map(|(p, _)| p.clone()));
+            }
+        }
+        if prior == test_files.len() {
+            break;
+        }
+    }
+    let mut actual = BTreeSet::new();
+    for path in &files {
+        let source = fs::read_to_string(root().join(path)).expect("Rust source");
+        // An attribute must spell this Rust identifier, even with arbitrary
+        // whitespace/comments around the path. Parse every candidate as Rust.
+        if !source.contains("disallowed_methods") {
+            continue;
+        }
+        let ast = syn::parse_file(&source).expect("valid Rust syntax");
+        Policy {
+            file: path,
+            base: PathBuf::new(),
+            scope: Vec::new(),
+            inline: 0,
+            test: test_files.contains(path),
+            allows: &mut actual,
+            modules: &mut Vec::new(),
+        }
+        .visit_file(&ast);
+    }
+    let approved: BTreeSet<_> = include_str!("fixtures/account_mutation_allows.txt")
         .lines()
-        .filter(|line| line.starts_with("    ") && !line.starts_with("        "))
-        .map(str::trim)
-        .filter(|line| line.chars().next().is_some_and(char::is_uppercase))
-        .map(|line| line.split(['(', ' ', ',']).next().expect("variant"))
+        .map(str::to_owned)
         .collect();
-    let registered: BTreeSet<&str> = [
-        "Login",
-        "AddOAuth",
-        "OAuthImportSources",
-        "ImportOAuth",
-        "DeviceCandidates",
-        "RefreshDeviceDiscovery",
-        "SourceList",
-        "SourceAdd",
-        "SourceRemove",
-        "SourceScan",
-        "ReconcileSources",
-        "RetryCatalogAfterSourceReconcile",
-        "ImportDevice",
-        "SetActive",
-        "SetLabel",
-        "RefreshIdentity",
-        "Remove",
-        "SetDefaultModel",
-        "ConfigureProvider",
-        "ProbeProviderModels",
-        "RemoveProvider",
-        "SetProviderTrust",
-        "RefreshProviderModels",
-        "ProviderModelsRefreshCompleted",
-        "RefreshGcloud",
-        "BeginOAuthRefresh",
-        "BeginOAuthImportHeal",
-        "ApplyOAuthRefresh",
-        "ExpireOAuthRefresh",
-        "ResolveCredential",
-        "ResolveSelectedCredential",
-        "ResolveUsageAlternate",
-        "MarkLimited",
-        "Shutdown",
-    ]
-    .into_iter()
-    .collect();
     assert_eq!(
-        commands, registered,
-        "a new command requires lifecycle participation review"
-    );
-    let mut actual = inventory(accounts, "accounts.rs");
-    actual.extend(inventory(oauth, "oauth.rs"));
-    let expected: BTreeSet<String> = [
-        "accounts.rs:apply_legacy_anthropic_identity:accounts.set_identity",
-        "accounts.rs:apply_legacy_anthropic_identity:vault.put",
-        "accounts.rs:apply_oauth_refresh:accounts.set_status",
-        "accounts.rs:apply_oauth_refresh:vault_for_put.put",
-        "accounts.rs:backfill_oauth_identities:accounts.backfill_identity",
-        "accounts.rs:backfill_oauth_identities:accounts.set_status",
-        "accounts.rs:begin_provider_models_refresh:linked_sources.remove",
-        "accounts.rs:delete:inner.delete",
-        "accounts.rs:delete_oauth_staging:vault.delete",
-        "accounts.rs:fail_closed_after_refresh_persist:accounts.set_status",
-        "accounts.rs:fail_closed_after_refresh_persist:vault_for_delete.delete",
-        "accounts.rs:handle_login:accounts.add",
-        "accounts.rs:handle_login:accounts.replace",
-        "accounts.rs:handle_login:pending.remove",
-        "accounts.rs:handle_login:vault.delete",
-        "accounts.rs:handle_login:vault.put",
-        "accounts.rs:handle_oauth_import:accounts.add",
-        "accounts.rs:handle_oauth_import:accounts.replace",
-        "accounts.rs:handle_oauth_import_heal:vault_for_put.put",
-        "accounts.rs:handle_provider_configure:providers.configure",
-        "accounts.rs:handle_refresh_identity:accounts.reconcile_identity",
-        "accounts.rs:handle_remove_account:accounts.remove",
-        "accounts.rs:handle_remove_account:reserved_aliases.remove",
-        "accounts.rs:handle_remove_account:vault.delete",
-        "accounts.rs:handle_set_active:accounts.select",
-        "accounts.rs:handle_set_default_model:providers.set_default_model",
-        "accounts.rs:handle_set_label:accounts.set_label",
-        "accounts.rs:import_bedrock_env_bearer:accounts.add",
-        "accounts.rs:import_bedrock_env_bearer:vault.delete",
-        "accounts.rs:initialize:model_source.replace",
-        "accounts.rs:insert:entries.remove",
-        "accounts.rs:keyless_construction_credential:staging.put",
-        "accounts.rs:mint_provider_incarnations:accounts.mint_incarnation",
-        "accounts.rs:persist_native_store_attention:accounts.set_status",
-        "accounts.rs:persist_oauth_bundle:accounts.add",
-        "accounts.rs:persist_oauth_bundle:accounts.replace",
-        "accounts.rs:persist_oauth_bundle:accounts.replace_and_select",
-        "accounts.rs:persist_oauth_bundle:vault_for_put.put",
-        "accounts.rs:persist_oauth_bundle:vault_for_rollback.delete",
-        "accounts.rs:persist_oauth_bundle:vault_for_rollback.put",
-        "accounts.rs:persist_oauth_import_material:rollback_vault.delete",
-        "accounts.rs:persist_oauth_import_material:rollback_vault.put",
-        "accounts.rs:persist_oauth_import_material:vault_for_put.put",
-        "accounts.rs:persist_refresh_expired_or_tombstone:accounts.set_status",
-        "accounts.rs:persist_refresh_expired_or_tombstone:vault_for_delete.delete",
-        "accounts.rs:put:inner.put",
-        "accounts.rs:put_oauth_staging:vault.put",
-        "accounts.rs:reconcile_credential_sources:accounts.add",
-        "accounts.rs:reconcile_credential_sources:accounts.invalidate_incarnation",
-        "accounts.rs:reconcile_credential_sources:accounts.replace",
-        "accounts.rs:reconcile_credential_sources:accounts.set_status",
-        "accounts.rs:reconcile_login_receipts_from:accounts.add",
-        "accounts.rs:reconcile_oauth_add_receipts_from:accounts.add",
-        "accounts.rs:reconcile_oauth_add_receipts_from:accounts.replace",
-        "accounts.rs:reconcile_oauth_add_receipts_from:vault.delete",
-        "accounts.rs:reconcile_remove_receipts:accounts.remove",
-        "accounts.rs:reconcile_remove_receipts:vault.delete",
-        "accounts.rs:reconcile_set_active_receipts:accounts.select",
-        "accounts.rs:redact_probe_error:reason.replace",
-        "accounts.rs:refresh_gcloud_account:accounts.add",
-        "accounts.rs:refresh_gcloud_account:accounts.replace",
-        "accounts.rs:refresh_gcloud_account:accounts.set_identity",
-        "accounts.rs:refresh_gcloud_account:accounts.set_status",
-        "accounts.rs:refresh_gcloud_account:vault_for_write.put",
-        "accounts.rs:remove:providers.remove",
-        "accounts.rs:resolve:<expression>.replace",
-        "accounts.rs:resolve:temporary.put",
-        "accounts.rs:resolve_account_with_health:accounts.select",
-        "accounts.rs:resolve_account_with_health:accounts.set_status",
-        "accounts.rs:restore_staged_oauth_target:accounts.add",
-        "accounts.rs:restore_staged_oauth_target:accounts.replace",
-        "accounts.rs:run_account_actor:accounts.invalidate_incarnation",
-        "accounts.rs:run_account_actor:accounts.set_status",
-        "accounts.rs:run_account_actor:catalog_retry.remove",
-        "accounts.rs:run_account_actor:model_refresh_followers.remove",
-        "accounts.rs:run_account_actor:model_refresh_routes.remove",
-        "accounts.rs:run_account_actor:pending_catalog_discoveries.remove",
-        "accounts.rs:run_account_actor:refreshing_providers.remove",
-        "accounts.rs:save:store.save",
-        "accounts.rs:scope_catalog_for_account:catalog_owners.remove",
-        "accounts.rs:sweep_abandoned_oauth_stages:vault.delete",
-        "accounts.rs:upgrade_legacy_openai_identities:accounts.set_identity",
-        "accounts.rs:upgrade_legacy_openai_identities:vault.put",
-        "accounts.rs:validate_provider_api_key:staging.put",
-        "accounts.rs:with_catalog_scope:<expression>.remove",
-        "oauth.rs:begin_device_flow:flows.remove",
-        "oauth.rs:begin_flow:flows.remove",
-        "oauth.rs:cancel_connection:active.remove",
-        "oauth.rs:cancel_connection:flows.remove",
-        "oauth.rs:claim_ready:flows.remove",
-        "oauth.rs:load_or_create_kimi_device_id:vault_for_put.put",
-        "oauth.rs:parse_callback:content_length.replace",
-        "oauth.rs:parse_callback:host.replace",
-        "oauth.rs:remove_registered_flight:flights.remove",
-        "oauth.rs:reserve_flow_capacity:flows.remove",
-        "oauth.rs:send_callback_page:html.replace",
-        "oauth.rs:verify:slot.replace",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect();
-    assert_eq!(
-        actual, expected,
-        "new mutation paths require lifecycle intent and completion review"
+        actual, approved,
+        "unreviewed account mutation lint suppression; only lifecycle and documented internal/staging/non-account scopes may allow it"
     );
 }
 
 #[test]
-fn inventory_rejects_a_new_unwrapped_mutation_path() {
-    let bypass = "fn new_import(renamed: &mut Accounts, secret_store: &Vault) { secret_store.put(alias, bytes); renamed.set_status(alias, Ok); }";
-    let calls = inventory(bypass, "accounts.rs");
-    assert!(calls.contains("accounts.rs:new_import:renamed.set_status"));
-    assert!(calls.contains("accounts.rs:new_import:secret_store.put"));
+fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
+    for source in [
+        "#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}",
+        "#[expect (clippy :: disallowed_methods, reason = \"fixture\")] fn f() {}",
+        "#![allow(clippy::disallowed_methods, reason = \"fixture\")]",
+        "#[cfg_attr(unix, allow(clippy::disallowed_methods, reason = \"fixture\"))] fn f() {}",
+    ] {
+        let ast = syn::parse_file(source).expect("fixture");
+        let mut allows = BTreeSet::new();
+        Policy {
+            file: Path::new("fixture.rs"),
+            base: PathBuf::new(),
+            scope: Vec::new(),
+            inline: 0,
+            test: false,
+            allows: &mut allows,
+            modules: &mut Vec::new(),
+        }
+        .visit_file(&ast);
+        assert_eq!(
+            allows.len(),
+            1,
+            "suppression spelling must require approval: {source}"
+        );
+    }
+    for source in [
+        "// #[allow(clippy::disallowed_methods)]\nfn f() { let _ = \"disallowed_methods\"; }",
+        "#[cfg(test)] mod tests { #![allow(clippy::disallowed_methods)] } ",
+        "#[cfg_attr(test, allow(clippy::disallowed_methods))] fn f() {}",
+        "#[cfg_attr(not(not(test)), allow(clippy::disallowed_methods))] fn f() {}",
+        "#[cfg(not(any(not(test), unix)))] #[allow(clippy::disallowed_methods)] fn f() {}",
+        "#[cfg(all(unix, test))] #[expect(clippy::disallowed_methods)] fn f() {}",
+    ] {
+        let ast = syn::parse_file(source).expect("control");
+        let mut allows = BTreeSet::new();
+        Policy {
+            file: Path::new("fixture.rs"),
+            base: PathBuf::new(),
+            scope: Vec::new(),
+            inline: 0,
+            test: false,
+            allows: &mut allows,
+            modules: &mut Vec::new(),
+        }
+        .visit_file(&ast);
+        assert!(
+            allows.is_empty(),
+            "test-only suppression or comment is exempt: {source}"
+        );
+    }
+    assert!(
+        std::panic::catch_unwind(|| {
+            let ast = syn::parse_file(
+                "macro_rules! bypass { () => { #[allow(clippy::disallowed_methods)] fn f() {} }; }",
+            )
+            .expect("macro fixture");
+            Policy {
+                file: Path::new("fixture.rs"),
+                base: PathBuf::new(),
+                scope: Vec::new(),
+                inline: 0,
+                test: false,
+                allows: &mut BTreeSet::new(),
+                modules: &mut Vec::new(),
+            }
+            .visit_file(&ast);
+        })
+        .is_err(),
+        "a macro cannot hide a production lint suppression"
+    );
 }

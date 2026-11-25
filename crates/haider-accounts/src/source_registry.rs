@@ -218,6 +218,10 @@ impl CredentialSourceRegistry {
             .find(|record| record.account_alias.as_deref() == Some(alias))
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn enroll(
         &mut self,
         kind: CredentialSourceKind,
@@ -231,6 +235,10 @@ impl CredentialSourceRegistry {
     /// Registers a conventional platform default even before its directory is
     /// created. Unlike operator enrollment, this accepts only a normalized
     /// absolute path assembled by Haider itself.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn ensure_default(
         &mut self,
         kind: CredentialSourceKind,
@@ -250,6 +258,10 @@ impl CredentialSourceRegistry {
         self.upsert(kind, root, Some(label))
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn upsert(
         &mut self,
         kind: CredentialSourceKind,
@@ -305,6 +317,10 @@ impl CredentialSourceRegistry {
         Ok(record)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn update(&mut self, updated: CredentialSourceRecord) -> AccountsResult<()> {
         let Some(index) = self
             .records
@@ -329,6 +345,10 @@ impl CredentialSourceRegistry {
         self.commit(next)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn remove(&mut self, id: &str) -> AccountsResult<CredentialSourceRecord> {
         let Some(index) = self.records.iter().position(|record| record.id == id) else {
             return Err(accounts_error(

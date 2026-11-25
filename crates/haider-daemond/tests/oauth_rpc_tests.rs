@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! W5b OAuth acceptance over the real production UDS and real loopback TCP.
 //!
 //! Providers and credentials are synthetic, with loopback authorization and

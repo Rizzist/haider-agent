@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic CLI integration fixtures seed raw provider catalogs; production writes use the daemon lifecycle wrapper."
+)]
 #![allow(clippy::expect_used)]
 //! Public agent/workflow doors against the real sibling daemon. Each fixture
 //! owns one short profile, one consumptive fake-provider script, and its PID.

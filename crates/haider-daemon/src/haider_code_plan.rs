@@ -210,6 +210,10 @@ pub(crate) fn classify_account_response(status: u16, body: &[u8]) -> PlanFetchOu
 
 /// Validates a staged key with the same non-spending account endpoint used by
 /// the poller. No response body is copied into a user-visible error.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Temporary in-memory key validation never persists or replaces a serving account."
+)]
 pub(crate) async fn validate_api_key(secret: &[u8]) -> Result<ValidatedIdentity, ValidationError> {
     let vault = MemoryVault::new();
     let alias = CredentialAlias::new("haider-code-validation");

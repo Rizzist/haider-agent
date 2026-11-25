@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures exercise raw account persistence and synthetic provider setup."
+)]
 #![allow(clippy::unwrap_used)] // Test failures should stop at the asserted boundary.
 
 #[cfg(unix)]

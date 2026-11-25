@@ -13,6 +13,14 @@
 //!   credential is delegated to [`RotationCallback`]; this crate applies the
 //!   decision mechanically and ships no policy (that lands in D3b).
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "Test-only builds exercise raw account persistence for synthetic fixtures and fault injection."
+    )
+)]
+
 #[cfg(unix)]
 mod encrypted_file_vault;
 #[cfg(all(unix, test))]

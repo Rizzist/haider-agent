@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic integration fixtures and fault injection exercise raw account persistence ports."
+)]
 #![allow(clippy::expect_used)]
 //! Catalog and lifecycle fences share one transaction discipline and survive reopen.
 use haider_store::Store;

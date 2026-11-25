@@ -163,3 +163,7 @@ pub(super) fn begin(
     }
     (command, completion)
 }
+
+#[cfg(test)]
+#[path = "lifecycle_command_tests.rs"]
+mod lifecycle_command_tests;

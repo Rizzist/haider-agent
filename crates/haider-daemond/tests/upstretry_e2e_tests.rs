@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! v0.0.969 upstream-retry regression: the production daemon and real
 //! OpenAI-compatible HTTP adapter must terminalize a bounded 429 ladder before
 //! the caller's absolute deadline.

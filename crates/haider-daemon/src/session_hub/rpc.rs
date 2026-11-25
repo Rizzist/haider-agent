@@ -9655,6 +9655,10 @@ impl HubConnection {
     /// in the profile vault. ADE key hygiene is enforced BEFORE any vault
     /// write: non-empty, ≤512 chars, no control bytes — and no refusal ever
     /// echoes key material.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Transcription settings use a separate non-account vault alias and do not affect provider dispatch."
+    )]
     fn transcription_secret_set(
         &self,
         request_id: RequestId,

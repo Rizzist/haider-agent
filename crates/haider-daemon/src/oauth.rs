@@ -4100,6 +4100,10 @@ fn apply_oauth_auth_headers(
     Ok(request)
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Non-account Kimi installation ID uses a fixed device-id alias; it is not serving credential material."
+)]
 async fn load_or_create_kimi_device_id(
     vault: Arc<dyn Vault>,
 ) -> Result<SecretHandle, OAuthPublicError> {

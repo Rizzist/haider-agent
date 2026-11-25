@@ -1589,6 +1589,10 @@ impl SqliteStoreHandle {
 
     /// Blocking-pool adapter for `Store::login_claim_receipt` (transaction A
     /// of the R10 two-transaction login shape).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn login_claim_receipt(
         &self,
         command_id: String,
@@ -1606,6 +1610,10 @@ impl SqliteStoreHandle {
 
     /// Blocking-pool adapter for `Store::finalize_login_receipt`
     /// (transaction B: committed).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_login_receipt(
         &self,
         command_id: String,
@@ -1622,6 +1630,10 @@ impl SqliteStoreHandle {
 
     /// Blocking-pool adapter for `Store::fail_login_receipt` (definitive
     /// 401/403 outcomes).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn fail_login_receipt(
         &self,
         command_id: String,
@@ -1643,6 +1655,10 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.login_receipts())).await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn account_add_claim_receipt(
         &self,
         command_id: String,
@@ -1658,6 +1674,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn prepare_account_add_target(
         &self,
         command_id: String,
@@ -1670,6 +1690,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_account_add_receipt(
         &self,
         command_id: String,
@@ -1739,6 +1763,10 @@ impl SqliteStoreHandle {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn management_claim_receipt<T>(
         &self,
         command_id: String,
@@ -1792,6 +1820,10 @@ impl SqliteStoreHandle {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn account_remove_claim_receipt<T>(
         &self,
         command_id: String,
@@ -1824,6 +1856,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_management_receipt<T>(
         &self,
         command_id: String,
@@ -1843,6 +1879,10 @@ impl SqliteStoreHandle {
     }
 
     /// Commit provider trust and all of its session journal entries together.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_provider_trust_receipt<T>(
         &self,
         command_id: String,
@@ -1869,6 +1909,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_account_remove_receipt<T>(
         &self,
         command_id: String,
@@ -1884,6 +1928,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn finalize_provider_remove_receipt<T>(
         &self,
         command_id: String,
@@ -1937,6 +1985,10 @@ impl SqliteStoreHandle {
 
     /// Advances the revision for an actor-owned transition without a command
     /// receipt. Durable management commands use their atomic finalizers.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn advance_management_revision(&self) -> Result<u64, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
@@ -2238,6 +2290,10 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(Store::pending_account_catalog_refreshes)).await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn set_account_catalog_update_pending(
         &self,
         scope: String,
@@ -2252,11 +2308,19 @@ impl SqliteStoreHandle {
 
     /// Synchronous persistence port for the account actor's synchronous
     /// descriptor/registry stores. The fence commits before either file changes.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub fn begin_account_lifecycle_change_blocking(&self, scope: &str) -> Result<(), HaiderError> {
         self.owner
             .with_store(|store| store.begin_account_lifecycle_change(scope))
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub fn begin_account_lifecycle_change_with_state_blocking(
         &self,
         scope: &str,
@@ -2290,6 +2354,10 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(Store::pending_account_lifecycle_changes)).await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn complete_account_lifecycle_change(
         &self,
         scope: String,
@@ -2309,6 +2377,10 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.provider_models(&provider))).await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn prune_provider_model_caches(
         &self,
         keep_account_keys: Vec<String>,
@@ -2323,6 +2395,10 @@ impl SqliteStoreHandle {
         .await
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn delete_provider_models(&self, provider: String) -> Result<(), HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || owner.with_store(|store| store.delete_provider_models(&provider)))
@@ -2330,6 +2406,10 @@ impl SqliteStoreHandle {
     }
 
     /// Replaces a provider's durable last-known model catalog.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn put_provider_models(
         &self,
         provider: String,
@@ -2348,6 +2428,10 @@ impl SqliteStoreHandle {
 
     /// Atomically replaces a provider catalog and advances the management
     /// revision for publication.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn put_provider_models_and_advance_management_revision(
         &self,
         provider: String,
@@ -2371,6 +2455,10 @@ impl SqliteStoreHandle {
 
     /// Idempotently repairs a committed pre-v6 management receipt that has no
     /// final revision yet.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Blocking-pool adapter delegates to its defining SQLite store; daemon callers use the lifecycle wrapper."
+    )]
     pub async fn ensure_committed_management_revision(
         &self,
         command_id: String,

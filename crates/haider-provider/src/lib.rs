@@ -10,6 +10,14 @@
 //! - [`FakeProvider`] is fixture-driven and deterministic — the same script
 //!   yields the same event sequence (`Delay` only adds wall time).
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "Test-only provider fixtures create synthetic credential handles through raw persistence ports."
+    )
+)]
+
 pub mod acp;
 #[cfg(test)]
 mod acp_tests;

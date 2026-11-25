@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures exercise raw account persistence and synthetic provider setup."
+)]
 //! Explicitly gated native OpenAI smoke. Default test lanes stay network-free.
 
 #![allow(clippy::expect_used)]

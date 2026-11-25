@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures exercise raw account persistence and synthetic provider setup."
+)]
 #![allow(clippy::expect_used)]
 
 //! Explicitly gated network smoke and fixture-promotion harness.

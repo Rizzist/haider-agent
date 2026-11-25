@@ -1,4 +1,8 @@
 //! Account lifecycle authority, independent of management publication.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Sole daemon account mutation boundary: persistence adapters fence before writes and command completion follows publication."
+)]
 use super::*;
 use crate::provider_registry::{CatalogEvidenceCache, ProviderRegistryDocumentV1};
 
@@ -1229,4 +1233,769 @@ impl Vault for Credentials {
     ) -> Result<Option<haider_accounts::VaultRefreshLock>, HaiderError> {
         self.inner.try_refresh_lock(alias)
     }
+}
+
+// Typed mutation ports. These delegate to the existing guarded stores; they do
+// not add a second lifecycle or change the actor completion protocol.
+use haider_accounts::AccountsResult;
+use haider_protocol::envelope::RawEnvelope;
+
+pub(crate) trait CredentialWrites {
+    fn lifecycle_put(
+        &self,
+        alias: &CredentialAlias,
+        secret: &[u8],
+    ) -> haider_accounts::AccountsResult<()>;
+    fn lifecycle_delete(&self, alias: &CredentialAlias) -> haider_accounts::AccountsResult<()>;
+}
+impl<V: Vault + ?Sized> CredentialWrites for V {
+    fn lifecycle_put(
+        &self,
+        alias: &CredentialAlias,
+        secret: &[u8],
+    ) -> haider_accounts::AccountsResult<()> {
+        self.put(alias, secret)
+    }
+    fn lifecycle_delete(&self, alias: &CredentialAlias) -> haider_accounts::AccountsResult<()> {
+        self.delete(alias)
+    }
+}
+
+pub(crate) trait AccountWrites {
+    fn lifecycle_add(&mut self, descriptor: CredentialDescriptor) -> AccountsResult<()>;
+    fn lifecycle_set_label(
+        &mut self,
+        alias: &CredentialAlias,
+        label: Option<String>,
+    ) -> AccountsResult<CredentialDescriptor>;
+    fn lifecycle_backfill_identity(
+        &mut self,
+        alias: &CredentialAlias,
+        identity: AccountIdentity,
+    ) -> AccountsResult<bool>;
+    fn lifecycle_set_identity(
+        &mut self,
+        alias: &CredentialAlias,
+        identity: Option<AccountIdentity>,
+    ) -> AccountsResult<CredentialDescriptor>;
+    fn lifecycle_reconcile_identity(
+        &mut self,
+        alias: &CredentialAlias,
+        identity: Option<AccountIdentity>,
+        credential_digest: Option<String>,
+    ) -> AccountsResult<CredentialDescriptor>;
+    fn lifecycle_invalidate_incarnation(&mut self, alias: &CredentialAlias) -> AccountsResult<()>;
+    fn lifecycle_mint_incarnation(&mut self, alias: &CredentialAlias) -> AccountsResult<()>;
+    fn lifecycle_replace(&mut self, descriptor: CredentialDescriptor) -> AccountsResult<()>;
+    fn lifecycle_replace_and_select(
+        &mut self,
+        descriptor: CredentialDescriptor,
+    ) -> AccountsResult<()>;
+    fn lifecycle_select(&mut self, alias: &CredentialAlias) -> AccountsResult<()>;
+    fn lifecycle_remove(&mut self, alias: &CredentialAlias)
+    -> AccountsResult<CredentialDescriptor>;
+    fn lifecycle_set_status(
+        &mut self,
+        alias: &CredentialAlias,
+        status: CredentialStatus,
+    ) -> AccountsResult<()>;
+}
+impl<S: StoreLike> AccountWrites for AccountStore<S> {
+    fn lifecycle_add(&mut self, descriptor: CredentialDescriptor) -> AccountsResult<()> {
+        self.add(descriptor)
+    }
+    fn lifecycle_set_label(
+        &mut self,
+        alias: &CredentialAlias,
+        label: Option<String>,
+    ) -> AccountsResult<CredentialDescriptor> {
+        self.set_label(alias, label)
+    }
+    fn lifecycle_backfill_identity(
+        &mut self,
+        alias: &CredentialAlias,
+        identity: AccountIdentity,
+    ) -> AccountsResult<bool> {
+        self.backfill_identity(alias, identity)
+    }
+    fn lifecycle_set_identity(
+        &mut self,
+        alias: &CredentialAlias,
+        identity: Option<AccountIdentity>,
+    ) -> AccountsResult<CredentialDescriptor> {
+        self.set_identity(alias, identity)
+    }
+    fn lifecycle_reconcile_identity(
+        &mut self,
+        alias: &CredentialAlias,
+        identity: Option<AccountIdentity>,
+        credential_digest: Option<String>,
+    ) -> AccountsResult<CredentialDescriptor> {
+        self.reconcile_identity(alias, identity, credential_digest)
+    }
+    fn lifecycle_invalidate_incarnation(&mut self, alias: &CredentialAlias) -> AccountsResult<()> {
+        self.invalidate_incarnation(alias)
+    }
+    fn lifecycle_mint_incarnation(&mut self, alias: &CredentialAlias) -> AccountsResult<()> {
+        self.mint_incarnation(alias)
+    }
+    fn lifecycle_replace(&mut self, descriptor: CredentialDescriptor) -> AccountsResult<()> {
+        self.replace(descriptor)
+    }
+    fn lifecycle_replace_and_select(
+        &mut self,
+        descriptor: CredentialDescriptor,
+    ) -> AccountsResult<()> {
+        self.replace_and_select(descriptor)
+    }
+    fn lifecycle_select(&mut self, alias: &CredentialAlias) -> AccountsResult<()> {
+        self.select(alias)
+    }
+    fn lifecycle_remove(
+        &mut self,
+        alias: &CredentialAlias,
+    ) -> AccountsResult<CredentialDescriptor> {
+        self.remove(alias)
+    }
+    fn lifecycle_set_status(
+        &mut self,
+        alias: &CredentialAlias,
+        status: CredentialStatus,
+    ) -> AccountsResult<()> {
+        self.set_status(alias, status)
+    }
+}
+
+pub(crate) trait ProviderWrites {
+    fn lifecycle_reconcile_discovered_configure(
+        &mut self,
+        input: ProviderConfigureInput,
+        discovered: &[String],
+        retired: bool,
+    ) -> Result<ProviderProfileV1, HaiderError>;
+    fn lifecycle_configure(
+        &mut self,
+        input: ProviderConfigureInput,
+    ) -> Result<ProviderProfileV1, HaiderError>;
+    fn lifecycle_configure_with_inventory(
+        &mut self,
+        input: ProviderConfigureInput,
+        discovered_models: &[String],
+    ) -> Result<ProviderProfileV1, HaiderError>;
+    fn lifecycle_remove_custom(&mut self, provider: &str) -> Result<(), HaiderError>;
+    fn lifecycle_reconcile_remove(&mut self, provider: &str) -> Result<(), HaiderError>;
+    fn lifecycle_reconcile_configure(
+        &mut self,
+        input: ProviderConfigureInput,
+    ) -> Result<ProviderProfileV1, HaiderError>;
+    fn lifecycle_set_default_model(
+        &mut self,
+        provider: &str,
+        model: &str,
+    ) -> Result<ProviderProfileV1, HaiderError>;
+    fn lifecycle_restore_claimed_default_model(
+        &mut self,
+        provider: &str,
+        model: &str,
+        expected: Option<String>,
+        current: Option<String>,
+    ) -> Result<ProviderProfileV1, HaiderError>;
+    fn lifecycle_reconcile_set_default_model(
+        &mut self,
+        provider: &str,
+        model: &str,
+    ) -> Result<ProviderProfileV1, HaiderError>;
+    fn lifecycle_publish_trust(&mut self, provider: &str, trust: ProviderTrustWire);
+    fn lifecycle_models_rejected(&self, provider: &str, reason: String);
+
+    fn lifecycle_persist_catalog_evidence(
+        &self,
+        provider: &str,
+        scope: &str,
+        reason: String,
+        unsupported: bool,
+    ) -> Result<(), HaiderError>;
+    fn lifecycle_restore_catalog_evidence(
+        &self,
+        provider: &str,
+        scope: &str,
+    ) -> Result<bool, HaiderError>;
+    fn lifecycle_clear_catalog_evidence(&self, scope: &str) -> Result<(), HaiderError>;
+    fn lifecycle_begin_catalog_update(&self, scope: &str);
+    fn lifecycle_complete_catalog_update(&self, scope: &str, inventory: ProviderInventory);
+    fn lifecycle_replace_owned_discovered_models(
+        &self,
+        provider: String,
+        models: Vec<DiscoveredModel>,
+        fetched_at_ms: u64,
+        owner: Option<haider_store::ProviderModelCacheKey>,
+    );
+    fn lifecycle_reconcile_catalog_scope(
+        &mut self,
+        provider: &str,
+        key: Option<String>,
+    ) -> Result<(), HaiderError>;
+    fn lifecycle_reconcile_startup_catalog_scope(
+        &mut self,
+        provider: &str,
+        key: Option<String>,
+    ) -> Result<(), HaiderError>;
+    fn lifecycle_clear_discovered_models(&self, provider: &str);
+    fn lifecycle_models_unsupported(&self, provider: &str, reason: String);
+    fn lifecycle_models_unavailable(&self, provider: &str, reason: String);
+}
+impl<S: ProviderRegistryStoreLike> ProviderWrites for ProviderRegistry<S> {
+    fn lifecycle_reconcile_discovered_configure(
+        &mut self,
+        input: ProviderConfigureInput,
+        discovered: &[String],
+        retired: bool,
+    ) -> Result<ProviderProfileV1, HaiderError> {
+        self.reconcile_discovered_configure(input, discovered, retired)
+    }
+    fn lifecycle_configure(
+        &mut self,
+        input: ProviderConfigureInput,
+    ) -> Result<ProviderProfileV1, HaiderError> {
+        self.configure(input)
+    }
+    fn lifecycle_configure_with_inventory(
+        &mut self,
+        input: ProviderConfigureInput,
+        discovered_models: &[String],
+    ) -> Result<ProviderProfileV1, HaiderError> {
+        self.configure_with_inventory(input, discovered_models)
+    }
+    fn lifecycle_remove_custom(&mut self, provider: &str) -> Result<(), HaiderError> {
+        self.remove_custom(provider)
+    }
+    fn lifecycle_reconcile_remove(&mut self, provider: &str) -> Result<(), HaiderError> {
+        self.reconcile_remove(provider)
+    }
+    fn lifecycle_reconcile_configure(
+        &mut self,
+        input: ProviderConfigureInput,
+    ) -> Result<ProviderProfileV1, HaiderError> {
+        self.reconcile_configure(input)
+    }
+    fn lifecycle_set_default_model(
+        &mut self,
+        provider: &str,
+        model: &str,
+    ) -> Result<ProviderProfileV1, HaiderError> {
+        self.set_default_model(provider, model)
+    }
+    fn lifecycle_restore_claimed_default_model(
+        &mut self,
+        provider: &str,
+        model: &str,
+        expected: Option<String>,
+        current: Option<String>,
+    ) -> Result<ProviderProfileV1, HaiderError> {
+        self.restore_claimed_default_model(provider, model, expected, current)
+    }
+    fn lifecycle_reconcile_set_default_model(
+        &mut self,
+        provider: &str,
+        model: &str,
+    ) -> Result<ProviderProfileV1, HaiderError> {
+        self.reconcile_set_default_model(provider, model)
+    }
+    fn lifecycle_publish_trust(&mut self, provider: &str, trust: ProviderTrustWire) {
+        self.publish_trust(provider, trust)
+    }
+    fn lifecycle_models_rejected(&self, provider: &str, reason: String) {
+        self.models_rejected(provider, reason)
+    }
+
+    fn lifecycle_persist_catalog_evidence(
+        &self,
+        provider: &str,
+        scope: &str,
+        reason: String,
+        unsupported: bool,
+    ) -> Result<(), HaiderError> {
+        self.persist_catalog_evidence(provider, scope, reason, unsupported)
+    }
+    fn lifecycle_restore_catalog_evidence(
+        &self,
+        provider: &str,
+        scope: &str,
+    ) -> Result<bool, HaiderError> {
+        self.restore_catalog_evidence(provider, scope)
+    }
+    fn lifecycle_clear_catalog_evidence(&self, scope: &str) -> Result<(), HaiderError> {
+        self.clear_catalog_evidence(scope)
+    }
+    fn lifecycle_begin_catalog_update(&self, scope: &str) {
+        self.begin_catalog_update(scope)
+    }
+    fn lifecycle_complete_catalog_update(&self, scope: &str, inventory: ProviderInventory) {
+        self.complete_catalog_update(scope, inventory)
+    }
+    fn lifecycle_replace_owned_discovered_models(
+        &self,
+        provider: String,
+        models: Vec<DiscoveredModel>,
+        fetched_at_ms: u64,
+        owner: Option<haider_store::ProviderModelCacheKey>,
+    ) {
+        self.replace_owned_discovered_models(provider, models, fetched_at_ms, owner)
+    }
+    fn lifecycle_reconcile_catalog_scope(
+        &mut self,
+        provider: &str,
+        key: Option<String>,
+    ) -> Result<(), HaiderError> {
+        self.reconcile_catalog_scope(provider, key)
+    }
+    fn lifecycle_reconcile_startup_catalog_scope(
+        &mut self,
+        provider: &str,
+        key: Option<String>,
+    ) -> Result<(), HaiderError> {
+        self.reconcile_startup_catalog_scope(provider, key)
+    }
+    fn lifecycle_clear_discovered_models(&self, provider: &str) {
+        self.clear_discovered_models(provider)
+    }
+    fn lifecycle_models_unsupported(&self, provider: &str, reason: String) {
+        self.models_unsupported(provider, reason)
+    }
+    fn lifecycle_models_unavailable(&self, provider: &str, reason: String) {
+        self.models_unavailable(provider, reason)
+    }
+}
+
+pub(crate) trait CatalogWrites {
+    async fn lifecycle_login_claim_receipt(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+    ) -> Result<haider_store::LoginClaim, HaiderError>;
+    async fn lifecycle_finalize_login_receipt(
+        &self,
+        command_id: String,
+        response: haider_store::LoginReceiptResponse,
+    ) -> Result<u64, HaiderError>;
+    async fn lifecycle_fail_login_receipt(
+        &self,
+        command_id: String,
+        failure: haider_store::LoginReceiptFailure,
+    ) -> Result<(), HaiderError>;
+
+    async fn lifecycle_set_account_catalog_update_pending(
+        &self,
+        scope: String,
+        pending: bool,
+    ) -> Result<(), HaiderError>;
+
+    async fn lifecycle_prune_provider_model_caches(
+        &self,
+        keep_account_keys: Vec<String>,
+        authenticated_providers: Vec<String>,
+    ) -> Result<(), HaiderError>;
+    async fn lifecycle_delete_provider_models(&self, provider: String) -> Result<(), HaiderError>;
+    async fn lifecycle_put_provider_models(
+        &self,
+        provider: String,
+        models_json: String,
+        etag: Option<String>,
+        fetched_at_ms: u64,
+    ) -> Result<(), HaiderError>;
+    async fn lifecycle_put_provider_models_and_advance_management_revision(
+        &self,
+        provider: String,
+        models_json: String,
+        etag: Option<String>,
+        fetched_at_ms: u64,
+    ) -> Result<u64, HaiderError>;
+    async fn lifecycle_advance_management_revision(&self) -> Result<u64, HaiderError>;
+    async fn lifecycle_ensure_committed_management_revision(
+        &self,
+        command_id: String,
+        method: String,
+    ) -> Result<u64, HaiderError>;
+    async fn lifecycle_account_add_claim_receipt(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+    ) -> Result<haider_store::AccountAddClaim, HaiderError>;
+    async fn lifecycle_prepare_account_add_target(
+        &self,
+        command_id: String,
+        alias: String,
+    ) -> Result<(), HaiderError>;
+    async fn lifecycle_finalize_account_add_receipt(
+        &self,
+        command_id: String,
+        response: haider_store::AccountAddReceiptResponse,
+    ) -> Result<u64, HaiderError>;
+    async fn lifecycle_management_claim_receipt<T>(
+        &self,
+        command_id: String,
+        method: String,
+        request_digest: String,
+        request_json: String,
+        recovery_json: Option<String>,
+        expected_revision: Option<u64>,
+    ) -> Result<haider_store::ManagementClaim<T>, HaiderError>
+    where
+        T: serde::de::DeserializeOwned + Send + 'static;
+    #[allow(clippy::too_many_arguments)]
+    async fn lifecycle_account_remove_claim_receipt<T>(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+        recovery_json: String,
+        expected_revision: Option<u64>,
+        alias: String,
+        provider: String,
+        was_active: bool,
+    ) -> Result<haider_store::ManagementClaim<T>, HaiderError>
+    where
+        T: serde::de::DeserializeOwned + Send + 'static;
+    async fn lifecycle_finalize_management_receipt<T>(
+        &self,
+        command_id: String,
+        method: String,
+        response: T,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static;
+    async fn lifecycle_finalize_provider_trust_receipt<T>(
+        &self,
+        command_id: String,
+        response: T,
+        expected_revision: u64,
+        request: (String, String),
+        envelopes: Vec<RawEnvelope>,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static;
+    async fn lifecycle_finalize_account_remove_receipt<T>(
+        &self,
+        command_id: String,
+        response: T,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static;
+    async fn lifecycle_finalize_provider_remove_receipt<T>(
+        &self,
+        command_id: String,
+        provider: String,
+        response: T,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static;
+}
+impl CatalogWrites for SqliteStoreHandle {
+    async fn lifecycle_login_claim_receipt(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+    ) -> Result<haider_store::LoginClaim, HaiderError> {
+        self.login_claim_receipt(command_id, request_digest, request_json)
+            .await
+    }
+    async fn lifecycle_finalize_login_receipt(
+        &self,
+        command_id: String,
+        response: haider_store::LoginReceiptResponse,
+    ) -> Result<u64, HaiderError> {
+        self.finalize_login_receipt(command_id, response).await
+    }
+    async fn lifecycle_fail_login_receipt(
+        &self,
+        command_id: String,
+        failure: haider_store::LoginReceiptFailure,
+    ) -> Result<(), HaiderError> {
+        self.fail_login_receipt(command_id, failure).await
+    }
+
+    async fn lifecycle_set_account_catalog_update_pending(
+        &self,
+        scope: String,
+        pending: bool,
+    ) -> Result<(), HaiderError> {
+        self.set_account_catalog_update_pending(scope, pending)
+            .await
+    }
+
+    async fn lifecycle_prune_provider_model_caches(
+        &self,
+        keep_account_keys: Vec<String>,
+        authenticated_providers: Vec<String>,
+    ) -> Result<(), HaiderError> {
+        self.prune_provider_model_caches(keep_account_keys, authenticated_providers)
+            .await
+    }
+    async fn lifecycle_delete_provider_models(&self, provider: String) -> Result<(), HaiderError> {
+        self.delete_provider_models(provider).await
+    }
+    async fn lifecycle_put_provider_models(
+        &self,
+        provider: String,
+        models_json: String,
+        etag: Option<String>,
+        fetched_at_ms: u64,
+    ) -> Result<(), HaiderError> {
+        self.put_provider_models(provider, models_json, etag, fetched_at_ms)
+            .await
+    }
+    async fn lifecycle_put_provider_models_and_advance_management_revision(
+        &self,
+        provider: String,
+        models_json: String,
+        etag: Option<String>,
+        fetched_at_ms: u64,
+    ) -> Result<u64, HaiderError> {
+        self.put_provider_models_and_advance_management_revision(
+            provider,
+            models_json,
+            etag,
+            fetched_at_ms,
+        )
+        .await
+    }
+    async fn lifecycle_advance_management_revision(&self) -> Result<u64, HaiderError> {
+        self.advance_management_revision().await
+    }
+    async fn lifecycle_ensure_committed_management_revision(
+        &self,
+        command_id: String,
+        method: String,
+    ) -> Result<u64, HaiderError> {
+        self.ensure_committed_management_revision(command_id, method)
+            .await
+    }
+    async fn lifecycle_account_add_claim_receipt(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+    ) -> Result<haider_store::AccountAddClaim, HaiderError> {
+        self.account_add_claim_receipt(command_id, request_digest, request_json)
+            .await
+    }
+    async fn lifecycle_prepare_account_add_target(
+        &self,
+        command_id: String,
+        alias: String,
+    ) -> Result<(), HaiderError> {
+        self.prepare_account_add_target(command_id, alias).await
+    }
+    async fn lifecycle_finalize_account_add_receipt(
+        &self,
+        command_id: String,
+        response: haider_store::AccountAddReceiptResponse,
+    ) -> Result<u64, HaiderError> {
+        self.finalize_account_add_receipt(command_id, response)
+            .await
+    }
+    async fn lifecycle_management_claim_receipt<T>(
+        &self,
+        command_id: String,
+        method: String,
+        request_digest: String,
+        request_json: String,
+        recovery_json: Option<String>,
+        expected_revision: Option<u64>,
+    ) -> Result<haider_store::ManagementClaim<T>, HaiderError>
+    where
+        T: serde::de::DeserializeOwned + Send + 'static,
+    {
+        self.management_claim_receipt(
+            command_id,
+            method,
+            request_digest,
+            request_json,
+            recovery_json,
+            expected_revision,
+        )
+        .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn lifecycle_account_remove_claim_receipt<T>(
+        &self,
+        command_id: String,
+        request_digest: String,
+        request_json: String,
+        recovery_json: String,
+        expected_revision: Option<u64>,
+        alias: String,
+        provider: String,
+        was_active: bool,
+    ) -> Result<haider_store::ManagementClaim<T>, HaiderError>
+    where
+        T: serde::de::DeserializeOwned + Send + 'static,
+    {
+        self.account_remove_claim_receipt(
+            command_id,
+            request_digest,
+            request_json,
+            recovery_json,
+            expected_revision,
+            alias,
+            provider,
+            was_active,
+        )
+        .await
+    }
+    async fn lifecycle_finalize_management_receipt<T>(
+        &self,
+        command_id: String,
+        method: String,
+        response: T,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static,
+    {
+        self.finalize_management_receipt(command_id, method, response)
+            .await
+    }
+    async fn lifecycle_finalize_provider_trust_receipt<T>(
+        &self,
+        command_id: String,
+        response: T,
+        expected_revision: u64,
+        request: (String, String),
+        envelopes: Vec<RawEnvelope>,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static,
+    {
+        self.finalize_provider_trust_receipt(
+            command_id,
+            response,
+            expected_revision,
+            request,
+            envelopes,
+        )
+        .await
+    }
+    async fn lifecycle_finalize_account_remove_receipt<T>(
+        &self,
+        command_id: String,
+        response: T,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static,
+    {
+        self.finalize_account_remove_receipt(command_id, response)
+            .await
+    }
+    async fn lifecycle_finalize_provider_remove_receipt<T>(
+        &self,
+        command_id: String,
+        provider: String,
+        response: T,
+    ) -> Result<u64, HaiderError>
+    where
+        T: serde::Serialize + Send + 'static,
+    {
+        self.finalize_provider_remove_receipt(command_id, provider, response)
+            .await
+    }
+}
+
+pub(crate) trait SourceWrites {
+    fn lifecycle_enroll(
+        &mut self,
+        kind: CredentialSourceKind,
+        root: impl AsRef<std::path::Path>,
+        label: Option<&str>,
+    ) -> AccountsResult<CredentialSourceRecord>;
+    fn lifecycle_ensure_default(
+        &mut self,
+        kind: CredentialSourceKind,
+        root: impl AsRef<std::path::Path>,
+        label: &str,
+    ) -> AccountsResult<CredentialSourceRecord>;
+    fn lifecycle_update(&mut self, updated: CredentialSourceRecord) -> AccountsResult<()>;
+}
+impl SourceWrites for haider_accounts::CredentialSourceRegistry {
+    fn lifecycle_enroll(
+        &mut self,
+        kind: CredentialSourceKind,
+        root: impl AsRef<std::path::Path>,
+        label: Option<&str>,
+    ) -> AccountsResult<CredentialSourceRecord> {
+        self.enroll(kind, root, label)
+    }
+    fn lifecycle_ensure_default(
+        &mut self,
+        kind: CredentialSourceKind,
+        root: impl AsRef<std::path::Path>,
+        label: &str,
+    ) -> AccountsResult<CredentialSourceRecord> {
+        self.ensure_default(kind, root, label)
+    }
+    fn lifecycle_update(&mut self, updated: CredentialSourceRecord) -> AccountsResult<()> {
+        self.update(updated)
+    }
+}
+
+pub(crate) trait ModelWrites {
+    fn lifecycle_replace(&self, provider: String, inventory: ProviderInventory);
+}
+impl<V: crate::provider_registry::ProviderModelSourceLike + ?Sized> ModelWrites for V {
+    fn lifecycle_replace(&self, provider: String, inventory: ProviderInventory) {
+        self.replace(provider, inventory)
+    }
+}
+
+impl StoreLike for DescriptorStore {
+    fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
+        match self {
+            Self::Json(store) => store.load(),
+            Self::Injected(store) => store.load(),
+        }
+    }
+
+    fn save(&self, descriptors: &[CredentialDescriptor]) -> Result<(), HaiderError> {
+        match self {
+            Self::Json(store) => store.save(descriptors),
+            Self::Injected(store) => store.save(descriptors),
+        }
+    }
+
+    fn before_replace(&self, previous: &CredentialDescriptor) -> Result<(), HaiderError> {
+        match self {
+            Self::Json(store) => store.before_replace(previous),
+            Self::Injected(store) => store.before_replace(previous),
+        }
+    }
+
+    fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
+        match self {
+            Self::Json(store) => store.reserve_incarnation(floor),
+            Self::Injected(store) => store.reserve_incarnation(floor),
+        }
+    }
+}
+
+pub(super) fn import_env(
+    vault: &dyn Vault,
+    provider: &str,
+    env_var: &str,
+) -> AccountsResult<CredentialAlias> {
+    haider_accounts::import_env(vault, provider, env_var)
+}
+
+// Bootstrap persistence runs before publication/admissions, then wrap installs
+// the same durable lifecycle authority used by every subsequent mutation.
+pub(super) fn load_accounts<S: StoreLike>(store: S) -> AccountsResult<AccountStore<S>> {
+    AccountStore::new(store)
+}
+pub(super) fn load_providers<S: ProviderRegistryStoreLike>(
+    store: S,
+    initial: Vec<ProviderProfileV1>,
+    model_source: Arc<dyn crate::provider_registry::ProviderModelSourceLike>,
+) -> Result<ProviderRegistry<S>, HaiderError> {
+    ProviderRegistry::new(store, initial, model_source)
 }

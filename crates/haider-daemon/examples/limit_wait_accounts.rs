@@ -106,6 +106,10 @@ impl haider_daemon::ProviderModelDiscoverer for FixtureCatalog {
     }
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic loopback fixture only: mint lw-a/lw-b/lw-c test bundles into a temporary MemoryVault before account startup."
+)]
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let origin = std::env::args()
         .nth(1)

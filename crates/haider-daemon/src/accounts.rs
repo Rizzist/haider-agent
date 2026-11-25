@@ -81,7 +81,10 @@ use zeroize::Zeroizing;
 
 mod catalog_accounts;
 pub(crate) mod catalog_facts;
-mod lifecycle;
+pub(crate) mod lifecycle;
+use lifecycle::{
+    AccountWrites, CatalogWrites, CredentialWrites, ModelWrites, ProviderWrites, SourceWrites,
+};
 mod lifecycle_command;
 use catalog_accounts::{
     catalog_auth_failure_message, catalog_credential_failure_message,
@@ -458,7 +461,7 @@ async fn validate_provider_api_key(
     let staging = MemoryVault::default();
     let alias = CredentialAlias::new("login-validation");
     let handle = staging
-        .put(&alias, secret)
+        .lifecycle_put(&alias, secret)
         .and_then(|()| staging.resolve(&alias))
         .map_err(|error| ValidationError {
             kind: ValidationFailureKind::Unavailable,
@@ -723,36 +726,6 @@ impl Default for AccountsDependencies {
 enum DescriptorStore {
     Json(JsonFileStore),
     Injected(Arc<dyn StoreLike>),
-}
-
-impl StoreLike for DescriptorStore {
-    fn load(&self) -> Result<Vec<CredentialDescriptor>, HaiderError> {
-        match self {
-            Self::Json(store) => store.load(),
-            Self::Injected(store) => store.load(),
-        }
-    }
-
-    fn save(&self, descriptors: &[CredentialDescriptor]) -> Result<(), HaiderError> {
-        match self {
-            Self::Json(store) => store.save(descriptors),
-            Self::Injected(store) => store.save(descriptors),
-        }
-    }
-
-    fn before_replace(&self, previous: &CredentialDescriptor) -> Result<(), HaiderError> {
-        match self {
-            Self::Json(store) => store.before_replace(previous),
-            Self::Injected(store) => store.before_replace(previous),
-        }
-    }
-
-    fn reserve_incarnation(&self, floor: u64) -> Result<u64, HaiderError> {
-        match self {
-            Self::Json(store) => store.reserve_incarnation(floor),
-            Self::Injected(store) => store.reserve_incarnation(floor),
-        }
-    }
 }
 
 // ─────────────────────────── staged secrets ────────────────────────────────
@@ -2470,7 +2443,7 @@ async fn run_account_actor(
                             {
                                 if refresh {
                                     refreshing_providers.remove(&provider);
-                                    providers.models_unavailable(
+                                    providers.lifecycle_models_unavailable(
                                         &provider,
                                         "provider model refresh worker failed".to_owned(),
                                     );
@@ -2720,7 +2693,7 @@ async fn run_account_actor(
                         })
                         .and_then(|mut registry| {
                             let enrolled =
-                                registry.enroll(kind, &job.root, job.label.as_deref())?;
+                                registry.lifecycle_enroll(kind, &job.root, job.label.as_deref())?;
                             let reconciled =
                                 reconcile_credential_sources(&mut registry, &mut accounts);
                             publish_source_snapshot(&source_snapshot, &registry, &accounts);
@@ -2833,17 +2806,17 @@ async fn run_account_actor(
                                 removed.account_alias.as_deref().map(CredentialAlias::new)
                                 && accounts.get(&alias).is_some()
                             {
-                                accounts.set_status(
+                                accounts.lifecycle_set_status(
                                     &alias,
                                     CredentialStatus::NeedsAttention {
                                         reason: CredentialAttentionReason::SourceGone,
                                     },
                                 )?;
-                                accounts.invalidate_incarnation(&alias)?;
+                                accounts.lifecycle_invalidate_incarnation(&alias)?;
                             }
                             removed.enabled = false;
                             removed.health = CredentialSourceHealth::SourceGone;
-                            registry.update(removed)?;
+                            registry.lifecycle_update(removed)?;
                             publish_source_snapshot(&source_snapshot, &registry, &accounts);
                             Ok(())
                         });
@@ -3655,7 +3628,7 @@ async fn run_account_actor(
                         reset_unknown,
                         unix_ms_after(Duration::ZERO),
                     );
-                    let result = accounts.set_status(&alias, status.clone());
+                    let result = accounts.lifecycle_set_status(&alias, status.clone());
                     let result = match result {
                         Ok(()) => {
                             refresh_resolver_snapshot(&snapshot, &accounts);
@@ -3709,7 +3682,7 @@ async fn backfill_oauth_identities(
                 if accounts.get(&alias).is_some_and(|descriptor| {
                     descriptor.status != CredentialStatus::NeedsAttention { reason }
                 }) && accounts
-                    .set_status(&alias, CredentialStatus::NeedsAttention { reason })
+                    .lifecycle_set_status(&alias, CredentialStatus::NeedsAttention { reason })
                     .is_ok()
                 {
                     changed = true;
@@ -3726,7 +3699,7 @@ async fn backfill_oauth_identities(
                 if accounts
                     .get(&alias)
                     .is_some_and(|descriptor| descriptor.status != status)
-                    && accounts.set_status(&alias, status).is_ok()
+                    && accounts.lifecycle_set_status(&alias, status).is_ok()
                 {
                     changed = true;
                 }
@@ -3762,7 +3735,7 @@ async fn backfill_oauth_identities(
             });
         if let Some(identity) = identity
             && accounts
-                .backfill_identity(&alias, identity)
+                .lifecycle_backfill_identity(&alias, identity)
                 .unwrap_or(false)
         {
             changed = true;
@@ -3960,11 +3933,13 @@ fn apply_legacy_anthropic_identity(
     if accounts.prepare_replacement(&proposed).is_err() {
         return false;
     }
-    if vault.put(alias, &encoded).is_err() {
+    if vault.lifecycle_put(alias, &encoded).is_err() {
         return false;
     }
     refresh_fences.invalidate(alias);
-    accounts.set_identity(alias, Some(identity)).is_ok()
+    accounts
+        .lifecycle_set_identity(alias, Some(identity))
+        .is_ok()
 }
 
 /// Linked aliases (`linked_aliases`, from the credential source registry)
@@ -4032,10 +4007,13 @@ fn upgrade_legacy_openai_identities(
         proposed.account_identity = Some(identity.clone());
         if let Ok(encoded) = bundle.encode()
             && accounts.prepare_replacement(&proposed).is_ok()
-            && vault.put(&alias, &encoded).is_ok()
+            && vault.lifecycle_put(&alias, &encoded).is_ok()
         {
             refresh_fences.invalidate(&alias);
-            if accounts.set_identity(&alias, Some(identity)).is_ok() {
+            if accounts
+                .lifecycle_set_identity(&alias, Some(identity))
+                .is_ok()
+            {
                 changed = true;
             }
         }
@@ -4419,7 +4397,7 @@ async fn begin_provider_models_refresh(
         ProviderAuthRequirementWire::None => None,
         _ => {
             let reason = "provider model discovery has an unsupported authentication requirement";
-            providers.models_unavailable(&provider, reason.to_owned());
+            providers.lifecycle_models_unavailable(&provider, reason.to_owned());
             respond_provider_models_unavailable(&completed, &provider, reason);
             return;
         }
@@ -4429,7 +4407,7 @@ async fn begin_provider_models_refresh(
             Ok(descriptors) => descriptors,
             Err(error) => {
                 if account_alias.is_none() {
-                    providers.models_unavailable(&provider, error.message.clone());
+                    providers.lifecycle_models_unavailable(&provider, error.message.clone());
                 }
                 let code = if error.code == ErrorCode::InvalidArgument {
                     ERROR_CODE_INVALID_ARGUMENT
@@ -4456,7 +4434,7 @@ async fn begin_provider_models_refresh(
             } else {
                 "credential broker is unavailable"
             };
-            providers.models_unavailable(&provider, message.to_owned());
+            providers.lifecycle_models_unavailable(&provider, message.to_owned());
             respond_model_refresh_error(
                 &completed,
                 ERROR_CODE_CREDENTIAL_MISSING,
@@ -4520,7 +4498,7 @@ async fn begin_provider_models_refresh(
     let mut cached = match cached_read {
         Ok(cached) => cached,
         Err(error) => {
-            providers.models_unavailable(&provider, error.message.clone());
+            providers.lifecycle_models_unavailable(&provider, error.message.clone());
             respond_model_refresh_error(
                 &completed,
                 ERROR_CODE_PROVIDER_ERROR,
@@ -4768,7 +4746,7 @@ async fn finish_provider_models_refresh(
     // known rejection into configured-unverified availability.
     if !preserve_global_inventory
         && let Some(scope) = evidence_scope.as_deref()
-        && let Err(error) = providers.restore_catalog_evidence(&provider, scope)
+        && let Err(error) = providers.lifecycle_restore_catalog_evidence(&provider, scope)
     {
         respond_model_refresh_error(
             completed,
@@ -4797,7 +4775,12 @@ async fn finish_provider_models_refresh(
         let evidence_result = if (unsupported || rejected)
             && let Some(scope) = evidence_scope.as_deref()
         {
-            providers.persist_catalog_evidence(&provider, scope, reason.clone(), unsupported)
+            providers.lifecycle_persist_catalog_evidence(
+                &provider,
+                scope,
+                reason.clone(),
+                unsupported,
+            )
         } else {
             Ok(())
         };
@@ -4808,14 +4791,14 @@ async fn finish_provider_models_refresh(
         };
         if preserve_global_inventory {
             if owns_live_catalog && !unsupported && !rejected {
-                providers.models_unavailable(&provider, reason);
+                providers.lifecycle_models_unavailable(&provider, reason);
             }
         } else if unsupported {
-            providers.models_unsupported(&provider, reason);
+            providers.lifecycle_models_unsupported(&provider, reason);
         } else if rejected {
-            providers.models_rejected(&provider, reason);
+            providers.lifecycle_models_rejected(&provider, reason);
         } else {
-            providers.models_unavailable(&provider, reason);
+            providers.lifecycle_models_unavailable(&provider, reason);
         }
         let published = publish_inventory_states(store, management, accounts, providers).await;
         if catalog_update
@@ -4879,7 +4862,7 @@ async fn finish_provider_models_refresh(
             };
             let fetched_at_ms = unix_ms_after(Duration::ZERO);
             let revision = match store
-                .put_provider_models_and_advance_management_revision(
+                .lifecycle_put_provider_models_and_advance_management_revision(
                     cache_key.clone().into(),
                     models_json,
                     catalog.etag,
@@ -4902,7 +4885,7 @@ async fn finish_provider_models_refresh(
             // Commit fresh positive evidence before retiring its durable negative
             // marker. A failed cache write or interrupted clear remains fenced.
             if let Some(scope) = evidence_scope.as_deref()
-                && let Err(error) = providers.clear_catalog_evidence(scope)
+                && let Err(error) = providers.lifecycle_clear_catalog_evidence(scope)
             {
                 respond_model_refresh_error(
                     completed,
@@ -4913,7 +4896,7 @@ async fn finish_provider_models_refresh(
                 );
                 return;
             }
-            providers.replace_owned_discovered_models(
+            providers.lifecycle_replace_owned_discovered_models(
                 provider.clone(),
                 catalog.models,
                 fetched_at_ms,
@@ -4991,7 +4974,7 @@ async fn finish_provider_models_refresh(
             };
             let fetched_at_ms = unix_ms_after(Duration::ZERO);
             if let Err(error) = store
-                .put_provider_models(
+                .lifecycle_put_provider_models(
                     cache_key.clone().into(),
                     cached.models_json.clone(),
                     cached.etag,
@@ -5022,7 +5005,7 @@ async fn finish_provider_models_refresh(
                 }
             };
             if let Some(scope) = evidence_scope.as_deref()
-                && let Err(error) = providers.clear_catalog_evidence(scope)
+                && let Err(error) = providers.lifecycle_clear_catalog_evidence(scope)
             {
                 respond_model_refresh_error(
                     completed,
@@ -5033,7 +5016,7 @@ async fn finish_provider_models_refresh(
                 );
                 return;
             }
-            providers.replace_owned_discovered_models(
+            providers.lifecycle_replace_owned_discovered_models(
                 provider.clone(),
                 models,
                 fetched_at_ms,
@@ -5255,7 +5238,7 @@ async fn delete_rejected_catalog(
             false,
         ));
     }
-    store.delete_provider_models(key.into()).await
+    store.lifecycle_delete_provider_models(key.into()).await
 }
 
 /// Publish failed discovery independently of credential status. Successful
@@ -5281,7 +5264,7 @@ async fn publish_inventory_states(
     {
         return true;
     }
-    if let Ok(revision) = store.advance_management_revision().await {
+    if let Ok(revision) = store.lifecycle_advance_management_revision().await {
         #[cfg(test)]
         if !catalog_facts::pause_catalog_publication(management).await {
             return false;
@@ -5517,12 +5500,13 @@ fn scope_registry_catalog_to_active_account(
     if active_catalog_cache_key(provider, accounts, providers)
         .is_none_or(|expected| providers.catalog_owners().get(provider) != Some(&expected))
     {
-        providers.clear_discovered_models(provider);
+        providers.lifecycle_clear_discovered_models(provider);
     }
     // Retire foreign rows without losing the active account's own rejection
     // or unsupported-listing proof when a global mutation reads its summary.
     if let Some(producer) = catalog_producer(profile_id, provider, accounts, providers) {
-        providers.restore_catalog_evidence(provider, &catalog_evidence_scope(&producer))?;
+        providers
+            .lifecycle_restore_catalog_evidence(provider, &catalog_evidence_scope(&producer))?;
     }
     Ok(())
 }
@@ -5537,7 +5521,7 @@ fn clear_catalog_if_active_identity_changed(
     providers: &mut ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) {
     if active_catalog_cache_key(provider, accounts, providers) != previous {
-        providers.clear_discovered_models(provider);
+        providers.lifecycle_clear_discovered_models(provider);
         reconcile_catalog_selection_scope(provider, accounts, providers);
     }
 }
@@ -5751,7 +5735,7 @@ fn reconcile_catalog_selection_scope(
     providers: &mut ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) {
     let key = catalog_selection_scope(provider, accounts, providers);
-    if let Err(error) = providers.reconcile_catalog_scope(provider, key) {
+    if let Err(error) = providers.lifecycle_reconcile_catalog_scope(provider, key) {
         tracing::warn!(
             ?error,
             "catalog selection persistence failed; scope is fenced in memory and on restart"
@@ -5772,7 +5756,7 @@ fn mint_provider_incarnations(
         .map(|row| row.alias.clone())
         .collect::<Vec<_>>();
     for alias in aliases {
-        accounts.mint_incarnation(&alias)?;
+        accounts.lifecycle_mint_incarnation(&alias)?;
     }
     Ok(())
 }
@@ -5809,7 +5793,10 @@ async fn prune_catalog_cache(
         .map(|summary| summary.provider)
         .filter(|provider| catalog_is_account_scoped(provider, providers))
         .collect();
-    if let Err(error) = store.prune_provider_model_caches(keep, authenticated).await {
+    if let Err(error) = store
+        .lifecycle_prune_provider_model_caches(keep, authenticated)
+        .await
+    {
         tracing::warn!(
             ?error,
             "catalog cache pruning failed; retrying on the next mutation"
@@ -5841,7 +5828,7 @@ fn clear_catalogs_after_account_change(
         let previous = catalog_cache_key(provider, auth, previous_active);
         let current = catalog_cache_key(provider, auth, accounts.active_for_provider(provider));
         if previous != current {
-            providers.clear_discovered_models(provider);
+            providers.lifecycle_clear_discovered_models(provider);
             reconcile_catalog_selection_scope(provider, accounts, providers);
             enqueue_catalog_discovery(provider, providers, pending);
         } else if previous_active
@@ -6164,7 +6151,7 @@ async fn resolve_account_with_health(
         };
         let status_changed = apply_failure && current.status != status;
         if status_changed {
-            accounts.set_status(&from, status)?;
+            accounts.lifecycle_set_status(&from, status)?;
         }
         let confirmed = confirmed_alternate_descriptors(store, accounts.list(), provider).await;
         let policy = AutomaticAlternate {
@@ -6242,12 +6229,12 @@ async fn resolve_account_with_health(
         (active.alias, trigger, selected)
     };
 
-    providers.clear_discovered_models(provider);
-    accounts.select(&selected.alias)?;
+    providers.lifecycle_clear_discovered_models(provider);
+    accounts.lifecycle_select(&selected.alias)?;
     reconcile_catalog_selection_scope(provider, accounts, providers);
     enqueue_catalog_discovery(provider, providers, pending_catalog_discoveries);
     refresh_resolver_snapshot(snapshot, accounts);
-    let revision = store.advance_management_revision().await?;
+    let revision = store.lifecycle_advance_management_revision().await?;
     if let Some(management) = management {
         let descriptors = if apply_failure {
             accounts.list().to_vec()
@@ -6346,9 +6333,10 @@ async fn apply_oauth_refresh(
         .map_err(|_| RefreshApplyError::Persist)?;
     let vault_for_put = Arc::clone(&vault);
     let alias_for_put = alias.clone();
-    let persisted =
-        tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &encoded_bundle))
-            .await;
+    let persisted = tokio::task::spawn_blocking(move || {
+        vault_for_put.lifecycle_put(&alias_for_put, &encoded_bundle)
+    })
+    .await;
     if !matches!(persisted, Ok(Ok(()))) {
         fail_closed_after_refresh_persist(store, accounts, vault, snapshot, management, &alias)
             .await;
@@ -6373,7 +6361,7 @@ async fn apply_oauth_refresh(
         CredentialStatus::Expired | CredentialStatus::NeedsAttention { .. }
     ) {
         if accounts
-            .set_status(&alias, descriptor.status.clone())
+            .lifecycle_set_status(&alias, descriptor.status.clone())
             .is_err()
         {
             fail_closed_after_refresh_persist(store, accounts, vault, snapshot, management, &alias)
@@ -6526,7 +6514,7 @@ async fn fail_closed_after_refresh_persist(
     // while deletion makes even a stale descriptor unable to recover the
     // server-invalidated token after restart.
     let status_persisted = accounts
-        .set_status(alias, CredentialStatus::Expired)
+        .lifecycle_set_status(alias, CredentialStatus::Expired)
         .is_ok();
     if status_persisted {
         refresh_resolver_snapshot(snapshot, accounts);
@@ -6537,7 +6525,8 @@ async fn fail_closed_after_refresh_persist(
     let vault_for_delete = vault;
     let alias_for_delete = alias.clone();
     let tombstoned =
-        tokio::task::spawn_blocking(move || vault_for_delete.delete(&alias_for_delete)).await;
+        tokio::task::spawn_blocking(move || vault_for_delete.lifecycle_delete(&alias_for_delete))
+            .await;
     if matches!(tombstoned, Ok(Ok(()))) && !status_persisted {
         let _ = publish_marked_management_revision(store, snapshot, management).await;
     } else if !status_persisted {
@@ -6557,7 +6546,7 @@ async fn persist_refresh_expired_or_tombstone(
     management: Option<&ManagementSnapshot>,
     alias: &CredentialAlias,
 ) -> Result<(), HaiderError> {
-    match accounts.set_status(alias, CredentialStatus::Expired) {
+    match accounts.lifecycle_set_status(alias, CredentialStatus::Expired) {
         Ok(()) => {
             refresh_resolver_snapshot(snapshot, accounts);
             publish_next_management_revision(store, snapshot, management, accounts).await?;
@@ -6571,8 +6560,10 @@ async fn persist_refresh_expired_or_tombstone(
             // token.
             let vault_for_delete = vault;
             let alias_for_delete = alias.clone();
-            match tokio::task::spawn_blocking(move || vault_for_delete.delete(&alias_for_delete))
-                .await
+            match tokio::task::spawn_blocking(move || {
+                vault_for_delete.lifecycle_delete(&alias_for_delete)
+            })
+            .await
             {
                 Ok(Ok(())) => {
                     mark_snapshot_expired(snapshot, alias);
@@ -6738,7 +6729,7 @@ async fn handle_set_label(
     });
 
     drop(existing);
-    if let Err(error) = accounts.set_label(&alias, label) {
+    if let Err(error) = accounts.lifecycle_set_label(&alias, label) {
         respond_management_error(&job.route, &error);
         return;
     }
@@ -6964,13 +6955,14 @@ async fn handle_refresh_identity(
         }
     };
     let before = accounts.list().to_vec();
-    let descriptor = match accounts.reconcile_identity(&alias, identity, Some(credential_digest)) {
-        Ok(descriptor) => descriptor,
-        Err(error) => {
-            respond_management_error(&job.route, &error);
-            return;
-        }
-    };
+    let descriptor =
+        match accounts.lifecycle_reconcile_identity(&alias, identity, Some(credential_digest)) {
+            Ok(descriptor) => descriptor,
+            Err(error) => {
+                respond_management_error(&job.route, &error);
+                return;
+            }
+        };
     finish_catalog_account_mutation(store, &before, accounts, providers, pending).await;
     let revision = match publish_next_management_revision_with_inventory(
         store, snapshot, management, accounts, providers,
@@ -7039,7 +7031,7 @@ async fn publish_next_management_revision(
     management: Option<&ManagementSnapshot>,
     accounts: &AccountStore<Box<dyn StoreLike>>,
 ) -> Result<u64, HaiderError> {
-    let revision = store.advance_management_revision().await?;
+    let revision = store.lifecycle_advance_management_revision().await?;
     publish_management_snapshot(snapshot, management, accounts, revision);
     Ok(revision)
 }
@@ -7055,7 +7047,7 @@ async fn publish_next_management_revision_with_inventory(
     accounts: &AccountStore<Box<dyn StoreLike>>,
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
 ) -> Result<u64, HaiderError> {
-    let revision = store.advance_management_revision().await;
+    let revision = store.lifecycle_advance_management_revision().await;
     // Descriptor/configuration commits cannot be rolled back by a failed
     // publication write. Keep admission coherent even without a new revision.
     if let Some(current) = revision
@@ -7076,7 +7068,7 @@ async fn publish_marked_management_revision(
     snapshot: &AccountsSnapshot,
     management: Option<&ManagementSnapshot>,
 ) -> Result<u64, HaiderError> {
-    let revision = store.advance_management_revision().await?;
+    let revision = store.lifecycle_advance_management_revision().await?;
     if let Some(management) = management
         && let Ok(descriptors) = snapshot.lock().map(|view| view.clone())
     {
@@ -7412,7 +7404,7 @@ async fn handle_set_active(
         }
     };
     match store
-        .management_claim_receipt::<SetActiveReceipt>(
+        .lifecycle_management_claim_receipt::<SetActiveReceipt>(
             job.command_id.clone(),
             ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
             request_digest,
@@ -7459,9 +7451,9 @@ async fn handle_set_active(
     if switching {
         // Readers can observe the shared model source while selection saves
         // the account file. Remove the old account's rows first.
-        providers.clear_discovered_models(&recovery.provider);
+        providers.lifecycle_clear_discovered_models(&recovery.provider);
     }
-    if let Err(error) = accounts.select(&alias) {
+    if let Err(error) = accounts.lifecycle_select(&alias) {
         respond_management_error(&job.route, &error);
         return;
     }
@@ -7489,7 +7481,7 @@ async fn handle_set_active(
         prior_alias: recovery.prior_alias,
     };
     let revision = match store
-        .finalize_management_receipt(
+        .lifecycle_finalize_management_receipt(
             job.command_id,
             ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
             receipt.clone(),
@@ -7633,7 +7625,7 @@ async fn handle_remove_account(
         }
     };
     match store
-        .account_remove_claim_receipt::<RemoveReceipt>(
+        .lifecycle_account_remove_claim_receipt::<RemoveReceipt>(
             job.command_id.clone(),
             request_digest,
             request_json,
@@ -7681,9 +7673,9 @@ async fn handle_remove_account(
         }
         let removed_active = descriptor.active;
         if removed_active {
-            providers.clear_discovered_models(&recovery.provider);
+            providers.lifecycle_clear_discovered_models(&recovery.provider);
         }
-        if let Err(error) = accounts.remove(&alias) {
+        if let Err(error) = accounts.lifecycle_remove(&alias) {
             respond_management_error(&job.route, &error);
             return;
         }
@@ -7711,7 +7703,8 @@ async fn handle_remove_account(
         .active_for_provider(&recovery.provider)
         .map(|descriptor| descriptor.alias.clone());
     let alias_for_delete = alias.clone();
-    let delete = tokio::task::spawn_blocking(move || vault.delete(&alias_for_delete)).await;
+    let delete =
+        tokio::task::spawn_blocking(move || vault.lifecycle_delete(&alias_for_delete)).await;
     match delete {
         Ok(Ok(())) => {}
         Ok(Err(error)) => {
@@ -7735,7 +7728,7 @@ async fn handle_remove_account(
         replacement_active_alias: replacement_active_alias.clone(),
     };
     let revision = match store
-        .finalize_account_remove_receipt(job.command_id, receipt)
+        .lifecycle_finalize_account_remove_receipt(job.command_id, receipt)
         .await
     {
         Ok(revision) => revision,
@@ -7864,7 +7857,7 @@ async fn handle_set_default_model(
         }
     };
     match store
-        .management_claim_receipt::<ProviderReceipt>(
+        .lifecycle_management_claim_receipt::<ProviderReceipt>(
             job.command_id.clone(),
             ACCOUNT_SET_DEFAULT_MODEL_METHOD.to_owned(),
             request_digest,
@@ -7891,7 +7884,7 @@ async fn handle_set_default_model(
         }
     }
     reconcile_catalog_selection_scope(&identity.provider, accounts, providers);
-    let profile = match providers.set_default_model(&identity.provider, &identity.model) {
+    let profile = match providers.lifecycle_set_default_model(&identity.provider, &identity.model) {
         Ok(profile) => profile,
         Err(error) => {
             respond_management_error(&job.route, &error);
@@ -7914,7 +7907,7 @@ async fn handle_set_default_model(
         revision_unchanged: false,
     };
     let revision = match store
-        .finalize_management_receipt(
+        .lifecycle_finalize_management_receipt(
             job.command_id,
             ACCOUNT_SET_DEFAULT_MODEL_METHOD.to_owned(),
             receipt.clone(),
@@ -8501,7 +8494,7 @@ async fn handle_provider_configure(
         }
     };
     match store
-        .management_claim_receipt::<ProviderReceipt>(
+        .lifecycle_management_claim_receipt::<ProviderReceipt>(
             job.command_id.clone(),
             PROVIDER_CONFIGURE_METHOD.to_owned(),
             request_digest,
@@ -8578,10 +8571,10 @@ async fn handle_provider_configure(
                     .as_ref()
                         != Some(producer)
                 });
-                providers.reconcile_discovered_configure(job.input, inventory, retired)
+                providers.lifecycle_reconcile_discovered_configure(job.input, inventory, retired)
             }
-            Some(inventory) => providers.configure_with_inventory(job.input, inventory),
-            None => providers.configure(job.input),
+            Some(inventory) => providers.lifecycle_configure_with_inventory(job.input, inventory),
+            None => providers.lifecycle_configure(job.input),
         };
         match configured {
             Ok(profile) => profile,
@@ -8598,7 +8591,7 @@ async fn handle_provider_configure(
         // The profile JSON may already be durable. Hide its prior fetched
         // rows even if reserving a new incarnation or pruning then fails;
         // receipt recovery completes the boundary before restart hydration.
-        providers.clear_discovered_models(&profile.provider_id);
+        providers.lifecycle_clear_discovered_models(&profile.provider_id);
         reconcile_catalog_selection_scope(&profile.provider_id, accounts, providers);
         // The JSON save has committed. Admission readers must lose the old
         // inventory before any remaining fallible write, including journaling.
@@ -8619,7 +8612,7 @@ async fn handle_provider_configure(
         reconcile_catalog_selection_scope(&profile.provider_id, accounts, providers);
         refresh_resolver_snapshot(snapshot, accounts);
         if let Err(error) = store
-            .delete_provider_models(profile.provider_id.clone())
+            .lifecycle_delete_provider_models(profile.provider_id.clone())
             .await
         {
             respond_management_error(&job.route, &error);
@@ -8687,7 +8680,7 @@ async fn handle_provider_configure(
         && !can_bind_catalog
         && catalog_is_account_scoped(&profile.provider_id, providers)
     {
-        providers.clear_discovered_models(&profile.provider_id);
+        providers.lifecycle_clear_discovered_models(&profile.provider_id);
     } else if (public_catalog || (can_bind_catalog && producer_is_current))
         && let Some(catalog) = discovered_catalog
     {
@@ -8706,7 +8699,12 @@ async fn handle_provider_configure(
         let fetched_at_ms = unix_ms_after(Duration::ZERO);
         if let Some(cache_key) = active_catalog_cache_key(&profile.provider_id, accounts, providers)
             && let Err(error) = store
-                .put_provider_models(cache_key.into(), models_json, catalog.etag, fetched_at_ms)
+                .lifecycle_put_provider_models(
+                    cache_key.into(),
+                    models_json,
+                    catalog.etag,
+                    fetched_at_ms,
+                )
                 .await
         {
             respond_error(
@@ -8717,7 +8715,7 @@ async fn handle_provider_configure(
             );
             return;
         }
-        providers.replace_owned_discovered_models(
+        providers.lifecycle_replace_owned_discovered_models(
             profile.provider_id.clone(),
             catalog.models,
             fetched_at_ms,
@@ -8741,7 +8739,7 @@ async fn handle_provider_configure(
         revision_unchanged,
     };
     let revision = match store
-        .finalize_management_receipt(
+        .lifecycle_finalize_management_receipt(
             job.command_id,
             PROVIDER_CONFIGURE_METHOD.to_owned(),
             receipt.clone(),
@@ -8908,7 +8906,7 @@ async fn handle_provider_remove(
         }
     };
     match store
-        .management_claim_receipt::<ProviderRemoveReceipt>(
+        .lifecycle_management_claim_receipt::<ProviderRemoveReceipt>(
             job.command_id.clone(),
             PROVIDER_REMOVE_METHOD.to_owned(),
             request_digest,
@@ -8945,9 +8943,9 @@ async fn handle_provider_remove(
         return;
     }
     let removed = if resume_pending {
-        providers.reconcile_remove(&job.provider)
+        providers.lifecycle_reconcile_remove(&job.provider)
     } else {
-        providers.remove_custom(&job.provider)
+        providers.lifecycle_remove_custom(&job.provider)
     };
     if let Err(error) = removed {
         respond_management_error(&job.route, &error);
@@ -8958,7 +8956,11 @@ async fn handle_provider_remove(
         provider: job.provider.clone(),
     };
     let revision = match store
-        .finalize_provider_remove_receipt(job.command_id, job.provider.clone(), receipt.clone())
+        .lifecycle_finalize_provider_remove_receipt(
+            job.command_id,
+            job.provider.clone(),
+            receipt.clone(),
+        )
         .await
     {
         Ok(revision) => revision,
@@ -9162,7 +9164,7 @@ async fn commit_provider_trust(
     .await?;
     let (request_json, request_digest) = command_json(identity)?;
     let revision = store
-        .finalize_provider_trust_receipt(
+        .lifecycle_finalize_provider_trust_receipt(
             command_id.to_owned(),
             receipt.clone(),
             identity.expected_revision,
@@ -9170,7 +9172,7 @@ async fn commit_provider_trust(
             envelopes,
         )
         .await?;
-    providers.publish_trust(&identity.provider, identity.trust);
+    providers.lifecycle_publish_trust(&identity.provider, identity.trust);
     Ok((receipt, revision))
 }
 
@@ -9417,7 +9419,7 @@ async fn handle_login(
     // Transaction A: replay preflight + pending claim (one store call; the
     // generic receipt path — see Store::login_claim_receipt).
     let claim = store
-        .login_claim_receipt(command_id.clone(), request_digest, request_json)
+        .lifecycle_login_claim_receipt(command_id.clone(), request_digest, request_json)
         .await;
     let resume = match claim {
         Ok(LoginClaim::Committed(response)) => {
@@ -9507,7 +9509,7 @@ async fn handle_login(
             pending.remove(&command_id);
             let before = accounts.list().to_vec();
             let descriptor = descriptor_for(&identity, &alias, None, None);
-            if let Err(error) = accounts.add(descriptor) {
+            if let Err(error) = accounts.lifecycle_add(descriptor) {
                 respond_error(
                     &route,
                     ERROR_CODE_PROVIDER_ERROR,
@@ -9640,7 +9642,7 @@ async fn handle_login(
                 return;
             }
             // Keychain first (R10 step 9).
-            if let Err(error) = vault.put(&alias, &secret) {
+            if let Err(error) = vault.lifecycle_put(&alias, &secret) {
                 pending.insert(
                     command_id.clone(),
                     PendingSecret {
@@ -9659,9 +9661,9 @@ async fn handle_login(
             drop(secret);
             pending.remove(&command_id);
             let descriptor_result = if replacing {
-                accounts.replace(descriptor)
+                accounts.lifecycle_replace(descriptor)
             } else {
-                accounts.add(descriptor)
+                accounts.lifecycle_add(descriptor)
             };
             if let Err(error) = descriptor_result {
                 // Synchronous descriptor-save failure deletes the
@@ -9669,8 +9671,8 @@ async fn handle_login(
                 // bytes on an in-place re-key. The receipt stays pending and
                 // a fresh stage retries.
                 let rollback = match prior_secret {
-                    Some(previous) => vault.put(&alias, previous.expose_secret()),
-                    None => vault.delete(&alias),
+                    Some(previous) => vault.lifecycle_put(&alias, previous.expose_secret()),
+                    None => vault.lifecycle_delete(&alias),
                 };
                 if rollback.is_err() {
                     respond_error(
@@ -9724,7 +9726,10 @@ async fn handle_login(
                     code: code.into(),
                     message: error.message.clone(),
                 };
-                if let Err(store_error) = store.fail_login_receipt(command_id, failure).await {
+                if let Err(store_error) = store
+                    .lifecycle_fail_login_receipt(command_id, failure)
+                    .await
+                {
                     respond_error(
                         &route,
                         ERROR_CODE_PROVIDER_ERROR,
@@ -9873,7 +9878,7 @@ async fn handle_oauth_add(
     };
     let request_digest = blake3::hash(request_json.as_bytes()).to_hex().to_string();
     let receipt = store
-        .account_add_claim_receipt(command_id.clone(), request_digest, request_json)
+        .lifecycle_account_add_claim_receipt(command_id.clone(), request_digest, request_json)
         .await;
     let resume = match receipt {
         Ok(AccountAddClaim::Committed(response)) => {
@@ -10125,7 +10130,7 @@ async fn handle_oauth_add(
         return;
     }
     if let Err(error) = store
-        .prepare_account_add_target(command_id.clone(), alias.as_str().to_owned())
+        .lifecycle_prepare_account_add_target(command_id.clone(), alias.as_str().to_owned())
         .await
     {
         respond_management_error(&route, &error);
@@ -10617,22 +10622,22 @@ async fn refresh_gcloud_account(
     }
     let vault_for_write = vault.clone();
     let alias_for_write = alias.clone();
-    tokio::task::spawn_blocking(move || vault_for_write.put(&alias_for_write, &token))
+    tokio::task::spawn_blocking(move || vault_for_write.lifecycle_put(&alias_for_write, &token))
         .await
         .map_err(|_| crate::gcloud::gcloud_error("vault worker was lost"))??;
     if accounts.get(&alias).is_some() {
         if same_identity {
-            accounts.set_status(&alias, CredentialStatus::Ok)?;
-            accounts.set_identity(&alias, Some(identity))?;
+            accounts.lifecycle_set_status(&alias, CredentialStatus::Ok)?;
+            accounts.lifecycle_set_identity(&alias, Some(identity))?;
         } else {
-            accounts.replace(proposed)?;
+            accounts.lifecycle_replace(proposed)?;
         }
     } else {
-        accounts.add(proposed)?;
+        accounts.lifecycle_add(proposed)?;
     }
     clear_catalog_if_active_identity_changed(provider, previous_active, accounts, providers);
     // Completion retries pruning and refuses if that durable work fails.
-    let revision = store.advance_management_revision().await?;
+    let revision = store.lifecycle_advance_management_revision().await?;
     refresh_resolver_snapshot(snapshot, accounts);
     if let Some(management) = management {
         management.publish(
@@ -10865,15 +10870,17 @@ async fn handle_oauth_import_heal(
             let vault_for_put = Arc::clone(&vault);
             let alias_for_put = descriptor.alias.clone();
             accounts.prepare_identity_refresh(descriptor)?;
-            tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &encoded))
-                .await
-                .map_err(|_| {
-                    HaiderError::new(
-                        ErrorCode::ProviderError,
-                        "Claude snapshot persistence worker failed",
-                        true,
-                    )
-                })??;
+            tokio::task::spawn_blocking(move || {
+                vault_for_put.lifecycle_put(&alias_for_put, &encoded)
+            })
+            .await
+            .map_err(|_| {
+                HaiderError::new(
+                    ErrorCode::ProviderError,
+                    "Claude snapshot persistence worker failed",
+                    true,
+                )
+            })??;
         }
         return Ok(if live_owner {
             OAuthImportHealResult::LiveOwnerStore { source }
@@ -10983,7 +10990,7 @@ async fn persist_native_store_attention(
     {
         return Ok(());
     }
-    accounts.set_status(alias, status)?;
+    accounts.lifecycle_set_status(alias, status)?;
     refresh_resolver_snapshot(snapshot, accounts);
     publish_next_management_revision(store, snapshot, management, accounts)
         .await
@@ -11216,7 +11223,7 @@ async fn handle_oauth_import(
         alias = target;
     }
     let resume = match store
-        .account_add_claim_receipt(job.command_id.clone(), request_digest, request_json)
+        .lifecycle_account_add_claim_receipt(job.command_id.clone(), request_digest, request_json)
         .await
     {
         Ok(AccountAddClaim::Fresh) => false,
@@ -11284,9 +11291,9 @@ async fn handle_oauth_import(
                 .unwrap_or(imported_source_digest),
         );
         let committed = if replacing.is_some() {
-            accounts.replace(descriptor)
+            accounts.lifecycle_replace(descriptor)
         } else {
-            accounts.add(descriptor)
+            accounts.lifecycle_add(descriptor)
         };
         if let Err(error) = committed {
             respond_management_error(&job.route, &error);
@@ -11912,7 +11919,7 @@ fn sweep_abandoned_oauth_stages(vault: &dyn Vault, accounts: &AccountStore<Box<d
             created > now.saturating_add(5 * 60 * 1000)
                 || now.saturating_sub(created) >= OAUTH_STAGE_MAX_AGE.as_millis() as u64
         }) {
-            let _ = vault.delete(&alias);
+            let _ = vault.lifecycle_delete(&alias);
         }
     }
 }
@@ -11940,7 +11947,7 @@ fn promote_linked_alias_to_haider_oauth(
     source.enabled = false;
     source.account_alias = None;
     source.health = CredentialSourceHealth::Pending;
-    registry.update(source)?;
+    registry.lifecycle_update(source)?;
     publish_source_snapshot(source_snapshot, &registry, accounts);
     Ok(())
 }
@@ -11974,7 +11981,7 @@ async fn put_oauth_staging(
     stage.extend_from_slice(&unix_ms_after(Duration::ZERO).to_le_bytes());
     stage.extend_from_slice(&encoded);
     let alias = alias.clone();
-    tokio::task::spawn_blocking(move || vault.put(&alias, &stage))
+    tokio::task::spawn_blocking(move || vault.lifecycle_put(&alias, &stage))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
@@ -11986,7 +11993,7 @@ async fn delete_oauth_staging(
     alias: &CredentialAlias,
 ) -> Result<(), HaiderError> {
     let alias = alias.clone();
-    tokio::task::spawn_blocking(move || vault.delete(&alias))
+    tokio::task::spawn_blocking(move || vault.lifecycle_delete(&alias))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
@@ -12039,24 +12046,26 @@ async fn persist_oauth_bundle(
     let encoded = bundle.encode()?;
     let vault_for_put = Arc::clone(&vault);
     let alias_for_put = alias.clone();
-    tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &encoded))
+    tokio::task::spawn_blocking(move || vault_for_put.lifecycle_put(&alias_for_put, &encoded))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
         })??;
     let descriptor_result = if replacing && activate {
-        accounts.replace_and_select(descriptor)
+        accounts.lifecycle_replace_and_select(descriptor)
     } else if replacing {
-        accounts.replace(descriptor)
+        accounts.lifecycle_replace(descriptor)
     } else {
-        accounts.add(descriptor)
+        accounts.lifecycle_add(descriptor)
     };
     if let Err(error) = descriptor_result {
         let vault_for_rollback = Arc::clone(&vault);
         let alias_for_rollback = alias.clone();
         let rollback = tokio::task::spawn_blocking(move || match prior_secret {
-            Some(previous) => vault_for_rollback.put(&alias_for_rollback, previous.expose_secret()),
-            None => vault_for_rollback.delete(&alias_for_rollback),
+            Some(previous) => {
+                vault_for_rollback.lifecycle_put(&alias_for_rollback, previous.expose_secret())
+            }
+            None => vault_for_rollback.lifecycle_delete(&alias_for_rollback),
         })
         .await;
         if !matches!(rollback, Ok(Ok(()))) {
@@ -12125,7 +12134,7 @@ async fn persist_oauth_import_material(
         };
     let vault_for_put = Arc::clone(&vault);
     let alias_for_put = device_alias.clone();
-    tokio::task::spawn_blocking(move || vault_for_put.put(&alias_for_put, &device_id))
+    tokio::task::spawn_blocking(move || vault_for_put.lifecycle_put(&alias_for_put, &device_id))
         .await
         .map_err(|_| {
             HaiderError::new(ErrorCode::ProviderError, "OAuth vault worker failed", true)
@@ -12144,8 +12153,10 @@ async fn persist_oauth_import_material(
         let rollback_vault = Arc::clone(&vault);
         let rollback_alias = device_alias;
         let rollback = tokio::task::spawn_blocking(move || match prior_device {
-            Some(previous) => rollback_vault.put(&rollback_alias, previous.expose_secret()),
-            None => rollback_vault.delete(&rollback_alias),
+            Some(previous) => {
+                rollback_vault.lifecycle_put(&rollback_alias, previous.expose_secret())
+            }
+            None => rollback_vault.lifecycle_delete(&rollback_alias),
         })
         .await;
         if !matches!(rollback, Ok(Ok(()))) {
@@ -12270,7 +12281,7 @@ async fn finalize_oauth_commit(
     // replacement restores its predecessor before the error response.
     let publication = AccountReceiptPublication::begin(snapshot, accounts, alias);
     let revision = match store
-        .finalize_account_add_receipt(
+        .lifecycle_finalize_account_add_receipt(
             command_id.to_owned(),
             AccountAddReceiptResponse {
                 descriptor: descriptor.clone(),
@@ -12422,7 +12433,7 @@ async fn finalize_and_respond(
     // subscribers still receive only the completed revision below.
     let publication = AccountReceiptPublication::begin(snapshot, accounts, alias);
     let revision = match store
-        .finalize_login_receipt(command_id.to_owned(), response)
+        .lifecycle_finalize_login_receipt(command_id.to_owned(), response)
         .await
     {
         Ok(revision) => revision,
@@ -13618,7 +13629,7 @@ fn keyless_construction_credential() -> Result<haider_accounts::SecretHandle, Ha
     let staging = MemoryVault::default();
     let alias = CredentialAlias::new("keyless-placeholder");
     staging
-        .put(&alias, KEYLESS_CONSTRUCTION_TOKEN)
+        .lifecycle_put(&alias, KEYLESS_CONSTRUCTION_TOKEN)
         .and_then(|()| staging.resolve(&alias))
         .map_err(|error| {
             HaiderError::new(
@@ -16414,7 +16425,7 @@ async fn durable_account_heads_from(
             Some(revision) => revision,
             None => {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id.clone(),
                         "account.login_api".to_owned(),
                     )
@@ -16450,7 +16461,7 @@ async fn durable_account_heads_from(
             Some(revision) => revision,
             None => {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id.clone(),
                         "account.add".to_owned(),
                     )
@@ -16623,11 +16634,11 @@ async fn reconcile_login_receipts_from(
                     // Self-heal without stealing active from a later login.
                     descriptor.active =
                         accounts.active_for_provider(&descriptor.provider).is_none();
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                 }
                 if row.final_revision.is_none() {
                     store
-                        .ensure_committed_management_revision(
+                        .lifecycle_ensure_committed_management_revision(
                             row.command_id.clone(),
                             "account.login_api".to_owned(),
                         )
@@ -16652,7 +16663,7 @@ async fn reconcile_login_receipts_from(
                 };
                 if vault.resolve(&alias).is_ok() {
                     let descriptor = descriptor_for(&identity, &alias, None, None);
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                     finalize_reconciled(store, accounts, &row.command_id, &alias).await?;
                 }
                 // Neither: leave pending for a fresh-stage retry.
@@ -16746,7 +16757,10 @@ async fn reconcile_oauth_add_receipts_from(
                 StagedOAuthAdd::NotStaged => continue,
             };
             store
-                .prepare_account_add_target(row.command_id.clone(), target.as_str().to_owned())
+                .lifecycle_prepare_account_add_target(
+                    row.command_id.clone(),
+                    target.as_str().to_owned(),
+                )
                 .await?;
             if reserved.contains(target.as_str()) {
                 continue;
@@ -16774,11 +16788,11 @@ async fn reconcile_oauth_add_receipts_from(
                     let mut descriptor = response.descriptor;
                     descriptor.active =
                         accounts.active_for_provider(&descriptor.provider).is_none();
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                 }
                 if row.final_revision.is_none() {
                     store
-                        .ensure_committed_management_revision(
+                        .lifecycle_ensure_committed_management_revision(
                             row.command_id.clone(),
                             "account.add".to_owned(),
                         )
@@ -16809,7 +16823,7 @@ async fn reconcile_oauth_add_receipts_from(
                             }
                             finalize_oauth_reconciled(store, accounts, &row.command_id, &target)
                                 .await?;
-                            let _ = vault.delete(&oauth_staging_alias(&row.command_id));
+                            let _ = vault.lifecycle_delete(&oauth_staging_alias(&row.command_id));
                             continue;
                         }
                         StagedOAuthAdd::NotYetWritten => continue,
@@ -16854,7 +16868,7 @@ async fn reconcile_oauth_add_receipts_from(
                             }
                             finalize_oauth_reconciled(store, accounts, &row.command_id, &target)
                                 .await?;
-                            let _ = vault.delete(&oauth_staging_alias(&row.command_id));
+                            let _ = vault.lifecycle_delete(&oauth_staging_alias(&row.command_id));
                             continue;
                         }
                         StagedOAuthAdd::NotYetWritten => continue,
@@ -16889,9 +16903,9 @@ async fn reconcile_oauth_add_receipts_from(
                     // Observation-only scans preserve the existing durable
                     // descriptor and publish no new credential generation.
                     if accounts.get(&alias).is_some() {
-                        accounts.replace(descriptor)?;
+                        accounts.lifecycle_replace(descriptor)?;
                     } else {
-                        accounts.add(descriptor)?;
+                        accounts.lifecycle_add(descriptor)?;
                     }
                 }
                 finalize_oauth_reconciled(store, accounts, &row.command_id, &alias).await?;
@@ -16997,9 +17011,9 @@ fn restore_staged_oauth_target(
     if existing.is_some() {
         // The key may have reached disk before the old row's health/identity
         // projection. Replacement keeps its label, creation time and selection.
-        accounts.replace(descriptor)?;
+        accounts.lifecycle_replace(descriptor)?;
     } else {
-        accounts.add(descriptor)?;
+        accounts.lifecycle_add(descriptor)?;
     }
     Ok(true)
 }
@@ -17022,14 +17036,15 @@ async fn reconcile_remove_receipts(
                     false,
                 ));
             }
-            accounts.remove(&alias)?;
+            accounts.lifecycle_remove(&alias)?;
         }
         let VaultProvision::Available(vault) = vault else {
             continue;
         };
         let vault = Arc::clone(vault);
         let alias_for_delete = alias.clone();
-        let deleted = tokio::task::spawn_blocking(move || vault.delete(&alias_for_delete)).await;
+        let deleted =
+            tokio::task::spawn_blocking(move || vault.lifecycle_delete(&alias_for_delete)).await;
         if !matches!(deleted, Ok(Ok(()))) {
             // Keep both the pending receipt and durable reservation. Ready may
             // proceed, but add/login stays fenced and same-command remove
@@ -17040,7 +17055,7 @@ async fn reconcile_remove_receipts(
             .active_for_provider(&row.provider)
             .map(|descriptor| descriptor.alias.clone());
         store
-            .finalize_account_remove_receipt(
+            .lifecycle_finalize_account_remove_receipt(
                 row.receipt.command_id,
                 RemoveReceipt {
                     removed_alias: alias,
@@ -17057,7 +17072,7 @@ async fn reconcile_remove_receipts(
         if head.mutation == DurableAccountMutation::Remove {
             let alias = CredentialAlias::new(alias);
             if accounts.get(&alias).is_some() {
-                accounts.remove(&alias)?;
+                accounts.lifecycle_remove(&alias)?;
             }
         }
     }
@@ -17075,7 +17090,7 @@ async fn reconcile_set_active_receipts(
         if row.state == "committed" {
             if row.final_revision.is_none() {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id,
                         ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
                     )
@@ -17113,7 +17128,7 @@ async fn reconcile_set_active_receipts(
                 false,
             ));
         }
-        accounts.select(&alias)?;
+        accounts.lifecycle_select(&alias)?;
         let descriptor = accounts.get(&alias).cloned().ok_or_else(|| {
             HaiderError::new(
                 ErrorCode::StoreCorrupt,
@@ -17122,7 +17137,7 @@ async fn reconcile_set_active_receipts(
             )
         })?;
         store
-            .finalize_management_receipt(
+            .lifecycle_finalize_management_receipt(
                 row.command_id,
                 ACCOUNT_SET_ACTIVE_METHOD.to_owned(),
                 SetActiveReceipt {
@@ -17187,7 +17202,7 @@ async fn reconcile_provider_receipts(
         if row.state == "committed" {
             if row.final_revision.is_none() {
                 store
-                    .ensure_committed_management_revision(
+                    .lifecycle_ensure_committed_management_revision(
                         row.command_id.clone(),
                         row.method.clone(),
                     )
@@ -17206,7 +17221,7 @@ async fn reconcile_provider_receipts(
                     .get(&identity.provider)
                     .is_none_or(|removed| *removed <= index)
                 {
-                    providers.publish_trust(&identity.provider, identity.trust);
+                    providers.lifecycle_publish_trust(&identity.provider, identity.trust);
                 }
             }
             if row.method == PROVIDER_REMOVE_METHOD {
@@ -17219,7 +17234,7 @@ async fn reconcile_provider_receipts(
                         )
                     })?;
                 if latest_existence_mutation.get(&identity.provider) == Some(&index) {
-                    providers.reconcile_remove(&identity.provider)?;
+                    providers.lifecycle_reconcile_remove(&identity.provider)?;
                 }
             }
             continue;
@@ -17246,15 +17261,17 @@ async fn reconcile_provider_receipts(
                             })?;
                         let current =
                             catalog_selection_scope(&identity.provider, accounts, providers);
-                        providers.restore_claimed_default_model(
+                        providers.lifecycle_restore_claimed_default_model(
                             &identity.provider,
                             &identity.model,
                             recovery.catalog_selection_key,
                             current,
                         )?
                     } else {
-                        providers
-                            .reconcile_set_default_model(&identity.provider, &identity.model)?
+                        providers.lifecycle_reconcile_set_default_model(
+                            &identity.provider,
+                            &identity.model,
+                        )?
                     };
                     (profile, false, None, None, None)
                 }
@@ -17388,16 +17405,20 @@ async fn reconcile_provider_receipts(
                                     .collect::<Vec<_>>()
                             })
                             .unwrap_or_default();
-                        providers.reconcile_discovered_configure(recovered_input, &slugs, false)?
+                        providers.lifecycle_reconcile_discovered_configure(
+                            recovered_input,
+                            &slugs,
+                            false,
+                        )?
                     } else if catalog_producer.is_some() {
                         let explicit = recovered_input.models.clone();
-                        providers.reconcile_discovered_configure(
+                        providers.lifecycle_reconcile_discovered_configure(
                             recovered_input,
                             &explicit,
                             true,
                         )?
                     } else {
-                        providers.reconcile_configure(recovered_input)?
+                        providers.lifecycle_reconcile_configure(recovered_input)?
                     };
                     (
                         profile,
@@ -17426,9 +17447,9 @@ async fn reconcile_provider_receipts(
                             false,
                         ));
                     }
-                    providers.reconcile_remove(&identity.provider)?;
+                    providers.lifecycle_reconcile_remove(&identity.provider)?;
                     store
-                        .finalize_provider_remove_receipt(
+                        .lifecycle_finalize_provider_remove_receipt(
                             row.command_id,
                             identity.provider.clone(),
                             ProviderRemoveReceipt {
@@ -17477,7 +17498,7 @@ async fn reconcile_provider_receipts(
                 haider_provider::ProviderCatalogDefinition::Public { .. }
             );
         if recovered_catalog.is_some() && !producer_is_current && !public_catalog {
-            providers.clear_discovered_models(&profile.provider_id);
+            providers.lifecycle_clear_discovered_models(&profile.provider_id);
         } else if (producer_is_current || public_catalog)
             && let Some(catalog) = recovered_catalog
         {
@@ -17493,10 +17514,15 @@ async fn reconcile_provider_receipts(
                 active_catalog_cache_key(&profile.provider_id, accounts, providers)
             {
                 store
-                    .put_provider_models(cache_key.into(), models_json, catalog.etag, fetched_at_ms)
+                    .lifecycle_put_provider_models(
+                        cache_key.into(),
+                        models_json,
+                        catalog.etag,
+                        fetched_at_ms,
+                    )
                     .await?;
             }
-            providers.replace_owned_discovered_models(
+            providers.lifecycle_replace_owned_discovered_models(
                 profile.provider_id.clone(),
                 catalog.models,
                 fetched_at_ms,
@@ -17512,7 +17538,7 @@ async fn reconcile_provider_receipts(
                 )
             })?;
         store
-            .finalize_management_receipt(
+            .lifecycle_finalize_management_receipt(
                 row.command_id,
                 row.method,
                 ProviderReceipt {
@@ -17535,7 +17561,7 @@ async fn finalize_oauth_reconciled(
         return Ok(());
     };
     store
-        .finalize_account_add_receipt(
+        .lifecycle_finalize_account_add_receipt(
             command_id.to_owned(),
             AccountAddReceiptResponse { descriptor },
         )
@@ -17553,7 +17579,10 @@ async fn finalize_reconciled(
         return Ok(());
     };
     store
-        .finalize_login_receipt(command_id.to_owned(), LoginReceiptResponse { descriptor })
+        .lifecycle_finalize_login_receipt(
+            command_id.to_owned(),
+            LoginReceiptResponse { descriptor },
+        )
         .await
         .map(|_| ())
 }
@@ -17679,7 +17708,7 @@ fn reconcile_credential_sources(
                 ) {
                     // Atomic replacement can race a restored/older auth.json.
                     // Keep the newest validated generation already published.
-                    registry.update(record)?;
+                    registry.lifecycle_update(record)?;
                     continue;
                 }
                 record.health = material.health.clone();
@@ -17729,9 +17758,9 @@ fn reconcile_credential_sources(
                 };
                 accounts.prepare_source_replacement(&descriptor)?;
                 if accounts.get(&alias).is_some() {
-                    accounts.replace(descriptor)?;
+                    accounts.lifecycle_replace(descriptor)?;
                 } else {
-                    accounts.add(descriptor)?;
+                    accounts.lifecycle_add(descriptor)?;
                 }
             }
             Err(failure) => {
@@ -17746,13 +17775,13 @@ fn reconcile_credential_sources(
                 {
                     // Removal retires the source. A partial/unreadable write
                     // retains its proof until it can be compared on recovery.
-                    accounts.invalidate_incarnation(&alias)?;
+                    accounts.lifecycle_invalidate_incarnation(&alias)?;
                 }
                 record.health = source_failure_health(failure);
                 if let Some(alias) = record.account_alias.as_deref().map(CredentialAlias::new)
                     && accounts.get(&alias).is_some()
                 {
-                    accounts.set_status(
+                    accounts.lifecycle_set_status(
                         &alias,
                         CredentialStatus::NeedsAttention {
                             reason: source_attention(&record.health),
@@ -17761,7 +17790,7 @@ fn reconcile_credential_sources(
                 }
             }
         }
-        registry.update(record)?;
+        registry.lifecycle_update(record)?;
     }
     Ok(())
 }
@@ -17925,7 +17954,7 @@ impl SourceLinkedVault {
 
 impl Vault for SourceLinkedVault {
     fn put(&self, alias: &CredentialAlias, secret: &[u8]) -> Result<(), HaiderError> {
-        self.inner.put(alias, secret)
+        self.inner.lifecycle_put(alias, secret)
     }
 
     fn resolve(&self, alias: &CredentialAlias) -> Result<SecretHandle, HaiderError> {
@@ -17973,12 +18002,12 @@ impl Vault for SourceLinkedVault {
             ));
         };
         let temporary = MemoryVault::new();
-        temporary.put(alias, &encoded)?;
+        temporary.lifecycle_put(alias, &encoded)?;
         temporary.resolve(alias)
     }
 
     fn delete(&self, alias: &CredentialAlias) -> Result<(), HaiderError> {
-        self.inner.delete(alias)
+        self.inner.lifecycle_delete(alias)
     }
 
     fn list(&self) -> Result<Vec<CredentialAlias>, HaiderError> {
@@ -18043,7 +18072,7 @@ fn import_bedrock_env_bearer(
     if accounts.get(&alias).is_some() {
         return;
     }
-    let Ok(alias) = haider_accounts::import_env(
+    let Ok(alias) = lifecycle::import_env(
         vault.as_ref(),
         BEDROCK_PROVIDER_NAME,
         BEDROCK_ENV_BEARER_VAR,
@@ -18068,10 +18097,10 @@ fn import_bedrock_env_bearer(
         account_identity,
         created_at_ms: None,
     };
-    if accounts.add(descriptor).is_err() {
+    if accounts.lifecycle_add(descriptor).is_err() {
         // The descriptor store refused (never a duplicate — checked above);
         // drop the orphaned vault entry so the next boot retries cleanly.
-        let _ = vault.delete(&alias);
+        let _ = vault.lifecycle_delete(&alias);
     }
 }
 
@@ -18095,32 +18124,32 @@ impl AccountsRuntime {
             Some(injected) => Box::new(DescriptorStore::Injected(Arc::clone(injected))),
             None => Box::new(DescriptorStore::Json(JsonFileStore::new(store_dir))),
         };
-        let mut accounts = AccountStore::new(descriptor_store)?;
+        let mut accounts = lifecycle::load_accounts(descriptor_store)?;
         let mut source_registry = CredentialSourceRegistry::load(store_dir)?;
         if !crate::device_discovery::discovery_is_disabled(discovery_disabled) {
             if let Some(home) = crate::oauth::oauth_home_dir().map(std::path::PathBuf::from) {
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::CodexHome,
                     home.join(".codex"),
                     "Codex default",
                 )?;
                 #[cfg(not(target_os = "macos"))]
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::ClaudeFile,
                     home.join(".claude"),
                     "Claude Code default",
                 )?;
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::GrokHome,
                     home.join(".grok"),
                     "Grok CLI default",
                 )?;
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::KimiCodeHome,
                     home.join(".kimi-code"),
                     "Kimi Code default",
                 )?;
-                source_registry.ensure_default(
+                source_registry.lifecycle_ensure_default(
                     CredentialSourceKind::KimiCodeHome,
                     home.join(".kimi"),
                     "Kimi Code legacy default",
@@ -18154,7 +18183,7 @@ impl AccountsRuntime {
                 if let Some(root) = std::env::var_os(variable).filter(|root| !root.is_empty()) {
                     let root = std::path::PathBuf::from(root);
                     if root.is_absolute() {
-                        source_registry.ensure_default(kind, root, label)?;
+                        source_registry.lifecycle_ensure_default(kind, root, label)?;
                     }
                 }
             }
@@ -18164,7 +18193,7 @@ impl AccountsRuntime {
             {
                 let root = std::path::PathBuf::from(root);
                 if root.is_absolute() {
-                    source_registry.ensure_default(
+                    source_registry.lifecycle_ensure_default(
                         CredentialSourceKind::ClaudeFile,
                         root,
                         "Claude Code current environment",
@@ -18185,7 +18214,7 @@ impl AccountsRuntime {
         let provider_store: Box<dyn ProviderRegistryStoreLike> =
             Box::new(JsonProviderRegistryStore::new(store_dir));
         let model_source = Arc::new(CachedProviderModelSource::default());
-        let mut providers = ProviderRegistry::new(
+        let mut providers = lifecycle::load_providers(
             provider_store,
             initial_provider_profiles(provider_names, default_model),
             model_source.clone(),
@@ -18301,8 +18330,10 @@ impl AccountsRuntime {
                 if boundary {
                     let provider = profile.provider_id.clone();
                     mint_provider_incarnations(&mut accounts, &provider)?;
-                    providers.clear_discovered_models(&provider);
-                    store.delete_provider_models(provider.clone()).await?;
+                    providers.lifecycle_clear_discovered_models(&provider);
+                    store
+                        .lifecycle_delete_provider_models(provider.clone())
+                        .await?;
                     startup_catalog_discoveries.insert(provider);
                 }
             }
@@ -18340,7 +18371,7 @@ impl AccountsRuntime {
         // another account and leave this producer permanently unproven.
         let pending = store.pending_account_catalog_updates().await?;
         for scope in &pending {
-            providers.begin_catalog_update(scope);
+            providers.lifecycle_begin_catalog_update(scope);
         }
         let catalog_refreshes = store.pending_account_catalog_refreshes().await?;
         let mut pending_catalog_discoveries = std::collections::BTreeMap::new();
@@ -18385,7 +18416,7 @@ impl AccountsRuntime {
                             false,
                         )
                     })?;
-                    model_source.replace(
+                    model_source.lifecycle_replace(
                         provider.clone(),
                         ProviderInventory::Fetched {
                             owner: Some(cache_key),
@@ -18403,12 +18434,14 @@ impl AccountsRuntime {
         {
             if catalog_source(&provider, &providers).is_some() {
                 let key = catalog_selection_scope(&provider, &accounts, &providers);
-                providers.reconcile_startup_catalog_scope(&provider, key)?;
+                providers.lifecycle_reconcile_startup_catalog_scope(&provider, key)?;
                 if let Some(producer) =
                     catalog_producer(profile_id, &provider, &accounts, &providers)
                 {
-                    providers
-                        .restore_catalog_evidence(&provider, &catalog_evidence_scope(&producer))?;
+                    providers.lifecycle_restore_catalog_evidence(
+                        &provider,
+                        &catalog_evidence_scope(&producer),
+                    )?;
                 }
             }
         }
@@ -18417,7 +18450,7 @@ impl AccountsRuntime {
         let management_revision = if schema_bootstrapped_from_zero {
             0
         } else if startup_backfilled_identity {
-            store.advance_management_revision().await?
+            store.lifecycle_advance_management_revision().await?
         } else {
             store.management_revision().await?
         };

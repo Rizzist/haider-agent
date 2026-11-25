@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! Per-session rebind through production RPC, registry and HTTP adapters.
 #![allow(clippy::expect_used)]
 

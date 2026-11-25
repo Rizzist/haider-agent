@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic CLI integration modules seed raw account/catalog fixtures and persistence failures."
+)]
 #![allow(clippy::expect_used)] // tests may expect; the lint guards src/ only
 //! Black-box tests for the `haider` binary surface.
 

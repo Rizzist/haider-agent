@@ -23,9 +23,9 @@ pub(super) async fn begin_update(
     providers: &ProviderRegistry<Box<dyn ProviderRegistryStoreLike>>,
     scope: &str,
 ) -> Result<(), HaiderError> {
-    providers.begin_catalog_update(scope);
+    providers.lifecycle_begin_catalog_update(scope);
     store
-        .set_account_catalog_update_pending(scope.to_owned(), true)
+        .lifecycle_set_account_catalog_update_pending(scope.to_owned(), true)
         .await
 }
 
@@ -42,9 +42,9 @@ pub(super) async fn complete_update(
         return Err(updating());
     }
     store
-        .set_account_catalog_update_pending(scope.to_owned(), false)
+        .lifecycle_set_account_catalog_update_pending(scope.to_owned(), false)
         .await?;
-    providers.complete_catalog_update(scope, inventory);
+    providers.lifecycle_complete_catalog_update(scope, inventory);
     Ok(())
 }
 

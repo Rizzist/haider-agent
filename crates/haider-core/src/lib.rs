@@ -17,6 +17,14 @@
 //!   `haider_tools::CasSink`; bounded tool-result overflow therefore uses the
 //!   same verified content-addressed store without coupling tools back to core.
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "Test-only builds exercise raw account persistence for synthetic fixtures and fault injection."
+    )
+)]
+
 mod actor;
 mod continuation_fingerprint;
 mod fake_store;

@@ -224,10 +224,18 @@ impl StoreLike for Box<dyn StoreLike> {
         self.as_ref().load()
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn save(&self, descriptors: &[CredentialDescriptor]) -> AccountsResult<()> {
         self.as_ref().save(descriptors)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn reserve_incarnation(&self, floor: u64) -> AccountsResult<u64> {
         self.as_ref().reserve_incarnation(floor)
     }
@@ -255,10 +263,18 @@ impl StoreLike for std::sync::Arc<dyn StoreLike> {
         self.as_ref().load()
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn save(&self, descriptors: &[CredentialDescriptor]) -> AccountsResult<()> {
         self.as_ref().save(descriptors)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn reserve_incarnation(&self, floor: u64) -> AccountsResult<u64> {
         self.as_ref().reserve_incarnation(floor)
     }
@@ -442,6 +458,10 @@ impl<S: StoreLike> AccountStore<S> {
     }
 
     /// Loads and validates descriptors from `store`.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn new(store: S) -> AccountsResult<Self> {
         let mut descriptors = store.load()?;
         validate_snapshot(&descriptors)?;
@@ -532,6 +552,10 @@ impl<S: StoreLike> AccountStore<S> {
     ///
     /// The first account for a provider becomes active. Adding a later active
     /// account deselects the previous active account.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn add(&mut self, mut descriptor: CredentialDescriptor) -> AccountsResult<()> {
         validate_descriptor(&descriptor)?;
         if self
@@ -598,6 +622,10 @@ impl<S: StoreLike> AccountStore<S> {
     /// therefore PRESERVES an existing label when the incoming one is absent.
     /// This door is the one place absence means "clear it", so the two
     /// intents can never be confused.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn set_label(
         &mut self,
         alias: &CredentialAlias,
@@ -619,6 +647,10 @@ impl<S: StoreLike> AccountStore<S> {
     /// Persists an informational identity only when the pre-964 row has none.
     /// The creation timestamp is intentionally untouched: migration must not
     /// invent when an older account was added.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn backfill_identity(
         &mut self,
         alias: &CredentialAlias,
@@ -641,6 +673,10 @@ impl<S: StoreLike> AccountStore<S> {
 
     /// Replaces only the informational identity for an existing account.
     /// Credential coordinates and the original creation time remain fixed.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn set_identity(
         &mut self,
         alias: &CredentialAlias,
@@ -662,6 +698,10 @@ impl<S: StoreLike> AccountStore<S> {
     /// Manual identity reconciliation. A changed or unprovable account
     /// coordinate starts a new catalog generation, even when the alias and
     /// source timestamp are unchanged.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn reconcile_identity(
         &mut self,
         alias: &CredentialAlias,
@@ -693,6 +733,10 @@ impl<S: StoreLike> AccountStore<S> {
 
     /// A removed source may later be enrolled at the same path and alias;
     /// reserve its next incarnation before it can be observed again.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn invalidate_incarnation(&mut self, alias: &CredentialAlias) -> AccountsResult<()> {
         self.bump_incarnation(alias, true)
     }
@@ -700,10 +744,18 @@ impl<S: StoreLike> AccountStore<S> {
     /// A profile configuration boundary changes the serving account context
     /// while retaining its credential. Keep the digest so an identical key
     /// entered later still proves continuity within the new context.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn mint_incarnation(&mut self, alias: &CredentialAlias) -> AccountsResult<()> {
         self.bump_incarnation(alias, false)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn bump_incarnation(
         &mut self,
         alias: &CredentialAlias,
@@ -728,6 +780,10 @@ impl<S: StoreLike> AccountStore<S> {
     /// OAuth token rotation uses this after its new bundle is durable. The
     /// alias, provider, auth method, and base URL are immutable coordinates;
     /// replacement may update only public identity/status metadata.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn replace(&mut self, mut descriptor: CredentialDescriptor) -> AccountsResult<()> {
         self.replace_with_activity(&mut descriptor, false)
     }
@@ -737,6 +793,10 @@ impl<S: StoreLike> AccountStore<S> {
     /// Interactive re-authentication uses this door because completing a
     /// sign-in is an explicit request to use that identity. Background token
     /// refresh keeps using [`Self::replace`] so it cannot move the default.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn replace_and_select(
         &mut self,
         mut descriptor: CredentialDescriptor,
@@ -744,6 +804,10 @@ impl<S: StoreLike> AccountStore<S> {
         self.replace_with_activity(&mut descriptor, true)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn replace_with_activity(
         &mut self,
         descriptor: &mut CredentialDescriptor,
@@ -809,6 +873,10 @@ impl<S: StoreLike> AccountStore<S> {
         self.commit(next)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining account store reserves the durable incarnation through its wrapped persistence port."
+    )]
     fn next_incarnation(&self) -> AccountsResult<u64> {
         self.store.reserve_incarnation(
             self.descriptors
@@ -820,6 +888,10 @@ impl<S: StoreLike> AccountStore<S> {
     }
 
     /// Makes `alias` the active account for its provider.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn select(&mut self, alias: &CredentialAlias) -> AccountsResult<()> {
         let provider = self
             .descriptors
@@ -839,6 +911,10 @@ impl<S: StoreLike> AccountStore<S> {
 
     /// Removes `alias`, selecting the provider's first remaining account when
     /// the active account was removed.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn remove(&mut self, alias: &CredentialAlias) -> AccountsResult<CredentialDescriptor> {
         let index = self
             .descriptors
@@ -864,6 +940,10 @@ impl<S: StoreLike> AccountStore<S> {
     ///
     /// OAuth refresh completion uses this actor-owned mutation; callers may
     /// never edit the descriptor snapshot in place.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn set_status(
         &mut self,
         alias: &CredentialAlias,
@@ -900,6 +980,10 @@ impl<S: StoreLike> AccountStore<S> {
             .find(|descriptor| descriptor.provider == provider && descriptor.active)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     fn commit(&mut self, next: Vec<CredentialDescriptor>) -> AccountsResult<()> {
         validate_snapshot(&next)?;
         self.store.save(&next)?;

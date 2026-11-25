@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Synthetic RPC fixture setup writes raw account catalogs before starting the daemon."
+)]
 //! F1 wire laws for `session.select_model` over a real UnixStream: sessions
 //! are provider-agnostic, so selecting a model row — same provider or a
 //! different one — is one receipted command whose committed pair the next

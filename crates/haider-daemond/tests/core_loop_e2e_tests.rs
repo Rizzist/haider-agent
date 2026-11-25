@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "Test-only fixtures deliberately exercise raw account persistence; production mutations use the lifecycle wrapper."
+)]
 //! v0.0.967 core-loop gate: production daemon + real IPC, with only the
 //! provider boundary scripted. Tools, delegation, store, projection, and RPC
 //! framing are the production implementations.

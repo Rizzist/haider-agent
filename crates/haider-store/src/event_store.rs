@@ -4729,6 +4729,10 @@ impl Store {
 
     /// Fence an exact account lifecycle change before any descriptor or vault work.
     /// Catalog completion cannot clear this record, even for the same scope.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Defining persistence implementation delegates to its sibling port; the daemon supplies the lifecycle wrapper."
+    )]
     pub fn begin_account_lifecycle_change(&self, scope: &str) -> StoreResult<()> {
         self.begin_account_lifecycle_change_with_state(scope, None, None)
     }
