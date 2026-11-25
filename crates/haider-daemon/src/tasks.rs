@@ -63,6 +63,7 @@ pub(crate) enum TaskLiveState {
 pub(crate) struct TaskEntry {
     pub(crate) task: TaskId,
     pub(crate) name: String,
+    pub(crate) test_command: bool,
     pub(crate) pid: i32,
     pub(crate) started_at_ms: u64,
     pub(crate) state: TaskLiveState,
@@ -557,6 +558,7 @@ impl TaskFacade {
                     TaskEntry {
                         task: task.clone(),
                         name: completed.name.clone(),
+                        test_command: haider_tools::is_test_command(&started.fact.command),
                         pid: started.fact.pid,
                         started_at_ms: started.fact.started_at_ms,
                         state: TaskLiveState::Terminal(state),
@@ -646,6 +648,7 @@ impl TaskFacade {
                 TaskEntry {
                     task: task.clone(),
                     name: started.fact.name.clone(),
+                    test_command: haider_tools::is_test_command(&started.fact.command),
                     pid: started.fact.pid,
                     started_at_ms: started.fact.started_at_ms,
                     state: TaskLiveState::Terminal(state),
@@ -795,6 +798,7 @@ impl TaskFacade {
             TaskEntry {
                 task: task.clone(),
                 name: name.clone(),
+                test_command: haider_tools::is_test_command(&command),
                 pid,
                 started_at_ms,
                 state: TaskLiveState::Running,
@@ -920,10 +924,18 @@ impl TaskFacade {
         // retention cap either.
         let failed = !matches!(state, TaskTerminalState::Completed { .. });
         let (output_digest, output_digest_complete) =
-            haider_tools::task_completion_digest(&retained, failed)
-                .map_or((None, false), |(digest, complete)| {
-                    (Some(digest), complete && !truncated)
-                });
+            haider_tools::task_completion_digest_for_command(
+                if entry.test_command {
+                    "cargo test"
+                } else {
+                    ":"
+                },
+                &retained,
+                failed,
+            )
+            .map_or((None, false), |(digest, complete)| {
+                (Some(digest), complete && !truncated)
+            });
         let (artifact, full_output_unavailable) = if retained.is_empty() {
             (None, false)
         } else {

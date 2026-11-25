@@ -1,0 +1,13 @@
+   Compiling r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)
+error: failed to run custom build command for `r12_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate)`
+
+Caused by:
+  process didn't exit successfully: `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r12/fresh-crate/target/debug/build/r12_probe-98625b0bd1bf7659/build-script-build` (exit status: 101)
+  --- stdout
+  R12_BUILD_SCRIPT
+
+  --- stderr
+
+  thread 'main' (101656460) panicked at build.rs:1:40:
+  R12_BUILD_SCRIPT_PANIC
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

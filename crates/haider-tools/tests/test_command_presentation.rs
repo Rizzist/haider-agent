@@ -1,0 +1,228 @@
+#![allow(clippy::expect_used)]
+use haider_tools::{
+    OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, is_test_command,
+    provider_request_text_projection_bytes, reduce_command_output, reduce_tool_output,
+    task_completion_digest_for_command,
+};
+
+fn diagnostics() -> String {
+    (0..40)
+        .map(|n| {
+            format!(
+                "error[E0308]: example_{n}\n  --> src/lib.rs:{n}:59\nwarning: example_warning_{n}\n"
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn command_routing_without_output_framing() {
+    let raw = diagnostics();
+    assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    for command in [
+        "cargo test",
+        "cargo t --lib",
+        "cargo bench --bench custom",
+        "cargo nextest run",
+        "cargo +nightly --color always --config build.jobs=2 test -q",
+        "cargo --locked --offline -v nextest --color=never run",
+        "cargo check --features bad; cargo test --lib",
+        "cargo t && cargo check",
+        "cargo check\ncargo test",
+        "cargo +nightly -Z unstable-options test --all-targets",
+        "false||cargo bench",
+        "cargo check || { cargo test; }",
+        "echo ready | cargo t",
+        "(cargo test)",
+        "if cargo check; then cargo test; fi",
+        "CARGO_TERM_COLOR=never /usr/bin/cargo t",
+        "env RUST_BACKTRACE=1 cargo test",
+        "command cargo t",
+        "timeout 30 cargo bench",
+        "sh -c 'cargo test --lib'",
+        "cargo \\\n        test",
+        "'cargo' \"test\"",
+        "cargo.exe test",
+    ] {
+        assert!(is_test_command(command), "missed test command: {command}");
+        for failed in [false, true] {
+            let view = reduce_command_output(
+                "process_exec",
+                command,
+                &raw,
+                failed,
+                REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            );
+            assert_eq!(view.adapter, OutputAdapter::Test, "{command}");
+            assert!(
+                !view.text.lines().any(|line| line.starts_with("rust:")),
+                "{command}: {}",
+                view.text
+            );
+            for line in raw.lines() {
+                assert!(view.text.contains(line), "{command}: lost {line}");
+            }
+            let digest = task_completion_digest_for_command(command, raw.as_bytes(), failed)
+                .expect("digest")
+                .0;
+            assert!(
+                !digest.lines().any(|line| line.starts_with("rust:")),
+                "{command}: {digest}"
+            );
+            assert!(provider_request_text_projection_bytes(&digest) <= 4096);
+            assert!(
+                digest.contains("omitted") && digest.contains("task_output"),
+                "{digest}"
+            );
+        }
+    }
+}
+
+#[test]
+fn non_test_commands_keep_real_compiler_counts() {
+    let raw = diagnostics();
+    for command in [
+        "cargo check",
+        "cargo build -v",
+        "cargo clippy",
+        "cargo fmt",
+        "cargo b",
+        "cargo test-help",
+        "echo cargo test",
+        "printf '%s' 'cargo test'",
+        "cargo check # cargo test",
+        "cargo --config test check",
+        "cargo nextest list",
+    ] {
+        assert!(!is_test_command(command), "{command}");
+        let view = reduce_command_output(
+            "process_exec",
+            command,
+            &raw,
+            true,
+            REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        assert_eq!(view.adapter, OutputAdapter::RustCompiler, "{command}");
+        assert!(
+            view.text.starts_with("rust: 40 errors"),
+            "{command}: {}",
+            view.text
+        );
+    }
+}
+
+#[test]
+fn explicit_test_route_retains_medium_output_without_framing() {
+    let raw = diagnostics();
+    let view = reduce_tool_output("test_run", &raw, true);
+    assert_eq!(view.adapter, OutputAdapter::Test);
+    for line in raw.lines() {
+        assert!(view.text.contains(line), "lost {line}");
+    }
+    assert!(!view.text.lines().any(|line| line.starts_with("rust:")));
+}
+
+#[test]
+fn unknown_test_output_has_exact_omitted_lines() {
+    let raw = diagnostics().repeat(100);
+    for command in ["cargo test", "cargo bench", "cargo nextest run"] {
+        let view = reduce_command_output("process_exec", command, &raw, true, 4096);
+        assert!(provider_request_text_projection_bytes(&view.text) <= 4096);
+        let disclosure = view
+            .text
+            .lines()
+            .find(|line| line.contains("more Cargo output lines omitted"))
+            .expect("omitted lines");
+        let omitted: usize = disclosure
+            .split_whitespace()
+            .next()
+            .expect("number")
+            .parse()
+            .expect("count");
+        let shown = view
+            .text
+            .lines()
+            .filter(|line| raw.lines().any(|source| source == *line))
+            .count();
+        assert_eq!(
+            shown + omitted,
+            raw.lines().count(),
+            "{command}: {}",
+            view.text
+        );
+        assert!(view.text.contains("task_output"));
+    }
+}
+
+#[test]
+fn script_test_framing_adds_test_presentation() {
+    let raw = format!("running 2 tests\n{}", diagnostics());
+    assert_eq!(
+        reduce_command_output(
+            "process_exec",
+            "./tests.sh",
+            &raw,
+            false,
+            REDUCED_TOOL_OUTPUT_MAX_BYTES
+        )
+        .adapter,
+        OutputAdapter::Test
+    );
+}
+
+#[test]
+fn public_test_output_keeps_fitting_unframed_diagnostics() {
+    let raw = diagnostics();
+    let view = haider_tools::render_test_run_output(
+        &haider_tools::summarize_test_output(&raw),
+        &raw,
+        &haider_tools::TestRunRenderContext {
+            call_id: "unframed",
+            exit_code: Some(9),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        },
+    );
+    for line in raw.lines() {
+        assert!(view.contains(line), "lost {line}");
+    }
+    assert!(
+        provider_request_text_projection_bytes(&view)
+            <= haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+    );
+    let raw = raw.repeat(100);
+    let view = haider_tools::render_test_run_output(
+        &haider_tools::summarize_test_output(&raw),
+        &raw,
+        &haider_tools::TestRunRenderContext {
+            call_id: "unframed-large",
+            exit_code: Some(9),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        },
+    );
+    assert!(
+        provider_request_text_projection_bytes(&view)
+            <= haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+    );
+    let disclosure = view
+        .lines()
+        .find(|line| line.contains("more Cargo output lines omitted"))
+        .expect("omitted lines");
+    let omitted: usize = disclosure
+        .split_whitespace()
+        .next()
+        .expect("number")
+        .parse()
+        .expect("count");
+    let shown = view
+        .lines()
+        .filter(|line| raw.lines().any(|source| source == *line))
+        .count();
+    assert_eq!(shown + omitted, raw.lines().count());
+    assert!(view.contains("task_output"));
+}

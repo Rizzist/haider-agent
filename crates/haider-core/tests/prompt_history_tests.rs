@@ -7814,3 +7814,29 @@ async fn clipped_legacy_process_envelopes_replay_with_their_capture_paging_hint(
         }
     }
 }
+
+#[test]
+fn test_command_replay_retains_medium_unframed_diagnostics() {
+    let raw = (0..40)
+        .map(|n| format!("error[E0308]: replay_{n}\n --> src/lib.rs:{n}:59\n"))
+        .collect::<String>();
+    assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    for command in [
+        "cargo check; cargo test --lib",
+        "cargo bench",
+        "cargo nextest run",
+    ] {
+        let mut output = haider_core::UserCommandOutput::default();
+        output.push(haider_protocol::item::OutputStream::Stdout, raw.as_bytes());
+        let view = output.finish_for_command(command, true, 0, true);
+        assert!(
+            !view
+                .output_preview
+                .lines()
+                .any(|line| line.starts_with("rust:"))
+        );
+        for line in raw.lines() {
+            assert!(view.output_preview.contains(line), "lost {line}");
+        }
+    }
+}

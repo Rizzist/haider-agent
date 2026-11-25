@@ -28,6 +28,78 @@ fn every_lane_and_astra_capture_has_wave_identical_attribution() {
 use sha2::Digest as _;
 
 #[test]
+fn astra_r12_test_output_retains_wave_compiler_text() {
+    let rows: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_r12/retention.json"))
+            .expect("retention ledger");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r12");
+    let mut checked = 0;
+    for row in rows.as_array().expect("rows") {
+        let command = row["command"].as_str().expect("command");
+        if !haider_tools::is_test_command(command) {
+            continue;
+        }
+        let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("raw");
+        let raw = std::str::from_utf8(&bytes).expect("UTF-8");
+        let summary = haider_tools::summarize_test_output(raw);
+        let views = [
+            (
+                "foreground",
+                haider_tools::reduce_command_output(
+                    row["tool"].as_str().expect("tool"),
+                    command,
+                    raw,
+                    true,
+                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                )
+                .text,
+            ),
+            (
+                "digest",
+                haider_tools::task_completion_digest_for_command(command, &bytes, true)
+                    .expect("digest")
+                    .0,
+            ),
+            (
+                "test-run",
+                haider_tools::render_test_run_output(
+                    &summary,
+                    raw,
+                    &haider_tools::TestRunRenderContext {
+                        call_id: "r12",
+                        exit_code: Some(9),
+                        output_bytes: bytes.len() as u64,
+                        source_unavailable_bytes_at_least: 0,
+                        capture_retained: true,
+                        limit_reached: None,
+                    },
+                ),
+            ),
+        ];
+        for (name, view) in views {
+            let Some(required) = row["required"][name].as_array() else {
+                continue;
+            };
+            assert!(
+                !view.lines().any(|line| line.starts_with("rust:")),
+                "{} {name}: {view}",
+                row["raw"]
+            );
+            for marker in required {
+                let marker = marker.as_str().expect("marker");
+                assert!(
+                    view.contains(marker),
+                    "{} {name}: lost wave text {marker}: {view}",
+                    row["raw"]
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 684);
+}
+
+#[test]
 fn every_test_command_view_has_no_parsed_compiler_summary() {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/subset_wave_captures/manifest.json"))
@@ -40,8 +112,11 @@ fn every_test_command_view_has_no_parsed_compiler_summary() {
     for row in manifest["captures"].as_array().expect("captures") {
         let data = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("bytes");
         let raw = std::str::from_utf8(&data).expect("UTF-8");
-        let views =
-            subset_wave::assert_compiler_regions(raw, row["source"].as_str().expect("source"));
+        let views = subset_wave::assert_test_command_regions(
+            row["command"].as_str().expect("command"),
+            raw,
+            row["source"].as_str().expect("source"),
+        );
         checked += views;
     }
     assert_eq!(checked, expected, "unchecked manifest views");

@@ -8286,3 +8286,27 @@ async fn explicit_child_provider_pick_clears_inherited_route_and_reapplies_budge
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
 }
+
+#[test]
+fn test_command_process_presentation_retains_unframed_diagnostics() {
+    let raw = (0..40)
+        .map(|n| format!("error[E0308]: process_{n}\n --> src/lib.rs:{n}:59\n"))
+        .collect::<String>();
+    assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    for command in [
+        "cargo check; cargo test --lib",
+        "cargo bench",
+        "cargo nextest run",
+    ] {
+        let input = process_accounting_fixture("test-command", &raw, true);
+        let result =
+            crate::worker::process_result_with_command(command, input, None, Some(raw.clone()));
+        let envelope: serde_json::Value =
+            serde_json::from_str(result.payload_text()).expect("process result");
+        let view = envelope["output"].as_str().expect("output");
+        assert!(!view.lines().any(|line| line.starts_with("rust:")));
+        for line in raw.lines() {
+            assert!(view.contains(line), "lost {line}");
+        }
+    }
+}

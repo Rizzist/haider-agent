@@ -2571,3 +2571,22 @@ async fn test_run_permission_parity_with_process_exec() {
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close store");
 }
+
+#[tokio::test]
+async fn unframed_test_command_completion_uses_test_presentation() {
+    // A local shell function produces test output before any libtest framing;
+    // this exercises the actual background dispatcher without building Cargo.
+    let command = "cargo() { i=0; while [ $i -lt 80 ]; do printf 'error[E0308]: background_%s\\n --> src/lib.rs:%s:59\\n' $i $i; i=$((i+1)); done; }; cargo bench";
+    let (completed, bytes) = run_task_to_completion("unframed-bench", command).await;
+    let digest = completed.output_digest.expect("digest");
+    assert!(
+        !digest.lines().any(|line| line.starts_with("rust:")),
+        "{digest}"
+    );
+    assert!(digest.contains("error[E0308]") && digest.contains("src/lib.rs:"));
+    assert!(digest.contains("omitted") && digest.contains("task_output"));
+    let expected = haider_tools::task_completion_digest_for_command(command, &bytes, false)
+        .expect("digest")
+        .0;
+    assert_eq!(digest, expected);
+}

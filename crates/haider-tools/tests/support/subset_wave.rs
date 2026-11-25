@@ -689,30 +689,29 @@ impl Default for FixtureGuard {
 // A test-command view never adds a compiler count, even for mixed commands.
 #[allow(dead_code)]
 pub fn assert_compiler_regions(raw: &str, label: &str) -> usize {
+    assert_test_command_regions("cargo test", raw, label)
+}
+
+#[allow(dead_code)]
+pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usize {
     use haider_tools::{
-        TestRunRenderContext, reduce_tool_output, render_test_run_output, task_completion_digest,
+        TestRunRenderContext, reduce_command_output, render_test_run_output,
+        task_completion_digest_for_command,
     };
-    let stripped = wave_strip_ansi(raw);
-    // Input recognition is independent of production routing and never
-    // requires an aggregate summary or a completed test status.
-    let test_command = stripped.lines().any(|line| {
-        line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
-            || line.starts_with("Doc-tests ")
-            || line.starts_with("   Doc-tests ")
-            || line.starts_with("test result: ")
-            || line.starts_with("Running unittests ")
-            || line.starts_with("     Running unittests ")
-            || line.starts_with("Running tests/")
-            || line.starts_with("     Running tests/")
-            || (line.starts_with("Starting ") || line.starts_with("    Starting "))
-                && (line.contains(" tests across ") || line.contains(" test across "))
-    });
+    let test_command = haider_tools::is_test_command(command);
     let mut checked = 0;
     if test_command {
         let summary = haider_tools::summarize_test_output(raw);
         for (view, text) in [
-            reduce_tool_output("process_exec", raw, true).text,
-            task_completion_digest(raw.as_bytes(), true)
+            reduce_command_output(
+                "process_exec",
+                command,
+                raw,
+                true,
+                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            )
+            .text,
+            task_completion_digest_for_command(command, raw.as_bytes(), true)
                 .expect("digest")
                 .0,
             render_test_run_output(

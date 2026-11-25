@@ -379,6 +379,16 @@ impl EffectBroker {
 /// the same bytes always produces byte-identical output.
 #[must_use]
 pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, bool)> {
+    task_completion_digest_for_command("", retained, failed)
+}
+
+/// Completion digest using the same command classification as foreground output.
+#[must_use]
+pub fn task_completion_digest_for_command(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+) -> Option<(String, bool)> {
     if retained.is_empty() {
         return None;
     }
@@ -386,7 +396,13 @@ pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, 
     // actionable paging pointer in the complete 4 KiB completion notice.
     let digest_budget = haider_protocol::task::TASK_TAIL_BYTES.saturating_sub(1024);
     let output = String::from_utf8_lossy(retained).into_owned();
-    let reduced = crate::reduce_tool_output("process_exec", &output, failed);
+    let reduced = crate::reduce_command_output(
+        "process_exec",
+        command,
+        &output,
+        failed,
+        crate::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     // Rust content must fit the smaller notice before a generic cap can cut
     // a diagnostic block or a failure body. Both budgets use the same parser.
     let rust_reduction = ((reduced.adapter == crate::OutputAdapter::RustCompiler
@@ -408,7 +424,7 @@ pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, 
                 _ => false,
             });
     let text = if reduced.text.len() > digest_budget && rust_reduction {
-        crate::shell::reduce_tool_output_with_budget("process_exec", &output, failed, digest_budget)
+        crate::shell::reduce_command_output("process_exec", command, &output, failed, digest_budget)
             .text
     } else {
         reduced.text

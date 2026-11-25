@@ -23747,7 +23747,8 @@ impl ToolDispatcher for BrokerToolDispatcher {
                                                     Some(safe_output),
                                                 ))
                                             } else {
-                                                Ok(process_result_with_signal(
+                                                Ok(process_result_with_command(
+                                                    &operation.command,
                                                     result,
                                                     Some(&signal),
                                                     Some(safe_output),
@@ -26782,7 +26783,17 @@ fn process_output_preview(result: &ProcessResult) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+#[cfg(test)]
 fn process_result_with_signal(
+    result: ProcessResult,
+    signal: Option<&ProcessSignalRecorded>,
+    complete_safe_output: Option<String>,
+) -> BoundedResult {
+    process_result_with_command("", result, signal, complete_safe_output)
+}
+
+pub(crate) fn process_result_with_command(
+    command: &str,
     result: ProcessResult,
     signal: Option<&ProcessSignalRecorded>,
     complete_safe_output: Option<String>,
@@ -26808,7 +26819,13 @@ fn process_result_with_signal(
     });
     let redacted_capture_bytes = raw_output.len();
     let failed = result.status != haider_protocol::item::ToolStatus::Completed;
-    let reduced = haider_tools::reduce_tool_output("process_exec", &raw_output, failed);
+    let reduced = haider_tools::reduce_command_output(
+        "process_exec",
+        command,
+        &raw_output,
+        failed,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     let rust_repair_view = matches!(
         reduced.adapter,
         haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
@@ -26869,6 +26886,7 @@ fn process_result_with_signal(
     // Bound the complete presentation, including the later capture pointer.
     // Keep the original baseline above intact for honest savings accounting.
     let bounded_model_output = bound_process_output_for_paging(
+        command,
         &result,
         PresentedProcessOutput {
             text: &model_output,
@@ -27212,6 +27230,7 @@ fn process_truncation(
 // The baseline renderer is deliberately unbounded: savings compare against
 // the original capture. Apply this guard only to actual provider content.
 fn bound_process_output_for_paging(
+    command: &str,
     result: &ProcessResult,
     presented: PresentedProcessOutput<'_>,
     raw_output: &str,
@@ -27264,8 +27283,9 @@ fn bound_process_output_for_paging(
         // Re-select from the safe full capture, rather than clipping already
         // selected bodies. This is at most one additional linear adapter pass.
         let execution_limited = result.limit_reached.is_some() || output_elided_bytes_at_least > 0;
-        let reduced = haider_tools::reduce_tool_output_with_budget(
+        let reduced = haider_tools::reduce_command_output(
             "process_exec",
+            command,
             raw_output,
             result.status != haider_protocol::item::ToolStatus::Completed,
             content_budget.saturating_sub(if execution_limited { 256 } else { 0 }),

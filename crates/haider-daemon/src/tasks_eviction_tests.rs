@@ -115,6 +115,7 @@ fn running_entry(task: &TaskId, output: SharedTaskOutput) -> TaskEntry {
     TaskEntry {
         task: task.clone(),
         name: "buffer-test".into(),
+        test_command: false,
         pid: 1,
         started_at_ms: 1,
         state: TaskLiveState::Running,

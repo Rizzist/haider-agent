@@ -227,17 +227,30 @@ pub fn reduce_tool_output_with_budget(
     failed: bool,
     max_bytes: usize,
 ) -> ReducedToolOutput {
+    reduce_command_output(tool, "", output, failed, max_bytes)
+}
+
+/// Reduce output using the executed command as the presentation authority.
+/// Output framing can additionally identify tests when a script runs them.
+#[must_use]
+pub fn reduce_command_output(
+    tool: &str,
+    command: &str,
+    output: &str,
+    failed: bool,
+    max_bytes: usize,
+) -> ReducedToolOutput {
     // Caller reservations can lower the hard ceiling, never raise it.
     let max_bytes = max_bytes.min(REDUCED_TOOL_OUTPUT_MAX_BYTES);
     // Reserve marker/envelope space after budgeting the JSON-escaped content.
     let rust_budget = max_bytes.saturating_sub((max_bytes / 2).min(512));
     let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
-    let adapter = detect_output_adapter(tool, &stripped);
+    let adapter = detect_output_adapter(tool, command, &stripped);
     let selected = match adapter {
         OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(&stripped, rust_budget)
             .unwrap_or_else(|| stripped.clone()),
-        OutputAdapter::Test => reduce_test_output(&stripped, failed, rust_budget),
+        OutputAdapter::Test => reduce_test_output(&stripped, rust_budget),
         OutputAdapter::GithubJson => reduce_github_json(&stripped),
         OutputAdapter::Git => reduce_git_output(&stripped),
         OutputAdapter::PackageManager => reduce_package_output(&stripped),
@@ -468,18 +481,19 @@ const fn output_adapter_name(adapter: OutputAdapter) -> &'static str {
     }
 }
 
-fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
+fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapter {
     let lower = output.to_ascii_lowercase();
     if tool == "test_run"
+        || crate::is_test_command(command)
         || output.lines().any(|line| {
             line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
                 || line.starts_with("Doc-tests ")
                 || line.starts_with("   Doc-tests ")
                 || line.starts_with("test result:")
-                || line.starts_with("Running unittests ")
-                || line.starts_with("     Running unittests ")
-                || line.starts_with("Running tests/")
-                || line.starts_with("     Running tests/")
+                // Output-only callers cannot know custom target paths. A
+                // Cargo runner banner is framing, independent of its path.
+                || command.is_empty() && line.strip_prefix("     Running ").or_else(|| line.strip_prefix("Running "))
+                    .is_some_and(|runner| !runner.starts_with('`'))
                 || (line.starts_with("Starting ") || line.starts_with("    Starting "))
                     && (line.contains(" tests across ") || line.contains(" test across "))
         })
@@ -574,66 +588,10 @@ pub(crate) fn strip_ansi(input: &str) -> String {
     String::from_utf8_lossy(&output).into_owned()
 }
 
-fn reduce_test_output(input: &str, failed: bool, rust_budget: usize) -> String {
-    if let Some(reduced) = crate::rust_output::reduce_libtest(input, rust_budget) {
-        return reduced;
-    }
-    let lines = input.lines().collect::<Vec<_>>();
-    if failed {
-        let failure_start = lines.iter().position(|line| {
-            let lower = line.to_ascii_lowercase();
-            lower.contains("failures:")
-                || lower.contains("panicked at")
-                || lower.ends_with(" ... failed")
-        });
-        if let Some(failure_start) = failure_start {
-            let mut retained = vec![false; lines.len()];
-            for keep in retained.iter_mut().skip(failure_start).take(20) {
-                *keep = true;
-            }
-            for (index, line) in lines.iter().enumerate() {
-                let lower = line.to_ascii_lowercase();
-                if lower.contains("panicked at")
-                    || lower.contains("panic message")
-                    || lower.contains("assertion failed")
-                {
-                    for keep in retained.iter_mut().skip(index).take(4) {
-                        *keep = true;
-                    }
-                }
-            }
-            let final_tail_start = lines.len().saturating_sub(20).max(failure_start);
-            for keep in retained.iter_mut().skip(final_tail_start) {
-                *keep = true;
-            }
-            let body = join_output_lines(
-                lines
-                    .iter()
-                    .zip(retained)
-                    .filter(|(_, retain)| *retain)
-                    .map(|(line, _)| (*line).to_owned())
-                    .collect(),
-            );
-            let marker = "-- failures + final 20 lines (verbatim) --\n";
-            if estimated_text_tokens(&format!("{marker}{body}")) < estimated_text_tokens(input) {
-                return format!("{marker}{body}");
-            }
-            return body;
-        }
-    }
-    join_output_lines(
-        lines
-            .into_iter()
-            .filter(|line| {
-                let lower = line.to_ascii_lowercase();
-                !lower.ends_with(" ... ok")
-                    && (lower.contains("test result:")
-                        || lower.ends_with(" ... failed")
-                        || lower.starts_with("error:"))
-            })
-            .map(ToOwned::to_owned)
-            .collect(),
-    )
+fn reduce_test_output(input: &str, rust_budget: usize) -> String {
+    // All test routes share the same bounded verbatim fallback. Incomplete
+    // libtest framing must never select a lossy framework-specific filter.
+    crate::rust_output::reduce_libtest(input, rust_budget).unwrap_or_else(|| input.to_owned())
 }
 
 fn reduce_github_json(input: &str) -> String {

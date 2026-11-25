@@ -1301,8 +1301,11 @@ pub(crate) fn compact_failures(
 /// report bodies; printed control banners cannot enable compiler parsing.
 pub(crate) fn cargo_context_for_test_output(input: &str, budget: usize) -> Option<String> {
     let stripped = crate::shell::strip_ansi(input);
-    let parsed = parse_cargo(&stripped)?;
-    verbatim_cargo_context(&cargo_outside_test_reports(&stripped, &parsed), budget)
+    let context = parse_cargo(&stripped).map_or_else(
+        || stripped.clone(),
+        |parsed| cargo_outside_test_reports(&stripped, &parsed),
+    );
+    verbatim_cargo_context(&context, budget.min(TEST_CARGO_CONTEXT_BYTES))
 }
 
 fn cargo_outside_test_reports(
@@ -1325,10 +1328,9 @@ fn cargo_outside_test_reports(
         .join("\n")
 }
 
-fn verbatim_cargo_context(input: &str, budget: usize) -> Option<String> {
+pub(crate) fn verbatim_cargo_context(input: &str, budget: usize) -> Option<String> {
     // A separate context ceiling keeps Cargo chatter from dominating a test
     // view. Excluded source lines are counted exactly and remain pageable.
-    let budget = budget.min(TEST_CARGO_CONTEXT_BYTES);
     if input.trim().is_empty() {
         return None;
     }
@@ -1482,17 +1484,8 @@ fn raw_test_context(input: &str, rendered: &str, budget: usize) -> String {
     bound_view(result.join("\n"), budget)
 }
 
-/// Cargo/libtest only. Other test frameworks keep their existing adapter.
+/// Test presentation. Attribution is Cargo/libtest only; unknown output is verbatim.
 pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
-    if !input.lines().any(|line| {
-        line.starts_with("test ")
-            || line == "failures:"
-            || line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"))
-            || line.trim_start().starts_with("Doc-tests ")
-            || line.trim_start().starts_with("test result: ")
-    }) {
-        return None;
-    }
     let Some(parsed) = parse_cargo(input) else {
         // The wave has no failure owners or counts for this input. Preserve
         // bounded raw test output (including slow-test notices), without
@@ -1514,7 +1507,7 @@ pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     } else {
         budget / 4
     };
-    let cargo = verbatim_cargo_context(&cargo_output, cargo_budget);
+    let cargo = verbatim_cargo_context(&cargo_output, cargo_budget.min(TEST_CARGO_CONTEXT_BYTES));
     let counts = parsed.counts;
     let mut failed_lines = Vec::new();
     let mut important = Vec::new();
@@ -1758,7 +1751,8 @@ fn finish_libtest(
     let available = budget.saturating_sub(joined_cost(&test));
     let mut cargo = cargo.map(|previous| {
         if available > cargo_budget && joined_cost(cargo_output) > cargo_budget {
-            verbatim_cargo_context(cargo_output, available).unwrap_or(previous)
+            verbatim_cargo_context(cargo_output, available.min(TEST_CARGO_CONTEXT_BYTES))
+                .unwrap_or(previous)
         } else {
             previous
         }
@@ -1775,7 +1769,7 @@ fn finish_libtest(
         && available > joined_cost(previous)
         && joined_cost(cargo_output) > joined_cost(previous)
     {
-        cargo = verbatim_cargo_context(cargo_output, available);
+        cargo = verbatim_cargo_context(cargo_output, available.min(TEST_CARGO_CONTEXT_BYTES));
     }
     let rendered = bound_view(
         combine_test_cargo(test, cargo.as_deref()),

@@ -4033,7 +4033,17 @@ impl UserCommandOutput {
     }
 
     pub fn finish(
+        self,
+        failed: bool,
+        source_omitted_bytes_at_least: u64,
+        source_complete: bool,
+    ) -> UserCommandOutputProjection {
+        self.finish_for_command("", failed, source_omitted_bytes_at_least, source_complete)
+    }
+
+    pub fn finish_for_command(
         mut self,
+        command: &str,
         failed: bool,
         source_omitted_bytes_at_least: u64,
         source_complete: bool,
@@ -4062,7 +4072,13 @@ impl UserCommandOutput {
         // E4 content law: the journal remains the raw command transcript.
         // Deterministic output adapters apply only while constructing the
         // provider-facing record from those raw bytes.
-        let reduced = haider_tools::reduce_tool_output("shell_exec", &preview, failed);
+        let reduced = haider_tools::reduce_command_output(
+            "shell_exec",
+            command,
+            &preview,
+            failed,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
         truncated |= reduced.text != preview && !reduced.text.ends_with(&preview);
         lossy_utf8 |= full_output_lossy_utf8;
         let retained_elided_bytes = self
@@ -4817,7 +4833,7 @@ fn render_journal_with_facts(
                     let source_complete =
                         recorded_savings.is_none_or(|savings| savings.omitted_bytes_exact);
                     let mut output =
-                        output.finish(failed, source_omitted_bytes_at_least, source_complete);
+                        output.finish_for_command(&command, failed, source_omitted_bytes_at_least, source_complete);
                     // A successfully completed capture that is displayed in
                     // full earns no paging pointer. Cancelled commands retain
                     // one even when their observed prefix fits inline: their
