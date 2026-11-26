@@ -667,10 +667,18 @@ fn astra_r15_native_shell_views_keep_real_compiler_counts() {
                     .0;
                 for text in [&foreground.text, &digest] {
                     if expected == "Compiler" {
-                        assert!(
-                            text.lines().any(|line| line.starts_with("rust: 1 error")),
-                            "real compiler count: {command}: {text}"
-                        );
+                        if raw.contains("error[E0308]: mismatched types") {
+                            assert!(
+                                text.lines().any(|line| line.starts_with("rust: 1 error")),
+                                "real compiler count: {command}: {text}"
+                            );
+                        } else {
+                            assert!(raw.contains("parse error"), "native control: {raw}");
+                            assert!(
+                                !text.lines().any(|line| line.starts_with("rust:")),
+                                "invented compiler summary: {command}: {text}"
+                            );
+                        }
                         assert!(
                             !text.starts_with("cargo test:"),
                             "false test totals: {command}: {text}"
