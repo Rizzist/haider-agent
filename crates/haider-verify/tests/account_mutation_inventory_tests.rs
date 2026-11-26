@@ -52,20 +52,76 @@ fn every_account_mutation_is_disallowed() {
     );
 }
 
-fn contains_lint(tokens: TokenStream) -> bool {
-    tokens.into_iter().any(|token| match token {
-        // Raw identifiers resolve to the same lint in Rust attributes.
-        TokenTree::Ident(ident) => ident == "disallowed_methods" || ident == "r#disallowed_methods",
-        TokenTree::Group(group) => contains_lint(group.stream()),
+fn path_name(path: &syn::Path) -> Option<String> {
+    if path.segments.len() != 1 {
+        return None;
+    }
+    path.segments
+        .first()
+        .map(|part| part.ident.to_string().trim_start_matches("r#").to_owned())
+}
+
+fn is_mutation_lint(path: &syn::Path) -> bool {
+    let names: Vec<_> = path
+        .segments
+        .iter()
+        .map(|part| part.ident.to_string().trim_start_matches("r#").to_owned())
+        .collect();
+    match names.as_slice() {
+        [lint] => lint == "warnings",
+        [tool, lint] => {
+            tool == "clippy" && matches!(lint.as_str(), "disallowed_methods" | "all" | "style")
+        }
         _ => false,
-    })
+    }
+}
+
+fn suppresses_mutation(meta: &Meta) -> bool {
+    let Meta::List(list) = meta else { return false };
+    let kind = path_name(&list.path);
+    if !matches!(kind.as_deref(), Some("allow" | "expect" | "cfg_attr")) {
+        return false;
+    }
+    let args = list
+        .parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
+        .expect("lint attribute arguments");
+    if kind.as_deref() == Some("cfg_attr") {
+        // A nested test-only attribute cannot suppress an ordinary production build.
+        args.first()
+            .is_some_and(|condition| cfg_without_test(condition) != Some(false))
+            && args.iter().skip(1).any(suppresses_mutation)
+    } else {
+        args.iter()
+            .any(|arg| matches!(arg, Meta::Path(path) if is_mutation_lint(path)))
+    }
+}
+
+fn contains_suppression(tokens: TokenStream) -> bool {
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(token) = tokens.next() {
+        if matches!(&token, TokenTree::Punct(mark) if mark.as_char() == '#') {
+            if matches!(tokens.peek(), Some(TokenTree::Punct(mark)) if mark.as_char() == '!') {
+                tokens.next();
+            }
+            if matches!(tokens.peek(), Some(TokenTree::Group(group))
+                if group.delimiter() == proc_macro2::Delimiter::Bracket
+                    && syn::parse2::<Meta>(group.stream()).is_ok_and(|meta| suppresses_mutation(&meta)))
+            {
+                return true;
+            }
+        }
+        if matches!(token, TokenTree::Group(group) if contains_suppression(group.stream())) {
+            return true;
+        }
+    }
+    false
 }
 
 // Evaluate the cfg with `test` false. Unknown platform/feature predicates
 // remain unknown; only a definitely false condition exempts production lint.
 fn cfg_without_test(meta: &Meta) -> Option<bool> {
     match meta {
-        Meta::Path(path) if path.is_ident("test") => Some(false),
+        Meta::Path(path) if path_name(path).as_deref() == Some("test") => Some(false),
         Meta::List(list) => {
             let nested = list
                 .parse_args_with(
@@ -73,7 +129,7 @@ fn cfg_without_test(meta: &Meta) -> Option<bool> {
                 )
                 .expect("cfg arguments");
             let values: Vec<_> = nested.iter().map(cfg_without_test).collect();
-            if list.path.is_ident("all") {
+            if path_name(&list.path).as_deref() == Some("all") {
                 if values.contains(&Some(false)) {
                     Some(false)
                 } else if values.iter().all(|v| *v == Some(true)) {
@@ -81,7 +137,7 @@ fn cfg_without_test(meta: &Meta) -> Option<bool> {
                 } else {
                     None
                 }
-            } else if list.path.is_ident("any") {
+            } else if path_name(&list.path).as_deref() == Some("any") {
                 if values.contains(&Some(true)) {
                     Some(true)
                 } else if values.iter().all(|v| *v == Some(false)) {
@@ -89,7 +145,7 @@ fn cfg_without_test(meta: &Meta) -> Option<bool> {
                 } else {
                     None
                 }
-            } else if list.path.is_ident("not") && values.len() == 1 {
+            } else if path_name(&list.path).as_deref() == Some("not") && values.len() == 1 {
                 values[0].map(|value| !value)
             } else {
                 None
@@ -105,18 +161,8 @@ fn implies_test(meta: &Meta) -> bool {
 fn test_only(attrs: &[Attribute]) -> bool {
     attrs
         .iter()
-        .filter(|attr| attr.path().is_ident("cfg"))
+        .filter(|attr| path_name(attr.path()).as_deref() == Some("cfg"))
         .any(|attr| implies_test(&attr.parse_args::<Meta>().expect("cfg")))
-}
-
-fn test_conditional_allow(attr: &Attribute) -> bool {
-    if !attr.path().is_ident("cfg_attr") {
-        return false;
-    }
-    let args = attr
-        .parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
-        .expect("cfg_attr");
-    args.first().is_some_and(implies_test)
 }
 
 struct Policy<'a> {
@@ -170,7 +216,7 @@ impl<'ast> Visit<'ast> for Policy<'_> {
 
     fn visit_macro(&mut self, item: &'ast syn::Macro) {
         assert!(
-            self.test || !contains_lint(item.tokens.clone()),
+            self.test || !contains_suppression(item.tokens.clone()),
             "mutation lint suppression in production macro: {}|{}",
             self.file.display(),
             self.scope.join("::")
@@ -178,8 +224,7 @@ impl<'ast> Visit<'ast> for Policy<'_> {
         visit::visit_macro(self, item);
     }
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        if contains_lint(attr.meta.to_token_stream()) && !self.test && !test_conditional_allow(attr)
-        {
+        if !self.test && suppresses_mutation(&attr.meta) {
             // The approved list records the exact item, not a file-wide waiver.
             let key = format!(
                 "{}|{}",
@@ -254,7 +299,10 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
     let mut actual = BTreeSet::new();
     for path in &files {
         let source = fs::read_to_string(root().join(path)).expect("Rust source");
-        if !source.contains("disallowed_methods") {
+        if !["disallowed_methods", "clippy", "warnings"]
+            .iter()
+            .any(|name| source.contains(name))
+        {
             continue;
         }
         let ast = syn::parse_file(&source).expect("valid Rust syntax");
@@ -321,6 +369,19 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "#[allow(clippy::r#disallowed_methods, reason = \"fixture\")] fn f() {}",
         "#[expect(clippy::r#disallowed_methods, reason = \"fixture\")] fn f() {}",
         "#![allow(clippy::disallowed_methods, reason = \"fixture\")]",
+        "#[allow(warnings, reason = \"fixture\")] fn f() {}",
+        "#[expect(warnings, reason = \"fixture\")] fn f() {}",
+        "#![allow(clippy::all, reason = \"fixture\")]",
+        "#[expect(clippy::all, reason = \"fixture\")] fn f() {}",
+        "#[allow(clippy::style, reason = \"fixture\")] fn f() {}",
+        "#[expect(clippy::style, reason = \"fixture\")] fn f() {}",
+        "#[allow(clippy::r#all, reason = \"fixture\")] fn f() {}",
+        "#[expect(clippy::r#style, reason = \"fixture\")] fn f() {}",
+        "#[allow(r#warnings, reason = \"fixture\")] fn f() {}",
+        "#[r#allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}",
+        "#[r#expect(clippy::all, reason = \"fixture\")] fn f() {}",
+        "#[allow(r#clippy::style, reason = \"fixture\")] fn f() {}",
+        "#[r#cfg_attr(unix, r#allow(clippy::all, reason = \"fixture\"))] fn f() {}",
         "#[cfg_attr(unix, allow(clippy::disallowed_methods, reason = \"fixture\"))] fn f() {}",
     ] {
         let ast = syn::parse_file(source).expect("fixture");
@@ -343,6 +404,18 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "#[cfg(test)] mod tests { #![allow(clippy::disallowed_methods)] } ",
         "#![cfg(test)]\n#![allow(clippy::disallowed_methods)]",
         "#[cfg_attr(test, allow(clippy::disallowed_methods))] fn f() {}",
+        "#[allow(clippy::pedantic)] fn f() {}",
+        "#[allow(clippy::restriction)] fn f() {}",
+        "#[warn(clippy::all)] fn f() {}",
+        "#[deny(warnings)] fn f() {}",
+        "#[cfg(all(unix, test))] #[allow(clippy::all)] fn f() {}",
+        "#[cfg_attr(unix, cfg_attr(test, allow(clippy::all)))] fn f() {}",
+        "#[cfg_attr(test, allow(warnings))] fn f() {}",
+        "#[r#cfg(r#test)] #[r#allow(clippy::all)] fn f() {}",
+        "#[r#cfg_attr(r#test, r#allow(warnings))] fn f() {}",
+        "#[cfg(r#all(unix, r#test))] #[allow(clippy::all)] fn f() {}",
+        "macro_rules! test_only { () => { #[cfg_attr(test, allow(clippy::all))] fn f() {} }; }",
+        "macro_rules! data { () => { [allow(warnings)] }; }",
         "#[cfg_attr(not(not(test)), allow(clippy::disallowed_methods))] fn f() {}",
         "#[cfg(not(any(not(test), unix)))] #[allow(clippy::disallowed_methods)] fn f() {}",
         "#[cfg(all(unix, test))] #[expect(clippy::disallowed_methods)] fn f() {}",
@@ -361,21 +434,26 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
             "test-only suppression or comment is exempt: {source}"
         );
     }
-    assert!(
-        std::panic::catch_unwind(|| {
-            let ast = syn::parse_file(
-                "macro_rules! bypass { () => { #[allow(clippy::disallowed_methods)] fn f() {} }; }",
-            )
-            .expect("macro fixture");
-            Policy {
-                file: Path::new("fixture.rs"),
-                scope: Vec::new(),
-                test: false,
-                allows: &mut BTreeSet::new(),
-            }
-            .visit_file(&ast);
-        })
-        .is_err(),
-        "a macro cannot hide a production lint suppression"
-    );
+    for source in [
+        "macro_rules! bypass { () => { #[allow(clippy::disallowed_methods)] fn f() {} }; }",
+        "macro_rules! bypass { () => { #[allow(warnings)] fn f() {} }; }",
+        "macro_rules! bypass { () => { #[expect(clippy::all)] fn f() {} }; }",
+        "macro_rules! bypass { () => { #[allow(clippy::style)] fn f() {} }; }",
+        "macro_rules! bypass { () => { mod m { #![expect(clippy::all)] } }; }",
+    ] {
+        assert!(
+            std::panic::catch_unwind(|| {
+                let ast = syn::parse_file(source).expect("macro fixture");
+                Policy {
+                    file: Path::new("fixture.rs"),
+                    scope: Vec::new(),
+                    test: false,
+                    allows: &mut BTreeSet::new(),
+                }
+                .visit_file(&ast);
+            })
+            .is_err(),
+            "a macro cannot hide a production lint suppression"
+        );
+    }
 }
