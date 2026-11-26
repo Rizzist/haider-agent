@@ -251,6 +251,22 @@ fn wrapper_value(
         return false;
     };
     if wrapper == "env" && matches!(option, "S" | "split-string") {
+        // Only literal split strings are modeled. Escapes have env-specific
+        // transformations; incomplete quoting does not expose a program.
+        if value.contains('\\') {
+            return false;
+        }
+        let mut quote = None;
+        for ch in value.chars() {
+            if quote == Some(ch) {
+                quote = None;
+            } else if quote.is_none() && matches!(ch, '\'' | '"') {
+                quote = Some(ch);
+            }
+        }
+        if quote.is_some() {
+            return false;
+        }
         // env -S splits arguments, not shell commands.
         for word in shell_commands(&value, false).into_iter().flatten().rev() {
             words.push_front(word);
@@ -373,8 +389,8 @@ fn skip_heredoc(chars: &mut impl Iterator<Item = char>, delimiter: &str, strip_t
 // Quoted arguments remain words, including empty words. Shell operators split
 // commands only outside quotes; redirection operands and heredoc data do not
 // turn printed command text into an invocation.
-// Shell blanks and newlines separate words. Other Unicode whitespace and
-// control characters remain part of an argument or program name.
+// Shell blanks and newlines separate words; env -S additionally splits ASCII
+// control whitespace. Other whitespace remains part of an argument/program.
 fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
     let mut commands = Vec::new();
     let mut words = ShellWords {
@@ -464,7 +480,8 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
                     skip_heredoc(&mut chars, &delimiter, strip_tabs);
                 }
             }
-        } else if matches!(ch, ' ' | '\t' | '\n') {
+        } else if matches!(ch, ' ' | '\t' | '\n') || !shell && matches!(ch, '\r' | '\x0b' | '\x0c')
+        {
             words.finish_word();
         } else {
             words.push(ch);

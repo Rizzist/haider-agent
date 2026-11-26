@@ -207,6 +207,60 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
             "argument {command:?}"
         );
     }
+    let env: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_r14/env-word-splitting.json"))
+            .expect("native env split controls");
+    let rows = env["rows"].as_array().expect("env controls");
+    assert_eq!(rows.len(), 24);
+    for row in rows {
+        let value = row["command"].as_str().expect("split value");
+        let command = format!("env -S '{value}'");
+        let expected = if row["stdout"] == "<cargo>\n<test>\n" {
+            CommandClass::Test
+        } else {
+            assert_eq!(row["stdout"], format!("<{value}>\n"));
+            CommandClass::Unknown
+        };
+        assert_eq!(
+            classify_command(&command),
+            expected,
+            "native env split {}: {command:?}",
+            row["codepoint"]
+        );
+    }
+    let escapes: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r14/env-escape-splitting.json"
+    ))
+    .expect("native env escape controls");
+    let rows = escapes["rows"].as_array().expect("escape controls");
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert_eq!(row["rc"], 0);
+        let value = row["command"].as_str().expect("escaped value");
+        for option in ["-S", "--split-string"] {
+            let command = format!("env {option} '{value}'");
+            assert_eq!(
+                classify_command(&command),
+                CommandClass::Unknown,
+                "{command}"
+            );
+            assert_eq!(
+                classify_command(&format!("{command}; cargo check")),
+                CommandClass::Compiler,
+                "{command}"
+            );
+        }
+    }
+    for command in [
+        "env -S 'cargo test \"unterminated'",
+        "env --split-string \"cargo test 'unterminated\"",
+    ] {
+        assert_eq!(
+            classify_command(command),
+            CommandClass::Unknown,
+            "{command}"
+        );
+    }
 }
 
 #[test]
