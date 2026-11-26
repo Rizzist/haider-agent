@@ -50,6 +50,14 @@ fn every_account_mutation_is_disallowed() {
         actual, required,
         "account mutation policy changed; lifecycle participation review is required"
     );
+    let paths: BTreeSet<_> = include_str!("fixtures/account_mutation_lint_paths.txt")
+        .lines()
+        .collect();
+    assert_eq!(
+        MUTATION_LINTS.iter().copied().collect::<BTreeSet<_>>(),
+        paths,
+        "compiler aliases of the mutation lint require lifecycle review"
+    );
 }
 
 fn path_name(path: &syn::Path) -> Option<String> {
@@ -61,38 +69,53 @@ fn path_name(path: &syn::Path) -> Option<String> {
         .map(|part| part.ident.to_string().trim_start_matches("r#").to_owned())
 }
 
-fn is_mutation_lint(path: &syn::Path) -> bool {
-    let names: Vec<_> = path
+const MUTATION_LINTS: &[&str] = &[
+    "all",
+    "clippy::all",
+    "clippy::disallowed_method",
+    "clippy::disallowed_methods",
+    "clippy::style",
+    "clippy_all",
+    "clippy_style",
+    "disallowed_methods",
+    "style",
+    "warnings",
+];
+
+fn is_mutation_lint(path: &syn::Path, level: &str) -> bool {
+    let name = path
         .segments
         .iter()
         .map(|part| part.ident.to_string().trim_start_matches("r#").to_owned())
-        .collect();
-    match names.as_slice() {
-        [lint] => lint == "warnings",
-        [tool, lint] => {
-            tool == "clippy" && matches!(lint.as_str(), "disallowed_methods" | "all" | "style")
-        }
+        .collect::<Vec<_>>()
+        .join("::");
+    match level {
+        "allow" | "expect" => MUTATION_LINTS.contains(&name.as_str()),
+        // This overrides the gate's -D warnings while retaining a warning.
+        "warn" => name == "warnings",
         _ => false,
     }
 }
 
 fn suppresses_mutation(meta: &Meta) -> bool {
     let Meta::List(list) = meta else { return false };
-    let kind = path_name(&list.path);
-    if !matches!(kind.as_deref(), Some("allow" | "expect" | "cfg_attr")) {
+    let Some(kind) = path_name(&list.path) else {
+        return false;
+    };
+    if !matches!(kind.as_str(), "allow" | "expect" | "warn" | "cfg_attr") {
         return false;
     }
     let args = list
         .parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
         .expect("lint attribute arguments");
-    if kind.as_deref() == Some("cfg_attr") {
+    if kind == "cfg_attr" {
         // A nested test-only attribute cannot suppress an ordinary production build.
         args.first()
             .is_some_and(|condition| cfg_without_test(condition) != Some(false))
             && args.iter().skip(1).any(suppresses_mutation)
     } else {
         args.iter()
-            .any(|arg| matches!(arg, Meta::Path(path) if is_mutation_lint(path)))
+            .any(|arg| matches!(arg, Meta::Path(path) if is_mutation_lint(path, &kind)))
     }
 }
 
@@ -299,9 +322,11 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
     let mut actual = BTreeSet::new();
     for path in &files {
         let source = fs::read_to_string(root().join(path)).expect("Rust source");
-        if !["disallowed_methods", "clippy", "warnings"]
+        // Every built-in lowering attribute has one of these literal heads,
+        // including raw identifiers. Lint aliases need not contain "clippy".
+        if !["allow", "expect", "warn"]
             .iter()
-            .any(|name| source.contains(name))
+            .any(|head| source.contains(head))
         {
             continue;
         }
@@ -328,6 +353,35 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
 
 #[test]
 fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
+    let mut positive_rows = 0;
+    for lint in include_str!("fixtures/account_mutation_lint_paths.txt").lines() {
+        let raw = lint
+            .split("::")
+            .map(|part| format!("r#{part}"))
+            .collect::<Vec<_>>()
+            .join("::");
+        for level in ["allow", "expect", "r#allow", "r#expect"] {
+            for path in [lint, raw.as_str()] {
+                let source = format!("#[{level}({path}, reason = \"fixture\")] fn f() {{}}");
+                let ast = syn::parse_file(&source).expect("compiler alias fixture");
+                let mut allows = BTreeSet::new();
+                Policy {
+                    file: Path::new("fixture.rs"),
+                    scope: Vec::new(),
+                    test: false,
+                    allows: &mut allows,
+                }
+                .visit_file(&ast);
+                assert_eq!(
+                    allows.len(),
+                    1,
+                    "suppression spelling must require approval: {source}"
+                );
+                positive_rows += 1;
+            }
+        }
+    }
+    println!("SUPPRESSION-PATH-CONTROLS rows={positive_rows} wrong=0");
     let ast =
         syn::parse_file("#[allow(clippy::disallowed_methods, reason = \"fixture\")] fn f() {}")
             .expect("Windows path fixture");
@@ -370,6 +424,8 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "#[expect(clippy::r#disallowed_methods, reason = \"fixture\")] fn f() {}",
         "#![allow(clippy::disallowed_methods, reason = \"fixture\")]",
         "#[allow(warnings, reason = \"fixture\")] fn f() {}",
+        "#[warn(warnings, reason = \"fixture\")] fn f() {}",
+        "#[r#warn(r#warnings, reason = \"fixture\")] fn f() {}",
         "#[expect(warnings, reason = \"fixture\")] fn f() {}",
         "#![allow(clippy::all, reason = \"fixture\")]",
         "#[expect(clippy::all, reason = \"fixture\")] fn f() {}",
@@ -407,6 +463,14 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "#[allow(clippy::pedantic)] fn f() {}",
         "#[allow(clippy::restriction)] fn f() {}",
         "#[warn(clippy::all)] fn f() {}",
+        "#[warn(disallowed_methods)] fn f() {}",
+        "#[warn(clippy::disallowed_method)] fn f() {}",
+        "#[allow(clippy_pedantic)] fn f() {}",
+        "#[allow(clippy_disallowed_methods)] fn f() {}",
+        "#[allow(WARNINGS)] fn f() {}",
+        "#[allow(clippy::ALL)] fn f() {}",
+        "#[allow(CLIPPY_ALL)] fn f() {}",
+        "#[cfg_attr(test, warn(warnings))] fn f() {}",
         "#[deny(warnings)] fn f() {}",
         "#[cfg(all(unix, test))] #[allow(clippy::all)] fn f() {}",
         "#[cfg_attr(unix, cfg_attr(test, allow(clippy::all)))] fn f() {}",
@@ -439,6 +503,7 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
         "macro_rules! bypass { () => { #[allow(warnings)] fn f() {} }; }",
         "macro_rules! bypass { () => { #[expect(clippy::all)] fn f() {} }; }",
         "macro_rules! bypass { () => { #[allow(clippy::style)] fn f() {} }; }",
+        "macro_rules! bypass { () => { #[warn(warnings)] fn f() {} }; }",
         "macro_rules! bypass { () => { mod m { #![expect(clippy::all)] } }; }",
     ] {
         assert!(
