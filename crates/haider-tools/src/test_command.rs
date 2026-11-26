@@ -373,6 +373,8 @@ fn skip_heredoc(chars: &mut impl Iterator<Item = char>, delimiter: &str, strip_t
 // Quoted arguments remain words, including empty words. Shell operators split
 // commands only outside quotes; redirection operands and heredoc data do not
 // turn printed command text into an invocation.
+// Shell blanks and newlines separate words. Other Unicode whitespace and
+// control characters remain part of an argument or program name.
 fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
     let mut commands = Vec::new();
     let mut words = ShellWords {
@@ -462,7 +464,7 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
                     skip_heredoc(&mut chars, &delimiter, strip_tabs);
                 }
             }
-        } else if ch.is_whitespace() {
+        } else if matches!(ch, ' ' | '\t' | '\n') {
             words.finish_word();
         } else {
             words.push(ch);

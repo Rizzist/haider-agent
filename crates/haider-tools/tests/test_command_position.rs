@@ -140,6 +140,62 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
             "{command}"
         );
     }
+    let native: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r14/program-word-boundaries.json"
+    ))
+    .expect("native shell word controls");
+    let rows = native["rows"].as_array().expect("controls");
+    assert_eq!(rows.len(), 24);
+    for row in rows {
+        let command = row["command"].as_str().expect("command");
+        let lookups = row["lookups"].as_array().expect("native shell lookups");
+        assert_eq!(lookups.len(), 2);
+        let expected = if lookups.iter().all(|lookup| lookup["rc"] == 0) {
+            CommandClass::Test
+        } else {
+            assert!(lookups.iter().all(|lookup| lookup["rc"] == 1));
+            CommandClass::Unknown
+        };
+        for command in [
+            command.to_owned(),
+            format!("CARGO_TERM_COLOR=never {command}"),
+            format!("env -i nice -n 5 {command}"),
+        ] {
+            assert_eq!(
+                classify_command(&command),
+                expected,
+                "native program word {}: {command:?}",
+                row["separator_codepoint"]
+            );
+            assert_eq!(
+                classify_command(&format!("{command}; cargo check")),
+                if expected == CommandClass::Test {
+                    CommandClass::Test
+                } else {
+                    CommandClass::Compiler
+                },
+                "{command:?}"
+            );
+            assert_eq!(
+                classify_command(&format!("{command} | cargo test")),
+                CommandClass::Test,
+                "{command:?}"
+            );
+        }
+        if expected == CommandClass::Unknown {
+            let argument = command.strip_prefix("cargo").expect("Cargo name prefix");
+            assert_eq!(
+                classify_command(&format!("cargo {argument}")),
+                CommandClass::Compiler,
+                "subcommand argument {argument:?}"
+            );
+        }
+        assert_eq!(
+            classify_command(&format!("grep {command}")),
+            CommandClass::Unknown,
+            "argument {command:?}"
+        );
+    }
 }
 
 #[test]
