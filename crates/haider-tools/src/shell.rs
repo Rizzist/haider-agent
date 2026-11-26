@@ -279,9 +279,9 @@ pub fn reduce_command_output(
             // never infer compiler counts from arguments or printed examples.
             if provider_request_text_projection_bytes(&stripped) <= rust_budget {
                 // An unclassified compiler view has no authoritative counts.
-                // Keep every source line when it fits, including snippets,
-                // repeated locations, notes and help text.
-                stripped.clone()
+                // Keep complete compiler context when it fits, including
+                // snippets, repeated locations, notes and help text.
+                unclassified_compiler_context(&stripped)
             } else if crate::rust_output::reduce_compiler(&stripped, rust_budget).is_some() {
                 reduce_unclassified_compiler(&stripped)
             } else {
@@ -609,6 +609,20 @@ fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapt
 // Unclassified commands use the wave's diagnostic selection without
 // generating counts. Keeping this selection also preserves a later real
 // diagnostic when an earlier test printed many example diagnostics.
+fn unclassified_compiler_context(input: &str) -> String {
+    let preamble_bytes: usize = input
+        .split_inclusive('\n')
+        .take_while(|line| crate::rust_output::progress(line))
+        .map(str::len)
+        .sum();
+    let context = &input[preamble_bytes..];
+    if context.is_empty() {
+        input.to_owned()
+    } else {
+        context.to_owned()
+    }
+}
+
 fn reduce_unclassified_compiler(input: &str) -> String {
     let mut kept = Vec::new();
     let mut seen = HashSet::new();

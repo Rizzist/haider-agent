@@ -318,9 +318,38 @@ fn unclassified_compiler_views_retain_wave_diagnostics_around_test_output() {
             view.adapter,
             wave_output_route::output_adapter("process_exec", &raw)
         );
-        assert_eq!(
-            view.text, raw,
-            "fitting unclassified compiler output must retain every source line: {file}"
+        let first_diagnostic = raw.find("\nerror").expect("compiler diagnostic") + 1;
+        assert!(
+            view.text.starts_with(&raw[first_diagnostic..]),
+            "fitting unclassified compiler output must retain complete diagnostic context: {file}"
         );
     }
+}
+
+#[test]
+fn unclassified_fitting_compiler_context_keeps_progress_words_in_messages() {
+    let context = concat!(
+        "error[E0308]: compiler message\n",
+        " --> src/lib.rs:1:1\n",
+        "Checking is part of this compiler message\n",
+        "Running an example is part of this compiler message\n",
+        "help: retain this repair instruction\n",
+        "error: could not compile `example` due to 1 previous error\n",
+    );
+    let raw = format!("{}{context}", "   Compiling dependency v1.0\n".repeat(120));
+    let view = reduce_command_output(
+        "process_exec",
+        "haider-validate windows --phase clippy",
+        &raw,
+        true,
+        65536,
+    );
+    assert_eq!(view.adapter, OutputAdapter::RustCompiler);
+    assert!(
+        view.text.starts_with(context),
+        "compiler message data changed: {}",
+        view.text
+    );
+    assert!(!view.text.contains("Compiling dependency"));
+    assert!(!view.text.lines().any(|line| line.starts_with("rust:")));
 }
