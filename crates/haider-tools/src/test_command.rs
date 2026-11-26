@@ -29,15 +29,6 @@ pub fn is_test_command(command: &str) -> bool {
 }
 
 fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
-    while words.front().is_some_and(|word| {
-        assignment(word)
-            || matches!(
-                word.as_str(),
-                "if" | "then" | "elif" | "while" | "until" | "do" | "!"
-            )
-    }) {
-        words.pop_front();
-    }
     while let Some(word) = words.pop_front() {
         let executable = word.rsplit(['/', '\\']).next().unwrap_or(&word);
         match executable.to_ascii_lowercase().as_str() {
@@ -309,6 +300,8 @@ struct ShellWords {
     word: String,
     started: bool,
     quoted: bool,
+    quoted_name: bool,
+    shell: bool,
     words: Vec<String>,
     redirect: Option<Redirect>,
     heredocs: Vec<(String, bool)>,
@@ -328,10 +321,25 @@ impl ShellWords {
         match self.redirect.take() {
             Some(Redirect::HereDoc { strip_tabs }) => self.heredocs.push((word, strip_tabs)),
             Some(Redirect::File) => {}
-            None => self.words.push(word),
+            None => {
+                // Only unquoted shell prefixes are syntax. Quoted lookalikes
+                // are programs; their arguments remain unclassified.
+                let prefix = self.shell
+                    && self.words.is_empty()
+                    && ((!self.quoted_name && assignment(&word))
+                        || (!self.quoted
+                            && matches!(
+                                word.as_str(),
+                                "if" | "then" | "elif" | "while" | "until" | "do" | "!"
+                            )));
+                if !prefix {
+                    self.words.push(word);
+                }
+            }
         }
         self.started = false;
         self.quoted = false;
+        self.quoted_name = false;
     }
 
     fn finish_command(&mut self, commands: &mut Vec<Vec<String>>) {
@@ -367,7 +375,10 @@ fn skip_heredoc(chars: &mut impl Iterator<Item = char>, delimiter: &str, strip_t
 // turn printed command text into an invocation.
 fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
     let mut commands = Vec::new();
-    let mut words = ShellWords::default();
+    let mut words = ShellWords {
+        shell,
+        ..ShellWords::default()
+    };
     let mut quote = None;
     let mut escaped = false;
     let mut comment = false;
@@ -379,6 +390,8 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
         comment = false;
         if escaped {
             if ch != '\n' {
+                words.quoted = true;
+                words.quoted_name |= !words.word.contains('=');
                 words.push(ch);
             }
             escaped = false;
@@ -399,6 +412,7 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
         } else if ch == '\'' || ch == '"' {
             words.started = true;
             words.quoted = true;
+            words.quoted_name |= !words.word.contains('=');
             quote = Some(ch);
         } else if ch == '#' && !words.started {
             if !shell {

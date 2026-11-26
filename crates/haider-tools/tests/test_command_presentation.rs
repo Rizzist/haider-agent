@@ -39,6 +39,7 @@ fn command_routing_without_output_framing() {
         "(cargo test)",
         "if cargo check; then cargo test; fi",
         "CARGO_TERM_COLOR=never /usr/bin/cargo t",
+        "CARGO_TERM_COLOR='never' /usr/bin/cargo t",
         "env RUST_BACKTRACE=1 cargo test",
         "cargo --color '' test",
         "cargo --config '' t",
