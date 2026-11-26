@@ -457,7 +457,11 @@ fn three_command_classes_control_output_framing() {
             "   Doc-tests example",
             "    Starting 2 tests across 1 binary",
         ] {
-            let raw = format!("{header}\n{}", diagnostics());
+            let raw = format!(
+                "{header}\n{}{}",
+                "    Checking dependency v0.1.0\n".repeat(300),
+                diagnostics()
+            );
             let view = reduce_command_output(
                 "process_exec",
                 command,
