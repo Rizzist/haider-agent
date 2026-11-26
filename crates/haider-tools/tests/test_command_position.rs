@@ -483,3 +483,256 @@ fn unclassified_fitting_compiler_context_keeps_progress_words_in_messages() {
     assert!(!view.text.contains("Compiling dependency"));
     assert!(!view.text.lines().any(|line| line.starts_with("rust:")));
 }
+
+#[test]
+fn shell_words_keep_literal_braces() {
+    for brace in ["{", "}", "{}", "{{", "}}"] {
+        for prefix in [
+            format!("printf '%s\\n' prefix{brace}cargo test"),
+            format!("printf '%s\\n' {brace} cargo test"),
+            format!("EXAMPLE=prefix{brace}cargo test"),
+            format!("printf example >out{brace}cargo test"),
+            format!("env -u prefix{brace}cargo test"),
+            format!("nice -n 0 env printf '%s\\n' prefix{brace}cargo test"),
+        ] {
+            assert_eq!(
+                classify_command(&prefix),
+                CommandClass::Unknown,
+                "shell word: {prefix}"
+            );
+            assert_eq!(
+                classify_command(&format!("{prefix}; cargo check")),
+                CommandClass::Compiler,
+                "shell word: {prefix}"
+            );
+            assert_eq!(
+                classify_command(&format!("{prefix} | cargo test")),
+                CommandClass::Test,
+                "shell word: {prefix}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unsupported_compounds_never_expose_program_words() {
+    for command in [
+        "case test in cargo|test) :;; esac",
+        "case x in rustc) cargo test;; *) cargo check;; esac",
+        "cargo() { :; }",
+        "cargo () { :; }",
+        "rustc() { :; }",
+        "function cargo { :; }",
+        "function rustc() { :; }",
+        "if cargo check; then cargo test; else rustc x; fi",
+        "while cargo test; do :; done",
+        "until cargo check; do cargo test; done",
+        "for cargo in test; do :; done",
+        "for x in a; do cargo test; done",
+        "select cargo in test; do :; done",
+        "(( cargo | test ))",
+        "[[ cargo == test ]]",
+        "[[ x ]] && cargo test",
+        "printf '%s' $(cargo test)",
+        "printf '%s' \"$(cargo test)\"",
+        "printf '%s' `cargo test`",
+        "cat <(cargo test)",
+        "cat >(cargo test)",
+        "cargo test; case x in x) :;; esac",
+        "cargo check; cargo() { :; }",
+        "cargo test; function helper { :; }",
+        "{ case x in x) cargo test;; esac; }",
+    ] {
+        for command in [
+            command.to_owned(),
+            format!("cargo test; {command}; cargo check"),
+            format!("! {command}"),
+        ] {
+            assert_eq!(
+                classify_command(&command),
+                CommandClass::Unknown,
+                "unsupported compound: {command}"
+            );
+        }
+    }
+    for command in [
+        "printf case cargo test",
+        "printf function cargo test",
+        "'case' cargo test",
+        "'function' cargo test",
+        "printf '%s' '$(cargo test)'",
+        "printf '%s' '`cargo test`'",
+        "cat <<EOF\ncase cargo|test)\ncargo() { cargo test; }\nEOF",
+    ] {
+        assert_eq!(
+            classify_command(command),
+            CommandClass::Unknown,
+            "literal control: {command}"
+        );
+        assert_eq!(
+            classify_command(&format!("{command}\ncargo check")),
+            CommandClass::Compiler,
+            "literal control: {command}"
+        );
+    }
+    for command in [
+        "{ cargo test; }",
+        "(cargo test)",
+        "({ cargo check; cargo test; })",
+        "{ (cargo test); }",
+        "! cargo test",
+        "cargo check | (cargo test)",
+    ] {
+        assert_eq!(
+            classify_command(command),
+            CommandClass::Test,
+            "modeled group: {command}"
+        );
+    }
+}
+
+#[test]
+fn astra_r15_wrapper_matrix_and_siblings_keep_program_positions() {
+    let matrix: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r15/fresh-syntax-results.json"
+    ))
+    .expect("wrapper matrix");
+    assert_eq!(matrix["rows"].as_array().expect("rows").len(), 277);
+    let siblings: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r15/syntax-siblings-results.json"
+    ))
+    .expect("siblings");
+    assert_eq!(siblings["rows"].as_array().expect("rows").len(), 30);
+    for row in matrix["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .chain(siblings["rows"].as_array().expect("rows"))
+    {
+        let command = row["command"].as_str().expect("command");
+        assert_eq!(
+            format!("{:?}", classify_command(command)),
+            row["expected"].as_str().expect("class"),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn astra_r15_native_shell_views_keep_real_compiler_counts() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r15");
+    let commands: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r15/brace-native-commands.json"
+    ))
+    .expect("native commands");
+    assert_eq!(commands.as_array().expect("commands").len(), 105);
+    let hashes: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_r15/capture-hashes.json"))
+            .expect("hashes");
+    for row in hashes.as_array().expect("hashes") {
+        let bytes = std::fs::read(root.join(row["path"].as_str().expect("path"))).expect("fixture");
+        assert_eq!(
+            format!("{:x}", sha2::Sha256::digest(&bytes)),
+            row["sha256"].as_str().expect("hash")
+        );
+    }
+    let mut checked = 0;
+    for row in commands.as_array().expect("commands") {
+        let command = row["command"].as_str().expect("command");
+        let expected = row["expected"].as_str().expect("class");
+        assert_eq!(
+            format!("{:?}", classify_command(command)),
+            expected,
+            "{command}"
+        );
+        for suffix in ["", "-crlf"] {
+            let bytes = std::fs::read(root.join(format!(
+                "brace-native/{}{suffix}.raw",
+                row["name"].as_str().expect("name")
+            )))
+            .expect("capture");
+            let raw = std::str::from_utf8(&bytes).expect("UTF-8");
+            for tool in ["process_exec", "shell"] {
+                let failed = row["rc"].as_i64().expect("exit") != 0;
+                let foreground = reduce_command_output(tool, command, raw, failed, 65536);
+                if expected == "Unknown" {
+                    assert_eq!(
+                        foreground.adapter,
+                        wave_output_route::output_adapter(tool, raw),
+                        "{command}"
+                    );
+                }
+                let digest = task_completion_digest_for_command(command, &bytes, failed)
+                    .expect("digest")
+                    .0;
+                for text in [&foreground.text, &digest] {
+                    if expected == "Compiler" {
+                        assert!(
+                            text.lines().any(|line| line.starts_with("rust: 1 error")),
+                            "real compiler count: {command}: {text}"
+                        );
+                        assert!(
+                            !text.starts_with("cargo test:"),
+                            "false test totals: {command}: {text}"
+                        );
+                    } else if expected == "Unknown" {
+                        assert!(
+                            !text
+                                .lines()
+                                .any(|line| line.starts_with("rust:")
+                                    || line.starts_with("cargo test:")),
+                            "invented summary: {command}: {text}"
+                        );
+                    }
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 840);
+}
+
+#[test]
+fn astra_r15_large_compiler_brace_words_keep_all_180_errors() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r15");
+    let commands: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r15/large-compiler-commands.json"
+    ))
+    .expect("native commands");
+    assert_eq!(commands.as_array().expect("commands").len(), 5);
+    for row in commands.as_array().expect("commands") {
+        let command = row["command"].as_str().expect("command");
+        assert_eq!(
+            classify_command(command),
+            CommandClass::Compiler,
+            "{command}"
+        );
+        let bytes = std::fs::read(root.join(format!(
+            "large-compiler/{}.raw",
+            row["name"].as_str().expect("name")
+        )))
+        .expect("capture");
+        assert_eq!(
+            format!("{:x}", sha2::Sha256::digest(&bytes)),
+            row["sha256"].as_str().expect("hash")
+        );
+        let raw = std::str::from_utf8(&bytes).expect("UTF-8");
+        for tool in ["process_exec", "shell"] {
+            let view = reduce_command_output(tool, command, raw, true, 65536);
+            let digest = task_completion_digest_for_command(command, &bytes, true)
+                .expect("digest")
+                .0;
+            for text in [&view.text, &digest] {
+                assert!(
+                    text.lines()
+                        .any(|line| line.starts_with("rust: 180 errors")),
+                    "real compiler count: {command}: {text}"
+                );
+                assert!(
+                    !text.starts_with("cargo test:"),
+                    "false test totals: {command}: {text}"
+                );
+            }
+        }
+    }
+}

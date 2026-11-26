@@ -4,7 +4,8 @@ use std::collections::VecDeque;
 
 /// Presentation class of the executed command. Runtime expansion, command
 /// substitution and configured aliases are deliberately not resolved. Cargo
-/// behind an unmodeled wrapper is unclassified and uses the wave presentation.
+/// behind an unmodeled wrapper or in unsupported shell syntax is unclassified
+/// and uses the wave presentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CommandClass {
     Unknown,
@@ -318,6 +319,7 @@ struct ShellWords {
     quoted: bool,
     quoted_name: bool,
     shell: bool,
+    unsupported: bool,
     words: Vec<String>,
     redirect: Option<Redirect>,
     heredocs: Vec<(String, bool)>,
@@ -338,16 +340,34 @@ impl ShellWords {
             Some(Redirect::HereDoc { strip_tabs }) => self.heredocs.push((word, strip_tabs)),
             Some(Redirect::File) => {}
             None => {
+                // An unsupported compound invalidates the whole script. Its
+                // patterns, declarations and bodies never expose programs.
+                if self.shell && self.words.is_empty() && !self.quoted {
+                    self.unsupported |= matches!(
+                        word.as_str(),
+                        "case"
+                            | "esac"
+                            | "function"
+                            | "if"
+                            | "then"
+                            | "elif"
+                            | "else"
+                            | "fi"
+                            | "while"
+                            | "until"
+                            | "for"
+                            | "select"
+                            | "do"
+                            | "done"
+                            | "[["
+                            | "]]"
+                    );
+                }
                 // Only unquoted shell prefixes are syntax. Quoted lookalikes
                 // are programs; their arguments remain unclassified.
                 let prefix = self.shell
                     && self.words.is_empty()
-                    && ((!self.quoted_name && assignment(&word))
-                        || (!self.quoted
-                            && matches!(
-                                word.as_str(),
-                                "if" | "then" | "elif" | "while" | "until" | "do" | "!"
-                            )));
+                    && ((!self.quoted_name && assignment(&word)) || (!self.quoted && word == "!"));
                 if !prefix {
                     self.words.push(word);
                 }
@@ -400,6 +420,7 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
     let mut quote = None;
     let mut escaped = false;
     let mut comment = false;
+    let mut groups = Vec::new();
     let mut chars = command.chars().peekable();
     while let Some(ch) = chars.next() {
         if comment && ch != '\n' {
@@ -425,6 +446,11 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
             }
         } else if quote == Some(ch) {
             quote = None;
+        } else if shell
+            && quote != Some('\'')
+            && (ch == '`' || ch == '$' && chars.peek() == Some(&'('))
+        {
+            return Vec::new();
         } else if quote.is_some() {
             words.push(ch);
         } else if ch == '\'' || ch == '"' {
@@ -438,6 +464,9 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
             }
             comment = true;
         } else if shell && (matches!(ch, '<' | '>') || ch == '&' && chars.peek() == Some(&'>')) {
+            if chars.peek() == Some(&'(') {
+                return Vec::new();
+            }
             if ch != '&'
                 && words.started
                 && !words.quoted
@@ -473,7 +502,40 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
                 Redirect::File
             };
             words.redirect = Some(heredoc);
-        } else if shell && matches!(ch, ';' | '&' | '|' | '\n' | '(' | ')' | '`' | '{' | '}') {
+        } else if shell
+            && matches!(ch, '{' | '}')
+            && !words.started
+            && words.words.is_empty()
+            && words.redirect.is_none()
+            && chars.peek().is_none_or(|next| {
+                matches!(
+                    next,
+                    ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')' | '<' | '>'
+                )
+            })
+        {
+            if ch == '{' {
+                groups.push('}');
+            } else if groups.pop() != Some('}') {
+                return Vec::new();
+            }
+        } else if shell && ch == '(' {
+            // Only a subshell can open here. A preceding word is a function
+            // declaration (or unsupported syntax), and (( is arithmetic.
+            if words.started
+                || !words.words.is_empty()
+                || words.redirect.is_some()
+                || chars.peek() == Some(&'(')
+            {
+                return Vec::new();
+            }
+            groups.push(')');
+        } else if shell && ch == ')' {
+            if groups.pop() != Some(')') {
+                return Vec::new();
+            }
+            words.finish_command(&mut commands);
+        } else if shell && matches!(ch, ';' | '&' | '|' | '\n') {
             words.finish_command(&mut commands);
             if ch == '\n' {
                 for (delimiter, strip_tabs) in std::mem::take(&mut words.heredocs) {
@@ -488,5 +550,9 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
         }
     }
     words.finish_command(&mut commands);
-    commands
+    if words.unsupported || quote.is_some() || escaped || !groups.is_empty() {
+        Vec::new()
+    } else {
+        commands
+    }
 }
