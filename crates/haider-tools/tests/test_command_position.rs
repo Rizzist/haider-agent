@@ -141,7 +141,7 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
         );
     }
     let native: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/subset_r14/program-word-boundaries.json"
+        "fixtures/subset_r14/program-word-boundaries.unix.json"
     ))
     .expect("native shell word controls");
     let rows = native["rows"].as_array().expect("controls");
