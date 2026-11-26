@@ -17729,5 +17729,6 @@
     }
   ],
   "test_command_views": 8766,
+  "command_views": 8798,
   "command_note": "Commands are presentation scenarios for each input; historical rows without an execution ledger are deliberately exercised as cargo test, including compiler-only prefixes."
 }

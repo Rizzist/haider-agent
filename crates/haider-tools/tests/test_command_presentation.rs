@@ -310,15 +310,29 @@ fn astra_r13_command_syntax_matrix() {
         "fixtures/subset_r13/command-matrix-results.json"
     ))
     .expect("matrix");
+    let classes: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_r13/command-classes.json"))
+            .expect("classes");
     let mut checked = 0;
     let mut limits = 0;
-    for row in matrix["rows"].as_array().expect("rows") {
+    for (row, class_row) in matrix["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .zip(classes.as_array().expect("classes"))
+    {
         let command = row["command"].as_str().expect("command");
         let Some(expected) = row["expected"].as_bool() else {
             limits += 1;
             continue;
         };
         let class = classify_command(command);
+        assert_eq!(class_row["command"], command);
+        assert_eq!(
+            format!("{class:?}"),
+            class_row["expected"].as_str().expect("class"),
+            "{command}"
+        );
         assert_eq!(
             class == CommandClass::Test,
             expected,
@@ -459,7 +473,7 @@ fn three_command_classes_control_output_framing() {
             assert!(view.text.starts_with("rust: 40 errors"), "{}", view.text);
         }
     }
-    for command in ["./script", "printf hello", ""] {
+    for command in ["./script", "printf hello", "./script rustc", ""] {
         assert_eq!(classify_command(command), CommandClass::Unknown);
         let raw = format!("running 2 tests\n{}", diagnostics());
         assert_eq!(

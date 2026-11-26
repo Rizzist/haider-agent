@@ -759,6 +759,21 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
                 "{label}: compiler digest claimed tests"
             );
         }
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&view.text)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            "{label}: foreground cap"
+        );
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&digest) <= 4096,
+            "{label}: digest cap"
+        );
+        if view.adapter == haider_tools::OutputAdapter::Test {
+            assert!(
+                !view.text.lines().any(|line| line.starts_with("rust:")),
+                "{label}: script test output invented compiler summary"
+            );
+        }
         checked += 2;
     }
     checked

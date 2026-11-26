@@ -28,6 +28,7 @@ pub fn is_test_command(command: &str) -> bool {
 }
 
 fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
+    let mut program = true;
     while let Some(word) = words.pop_front() {
         let executable = word.rsplit(['/', '\\']).next().unwrap_or(&word);
         match executable.to_ascii_lowercase().as_str() {
@@ -38,7 +39,7 @@ fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
                     CommandClass::Compiler
                 };
             }
-            "rustc" | "rustc.exe" => return CommandClass::Compiler,
+            "rustc" | "rustc.exe" if program => return CommandClass::Compiler,
             "sh" | "bash" | "zsh" | "dash" => return shell_class(words.make_contiguous()),
             // These programs consume command text as data or have query modes.
             // Skip their option values before looking for a Cargo invocation.
@@ -48,7 +49,9 @@ fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
                 }
             }
             "echo" | "printf" | "cat" | "" => return CommandClass::Unknown,
-            _ => {}
+            "if" | "then" | "elif" | "while" | "until" | "do" | "!" => {}
+            _ if assignment(&word) => {}
+            _ => program = false,
         }
         // Any other words may precede Cargo: wrapper names, flags and values
         // need no allowlist (nice, rustup run, xargs, or future wrappers).

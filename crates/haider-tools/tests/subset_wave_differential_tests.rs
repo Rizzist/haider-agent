@@ -128,9 +128,7 @@ fn every_test_command_view_has_no_parsed_compiler_summary() {
             .expect("manifest");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut checked = 0;
-    let expected = manifest["test_command_views"]
-        .as_u64()
-        .expect("expected views") as usize;
+    let expected = manifest["command_views"].as_u64().expect("expected views") as usize;
     for row in manifest["captures"].as_array().expect("captures") {
         let data = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("bytes");
         let raw = std::str::from_utf8(&data).expect("UTF-8");
