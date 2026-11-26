@@ -18842,9 +18842,45 @@
       "sha256": "40481f8a81bdbc8315d533b14d2cad6af5f90c153fd9099b54f3e547e941eca4",
       "raw": "subset_r14/own-more/ordinary-script-cargo-prefix-crlf.raw",
       "command": "script -q cargo cargo test --offline --lib"
+    },
+    {
+      "source": "r31-derived/unclassified-retention-before.raw",
+      "raw": "subset_r14/unclassified-retention-before.raw",
+      "sha256": "63cf6c96be5ee2f781c8b3fda8108d14c0fa9aad4796c05a390d7dc347d9b004",
+      "command": "sh -c 'grep cargo test; cargo check --offline --features bad; printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom'"
+    },
+    {
+      "source": "r31-derived/unclassified-retention-between.raw",
+      "raw": "subset_r14/unclassified-retention-between.raw",
+      "sha256": "e78214c205f94ec04af796623cd81be08a5fe9d53d46bbdab73b670810ff3c88",
+      "command": "sh -c 'printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom; grep cargo test; cargo check --offline --features bad; printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom'"
+    },
+    {
+      "source": "r31-derived/unclassified-retention-after.raw",
+      "raw": "subset_r14/unclassified-retention-after.raw",
+      "sha256": "8fada1d8c419b9cd15256741291d3e899e2cd5ddb688887a36e13898116520ec",
+      "command": "sh -c 'printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom; grep cargo test; cargo check --offline --features bad'"
+    },
+    {
+      "source": "r31-derived/unclassified-retention-before-crlf.raw",
+      "raw": "subset_r14/unclassified-retention-before-crlf.raw",
+      "sha256": "1fc1ec43711d6da7b74781bf74226174827d5b510ff3522f0de2a975f98e71b6",
+      "command": "sh -c 'grep cargo test; cargo check --offline --features bad; printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom'"
+    },
+    {
+      "source": "r31-derived/unclassified-retention-between-crlf.raw",
+      "raw": "subset_r14/unclassified-retention-between-crlf.raw",
+      "sha256": "70130877a4a98dc775dc848731eb84cf20a8c5046ca15186d4159a7bef8b8711",
+      "command": "sh -c 'printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom; grep cargo test; cargo check --offline --features bad; printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom'"
+    },
+    {
+      "source": "r31-derived/unclassified-retention-after-crlf.raw",
+      "raw": "subset_r14/unclassified-retention-after-crlf.raw",
+      "sha256": "8761c82b000e73e368b77035296c480e83a98660fe2be8d22e21e142ea19c45c",
+      "command": "sh -c 'printf '\"'\"'x\\n'\"'\"' | xargs -I echo cargo test --offline --test custom; grep cargo test; cargo check --offline --features bad'"
     }
   ],
   "test_command_views": 8766,
-  "command_views": 9182,
+  "command_views": 9194,
   "command_note": "Commands are presentation scenarios for each input; historical rows without an execution ledger are deliberately exercised as cargo test, including compiler-only prefixes."
 }

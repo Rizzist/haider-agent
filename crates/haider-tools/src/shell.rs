@@ -12,7 +12,7 @@ use haider_protocol::context::{
     provider_request_text_projection_bytes,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::path::{Path, PathBuf};
 
@@ -278,8 +278,7 @@ pub fn reduce_command_output(
             // program. Without a compiler command, retain bounded text and
             // never infer compiler counts from arguments or printed examples.
             if crate::rust_output::reduce_compiler(&stripped, rust_budget).is_some() {
-                crate::rust_output::verbatim_cargo_context(&stripped, rust_budget)
-                    .unwrap_or_default()
+                reduce_unclassified_compiler(&stripped)
             } else {
                 stripped.clone()
             }
@@ -600,6 +599,50 @@ fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapt
     } else {
         OutputAdapter::Generic
     }
+}
+
+// Unclassified commands use the wave's diagnostic selection without
+// generating counts. Keeping this selection also preserves a later real
+// diagnostic when an earlier test printed many example diagnostics.
+fn reduce_unclassified_compiler(input: &str) -> String {
+    let mut kept = Vec::new();
+    let mut seen = HashSet::new();
+    let mut keep_first_arrow = false;
+    let mut arrow_kept = false;
+    for line in input.lines() {
+        let trimmed = line.trim_start();
+        let plain_diagnostic = (trimmed.starts_with("error:")
+            && !trimmed.starts_with("error: aborting")
+            && !trimmed.contains("could not compile"))
+            || trimmed.starts_with("warning:");
+        if trimmed.starts_with("error[") || trimmed.starts_with("warning[") || plain_diagnostic {
+            let new_diagnostic = seen.insert(trimmed.to_owned());
+            keep_first_arrow = new_diagnostic;
+            arrow_kept = false;
+            if new_diagnostic {
+                kept.push(line.to_owned());
+            }
+            continue;
+        }
+        if trimmed.starts_with("-->") && keep_first_arrow && !arrow_kept {
+            kept.push(line.to_owned());
+            arrow_kept = true;
+            continue;
+        }
+        if keep_first_arrow && line.contains('|') && line.contains('^') {
+            kept.push(line.to_owned());
+            keep_first_arrow = false;
+            continue;
+        }
+        if (trimmed.contains("could not compile")
+            || trimmed.contains("error emitted")
+            || trimmed.starts_with("error: aborting"))
+            && seen.insert(trimmed.to_owned())
+        {
+            kept.push(line.to_owned());
+        }
+    }
+    collapse_repeated_lines(&kept)
 }
 
 pub(crate) fn strip_ansi(input: &str) -> String {

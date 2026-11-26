@@ -239,3 +239,57 @@ fn astra_r14_native_views_use_the_wave_route_when_unclassified() {
     }
     assert_eq!(checked, 372);
 }
+
+#[test]
+fn unclassified_compiler_views_retain_wave_diagnostics_around_test_output() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r14");
+    let ledger: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r14/unclassified-retention.json"
+    ))
+    .expect("controls");
+    let mut checked = 0;
+    for row in ledger["rows"].as_array().expect("rows") {
+        let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("capture");
+        assert_eq!(
+            format!("{:x}", sha2::Sha256::digest(&bytes)),
+            row["sha256"].as_str().expect("hash")
+        );
+        let raw = std::str::from_utf8(&bytes).expect("UTF-8");
+        let command = row["command"].as_str().expect("command");
+        assert_eq!(classify_command(command), CommandClass::Unknown);
+        let foreground = reduce_command_output("process_exec", command, raw, true, 65536);
+        assert_eq!(
+            foreground.adapter,
+            wave_output_route::output_adapter("process_exec", raw)
+        );
+        let digest = task_completion_digest_for_command(command, &bytes, true)
+            .expect("digest")
+            .0;
+        for (name, text) in [("foreground", foreground.text), ("digest", digest)] {
+            for marker in row["required"][name].as_array().expect("wave markers") {
+                let marker = marker.as_str().expect("marker");
+                assert!(
+                    row["wave"][name]
+                        .as_str()
+                        .expect("wave view")
+                        .contains(marker)
+                );
+                assert!(
+                    text.contains(marker),
+                    "{} {name}: lost wave compiler identity {marker}: {text}",
+                    row["raw"]
+                );
+            }
+            assert!(
+                !text.lines().any(|line| line.starts_with("rust:")),
+                "inferred compiler summary: {text}"
+            );
+            assert!(
+                !text.starts_with("cargo test:"),
+                "inferred test totals: {text}"
+            );
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 12);
+}
