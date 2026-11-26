@@ -158,7 +158,8 @@ fn ordinary_repair_context_keeps_source_order() {
     for raw in [raw.to_owned(), raw.replace('\n', "\r\n")] {
         subset_wave::assert_presentation_bounds(&raw);
         let (digest, _) =
-            haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
+            haider_tools::task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
+                .expect("digest");
         let panic = "thread 'actual' (26347031) panicked at src/lib.rs:23:5:";
         let cause = digest.find("Caused by:").expect("cause remains available");
         let message = digest.find("REAL_REPAIR_MARKER").expect("message head");

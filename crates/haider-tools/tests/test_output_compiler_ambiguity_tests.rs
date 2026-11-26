@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used)]
 use haider_tools::{
-    TestRunRenderContext, reduce_tool_output, render_test_run_output, summarize_test_output,
-    task_completion_digest,
+    TestRunRenderContext, reduce_command_output, render_test_run_output, summarize_test_output,
+    task_completion_digest_for_command,
 };
 #[path = "support/subset_wave.rs"]
 mod subset_wave;
@@ -12,8 +12,15 @@ const VIEWS: [&str; 3] = ["foreground", "digest", "test-run"];
 fn views(raw: &str) -> [String; 3] {
     let summary = summarize_test_output(raw);
     [
-        reduce_tool_output("process_exec", raw, true).text,
-        task_completion_digest(raw.as_bytes(), true)
+        reduce_command_output(
+            "process_exec",
+            "cargo test",
+            raw,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        )
+        .text,
+        task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
             .expect("digest")
             .0,
         render_test_run_output(

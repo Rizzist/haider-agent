@@ -1,9 +1,9 @@
 #![allow(clippy::expect_used)]
 use crate::subset_wave;
-use haider_tools::reduce_tool_output_with_budget;
+use haider_tools::reduce_command_output;
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
-    task_completion_digest,
+    task_completion_digest_for_command,
 };
 use std::path::Path;
 fn fixture(name: &str) -> String {
@@ -15,11 +15,17 @@ fn fixture(name: &str) -> String {
     .expect("Opus regression fixture")
 }
 
-fn assert_caps(raw: &str) -> String {
+fn assert_caps(command: &str, raw: &str) -> String {
     subset_wave::assert_presentation_bounds(raw);
-    let reduced = reduce_tool_output("process_exec", raw, true);
-    let (digest, complete) =
-        task_completion_digest(raw.as_bytes(), true).expect("background digest");
+    let reduced = reduce_command_output(
+        "process_exec",
+        command,
+        raw,
+        true,
+        REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    let (digest, complete) = task_completion_digest_for_command(command, raw.as_bytes(), true)
+        .expect("background digest");
     assert!(
         reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES,
         "foreground: {}",
@@ -65,11 +71,26 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
         "n11-many-snapshot-asserts.log",
     ] {
         let raw = fixture(name);
-        let view = assert_caps(&raw);
-        assert_eq!(view, reduce_tool_output("process_exec", &raw, true).text);
+        let command = if name == "n3-many-errors-8000.log" {
+            "cargo check"
+        } else {
+            "cargo test"
+        };
+        let view = assert_caps(command, &raw);
         assert_eq!(
             view,
-            reduce_tool_output_with_budget("process_exec", &raw, true, usize::MAX).text,
+            reduce_command_output(
+                "process_exec",
+                command,
+                &raw,
+                true,
+                REDUCED_TOOL_OUTPUT_MAX_BYTES
+            )
+            .text
+        );
+        assert_eq!(
+            view,
+            reduce_command_output("process_exec", command, &raw, true, usize::MAX).text,
             "caller reservations must never raise the foreground ceiling"
         );
     }
@@ -86,7 +107,17 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
             .collect::<String>();
         if count == 140 {
             assert!(provider_request_text_projection_bytes(&raw) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
-            assert_eq!(reduce_tool_output("process_exec", &raw, true).text, raw);
+            assert_eq!(
+                reduce_command_output(
+                    "process_exec",
+                    "cargo check",
+                    &raw,
+                    true,
+                    REDUCED_TOOL_OUTPUT_MAX_BYTES
+                )
+                .text,
+                raw
+            );
             continue;
         }
         let colored = raw.replace("error[E0308]", "\x1b[31merror[E0308]\x1b[0m");
@@ -98,7 +129,7 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
         ] {
             assert!(raw.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
             assert!(provider_request_text_projection_bytes(&raw) > REDUCED_TOOL_OUTPUT_MAX_BYTES);
-            let view = assert_caps(&raw);
+            let view = assert_caps("cargo check", &raw);
             assert!(view.lines().any(|line| line == "error[E0308]: mismatch 0"));
             let omitted: usize = view
                 .lines()
@@ -196,7 +227,7 @@ fn long_snapshot_values_are_excerpted_in_the_compact_view() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let raw = fixture("n11-many-snapshot-asserts.log");
-    let view = assert_caps(&raw);
+    let view = assert_caps("cargo test", &raw);
     assert!(
         view.contains("left:")
             && view.contains("right:")
@@ -215,7 +246,7 @@ fn long_snapshot_values_are_excerpted_in_the_compact_view() {
     subset_wave::assert_presentation_bounds(statuses);
     let raw = fixture("n16-partial-repeated-binaries.log");
     subset_wave::assert_presentation_bounds(&raw);
-    assert_caps(&raw);
+    assert_caps("cargo test", &raw);
 }
 
 #[test]
@@ -233,7 +264,19 @@ fn complete_bodies_fill_the_three_hundred_error_budget() {
     ] {
         let combined = raw.clone() + tests;
         subset_wave::assert_wave(&combined);
-        let view = reduce_tool_output("process_exec", &combined, true).text;
+        let command = if tests.is_empty() {
+            "cargo check"
+        } else {
+            "cargo check; cargo test"
+        };
+        let view = reduce_command_output(
+            "process_exec",
+            command,
+            &combined,
+            true,
+            REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        )
+        .text;
         assert!(view.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
         let used = provider_request_text_projection_bytes(&view);
         assert!(used <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
@@ -292,7 +335,7 @@ fn cap_counts_remain_exact_with_escaping_crlf_and_long_unicode_identities() {
     let path = "猫\\\"/".repeat(1000);
     for newline in ["\n", "\r\n"] {
         let raw = (0..100).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "body ".repeat(1000))).collect::<String>().replace('\n', newline);
-        let view = assert_caps(&raw);
+        let view = assert_caps("cargo check", &raw);
         let shown = view
             .lines()
             .filter(|line| line.starts_with("error[E0308]: mismatch"))
@@ -343,8 +386,16 @@ fn generated_suite(failures: &[(String, String, String)]) -> String {
 
 /// Foreground view and background digest, both checked against their caps.
 fn capped_views(raw: &str) -> [String; 2] {
-    let foreground = reduce_tool_output("process_exec", raw, true).text;
-    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("background digest");
+    let foreground = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        raw,
+        true,
+        REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    )
+    .text;
+    let (digest, _) = task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
+        .expect("background digest");
     assert!(provider_request_text_projection_bytes(&foreground) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(foreground.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
