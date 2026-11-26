@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used)]
 #[path = "wave_output_route.rs"]
 mod wave_output_route;
-use haider_tools::{TestCounts, TestFailure, TestOutputFormat, TestRunSummary};
+use haider_tools::{OutputAdapter, TestCounts, TestFailure, TestOutputFormat, TestRunSummary};
 struct ParsedTestOutput {
     counts: Option<TestCounts>,
     failures: Vec<TestFailure>,

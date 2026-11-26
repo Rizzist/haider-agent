@@ -1212,3 +1212,7 @@ fn display_env_value(name: &str, value: Option<String>) -> Option<String> {
         }
     })
 }
+
+#[cfg(test)]
+#[path = "test_command_position_route_tests.rs"]
+mod command_position_route_tests;

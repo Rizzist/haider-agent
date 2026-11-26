@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use haider_tools::OutputAdapter;
+use super::OutputAdapter;
 use std::path::Path;
 
 pub fn output_adapter(tool: &str, output: &str) -> OutputAdapter {

@@ -244,7 +244,7 @@ fn script_test_framing_adds_test_presentation() {
         reduce_command_output(
             "process_exec",
             "./tests.sh",
-            &raw,
+            raw,
             false,
             REDUCED_TOOL_OUTPUT_MAX_BYTES
         )
