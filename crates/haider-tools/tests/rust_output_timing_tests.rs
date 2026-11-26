@@ -9,9 +9,7 @@
 // a linear selector keeps the per-error cost flat from 1000 to 8000 errors
 // (8x the work), while the quadratic shrink loop grows 64x and never finishes
 // the 8000-error input within the hard ceiling.
-use haider_tools::{
-    REDUCED_TOOL_OUTPUT_MAX_BYTES, reduce_tool_output, reduce_tool_output_with_budget,
-};
+use haider_tools::{REDUCED_TOOL_OUTPUT_MAX_BYTES, reduce_command_output};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -37,7 +35,13 @@ fn fastest(label: &str, raw: &str) -> (Duration, String) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let start = Instant::now();
-            let reduced = reduce_tool_output("process_exec", &raw, true);
+            let reduced = reduce_command_output(
+                "process_exec",
+                "cargo check",
+                &raw,
+                true,
+                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            );
             let _ = tx.send((start.elapsed(), reduced.text));
         });
         let (elapsed, text) = rx
@@ -93,7 +97,7 @@ fn completed_compiler_reductions_stay_below_quadratic_growth() {
     let inputs = [input(128), input(256)];
     let sample = |raw: &str| {
         let start = Instant::now();
-        let view = reduce_tool_output_with_budget("process_exec", raw, true, 4096);
+        let view = reduce_command_output("process_exec", "cargo check", raw, true, 4096);
         let elapsed = start.elapsed().as_secs_f64();
         std::hint::black_box(view.text.len());
         elapsed

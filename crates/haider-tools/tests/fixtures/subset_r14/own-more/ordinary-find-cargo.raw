@@ -1,0 +1,101 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/r14_quality-1f60ecdb769199cd)
+
+running 1 test
+test example ... FAILED
+
+failures:
+
+---- example stdout ----
+error[E0999]: R14_ORDINARY_00
+ --> printed_00.rs:99:1
+error[E0999]: R14_ORDINARY_01
+ --> printed_01.rs:99:1
+error[E0999]: R14_ORDINARY_02
+ --> printed_02.rs:99:1
+error[E0999]: R14_ORDINARY_03
+ --> printed_03.rs:99:1
+error[E0999]: R14_ORDINARY_04
+ --> printed_04.rs:99:1
+error[E0999]: R14_ORDINARY_05
+ --> printed_05.rs:99:1
+error[E0999]: R14_ORDINARY_06
+ --> printed_06.rs:99:1
+error[E0999]: R14_ORDINARY_07
+ --> printed_07.rs:99:1
+error[E0999]: R14_ORDINARY_08
+ --> printed_08.rs:99:1
+error[E0999]: R14_ORDINARY_09
+ --> printed_09.rs:99:1
+error[E0999]: R14_ORDINARY_10
+ --> printed_10.rs:99:1
+error[E0999]: R14_ORDINARY_11
+ --> printed_11.rs:99:1
+error[E0999]: R14_ORDINARY_12
+ --> printed_12.rs:99:1
+error[E0999]: R14_ORDINARY_13
+ --> printed_13.rs:99:1
+error[E0999]: R14_ORDINARY_14
+ --> printed_14.rs:99:1
+error[E0999]: R14_ORDINARY_15
+ --> printed_15.rs:99:1
+error[E0999]: R14_ORDINARY_16
+ --> printed_16.rs:99:1
+error[E0999]: R14_ORDINARY_17
+ --> printed_17.rs:99:1
+error[E0999]: R14_ORDINARY_18
+ --> printed_18.rs:99:1
+error[E0999]: R14_ORDINARY_19
+ --> printed_19.rs:99:1
+error[E0999]: R14_ORDINARY_20
+ --> printed_20.rs:99:1
+error[E0999]: R14_ORDINARY_21
+ --> printed_21.rs:99:1
+error[E0999]: R14_ORDINARY_22
+ --> printed_22.rs:99:1
+error[E0999]: R14_ORDINARY_23
+ --> printed_23.rs:99:1
+error[E0999]: R14_ORDINARY_24
+ --> printed_24.rs:99:1
+error[E0999]: R14_ORDINARY_25
+ --> printed_25.rs:99:1
+error[E0999]: R14_ORDINARY_26
+ --> printed_26.rs:99:1
+error[E0999]: R14_ORDINARY_27
+ --> printed_27.rs:99:1
+error[E0999]: R14_ORDINARY_28
+ --> printed_28.rs:99:1
+error[E0999]: R14_ORDINARY_29
+ --> printed_29.rs:99:1
+error[E0999]: R14_ORDINARY_30
+ --> printed_30.rs:99:1
+error[E0999]: R14_ORDINARY_31
+ --> printed_31.rs:99:1
+error[E0999]: R14_ORDINARY_32
+ --> printed_32.rs:99:1
+error[E0999]: R14_ORDINARY_33
+ --> printed_33.rs:99:1
+error[E0999]: R14_ORDINARY_34
+ --> printed_34.rs:99:1
+error[E0999]: R14_ORDINARY_35
+ --> printed_35.rs:99:1
+error[E0999]: R14_ORDINARY_36
+ --> printed_36.rs:99:1
+error[E0999]: R14_ORDINARY_37
+ --> printed_37.rs:99:1
+error[E0999]: R14_ORDINARY_38
+ --> printed_38.rs:99:1
+error[E0999]: R14_ORDINARY_39
+ --> printed_39.rs:99:1
+
+thread 'example' (110730422) panicked at src/lib.rs:3:113:
+R14_TEST_FAILURE
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    example
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

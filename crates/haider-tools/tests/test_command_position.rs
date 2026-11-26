@@ -1,0 +1,263 @@
+#![allow(clippy::expect_used)]
+#[path = "support/wave_output_route.rs"]
+mod wave_output_route;
+use haider_tools::{
+    CommandClass, OutputAdapter, classify_command, reduce_command_output,
+    task_completion_digest_for_command,
+};
+use sha2::Digest as _;
+
+#[test]
+fn modeled_wrappers_consume_flags_and_values_before_programs() {
+    for wrapper in [
+        "env -i -u cargo CARGO_TERM_COLOR=never",
+        "env --unset=cargo --chdir test",
+        "env -S 'nice -n 5'",
+        "command -p",
+        "exec -cl -a cargo",
+        "nice -n cargo",
+        "nice --adjustment=test",
+        "nohup",
+        "time -p",
+        "time -f cargo -o test",
+        "caffeinate -dimsu -t cargo -w test",
+        "timeout -v -s cargo -k test 30s",
+        "gtimeout --signal=cargo --kill-after=test --foreground 1m",
+        "rustup run cargo",
+        "sudo -nEu cargo -g test -C cargo -D test -h cargo -p test",
+        "sudo --user=cargo --group test --chdir cargo --",
+        "doas -n -u cargo",
+        "stdbuf -i cargo -otest --error=cargo",
+        "ionice -t -c cargo -n test",
+        "chrt -r -T cargo -P test -D cargo 1",
+        "chrt --fifo 1",
+        "taskset cargo",
+        "taskset -c cargo",
+        "taskset --cpu-list=test",
+        "unbuffer -p",
+        "flock -s -n -w cargo -E test ./cargo",
+        "flock --timeout=cargo ./test",
+        "env -i command -p nice -n 5 rustup run stable nohup caffeinate -i",
+        "/usr/bin/nice -n 5",
+        "env -- cargo=test",
+        ">out nice -n 5",
+    ] {
+        for (program, expected) in [
+            ("cargo test", CommandClass::Test),
+            ("cargo bench", CommandClass::Test),
+            ("cargo nextest run", CommandClass::Test),
+            ("cargo check", CommandClass::Compiler),
+            ("rustc src/lib.rs", CommandClass::Compiler),
+            ("grep cargo test", CommandClass::Unknown),
+        ] {
+            let command = format!("{wrapper} {program}");
+            assert_eq!(classify_command(&command), expected, "{command}");
+        }
+    }
+}
+
+#[test]
+fn unknown_options_and_program_arguments_never_expose_cargo() {
+    for wrapper in [
+        "env",
+        "command",
+        "exec",
+        "nice",
+        "nohup",
+        "time",
+        "caffeinate",
+        "timeout",
+        "gtimeout",
+        "sudo",
+        "doas",
+        "stdbuf",
+        "ionice",
+        "chrt",
+        "taskset",
+        "unbuffer",
+        "flock",
+    ] {
+        for option in ["--unknown", "-Q", "-Qn", "--help", "--version"] {
+            let command = format!("{wrapper} {option} cargo test");
+            assert_eq!(
+                classify_command(&command),
+                CommandClass::Unknown,
+                "{command}"
+            );
+        }
+    }
+    for command in [
+        "xargs -I echo cargo test",
+        "find ./cargo -exec cargo test \\;",
+        "script -q sh cargo test",
+        "parallel cargo test",
+        "watch -n 1 cargo test",
+        "grep cargo test",
+        "rg cargo test",
+        "ls cargo test",
+        "wc cargo test",
+        "head cargo test",
+        "file cargo test",
+        "git log --grep cargo test",
+        "git diff -- cargo test",
+        "git show cargo test",
+        "sed -n cargo test",
+        "sh -c 'cargo test'",
+        "bash -lc 'cargo test'",
+        "future-wrapper cargo test",
+        "env -u cargo test",
+        "nice -n cargo test",
+        "flock cargo test",
+        "taskset cargo test",
+        "chrt -r cargo test",
+        "rustup which cargo test",
+        "rustup run cargo test",
+        "sudo -K cargo test",
+        "doas -s cargo test",
+        "chrt -m cargo test",
+        "taskset -p cargo test",
+        "flock -c 'cargo test' /tmp/lock",
+    ] {
+        assert_eq!(
+            classify_command(command),
+            CommandClass::Unknown,
+            "{command}"
+        );
+        assert_eq!(
+            classify_command(&format!("{command}; cargo check")),
+            CommandClass::Compiler,
+            "{command}"
+        );
+        assert_eq!(
+            classify_command(&format!("{command} | cargo test")),
+            CommandClass::Test,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn astra_r14_both_syntax_campaigns_follow_program_positions() {
+    let rows: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_r14/syntax-expectations.json"))
+            .expect("cases");
+    let mut checked = 0;
+    for row in rows.as_array().expect("rows") {
+        let command = row["command"].as_str().expect("command");
+        assert_eq!(
+            format!("{:?}", classify_command(command)),
+            row["expected"].as_str().expect("class"),
+            "{command}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 103 + 64);
+}
+
+#[test]
+fn astra_r14_native_views_use_the_wave_route_when_unclassified() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r14");
+    let rows: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_r14/native-expectations.json"))
+            .expect("inputs");
+    let mut checked = 0;
+    for row in rows.as_array().expect("rows") {
+        let command = row["command"].as_str().expect("command");
+        let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("capture");
+        assert_eq!(
+            format!("{:x}", sha2::Sha256::digest(&bytes)),
+            row["sha256"].as_str().expect("hash")
+        );
+        let raw = std::str::from_utf8(&bytes).expect("UTF-8");
+        let class = classify_command(command);
+        assert_eq!(
+            format!("{class:?}"),
+            row["expected"].as_str().expect("class"),
+            "{command}"
+        );
+        for tool in ["process_exec", "shell"] {
+            let view = reduce_command_output(
+                tool,
+                command,
+                raw,
+                row["failed"].as_bool().expect("exit"),
+                65536,
+            );
+            if class == CommandClass::Unknown {
+                assert_eq!(
+                    view.adapter,
+                    wave_output_route::output_adapter(tool, raw),
+                    "{command}"
+                );
+            }
+            let digest = task_completion_digest_for_command(
+                command,
+                &bytes,
+                row["failed"].as_bool().expect("exit"),
+            )
+            .expect("digest")
+            .0;
+            if class == CommandClass::Compiler || view.adapter == OutputAdapter::RustCompiler {
+                for text in [&view.text, &digest] {
+                    assert!(!text.starts_with("cargo test:"), "{command}: {text}");
+                    if class == CommandClass::Compiler
+                        && raw.contains("error[E0308]: mismatched types")
+                    {
+                        assert!(text.contains("rust: 1 error"), "{command}: {text}");
+                    }
+                }
+            }
+            // The F1 printed diagnostics are not Cargo diagnostics. The wave
+            // routes every one of these custom-runner captures away from RustCompiler.
+            if class == CommandClass::Unknown
+                && row["original_expected"] == "Test"
+                && raw.contains("R14_PRINTED")
+            {
+                assert_eq!(
+                    view.adapter,
+                    wave_output_route::output_adapter(tool, raw),
+                    "{command}"
+                );
+                assert!(
+                    !view.text.lines().any(|l| l.starts_with("rust:")),
+                    "{command}: {}",
+                    view.text
+                );
+                assert!(
+                    !digest.lines().any(|l| l.starts_with("rust:")),
+                    "{command}: {digest}"
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 372);
+}
+
+#[test]
+fn unclassified_commands_use_wave_route_for_every_capture() {
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_wave_captures/manifest.json"))
+            .expect("manifest");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let mut checked = 0;
+    for row in manifest["captures"].as_array().expect("captures") {
+        let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("capture");
+        let raw = std::str::from_utf8(&bytes).expect("UTF-8");
+        for tool in ["process_exec", "shell"] {
+            let view = reduce_command_output(tool, "unmodeled cargo test", raw, true, 65536);
+            assert_eq!(
+                view.adapter,
+                wave_output_route::output_adapter(tool, raw),
+                "{} {tool}",
+                row["raw"]
+            );
+            checked += 1;
+        }
+    }
+    assert_eq!(
+        checked,
+        manifest["captures"].as_array().expect("captures").len() * 2
+    );
+    println!("unclassified wave routes: {checked} checks, 0 differences");
+}

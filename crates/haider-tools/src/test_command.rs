@@ -3,7 +3,8 @@
 use std::collections::VecDeque;
 
 /// Presentation class of the executed command. Runtime expansion, command
-/// substitution and configured aliases are deliberately not resolved.
+/// substitution and configured aliases are deliberately not resolved. Cargo
+/// behind an unmodeled wrapper is unclassified and uses the wave presentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CommandClass {
     Unknown,
@@ -28,7 +29,15 @@ pub fn is_test_command(command: &str) -> bool {
 }
 
 fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
-    let mut program = true;
+    while words.front().is_some_and(|word| {
+        assignment(word)
+            || matches!(
+                word.as_str(),
+                "if" | "then" | "elif" | "while" | "until" | "do" | "!"
+            )
+    }) {
+        words.pop_front();
+    }
     while let Some(word) = words.pop_front() {
         let executable = word.rsplit(['/', '\\']).next().unwrap_or(&word);
         match executable.to_ascii_lowercase().as_str() {
@@ -39,42 +48,12 @@ fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
                     CommandClass::Compiler
                 };
             }
-            "rustc" | "rustc.exe" if program => return CommandClass::Compiler,
-            "sh" | "bash" | "zsh" | "dash" => return shell_class(words.make_contiguous()),
-            // These programs consume command text as data or have query modes.
-            // Skip their option values before looking for a Cargo invocation.
-            wrapper @ ("env" | "command" | "exec" | "sudo" | "time" | "timeout" | "gtimeout") => {
+            "rustc" | "rustc.exe" => return CommandClass::Compiler,
+            wrapper => {
                 if !wrapper_arguments(wrapper, &mut words) {
                     return CommandClass::Unknown;
                 }
             }
-            "echo" | "printf" | "cat" | "" => return CommandClass::Unknown,
-            "if" | "then" | "elif" | "while" | "until" | "do" | "!" => {}
-            _ if assignment(&word) => {}
-            _ => program = false,
-        }
-        // Any other words may precede Cargo: wrapper names, flags and values
-        // need no allowlist (nice, rustup run, xargs, or future wrappers).
-    }
-    CommandClass::Unknown
-}
-
-fn shell_class(words: &[String]) -> CommandClass {
-    let mut words = words.iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--help" | "--version" | "--" => return CommandClass::Unknown,
-            "-o" | "+o" | "-O" | "+O" | "--rcfile" | "--init-file" => {
-                words.next();
-            }
-            _ if word.starts_with('-') || word.starts_with('+') => {
-                if word.starts_with('-') && !word.starts_with("--") && word.contains('c') {
-                    return words
-                        .next()
-                        .map_or(CommandClass::Unknown, |script| classify_command(script));
-                }
-            }
-            _ => return CommandClass::Unknown,
         }
     }
     CommandClass::Unknown
@@ -91,56 +70,53 @@ fn assignment(word: &str) -> bool {
         && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
-// Parse options before looking for the wrapped program. Values such as a user,
-// directory or duration are arguments to the wrapper, never executable names.
-fn wrapper_arguments(wrapper: &str, words: &mut VecDeque<String>) -> bool {
-    while let Some(word) = words.front().cloned() {
-        if word == "--" {
-            words.pop_front();
-            break;
-        }
-        if wrapper == "env" && assignment(&word) {
-            words.pop_front();
-            continue;
-        }
-        if !word.starts_with('-') || word == "-" {
-            break;
-        }
-        words.pop_front();
-        if wrapper_query(wrapper, &word) {
-            return false;
-        }
-        if let Some((option, attached)) = wrapper_value_option(wrapper, &word) {
-            let value = match attached {
-                Some(value) => value.to_owned(),
-                None => {
-                    let Some(value) = words.pop_front() else {
-                        return false;
-                    };
-                    value
-                }
-            };
-            if wrapper == "env" && matches!(option, "S" | "split-string") {
-                // env -S splits arguments; it does not execute shell operators.
-                for word in shell_commands(&value, false).into_iter().flatten().rev() {
-                    words.push_front(word);
-                }
-            }
-        }
-    }
-    // timeout's first non-option argument is its duration.
-    !matches!(wrapper, "timeout" | "gtimeout") || words.pop_front().is_some()
+// Only modeled wrappers expose a program position. Unknown programs and
+// unknown options stop classification; their arguments are never programs.
+struct WrapperOptions {
+    flags: &'static str,
+    values: &'static str,
+    long_flags: &'static [&'static str],
+    long_values: &'static [&'static str],
 }
 
-fn wrapper_value_options(wrapper: &str) -> (&'static str, &'static [&'static str]) {
-    match wrapper {
+fn wrapper_options(wrapper: &str) -> Option<WrapperOptions> {
+    let (flags, values, long_flags, long_values): (_, _, &[_], &[_]) = match wrapper {
         "env" => (
+            "iv",
             "uCPSa",
-            &["unset", "chdir", "split-string", "argv0", "path"],
+            &["ignore-environment", "debug"],
+            &["unset", "chdir", "path", "split-string", "argv0"],
         ),
-        "exec" => ("a", &[]),
+        "command" => ("p", "", &[], &[]),
+        "exec" => ("cl", "a", &[], &[]),
+        "nice" => ("", "n", &[], &["adjustment"]),
+        "nohup" => ("", "", &[], &[]),
+        "time" => (
+            "palv",
+            "fo",
+            &["portability", "append", "verbose"],
+            &["format", "output"],
+        ),
+        "caffeinate" => ("dimsu", "tw", &[], &[]),
+        "timeout" | "gtimeout" => (
+            "pv",
+            "sk",
+            &["preserve-status", "foreground", "verbose"],
+            &["signal", "kill-after"],
+        ),
         "sudo" => (
-            "ughpCDRrtTU",
+            "AbEHnPSk",
+            "ughpCDRrtT",
+            &[
+                "askpass",
+                "background",
+                "set-home",
+                "preserve-env",
+                "reset-timestamp",
+                "non-interactive",
+                "stdin",
+                "preserve-groups",
+            ],
             &[
                 "user",
                 "group",
@@ -152,53 +128,144 @@ fn wrapper_value_options(wrapper: &str) -> (&'static str, &'static [&'static str
                 "role",
                 "type",
                 "command-timeout",
-                "other-user",
             ],
         ),
-        "time" => ("fo", &["format", "output"]),
-        "timeout" | "gtimeout" => ("sk", &["signal", "kill-after"]),
-        _ => ("", &[]),
-    }
-}
-
-fn wrapper_value_option<'a>(wrapper: &str, word: &'a str) -> Option<(&'a str, Option<&'a str>)> {
-    let (short, long) = wrapper_value_options(wrapper);
-    if let Some(option) = word.strip_prefix("--") {
-        let (name, value) = option
-            .split_once('=')
-            .map_or((option, None), |(name, value)| (name, Some(value)));
-        return long.contains(&name).then_some((name, value));
-    }
-    let flags = word.strip_prefix('-')?;
-    let (start, flag) = flags
-        .char_indices()
-        .find(|(_, flag)| short.contains(*flag))?;
-    let end = start + flag.len_utf8();
-    Some((
-        &flags[start..end],
-        (end < flags.len()).then_some(&flags[end..]),
-    ))
-}
-
-fn wrapper_query(wrapper: &str, word: &str) -> bool {
-    if let Some(option) = word.strip_prefix("--") {
-        let name = option.split('=').next().unwrap_or(option);
-        return matches!(name, "help" | "version")
-            || wrapper == "sudo" && matches!(name, "list" | "edit" | "validate");
-    }
-    let flags = word.strip_prefix('-').unwrap_or(word);
-    let (value_options, _) = wrapper_value_options(wrapper);
-    let end = flags
-        .char_indices()
-        .find(|(_, flag)| value_options.contains(*flag))
-        .map_or(flags.len(), |(index, _)| index);
-    let queries = match wrapper {
-        "command" => "vV",
-        "sudo" => "elvV",
-        "time" => "V",
-        _ => "",
+        "doas" => ("n", "u", &[], &[]),
+        "stdbuf" => ("", "ioe", &[], &["input", "output", "error"]),
+        "ionice" => ("t", "cn", &["ignore"], &["class", "classdata"]),
+        "chrt" => (
+            "abdfiorvR",
+            "TPD",
+            &[
+                "all-tasks",
+                "batch",
+                "deadline",
+                "fifo",
+                "idle",
+                "other",
+                "reset-on-fork",
+                "rr",
+                "verbose",
+            ],
+            &["sched-runtime", "sched-period", "sched-deadline"],
+        ),
+        "taskset" => ("a", "c", &["all-tasks"], &["cpu-list"]),
+        "unbuffer" => ("p", "", &[], &[]),
+        "flock" => (
+            "suxonF",
+            "wE",
+            &[
+                "shared",
+                "exclusive",
+                "unlock",
+                "nonblock",
+                "close",
+                "no-fork",
+            ],
+            &["timeout", "conflict-exit-code"],
+        ),
+        _ => return None,
     };
-    flags[..end].chars().any(|flag| queries.contains(flag))
+    Some(WrapperOptions {
+        flags,
+        values,
+        long_flags,
+        long_values,
+    })
+}
+
+fn wrapper_arguments(wrapper: &str, words: &mut VecDeque<String>) -> bool {
+    if wrapper == "rustup" {
+        return words.pop_front().as_deref() == Some("run")
+            && words
+                .pop_front()
+                .is_some_and(|word| !word.is_empty() && !word.starts_with('-'));
+    }
+    let Some(options) = wrapper_options(wrapper) else {
+        return false;
+    };
+    let mut cpu_list = false;
+    while let Some(word) = words.front() {
+        if word == "--" {
+            words.pop_front();
+            break;
+        }
+        if wrapper == "env" && word == "-" {
+            words.pop_front();
+            break;
+        }
+        if !word.starts_with('-') || word == "-" {
+            break;
+        }
+        let word = words.pop_front().unwrap_or_default();
+        if let Some(long) = word.strip_prefix("--") {
+            let (name, attached) = long
+                .split_once('=')
+                .map_or((long, None), |(n, v)| (n, Some(v)));
+            if options.long_flags.contains(&name) && attached.is_none() {
+                continue;
+            }
+            if !options.long_values.contains(&name) {
+                return false;
+            }
+            let value = attached.map(str::to_owned).or_else(|| words.pop_front());
+            if !wrapper_value(wrapper, name, value, words) {
+                return false;
+            }
+            cpu_list |= name == "cpu-list";
+        } else {
+            let flags = &word[1..];
+            for (index, flag) in flags.char_indices() {
+                if options.values.contains(flag) {
+                    let end = index + flag.len_utf8();
+                    let value = if end < flags.len() {
+                        Some(flags[end..].to_owned())
+                    } else {
+                        words.pop_front()
+                    };
+                    if !wrapper_value(wrapper, &flags[index..end], value, words) {
+                        return false;
+                    }
+                    cpu_list |= flag == 'c';
+                    break;
+                }
+                if !options.flags.contains(flag) {
+                    return false;
+                }
+            }
+        }
+    }
+    if wrapper == "env" || wrapper == "sudo" {
+        while words.front().is_some_and(|word| assignment(word)) {
+            words.pop_front();
+        }
+    }
+    // These wrappers consume one positional argument before the program:
+    // duration, scheduling priority, CPU mask (unless -c supplied it), lock file.
+    if matches!(wrapper, "timeout" | "gtimeout" | "chrt" | "flock")
+        || wrapper == "taskset" && !cpu_list
+    {
+        return words.pop_front().is_some();
+    }
+    true
+}
+
+fn wrapper_value(
+    wrapper: &str,
+    option: &str,
+    value: Option<String>,
+    words: &mut VecDeque<String>,
+) -> bool {
+    let Some(value) = value else {
+        return false;
+    };
+    if wrapper == "env" && matches!(option, "S" | "split-string") {
+        // env -S splits arguments, not shell commands.
+        for word in shell_commands(&value, false).into_iter().flatten().rev() {
+            words.push_front(word);
+        }
+    }
+    true
 }
 
 fn cargo_test(words: &[String]) -> bool {

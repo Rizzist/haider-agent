@@ -5,7 +5,7 @@ mod budget;
 #[path = "support/subset_wave.rs"]
 mod subset_wave;
 
-use haider_tools::{REDUCED_TOOL_OUTPUT_MAX_BYTES, capture_paging_hint, reduce_tool_output};
+use haider_tools::{REDUCED_TOOL_OUTPUT_MAX_BYTES, capture_paging_hint, reduce_command_output};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -28,7 +28,13 @@ fn v1_doctest_compile_failure_after_suite_keeps_diagnostics_and_caused_by_body()
         "57-real-doctest-25.log",
     ] {
         let raw = fixture(name);
-        let reduced = reduce_tool_output("process_exec", &raw, true);
+        let reduced = reduce_command_output(
+            "process_exec",
+            "cargo test",
+            &raw,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
         for line in raw.lines().filter(|line| {
             ["error[", "-->", ":::"]
                 .iter()
@@ -46,13 +52,25 @@ fn v1_doctest_compile_failure_after_suite_keeps_diagnostics_and_caused_by_body()
     let raw = padded(
         "test result: ok. 1 passed; 0 failed; 0 ignored;\n     Running tests/next.rs\nerror[E0463]: can't find crate for `next`\nCaused by:\n  rustc terminated (signal: 9)\n",
     );
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains("can't find crate for `next`"));
     assert!(reduced.text.contains("rustc terminated (signal: 9)"));
     let raw = padded(
         "test result: ok. 1 passed; 0 failed; 0 ignored;\n   Doc-tests fixture\nerror: doctest failed, to rerun pass `--doc`\nCaused by:\n  rustdoc terminated (signal: 9)\n",
     );
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(
         reduced
             .text
@@ -61,7 +79,13 @@ fn v1_doctest_compile_failure_after_suite_keeps_diagnostics_and_caused_by_body()
     let raw = padded(
         "   Doc-tests fixture\nerror: doctest failed, to rerun pass `--doc`\nCaused by:\n  rustdoc terminated (signal: 9)\n",
     );
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(
         reduced
             .text
@@ -72,7 +96,13 @@ fn v1_doctest_compile_failure_after_suite_keeps_diagnostics_and_caused_by_body()
 #[test]
 fn v2_giant_linker_and_type_keep_headlines_locations_and_later_small_error() {
     let raw = fixture("58-real-linker-22.log");
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(
         reduced
             .text
@@ -104,7 +134,13 @@ fn v2_giant_linker_and_type_keep_headlines_locations_and_later_small_error() {
         "error[E0308]: giant type\n  --> src/giant.rs:3:4\n   | ^^^ expected type\n   = note: {}\nerror[E0425]: small later error\n  --> src/small.rs:9:2\nhelp: import `missing`\n",
         "quoted \"猫\" ".repeat(12000)
     );
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     for line in [
         "error[E0308]: giant type",
         "src/giant.rs:3:4",
@@ -121,7 +157,13 @@ fn v2_giant_linker_and_type_keep_headlines_locations_and_later_small_error() {
 #[test]
 fn v2_over_cap_prioritizes_whole_bodies_then_a_bounded_identity_index() {
     let raw = (0..300).map(|n| format!("error[E0308]: mismatch {n}\n  --> src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     let shown = reduced
         .text
         .lines()
@@ -145,7 +187,13 @@ fn v2_over_cap_prioritizes_whole_bodies_then_a_bounded_identity_index() {
 fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
     let raw = fixture("59-gen-many-fail-tests.log");
     let wave = subset_wave::assert_presentation_bounds(&raw);
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     let shown = reduced
         .text
         .lines()
@@ -192,7 +240,13 @@ fn v3_four_hundred_failures_have_a_truthful_name_location_and_value_index() {
 fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
     let raw = padded(&fixture("60-gen-hang-killed.log"));
     subset_wave::assert_presentation_bounds(&raw);
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(
         reduced
             .text
@@ -204,7 +258,13 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
             + &"test later_pass ... ok\n".repeat(400)),
     );
     subset_wave::assert_presentation_bounds(&unfinished);
-    let view = reduce_tool_output("process_exec", &unfinished, true);
+    let view = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &unfinished,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(
         view.text
             .contains("test hangs_without_failure has been running for over 60 seconds")
@@ -216,7 +276,13 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
     );
     let raw = raw + "test tests::hangs_forever ... FAILED\n";
     subset_wave::assert_presentation_bounds(&raw);
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(
         reduced
             .text
@@ -228,7 +294,13 @@ fn v4_killed_hang_and_slow_then_failed_keep_the_test_identity() {
 fn v5_should_panic_details_remain_attached_and_in_order() {
     let raw = fixture("61-gen-tests-mixed.log");
     subset_wave::assert_presentation_bounds(&raw);
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     let reason = reduced
         .text
         .find("note: test did not panic as expected")
@@ -247,7 +319,13 @@ fn v5_should_panic_details_remain_attached_and_in_order() {
 #[test]
 fn v6_cargo_failed_target_verdict_is_not_a_compiler_error() {
     let raw = fixture("61-gen-tests-mixed.log");
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     // Rustdoc's compiler example belongs to the failing doctest. Keep the
     // diagnostic as test output without promoting it to a rustc total.
     assert!(reduced.text.contains("error[E0308]: mismatched types"));
@@ -258,32 +336,62 @@ fn v6_cargo_failed_target_verdict_is_not_a_compiler_error() {
     let quoted = padded(
         "running 1 test\ntest runtime_error ... FAILED\nfailures:\n\n---- runtime_error stdout ----\nerror: expected runtime failure\nthread 'runtime_error' panicked at src/lib.rs:9:2:\nrepair runtime policy\n\nfailures:\n    runtime_error\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: 2 targets failed:\n    `--lib`\n    `--doc`\n",
     );
-    let view = reduce_tool_output("process_exec", &quoted, true);
+    let view = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &quoted,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(!view.text.contains("rust: 1 error"));
     assert!(view.text.contains("error: expected runtime failure"));
     // The same phrase can be macro-emitted with a rustc span; keep that
     // genuine diagnostic rather than treating all such text as a verdict.
     let raw = padded("error: 2 targets failed:\n  --> src/macro.rs:7:8\nhelp: fix macro input\n");
     assert!(
-        reduce_tool_output("process_exec", &raw, true)
-            .text
-            .starts_with("rust: 1 error")
+        reduce_command_output(
+            "process_exec",
+            "cargo test",
+            &raw,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        )
+        .text
+        .starts_with("rust: 1 error")
     );
 }
 
 #[test]
 fn v7_medium_rust_view_never_grows_due_to_reduction_overhead() {
     let raw = fixture("62-ax-build.log");
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.text, raw);
     assert!(reduced.savings.is_none());
     let ansi = raw.replace("error[E", "\x1b[31merror[E");
-    let reduced = reduce_tool_output("process_exec", &ansi, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &ansi,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.len() <= ansi.len());
     // Capping warnings in a moderate real capture lost more repair lines
     // than the previous reducer. Progress removal must pay the overhead.
     let raw = fixture("63-gen-mixed-warn-build.log");
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.text, raw);
     assert!(reduced.savings.is_none());
 }
@@ -305,9 +413,16 @@ fn v8_paging_hint_explains_discovery_before_the_page_call() {
 fn repair_indexes_larger_than_a_budget_obey_foreground_and_background_caps() {
     let path = "directory/".repeat(600);
     let raw = (0..16).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
-    let reduced = reduce_tool_output("process_exec", &raw, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     let (digest, complete) =
-        haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
+        haider_tools::task_completion_digest_for_command("cargo check", raw.as_bytes(), true)
+            .expect("digest");
     assert!(reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
     assert!(!complete);
@@ -323,7 +438,13 @@ fn oversized_warning_only_output_keeps_repair_identities_without_an_error() {
         "warning: giant warning\n  --> src/large.rs:3:4\n   | ^^^ repair label\n   = note: {}\nwarning: later small warning\n  --> src/small.rs:5:6\nhelp: remove the unused item\n",
         "noise".repeat(20000)
     );
-    let reduced = reduce_tool_output("process_exec", &raw, false);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &raw,
+        false,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     for line in [
         "warning: giant warning",
         "src/large.rs:3:4",

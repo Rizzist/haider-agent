@@ -1,4 +1,6 @@
 #![allow(clippy::expect_used)]
+#[path = "wave_output_route.rs"]
+mod wave_output_route;
 use haider_tools::{TestCounts, TestFailure, TestOutputFormat, TestRunSummary};
 struct ParsedTestOutput {
     counts: Option<TestCounts>,
@@ -474,8 +476,8 @@ pub fn assert_wave(raw: &str) -> TestRunSummary {
 #[allow(dead_code)] // Used by the cap tests sharing this independent oracle.
 pub fn assert_caps(raw: &str) {
     use haider_tools::{
-        TestRunRenderContext, provider_request_text_projection_bytes, reduce_tool_output,
-        render_test_run_output, task_completion_digest,
+        TestRunRenderContext, provider_request_text_projection_bytes, reduce_command_output,
+        render_test_run_output, task_completion_digest_for_command,
     };
     let summary = assert_wave(raw);
     let public = render_test_run_output(
@@ -492,9 +494,19 @@ pub fn assert_caps(raw: &str) {
     );
     let mut views = vec![
         (public, 12 * 1024),
-        (reduce_tool_output("process_exec", raw, true).text, 65536),
         (
-            task_completion_digest(raw.as_bytes(), true)
+            reduce_command_output(
+                "process_exec",
+                "cargo test",
+                raw,
+                true,
+                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            )
+            .text,
+            65536,
+        ),
+        (
+            task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
                 .expect("digest")
                 .0,
             4096,
@@ -502,7 +514,7 @@ pub fn assert_caps(raw: &str) {
     ];
     for cap in [512, 1024, 3072, 12 * 1024, 64 * 1024] {
         views.push((
-            haider_tools::reduce_tool_output_with_budget("process_exec", raw, true, cap).text,
+            haider_tools::reduce_command_output("process_exec", "cargo test", raw, true, cap).text,
             cap,
         ));
     }
@@ -573,12 +585,19 @@ pub fn assert_presentation_bounds(raw: &str) -> TestRunSummary {
     for (text, cap, public) in [
         (public_view(raw, &summary), 64 * 1024, true),
         (
-            haider_tools::reduce_tool_output("process_exec", raw, true).text,
+            haider_tools::reduce_command_output(
+                "process_exec",
+                "cargo test",
+                raw,
+                true,
+                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            )
+            .text,
             65536,
             false,
         ),
         (
-            haider_tools::task_completion_digest(raw.as_bytes(), true)
+            haider_tools::task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
                 .expect("digest")
                 .0,
             4096,
@@ -748,6 +767,13 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
         let digest = task_completion_digest_for_command(command, raw.as_bytes(), true)
             .expect("digest")
             .0;
+        if class == haider_tools::CommandClass::Unknown {
+            assert_eq!(
+                view.adapter,
+                wave_output_route::output_adapter("process_exec", raw),
+                "{label}: unclassified command differs from wave route"
+            );
+        }
         if class == haider_tools::CommandClass::Compiler {
             assert_ne!(
                 view.adapter,

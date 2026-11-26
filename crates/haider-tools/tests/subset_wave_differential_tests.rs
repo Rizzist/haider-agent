@@ -162,10 +162,21 @@ fn printed_summary_in_a_truncated_report_does_not_start_compiler_output() {
             for newline in ["\n", "\r\n"] {
                 let raw = format!("running 1 test\ntest actual ... FAILED\nfailures:\n---- actual stdout ----\n{}\n{delimiter}\n{diagnostic}\n  --> printed.rs:99:1\n", "ordinary progress\n".repeat(600)).replace('\n', newline);
                 for view in [
-                    haider_tools::reduce_tool_output("process_exec", &raw, true).text,
-                    haider_tools::task_completion_digest(raw.as_bytes(), true)
-                        .expect("digest")
-                        .0,
+                    haider_tools::reduce_command_output(
+                        "process_exec",
+                        "cargo test",
+                        &raw,
+                        true,
+                        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                    )
+                    .text,
+                    haider_tools::task_completion_digest_for_command(
+                        "cargo test",
+                        raw.as_bytes(),
+                        true,
+                    )
+                    .expect("digest")
+                    .0,
                     subset_wave::public_view(&raw, &haider_tools::summarize_test_output(&raw)),
                 ] {
                     assert!(
@@ -188,8 +199,15 @@ fn printed_summary_in_a_truncated_report_does_not_start_compiler_output() {
             "ordinary progress\n".repeat(600)
         );
         for text in [
-            haider_tools::reduce_tool_output("process_exec", &raw, false).text,
-            haider_tools::task_completion_digest(raw.as_bytes(), false)
+            haider_tools::reduce_command_output(
+                "process_exec",
+                "cargo test",
+                &raw,
+                false,
+                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            )
+            .text,
+            haider_tools::task_completion_digest_for_command("cargo test", raw.as_bytes(), false)
                 .expect("digest")
                 .0,
             subset_wave::public_view(&raw, &haider_tools::summarize_test_output(&raw)),
@@ -220,10 +238,21 @@ fn mixed_test_commands_retain_verbatim_cargo_lines_in_every_view() {
                 .replace('\n', newline);
             let summary = haider_tools::summarize_test_output(&raw);
             for text in [
-                haider_tools::reduce_tool_output("process_exec", &raw, true).text,
-                haider_tools::task_completion_digest(raw.as_bytes(), true)
-                    .expect("digest")
-                    .0,
+                haider_tools::reduce_command_output(
+                    "process_exec",
+                    "cargo test",
+                    &raw,
+                    true,
+                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                )
+                .text,
+                haider_tools::task_completion_digest_for_command(
+                    "cargo test",
+                    raw.as_bytes(),
+                    true,
+                )
+                .expect("digest")
+                .0,
                 subset_wave::public_view(&raw, &summary),
             ] {
                 for line in compiler.lines() {
@@ -265,10 +294,21 @@ fn multiline_compiler_control_messages_keep_spans_without_false_totals() {
             for newline in ["\n", "\r\n"] {
                 let raw = format!("{}\nerror: {message}\n{continuation} --> multiline.rs:7:8\n  |\n7 | compile_error!(...)\n  | ^^^^^^^^^^^^^^^^^^^\n\nerror: could not compile `fixture` due to 1 previous error\n", "   Compiling fixture\n".repeat(250)).replace('\n', newline);
                 for text in [
-                    haider_tools::reduce_tool_output("process_exec", &raw, true).text,
-                    haider_tools::task_completion_digest(raw.as_bytes(), true)
-                        .expect("digest")
-                        .0,
+                    haider_tools::reduce_command_output(
+                        "process_exec",
+                        "cargo check",
+                        &raw,
+                        true,
+                        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                    )
+                    .text,
+                    haider_tools::task_completion_digest_for_command(
+                        "cargo check",
+                        raw.as_bytes(),
+                        true,
+                    )
+                    .expect("digest")
+                    .0,
                 ] {
                     assert!(
                         text.contains("--> multiline.rs:7:8"),
@@ -326,19 +366,36 @@ fn verbatim_cargo_omissions_count_every_source_line_and_offer_paging() {
         );
         for (text, cap) in [
             (
-                haider_tools::reduce_tool_output("process_exec", &raw, failed).text,
+                haider_tools::reduce_command_output(
+                    "process_exec",
+                    "cargo test",
+                    &raw,
+                    failed,
+                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                )
+                .text,
                 65_536,
             ),
             (
-                haider_tools::task_completion_digest(raw.as_bytes(), failed)
-                    .expect("digest")
-                    .0,
+                haider_tools::task_completion_digest_for_command(
+                    "cargo test",
+                    raw.as_bytes(),
+                    failed,
+                )
+                .expect("digest")
+                .0,
                 4096,
             ),
             (public, 12_288),
             (
-                haider_tools::reduce_tool_output_with_budget("process_exec", &raw, failed, 512)
-                    .text,
+                haider_tools::reduce_command_output(
+                    "process_exec",
+                    "cargo test",
+                    &raw,
+                    failed,
+                    512,
+                )
+                .text,
                 512,
             ),
         ] {
@@ -398,10 +455,21 @@ fn unfinished_test_output_retains_printed_text_without_compiler_summaries() {
                 assert_eq!(subset_wave::assert_compiler_regions(&raw, "unfinished"), 3);
                 for failed in [false, true] {
                     for view in [
-                        haider_tools::reduce_tool_output("process_exec", &raw, failed).text,
-                        haider_tools::task_completion_digest(raw.as_bytes(), failed)
-                            .expect("digest")
-                            .0,
+                        haider_tools::reduce_command_output(
+                            "process_exec",
+                            "cargo test",
+                            &raw,
+                            failed,
+                            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                        )
+                        .text,
+                        haider_tools::task_completion_digest_for_command(
+                            "cargo test",
+                            raw.as_bytes(),
+                            failed,
+                        )
+                        .expect("digest")
+                        .0,
                         haider_tools::render_test_run_output(
                             &haider_tools::summarize_test_output(&raw),
                             &raw,
