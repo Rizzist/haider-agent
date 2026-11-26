@@ -1201,18 +1201,18 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
     );
     let file = "plain source line without adapter noise\n".repeat(80);
     let fixtures = [
-        ("listing", listing, false),
-        ("grep", grep, false),
-        ("cargo", cargo.to_owned(), true),
-        ("3kb-file", file, false),
+        ("listing", "", listing, false),
+        ("grep", "", grep, false),
+        ("cargo", "cargo check", cargo.to_owned(), true),
+        ("3kb-file", "", file, false),
     ];
     let mut total_before = 0u64;
     let mut total_after = 0u64;
     let mut total_net = 0i64;
-    for (name, output, failed) in fixtures {
+    for (name, command, output, failed) in fixtures {
         let input = process_accounting_fixture(name, &output, failed);
-        let result = crate::worker::process_result(input.clone());
-        let replay = crate::worker::process_result(input);
+        let result = crate::worker::process_result_with_command(command, input.clone(), None, None);
+        let replay = crate::worker::process_result_with_command(command, input, None, None);
         assert_eq!(result, replay, "same input must reproduce exactly: {name}");
         let value: serde_json::Value =
             serde_json::from_str(result.payload_text()).expect("process preview JSON");
@@ -7224,7 +7224,7 @@ fn process_repair_index_obeys_envelope_and_execution_limit_caps() {
         let mut input = process_accounting_fixture("repair-index", &output, true);
         input.limit_reached = limit;
         input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:index"));
-        let bounded = crate::worker::process_result(input);
+        let bounded = crate::worker::process_result_with_command("cargo check", input, None, None);
         let payload: serde_json::Value =
             serde_json::from_str(bounded.payload_text()).expect("process envelope");
         let view = payload["output"].as_str().expect("model view");
@@ -7279,7 +7279,7 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
         let has_artifact = artifact.is_some();
         let mut input = process_accounting_fixture("controls", &output, true);
         input.artifact = artifact;
-        let bounded = crate::worker::process_result(input);
+        let bounded = crate::worker::process_result_with_command("cargo check", input, None, None);
         assert!(bounded.truncated);
         let payload: serde_json::Value =
             serde_json::from_str(bounded.payload_text()).expect("process envelope");
@@ -7353,14 +7353,16 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
     }
     // The actual 400-failure CLI probe fit before its typed footer, then
     // exceeded the cap by seven bytes and lost most bodies at the actor cap.
-    for (name, raw, minimum_bodies) in [
+    for (name, command, raw, minimum_bodies) in [
         (
             "gen-many-fail-tests",
+            "cargo test",
             include_str!("../../haider-tools/tests/fixtures/output_budget/gen-many-fail-tests.log"),
             155,
         ),
         (
             "gen-over-cap-build",
+            "cargo build",
             include_str!("../../haider-tools/tests/fixtures/output_budget/gen-over-cap-build.log"),
             155,
         ),
@@ -7370,7 +7372,7 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
         input.exit_code = Some(101);
         input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:footer"));
         let terminal = format!("[exit_code={}]", input.exit_code.expect("failure exit"));
-        let bounded = crate::worker::process_result(input);
+        let bounded = crate::worker::process_result_with_command(command, input, None, None);
         let view = complete_view(&bounded, &terminal);
         let bodies = if name == "gen-many-fail-tests" {
             view.matches("assertion `left == right` failed:").count()

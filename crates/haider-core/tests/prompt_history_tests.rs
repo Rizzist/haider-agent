@@ -7452,14 +7452,15 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../haider-tools/tests/fixtures/output_budget");
-    for name in [
-        "n3-many-errors-8000.log",
-        "n2-many-fail-two-binaries.log",
-        "n11-many-snapshot-asserts.log",
+    for (name, command) in [
+        ("n3-many-errors-8000.log", "cargo check"),
+        ("n2-many-fail-two-binaries.log", "cargo test"),
+        ("n11-many-snapshot-asserts.log", "cargo test"),
     ] {
         let raw = std::fs::read_to_string(root.join(name)).expect("Opus budget fixture");
         let (digest, complete) =
-            haider_tools::task_completion_digest(raw.as_bytes(), true).expect("Rust digest");
+            haider_tools::task_completion_digest_for_command(command, raw.as_bytes(), true)
+                .expect("Rust digest");
         let event = TaskCompleted {
             completion_consumer: None,
             task: TaskId::new("task-0123456789abcdef0123456789abcdef"),
