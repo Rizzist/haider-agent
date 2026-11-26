@@ -338,7 +338,13 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
     let mut total_before = 0usize;
     let mut total_after = 0usize;
     for (name, fixture, failed) in fixtures {
-        let reduced = reduce_tool_output("process_exec", &fixture, failed);
+        let reduced = reduce_command_output(
+            "process_exec",
+            if name == "cargo" { "cargo check" } else { "" },
+            &fixture,
+            failed,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
         assert_eq!(
             reduced.before_tokens,
             estimated_text_tokens(&fixture),

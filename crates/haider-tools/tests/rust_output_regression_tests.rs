@@ -351,7 +351,7 @@ fn v6_cargo_failed_target_verdict_is_not_a_compiler_error() {
     assert!(
         reduce_command_output(
             "process_exec",
-            "cargo test",
+            "cargo check",
             &raw,
             true,
             haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
