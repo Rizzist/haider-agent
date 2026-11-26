@@ -318,13 +318,13 @@ pub fn reduce_command_output(
         && provider_request_text_projection_bytes(&stripped) <= rust_budget;
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
-    let rust_header = (!unknown_test
-        && !(adapter == OutputAdapter::RustCompiler && class == crate::CommandClass::Unknown)
-        && matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test))
-    .then(|| selected.lines().next())
-    .flatten()
-    .filter(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
-    .map(str::to_owned);
+    let rust_presentation = adapter == OutputAdapter::Test
+        || adapter == OutputAdapter::RustCompiler && class == crate::CommandClass::Compiler;
+    let rust_header = (!unknown_test && rust_presentation)
+        .then(|| selected.lines().next())
+        .flatten()
+        .filter(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
+        .map(str::to_owned);
     let additive_header = retention_window && rust_header.is_some();
     let selected = if additive_header {
         let header = rust_header.as_deref().unwrap_or_default();
@@ -343,8 +343,7 @@ pub fn reduce_command_output(
         selected
     };
     let recognized_rust = unknown_test
-        || ((adapter == OutputAdapter::Test
-            || adapter == OutputAdapter::RustCompiler && class == crate::CommandClass::Compiler)
+        || (rust_presentation
             && (selected.starts_with("rust:") || selected.starts_with("cargo test:")));
     let semantic_elision =
         (selected != stripped && (!additive_header || output != stripped)).then(|| {
