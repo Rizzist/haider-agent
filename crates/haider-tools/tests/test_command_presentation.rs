@@ -152,7 +152,6 @@ fn non_test_commands_keep_real_compiler_counts() {
         "sh --help -c 'cargo test'",
         "2>/tmp/test.log echo cargo test",
         "echo ready &>/tmp/test.log cargo test",
-        "'2'>/tmp/test.log cargo test",
         "cat <<'EOF'\ncargo test\nEOF",
         "cat <<-EOF\n\tcargo test\n\tEOF",
         "cat <<< 'cargo test'",
@@ -302,4 +301,185 @@ fn public_test_output_keeps_fitting_unframed_diagnostics() {
         .count();
     assert_eq!(shown + omitted, raw.lines().count());
     assert!(view.contains("task_output"));
+}
+
+#[test]
+fn astra_r13_command_syntax_matrix() {
+    use haider_tools::{CommandClass, classify_command};
+    let matrix: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r13/command-matrix-results.json"
+    ))
+    .expect("matrix");
+    let mut checked = 0;
+    let mut limits = 0;
+    for row in matrix["rows"].as_array().expect("rows") {
+        let command = row["command"].as_str().expect("command");
+        let Some(expected) = row["expected"].as_bool() else {
+            limits += 1;
+            continue;
+        };
+        let class = classify_command(command);
+        assert_eq!(
+            class == CommandClass::Test,
+            expected,
+            "{command}: {class:?}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 71);
+    assert_eq!(limits, 4);
+}
+
+#[test]
+fn astra_r13_native_command_views() {
+    use haider_tools::{CommandClass, classify_command};
+    use sha2::Digest as _;
+    let inputs: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/subset_r13/inputs.json")).expect("inputs");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r13");
+    let mut checked = 0;
+    for row in inputs.as_array().expect("rows") {
+        let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("capture");
+        assert_eq!(
+            format!("{:x}", sha2::Sha256::digest(&bytes)),
+            row["sha256"].as_str().expect("hash")
+        );
+        if row["limit"] == true {
+            continue;
+        }
+        let command = row["command"].as_str().expect("command");
+        let class = classify_command(command);
+        assert_eq!(
+            format!("{class:?}"),
+            row["class_"].as_str().expect("class"),
+            "{command}"
+        );
+        let raw = std::str::from_utf8(&bytes).expect("UTF-8");
+        if row["raw"]
+            .as_str()
+            .expect("path")
+            .contains("build-framing-")
+        {
+            continue;
+        } // No actual compiler diagnostic in these build-script controls.
+        let failed = row["failed"].as_bool().expect("exit");
+        let view = reduce_command_output(
+            "process_exec",
+            command,
+            raw,
+            failed,
+            REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        let digest = task_completion_digest_for_command(command, &bytes, failed)
+            .expect("digest")
+            .0;
+        assert_eq!(
+            view.adapter,
+            if class == CommandClass::Test {
+                OutputAdapter::Test
+            } else {
+                OutputAdapter::RustCompiler
+            },
+            "{command}"
+        );
+        for text in [&view.text, &digest] {
+            assert_eq!(
+                text.lines().any(|line| line.starts_with("rust:")),
+                class == CommandClass::Compiler,
+                "{command}: {text}"
+            );
+            if class == CommandClass::Compiler {
+                assert!(!text.contains("cargo test: 0 failed"), "{command}: {text}");
+                assert!(
+                    text.contains("error[E0308]") && text.contains("src/lib.rs:"),
+                    "{command}: {text}"
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked >= 200, "{checked} views");
+}
+
+#[test]
+fn three_command_classes_control_output_framing() {
+    use haider_tools::{CommandClass, classify_command};
+    for wrapper in [
+        "nice -n 5",
+        "rustup run stable",
+        "nohup",
+        "caffeinate -i",
+        "timeout 30",
+        "xargs",
+        "env -i PATH=/usr/bin",
+        "future-wrapper --option value",
+    ] {
+        for subcommand in ["test", "t", "bench", "nextest run"] {
+            let command = format!("{wrapper} cargo {subcommand}");
+            assert_eq!(classify_command(&command), CommandClass::Test, "{command}");
+        }
+        assert_eq!(
+            classify_command(&format!("{wrapper} cargo check")),
+            CommandClass::Compiler
+        );
+    }
+    for command in [
+        "cargo check",
+        "cargo fmt",
+        "rustc src/lib.rs",
+        "./script; cargo check",
+        "printf 'running 1 test'; cargo check",
+        "cargo check; ./script",
+    ] {
+        assert_eq!(
+            classify_command(command),
+            CommandClass::Compiler,
+            "{command}"
+        );
+        for header in [
+            "running 1 test",
+            "running 2 tests",
+            "test result: ok. 1 passed; 0 failed; 0 ignored;",
+            "   Doc-tests example",
+            "    Starting 2 tests across 1 binary",
+        ] {
+            let raw = format!("{header}\n{}", diagnostics());
+            let view = reduce_command_output(
+                "process_exec",
+                command,
+                &raw,
+                true,
+                REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            );
+            assert_eq!(
+                view.adapter,
+                OutputAdapter::RustCompiler,
+                "{command}: {header}"
+            );
+            assert!(view.text.starts_with("rust: 40 errors"), "{}", view.text);
+        }
+    }
+    for command in ["./script", "printf hello", ""] {
+        assert_eq!(classify_command(command), CommandClass::Unknown);
+        let raw = format!("running 2 tests\n{}", diagnostics());
+        assert_eq!(
+            reduce_command_output(
+                "process_exec",
+                command,
+                &raw,
+                true,
+                REDUCED_TOOL_OUTPUT_MAX_BYTES
+            )
+            .adapter,
+            OutputAdapter::Test
+        );
+    }
+    assert_eq!(
+        classify_command("cargo check; nice cargo test; ./script"),
+        CommandClass::Test
+    );
+    assert_eq!(
+        classify_command("env -u cargo echo test"),
+        CommandClass::Unknown
+    );
 }

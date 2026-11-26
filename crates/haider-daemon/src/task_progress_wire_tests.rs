@@ -143,7 +143,7 @@ async fn activity_task_progress_wire_coalesces_bursts_and_emits_terminal_immedia
         TaskEntry {
             task: task.clone(),
             name: "progress".into(),
-            test_command: false,
+            command: String::new(),
             pid: 0,
             started_at_ms: now_ms(),
             state: TaskLiveState::Running,

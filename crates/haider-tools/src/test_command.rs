@@ -2,53 +2,79 @@
 
 use std::collections::VecDeque;
 
-/// Whether a shell command contains a Cargo test invocation. Inspect every
-/// simple command, including pipelines and conditional lists. Cargo's built-in
-/// `t` alias, toolchains and global options are accepted. Runtime shell expansion
-/// and configured aliases are not resolved by this classifier.
-#[must_use]
-pub fn is_test_command(command: &str) -> bool {
-    shell_commands(command, true)
-        .into_iter()
-        .any(|words| test_invocation(words.into()))
+/// Presentation class of the executed command. Runtime expansion, command
+/// substitution and configured aliases are deliberately not resolved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CommandClass {
+    Unknown,
+    Compiler,
+    Test,
 }
 
-fn test_invocation(mut words: VecDeque<String>) -> bool {
+/// Inspect every simple command. A test invocation takes precedence over a
+/// compiler invocation, which takes precedence over an unclassified script.
+#[must_use]
+pub fn classify_command(command: &str) -> CommandClass {
+    shell_commands(command, true)
+        .into_iter()
+        .map(|words| classify_invocation(words.into()))
+        .max()
+        .unwrap_or(CommandClass::Unknown)
+}
+
+#[must_use]
+pub fn is_test_command(command: &str) -> bool {
+    classify_command(command) == CommandClass::Test
+}
+
+fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
     while let Some(word) = words.pop_front() {
         let executable = word.rsplit(['/', '\\']).next().unwrap_or(&word);
         match executable.to_ascii_lowercase().as_str() {
-            "cargo" | "cargo.exe" => return cargo_test(words.make_contiguous()),
-            "sh" | "bash" | "zsh" | "dash" => return shell_test(words.make_contiguous()),
+            "cargo" | "cargo.exe" => {
+                return if cargo_test(words.make_contiguous()) {
+                    CommandClass::Test
+                } else {
+                    CommandClass::Compiler
+                };
+            }
+            "rustc" | "rustc.exe" => return CommandClass::Compiler,
+            "sh" | "bash" | "zsh" | "dash" => return shell_class(words.make_contiguous()),
+            // These programs consume command text as data or have query modes.
+            // Skip their option values before looking for a Cargo invocation.
             wrapper @ ("env" | "command" | "exec" | "sudo" | "time" | "timeout" | "gtimeout") => {
                 if !wrapper_arguments(wrapper, &mut words) {
-                    return false;
+                    return CommandClass::Unknown;
                 }
             }
-            "if" | "then" | "elif" | "while" | "until" | "do" | "!" => {}
-            _ if assignment(&word) => {}
-            _ => return false,
+            "echo" | "printf" | "cat" | "" => return CommandClass::Unknown,
+            _ => {}
         }
+        // Any other words may precede Cargo: wrapper names, flags and values
+        // need no allowlist (nice, rustup run, xargs, or future wrappers).
     }
-    false
+    CommandClass::Unknown
 }
 
-fn shell_test(words: &[String]) -> bool {
+fn shell_class(words: &[String]) -> CommandClass {
     let mut words = words.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
-            "--help" | "--version" | "--" => return false,
+            "--help" | "--version" | "--" => return CommandClass::Unknown,
             "-o" | "+o" | "-O" | "+O" | "--rcfile" | "--init-file" => {
                 words.next();
             }
             _ if word.starts_with('-') || word.starts_with('+') => {
                 if word.starts_with('-') && !word.starts_with("--") && word.contains('c') {
-                    return words.next().is_some_and(|script| is_test_command(script));
+                    return words
+                        .next()
+                        .map_or(CommandClass::Unknown, |script| classify_command(script));
                 }
             }
-            _ => return false,
+            _ => return CommandClass::Unknown,
         }
     }
-    false
+    CommandClass::Unknown
 }
 
 fn assignment(word: &str) -> bool {

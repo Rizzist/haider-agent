@@ -698,7 +698,8 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
         TestRunRenderContext, reduce_command_output, render_test_run_output,
         task_completion_digest_for_command,
     };
-    let test_command = haider_tools::is_test_command(command);
+    let class = haider_tools::classify_command(command);
+    let test_command = class == haider_tools::CommandClass::Test;
     let mut checked = 0;
     if test_command {
         let summary = haider_tools::summarize_test_output(raw);
@@ -736,6 +737,29 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
             );
             checked += 1;
         }
+    } else {
+        let view = reduce_command_output(
+            "process_exec",
+            command,
+            raw,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        let digest = task_completion_digest_for_command(command, raw.as_bytes(), true)
+            .expect("digest")
+            .0;
+        if class == haider_tools::CommandClass::Compiler {
+            assert_ne!(
+                view.adapter,
+                haider_tools::OutputAdapter::Test,
+                "{label}: compiler command selected test output"
+            );
+            assert!(
+                !digest.starts_with("cargo test:"),
+                "{label}: compiler digest claimed tests"
+            );
+        }
+        checked += 2;
     }
     checked
 }

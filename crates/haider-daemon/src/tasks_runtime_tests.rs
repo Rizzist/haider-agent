@@ -1113,6 +1113,25 @@ async fn run_task_to_completion(label: &str, command: &str) -> (TaskCompleted, V
     };
     dispatcher.close().await.expect("dispatcher close");
     hub.shutdown().await.expect("hub shutdown");
+    let reloaded = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("reload hub");
+    let facade = TaskFacade::with_kill_grace(reloaded.clone(), Duration::from_millis(200));
+    facade
+        .adopt_session_with_probe(&session_id, |_| PidLiveness::Dead)
+        .await
+        .expect("reload task");
+    let entry = reloaded
+        .task_registry()
+        .get(&session_id, &task)
+        .expect("reloaded task");
+    assert_eq!(
+        entry.command, command,
+        "durable command survives task reload"
+    );
+    assert_eq!(
+        haider_tools::classify_command(&entry.command),
+        haider_tools::classify_command(command)
+    );
+    reloaded.shutdown().await.expect("shutdown reloaded hub");
     store.close().await.expect("store close");
     (completed, bytes)
 }
@@ -2589,4 +2608,37 @@ async fn unframed_test_command_completion_uses_test_presentation() {
         .expect("digest")
         .0;
     assert_eq!(digest, expected);
+}
+
+#[tokio::test]
+async fn command_class_survives_background_completion() {
+    for (name, command, compiler) in [
+        (
+            "compiler-framing",
+            "printf 'running 1 test\\n'; cargo() { printf 'error[E0308]: mismatched types\\n --> src/lib.rs:2:43\\n'; }; cargo check",
+            true,
+        ),
+        (
+            "unknown-framing",
+            "printf 'running 1 test\\nerror[E0308]: printed example\\n --> src/lib.rs:2:43\\n'",
+            false,
+        ),
+        (
+            "wrapped-test",
+            "cargo() { printf 'error[E0308]: printed example\\n --> src/lib.rs:2:43\\n'; }; wrapper() { cargo test; }; wrapper cargo test",
+            false,
+        ),
+    ] {
+        let (completed, bytes) = run_task_to_completion(name, command).await;
+        let digest = completed.output_digest.expect("digest");
+        let expected = haider_tools::task_completion_digest_for_command(command, &bytes, false)
+            .expect("digest")
+            .0;
+        assert_eq!(digest, expected, "{name}");
+        assert_eq!(
+            digest.lines().any(|line| line.starts_with("rust:")),
+            compiler,
+            "{name}: {digest}"
+        );
+    }
 }

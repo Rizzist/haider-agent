@@ -514,8 +514,7 @@ const fn output_adapter_name(adapter: OutputAdapter) -> &'static str {
     }
 }
 
-// Framing can add test routing and explain unknown totals. A test command
-// keeps its presentation when no framing has arrived.
+// Framing can classify an unknown script, but never overrides a known command.
 fn has_test_framing(command: &str, output: &str) -> bool {
     output.lines().any(|line| {
             line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
@@ -533,19 +532,24 @@ fn has_test_framing(command: &str, output: &str) -> bool {
 
 fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapter {
     let lower = output.to_ascii_lowercase();
-    if tool == "test_run" || crate::is_test_command(command) || has_test_framing(command, output) {
+    let class = crate::classify_command(command);
+    if tool == "test_run"
+        || class == crate::CommandClass::Test
+        || class == crate::CommandClass::Unknown && has_test_framing(command, output)
+    {
         OutputAdapter::Test
     } else if crate::rust_output::has_compiler_output(output) {
         OutputAdapter::RustCompiler
-    } else if lower.contains("test result:")
-        || lower.contains("failures:")
-        || lower
-            .lines()
-            .any(|line| line.trim_start().starts_with("doc-tests "))
-        || lower.lines().any(|line| line.ends_with(" ... ok"))
-        || lower
-            .lines()
-            .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
+    } else if class == crate::CommandClass::Unknown
+        && (lower.contains("test result:")
+            || lower.contains("failures:")
+            || lower
+                .lines()
+                .any(|line| line.trim_start().starts_with("doc-tests "))
+            || lower.lines().any(|line| line.ends_with(" ... ok"))
+            || lower.lines().any(|line| {
+                line.starts_with("test ") && line.contains("has been running for over ")
+            }))
     {
         OutputAdapter::Test
     } else if (tool == "process_exec" || tool == "gh")
