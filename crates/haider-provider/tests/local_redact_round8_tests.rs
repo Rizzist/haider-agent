@@ -1,0 +1,284 @@
+#![allow(clippy::expect_used)]
+//! Astra's synthetic corpus is preserved byte for byte. The additional matrix
+//! covers the unified address grammar and the six round-8 family boundaries.
+use haider_provider::{
+    ProviderError, replay_anthropic_http_error, replay_gemini_http_error, replay_openai_http_error,
+};
+type Classifier = fn(u16, Option<&str>, &[u8]) -> ProviderError;
+const CLASSIFIERS: [Classifier; 3] = [
+    replay_anthropic_http_error,
+    replay_gemini_http_error,
+    replay_openai_http_error,
+];
+fn local(classify: Classifier, input: &str) -> String {
+    let body = serde_json::json!({"error":{"type":"permission_error","message":input}}).to_string();
+    let error = classify(403, None, body.as_bytes());
+    error
+        .provider_raw_detail
+        .unwrap_or(error.presentation.detail)
+}
+#[test]
+fn astra_round8_corpus() {
+    let weak_ids = [
+        "request-id-length-129",
+        "request-id-length-132",
+        "request-id-length-180",
+    ];
+    for line in include_str!("fixtures/astra_round8/corpus.jsonl").lines() {
+        let row: serde_json::Value = serde_json::from_str(line).expect("fixture");
+        let id = row["id"].as_str().expect("id");
+        for classify in CLASSIFIERS {
+            let actual = local(classify, row["input"].as_str().expect("input"));
+            if let Some(expected) = row["expected"].as_str() {
+                assert_eq!(actual, expected, "{id}");
+            }
+            if !weak_ids.contains(&id)
+                && let Some(secret) = row["secret"].as_str()
+            {
+                assert!(!actual.contains(secret), "{id}: {actual}");
+            }
+        }
+    }
+}
+#[test]
+fn round8_scheme_whitespace_and_shape() {
+    for scheme in ["Token", "Bearer", "Basic"] {
+        for separator in [
+            " ",
+            "  ",
+            "\t",
+            " \t",
+            "\n",
+            "\r\n",
+            "\u{a0}\u{a0}",
+            "\u{2003}\u{2003}",
+            "\u{2028}\u{2029}",
+        ] {
+            for value in [
+                "Qr6Nonce9",
+                "MyAppConvertToDictionaryValue",
+                "dXNlcjpwYXNz",
+                "https://docs.synthetic.example/public",
+            ] {
+                let input = format!("Denied {scheme}{separator}{value}; retry.");
+                for classify in CLASSIFIERS {
+                    assert!(!local(classify, &input).contains(value), "{input}");
+                }
+            }
+            for value in ["expired", "realm", "abc", "lowercase"] {
+                let input = format!("Denied {scheme}{separator}{value}; retry.");
+                for classify in CLASSIFIERS {
+                    assert!(local(classify, &input).contains(value), "{input}");
+                }
+            }
+        }
+    }
+}
+#[test]
+fn round8_exceptions_own_whole_atoms() {
+    for input in [
+        "request_id=req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8",
+        "request_id:req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8",
+        "model:claude-opus-4-1-20250805",
+        "at Object.<anonymous> (/app/node_modules/@anthropic-ai/sdk/core.js:123:45)",
+        "at Dispatch (/workspace/packages/@quill-public/client/src/index.ts:12:3)",
+        "Request req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8... failed.",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input);
+        }
+    }
+    for prefix in [
+        "req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8",
+        "MyAppConvertToDictionaryValue",
+    ] {
+        for suffix in [
+            "\u{301}QvBlue7x",
+            "\u{338}QvBlue7x",
+            "\u{20e3}QvBlue7x",
+            "\u{3099}QvBlue7x",
+            "!QvBlue7x",
+            "=QvBlue7x",
+            "..QvBlue7x",
+            ".:QvBlue7x",
+            "::QvBlue7x",
+        ] {
+            let value = format!("{prefix}{suffix}");
+            for classify in CLASSIFIERS {
+                assert_eq!(
+                    local(classify, &format!("Request {value} failed.")),
+                    "Request [REDACTED:high_entropy] failed.",
+                    "{value}"
+                );
+            }
+        }
+        let route = haider_provider::OPENAI_OAUTH_USAGE_URL;
+        let input = format!("Request {prefix}..{route} failed.");
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(!output.contains(prefix), "{input} -> {output}");
+            assert!(output.contains(route), "{input} -> {output}");
+        }
+    }
+}
+#[test]
+fn round8_dictionary_compounds_are_prose() {
+    for label in ["key", "auth", "password", "credential"] {
+        for value in [
+            "rate-limited",
+            "read-only",
+            "not-found",
+            "not-supported",
+            "temporarily-unavailable",
+            "access-denied",
+            "refresh-required",
+            "absent-mindedness",
+        ] {
+            let input = format!("{label} is {value}; retry.");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &input), input);
+            }
+        }
+    }
+}
+#[test]
+fn round8_numeric_atoms() {
+    for input in [
+        "HTTP statuses: 200, 201, 202",
+        "Backoff steps: 100 / 200 / 300 ms",
+        "Codes: 429 500 503 504",
+        "Counts: 100; 200; 300",
+        "Counts: 12 345 6789",
+        "Counts: 10 / 200 / 3000",
+        "Codes: 1234 / 5678 / 9012",
+        "Elapsed: +123456.789s",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input);
+        }
+    }
+    for value in [
+        "123456789",
+        "123-456-789",
+        "123 45 6789",
+        "123/45/6789",
+        "123 456 7890",
+        "123/456/7890",
+        "123 / 456 / 7890",
+        "123 - 456 - 7890",
+        "123-456 7890",
+        "999 123-456 7890",
+        "1234 5678 9012 3456",
+        "1234/5678/9012/3456",
+        "1234 - 5678 - 9012 - 3456",
+        "1234-5678 9012 3456",
+        "1234 5678 90123",
+        "1234 567890 1234",
+        "1234 5678 9012 3456 789",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, &format!("Identifier {value} denied")),
+                "Identifier [REDACTED:high_entropy] denied",
+                "{value}"
+            );
+        }
+    }
+    for value in [
+        "+99 12 3456 7890",
+        "+99/12/3456/7890",
+        "+999 (12) 3456 7890",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(
+                    classify,
+                    &format!("Identifier {value}, 200, 201, 202 denied")
+                ),
+                "Identifier +[REDACTED:high_entropy], 200, 201, 202 denied"
+            );
+        }
+    }
+    for classify in CLASSIFIERS {
+        assert_eq!(
+            local(classify, "Codes: 200, 201, 202, 1234 567890 1234 denied"),
+            "Codes: 200, 201, 202, [REDACTED:high_entropy] denied"
+        );
+    }
+}
+#[test]
+fn round8_public_routes_keep_original_spelling() {
+    for url in [
+        haider_provider::OPENAI_OAUTH_USAGE_URL,
+        haider_provider::OPENAI_OAUTH_RESET_CREDITS_URL,
+        haider_provider::OPENAI_OAUTH_RESET_CONSUME_URL,
+        haider_provider::ANTHROPIC_OAUTH_USAGE_URL,
+        haider_provider::KIMI_OAUTH_USAGE_URL,
+        haider_provider::UsageMeterEndpoint::GrokOauth.url(),
+        haider_provider::ANTHROPIC_OAUTH_PROFILE_URL,
+    ] {
+        let private = "!$%".repeat(40);
+        let input = format!("Endpoint \"{private} {url}\" unavailable.");
+        for classify in CLASSIFIERS {
+            let output = local(classify, &input);
+            assert!(!output.contains(&private), "{output}");
+            assert!(output.contains(url), "{output}");
+        }
+        for value in [
+            url.to_owned(),
+            url.replacen("https://", "HTTPS://", 1),
+            url.trim_start_matches("https://").to_owned(),
+            url.replace('/', "\\/"),
+            url.bytes().map(|byte| format!("%{byte:02X}")).collect(),
+        ] {
+            for input in [
+                format!("Provider endpoint \"{value}\" unavailable."),
+                format!("Provider endpoint \"({value})\" unavailable."),
+                format!("Provider endpoint \"[{value}]\" unavailable."),
+                format!("error sending request for url ({value}): timeout"),
+            ] {
+                for classify in CLASSIFIERS {
+                    assert_eq!(local(classify, &input), input, "{input}");
+                }
+            }
+        }
+    }
+}
+#[test]
+fn round8_address_forms_share_one_dot_grammar() {
+    for line in include_str!("fixtures/astra_round8/address_extensions.jsonl").lines() {
+        let row: serde_json::Value = serde_json::from_str(line).expect("fixture");
+        let input = row["input"].as_str().expect("input");
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, input),
+                "Email [email redacted]; retry.",
+                "{input}"
+            );
+        }
+    }
+}
+
+// Historical public-API class proof promoted to a committed regression.
+#[test]
+fn low_entropy_numeric_credential_names_obey_the_prose_digit_threshold() {
+    for digit in ['0', '1', '9'] {
+        for prefix in ["job", "worker"] {
+            for field in ["token", "password", "auth", "secret"] {
+                for length in [8, 9, 12] {
+                    let digits = digit.to_string().repeat(length);
+                    let input = format!("Denied {prefix}{digits}_{field} rejected; retry.");
+                    for classify in CLASSIFIERS {
+                        let output = local(classify, &input);
+                        if length < 9 {
+                            assert_eq!(output, input, "{input}");
+                        } else {
+                            assert!(!output.contains(&digits), "{input} -> {output}");
+                            assert!(output.contains("[REDACTED"), "{input} -> {output}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

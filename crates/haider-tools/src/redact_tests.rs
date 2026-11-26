@@ -997,3 +997,34 @@ fn known_format_pass_keeps_assignment_prose_and_generic_diagnostic_ids() {
     assert!(output.starts_with("Request req_"));
     assert!(output.ends_with(" rejected; retry."));
 }
+
+#[test]
+fn public_and_source_exceptions_require_the_whole_atom() {
+    for prefix in [
+        "MyAppConvertToDictionaryValue",
+        "01234567-89ab-cdef-0123-456789abcdef",
+        "/app/node_modules/@quill-public/client/core.js:123:45",
+        "/workspace/packages/@quill-public/client/src/index.ts:12:3",
+        "C:\\code\\@quill-public\\client\\src\\index.ts:12:3",
+    ] {
+        assert_eq!(super::redact_output_text(prefix), prefix);
+        for tail in [
+            "\u{301}QvBlue7x",
+            "\u{338}QvBlue7x",
+            "!QvBlue7x",
+            "=QvBlue7x",
+            "\u{e000}0\u{e001}",
+        ] {
+            let value = format!("{prefix}{tail}");
+            let output = super::redact_output_text(&value);
+            assert!(!output.contains(prefix), "{value}: {output}");
+        }
+    }
+    for value in [
+        "/workspace/packages/username@quill-public/client/index.ts",
+        "/workspace/packages/@Qr8OpaqueScope9/client/index.ts",
+        "/workspace/packages/@quill-public",
+    ] {
+        assert!(!super::is_file_path(value), "{value}");
+    }
+}

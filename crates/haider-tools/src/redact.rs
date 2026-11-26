@@ -735,19 +735,35 @@ fn redaction_spans(input: &str, policy: RedactionPolicy, quoted: &mut QuotedValu
     };
     if let Some(regex) = candidates {
         for found in regex.find_iter(input) {
+            let (atom_start, atom_end) = whole_identifier_atom(input, found.start(), found.end());
+            let atom = &input[atom_start..atom_end];
+            // Protected spans do not establish exception boundaries. Keep
+            // their markers intact when masking the adjacent opaque text.
+            let protected = |ch| matches!(ch, '\u{e000}'..='\u{e003}');
+            let start = input[atom_start..found.start()]
+                .char_indices()
+                .rev()
+                .find(|(_, ch)| protected(*ch))
+                .map_or(atom_start, |(offset, ch)| {
+                    atom_start + offset + ch.len_utf8()
+                });
+            let end = found.end()
+                + input[found.end()..atom_end]
+                    .find(protected)
+                    .unwrap_or(atom_end - found.end());
             if spans
                 .iter()
-                .any(|span| found.start() < span.end && span.start < found.end())
+                .any(|span| start < span.end && span.start < end)
                 || !looks_high_entropy(found.as_str())
                 || (policy != RedactionPolicy::Lockdown
-                    && (is_non_secret_carrier(found.as_str(), policy)
-                        || is_public_run_id(&input[..found.start()], found.as_str())))
+                    && (is_non_secret_carrier(atom, policy)
+                        || is_public_run_id(&input[..atom_start], atom)))
             {
                 continue;
             }
             spans.push(Span {
-                start: found.start(),
-                end: found.end(),
+                start,
+                end,
                 kind: SecretKind::HighEntropy,
             });
         }
@@ -1118,6 +1134,25 @@ fn url_userinfo_regex() -> Option<&'static Regex> {
         .as_ref()
 }
 
+/// Exceptions own the whole atom, including combining marks and punctuation
+/// inside it. A regex's ASCII prefix cannot vouch for an opaque continuation.
+fn whole_identifier_atom(input: &str, start: usize, end: usize) -> (usize, usize) {
+    let separator = |ch: char| {
+        ch.is_whitespace()
+            || matches!(
+                ch,
+                '\'' | '"' | '`' | ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>'
+            )
+    };
+    let start = input[..start]
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| separator(*ch) || *ch == '=')
+        .map_or(0, |(offset, ch)| offset + ch.len_utf8());
+    let end = end + input[end..].find(separator).unwrap_or(input.len() - end);
+    (start, end)
+}
+
 fn identifier_candidate_regex() -> Option<&'static Regex> {
     static REGEX: OnceLock<Option<Regex>> = OnceLock::new();
     REGEX
@@ -1372,13 +1407,37 @@ fn is_public_run_id(prefix: &str, value: &str) -> bool {
         && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
+/// Scoped packages are complete path components, never arbitrary userinfo or
+/// an opaque continuation of an otherwise public source identifier.
+fn path_scopes_are_valid(value: &str) -> bool {
+    let package_name = |name: &str| {
+        name.bytes().any(|byte| byte.is_ascii_lowercase())
+            && name.bytes().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
+            })
+    };
+    let mut components = value.split(['/', '\\']).peekable();
+    while let Some(component) = components.next() {
+        if component.contains('@') {
+            let Some(scope) = component.strip_prefix('@') else {
+                return false;
+            };
+            if !package_name(scope) || !components.peek().is_some_and(|name| package_name(name)) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn is_file_path(value: &str) -> bool {
     let value = value.trim_end_matches(['.', ':']);
     if value.contains('=')
         || value.contains("://")
         || !value
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "/\\._-~:".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "/\\._-~:@".contains(c))
+        || !path_scopes_are_valid(value)
     {
         return false;
     }

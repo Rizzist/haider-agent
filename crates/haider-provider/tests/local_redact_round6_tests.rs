@@ -46,6 +46,28 @@ fn local(classify: Classifier, text: &str) -> String {
         .unwrap_or(error.presentation.detail)
 }
 
+/// These fixture values contain a URI and therefore have credential shape.
+/// R8 F1 makes scheme context own that whole value, without URI shielding.
+fn scheme_uri_expectation(label: &str, value: &str, truncated: bool) -> Option<String> {
+    if !matches!(
+        label,
+        "Token " | "Bearer " | "Basic " | "Authorization: Bearer "
+    ) {
+        return None;
+    }
+    let quote = if value.starts_with('"') {
+        "\""
+    } else if value.starts_with('\'') {
+        "'"
+    } else {
+        ""
+    };
+    let suffix = if truncated { "" } else { "; please wait." };
+    Some(format!(
+        "Denied {label}{quote}[REDACTED:high_entropy]{quote}{suffix}"
+    ))
+}
+
 #[test]
 fn canonical_mail_spans_replace_the_original_encoding() {
     for (input, wanted) in [
@@ -649,11 +671,10 @@ fn explicit_labels_require_secret_shape_and_cover_encodings() {
             !output.contains("AbCdEfGh") && !output.contains("0123456789"),
             "{output}"
         );
-        let output = local(
-            classify,
-            "Credential Authorization: Bearer opaque-provider-token-value was rejected",
-        );
-        assert!(!output.contains("opaque-provider-token-value"), "{output}");
+        // Round-8 shape ruling: dictionary-word compounds are prose even in
+        // scheme context; lack of whole-word registry membership is no secret.
+        let input = "Credential Authorization: Bearer opaque-provider-token-value was rejected";
+        assert_eq!(local(classify, input), input);
         for label in [
             "ｔｏｋｅｎ＝",
             "to&#107;en=",
@@ -920,12 +941,6 @@ fn numeric_and_url_variants_share_the_boundary() {
         "Model claude-opus-4-1-20250805482913750264 failed",
         "at node:internal/process/task_queues:482913750264:5",
         "Project ４８２９１３７５０２６４ has billing disabled",
-        "Project 482 913 750 264 has billing disabled",
-        "Project 482\t913\t750\t264 has billing disabled",
-        "Project 482\n913\n750\n264 has billing disabled",
-        r"Project 482\t913\n750\t264 has billing disabled",
-        "Project 482%0a913%09750%0a264 has billing disabled",
-        "Project 482 - 913 / 750 + 264 has billing disabled",
         "Fetch files.example.com/d/482/913/750/264 failed",
         "Fetch https:\\/\\/files.example.com\\/d\\/482\\/913\\/750\\/264 failed",
         "Read s3://synthetic/d/482/913/750/264 failed",
@@ -937,6 +952,21 @@ fn numeric_and_url_variants_share_the_boundary() {
             let output = local(classify, input);
             assert!(!output.contains("750"), "{input}: {output}");
             assert!(!output.contains("0123456789"), "{input}: {output}");
+        }
+    }
+    // Round-8 per-atom ruling: these are separate short numbers, including
+    // when their separators are encoded. Phone/card groupings remain covered.
+    for input in [
+        "Project 111 222.333s rejected",
+        "Project 482 913 750 264 has billing disabled",
+        "Project 482\t913\t750\t264 has billing disabled",
+        "Project 482\n913\n750\n264 has billing disabled",
+        r"Project 482\t913\n750\t264 has billing disabled",
+        "Project 482%0a913%09750%0a264 has billing disabled",
+        "Project 482 - 913 / 750 + 264 has billing disabled",
+    ] {
+        for classify in CLASSIFIERS {
+            assert_eq!(local(classify, input), input, "{input}");
         }
     }
     // A valid date cannot exempt the other digits in a URL capability.
@@ -1049,7 +1079,6 @@ fn numeric_and_url_variants_share_the_boundary() {
         "id11122233.1s",
         "idT12:34:56.789",
         "111.222.333s",
-        "111 222.333s",
         "11122233.1sk",
         "11122233.1s_extra",
         "11122233.1s\u{20dd}k",
@@ -1172,7 +1201,8 @@ fn real_provider_prose_negative_controls_are_exact() {
 
 /// Class: a protected URI (sanitized URL, IP route or Node internal path)
 /// inside a labelled quoted or container value never exempts a separate
-/// secret-shaped word in that same value. The URI itself stays visible.
+/// secret-shaped word in that same value. Ordinary field labels keep the URI;
+/// HTTP auth schemes instead own the whole shaped value under the R8 ruling.
 #[test]
 fn labelled_values_beside_protected_uris_mask_secret_words() {
     let labels = [
@@ -1227,30 +1257,30 @@ fn labelled_values_beside_protected_uris_mask_secret_words() {
         for (uri, kept, touching, bracketed) in uris {
             for secret in secrets {
                 let mut values = vec![
-                    format!("[{uri} {secret}]"),
-                    format!("({secret} {uri})"),
-                    format!("{{{uri} {secret}}}"),
-                    format!("<{secret} {uri}>"),
-                    format!("[{uri} {secret}"),
-                    format!("\"{uri} {secret}\""),
-                    format!("\"{secret} {uri}\""),
-                    format!("'{uri} {secret}'"),
-                    format!("\"{uri} {secret}"),
-                    format!("\"{uri} {uri} {secret}\""),
-                    format!("\"see {uri} then {secret} for details\""),
-                    format!("\"{uri} password={secret}\""),
-                    format!("\"\u{e000}0\u{e001} {uri} {secret}\""),
-                    format!("\"{secret}\u{e000}{uri}\""),
+                    (format!("[{uri} {secret}]"), false),
+                    (format!("({secret} {uri})"), false),
+                    (format!("{{{uri} {secret}}}"), false),
+                    (format!("<{secret} {uri}>"), false),
+                    (format!("[{uri} {secret}"), true),
+                    (format!("\"{uri} {secret}\""), false),
+                    (format!("\"{secret} {uri}\""), false),
+                    (format!("'{uri} {secret}'"), false),
+                    (format!("\"{uri} {secret}"), true),
+                    (format!("\"{uri} {uri} {secret}\""), false),
+                    (format!("\"see {uri} then {secret} for details\""), false),
+                    (format!("\"{uri} password={secret}\""), false),
+                    (format!("\"\u{e000}0\u{e001} {uri} {secret}\""), false),
+                    (format!("\"{secret}\u{e000}{uri}\""), false),
                 ];
                 if touching {
-                    values.push(format!("\"{secret}{uri}\""));
-                    values.push(format!("({secret}{uri})"));
+                    values.push((format!("\"{secret}{uri}\""), false));
+                    values.push((format!("({secret}{uri})"), false));
                 }
                 if bracketed {
-                    values.push(format!("[[{uri}] {secret}]"));
-                    values.push(format!("[{uri}]{secret}"));
+                    values.push((format!("[[{uri}] {secret}]"), false));
+                    values.push((format!("[{uri}]{secret}"), false));
                 }
-                for value in values {
+                for (value, truncated) in values {
                     // URL syntax may run across `]` into a glued suffix; the URL
                     // sanitizer then owns that segment, so only absence is required.
                     let absorbed = value.ends_with(&format!("]{secret}"));
@@ -1258,6 +1288,10 @@ fn labelled_values_beside_protected_uris_mask_secret_words() {
                     for classify in CLASSIFIERS {
                         let output = local(classify, &input);
                         assert!(!output.contains(secret), "{input} -> {output}");
+                        if let Some(expected) = scheme_uri_expectation(label, &value, truncated) {
+                            assert_eq!(output, expected, "{input}");
+                            continue;
+                        }
                         assert!(
                             absorbed
                                 || output.contains(kept)
@@ -1304,8 +1338,8 @@ fn labelled_values_beside_protected_uris_mask_secret_words() {
         );
         assert!(!output.contains("Xk9mQ2vL7pR4sT1vW5yZ8aB3cGq"), "{output}");
     }
-    // Negative controls: no secret evidence beside the URI, so the text is
-    // byte-identical.
+    // Ordinary field labels keep these controls byte-identical. URI content
+    // in a scheme value still has credential shape and is masked as a whole.
     for (uri, bracketed) in [
         ("https://api.anthropic.com/v1/messages", true),
         ("http://localhost:11434/api/chat", true),
@@ -1332,7 +1366,9 @@ fn labelled_values_beside_protected_uris_mask_secret_words() {
             for value in values {
                 let input = format!("Denied {label}{value}; please wait.");
                 for classify in CLASSIFIERS {
-                    assert_eq!(local(classify, &input), input, "{input}");
+                    let expected = scheme_uri_expectation(label, &value, false)
+                        .unwrap_or_else(|| input.clone());
+                    assert_eq!(local(classify, &input), expected, "{input}");
                 }
             }
         }
@@ -1345,13 +1381,16 @@ fn labelled_values_beside_protected_uris_mask_secret_words() {
         ] {
             let input = format!("Denied {label}{value}; please wait.");
             for classify in CLASSIFIERS {
-                assert_eq!(local(classify, &input), input, "{input}");
+                let expected =
+                    scheme_uri_expectation(label, value, false).unwrap_or_else(|| input.clone());
+                assert_eq!(local(classify, &input), expected, "{input}");
             }
         }
     }
 }
 
-/// Valid emitted markers are safe to replay beside a protected URI.
+/// Valid emitted markers are safe beside an ordinary labelled URI. Scheme
+/// context still masks the whole shaped value, including its public URI.
 #[test]
 fn labelled_uri_values_keep_existing_redaction_markers() {
     for kind in [
@@ -1375,11 +1414,12 @@ fn labelled_uri_values_keep_existing_redaction_markers() {
         "sensitive_file",
     ] {
         for label in ["password=", "token: ", "Bearer "] {
-            let input = format!(
-                "Denied {label}\"http://localhost:11434/api/chat [REDACTED:{kind}]\"; please wait."
-            );
+            let value = format!("\"http://localhost:11434/api/chat [REDACTED:{kind}]\"");
+            let input = format!("Denied {label}{value}; please wait.");
             for classify in CLASSIFIERS {
-                assert_eq!(local(classify, &input), input, "{input}");
+                let expected =
+                    scheme_uri_expectation(label, &value, false).unwrap_or_else(|| input.clone());
+                assert_eq!(local(classify, &input), expected, "{input}");
             }
         }
     }
@@ -1399,10 +1439,14 @@ fn labelled_uri_values_do_not_trust_unknown_redaction_markers() {
                     for classify in CLASSIFIERS {
                         let output = local(classify, &input);
                         assert!(!output.contains(secret), "{input} -> {output}");
-                        assert!(
-                            output.contains("https://api.anthropic.com/v1/messages"),
-                            "{input} -> {output}"
-                        );
+                        if let Some(expected) = scheme_uri_expectation(label, &value, false) {
+                            assert_eq!(output, expected, "{input}");
+                        } else {
+                            assert!(
+                                output.contains("https://api.anthropic.com/v1/messages"),
+                                "{input} -> {output}"
+                            );
+                        }
                     }
                 }
             }

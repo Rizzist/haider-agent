@@ -96,7 +96,11 @@ fn scan_local_detail(
     neutral: &str,
     canonical: &crate::local_canonical::CanonicalText<'_>,
 ) -> String {
+    // Shield spans are collected with canonical offsets. Scheme values must
+    // be judged first without changing those offsets, so replace them only
+    // after URI spans have been selected; the URI shield skips scheme values.
     let (shielded, benign_uris) = crate::local_redact::shield_benign_uris(neutral, Some(canonical));
+    let shielded = crate::local_redact::redact_scheme_tokens(&shielded);
     let mail = crate::local_redact::redact_email_addresses(&shielded);
     let jwt = redact_jwt_credentials(&mail);
     let credentials = haider_tools::redact_known_credentials(&jwt);
@@ -107,8 +111,10 @@ fn scan_local_detail(
     let credentials = redact_credentials(&context).unwrap_or_else(|| REDACTED.to_owned());
     let numeric_metadata =
         crate::local_redact::shield_timestamp_metadata(&credentials, &mut values);
-    let atoms = crate::local_redact::redact_diagnostic_atoms(&numeric_metadata);
-    let redacted = haider_tools::redact_output_text(&atoms);
+    // Judge complete atoms before scanning source-path components. Otherwise
+    // masking an ASCII prefix could leave an opaque combining-mark tail behind.
+    let redacted = haider_tools::redact_output_text(&numeric_metadata);
+    let redacted = crate::local_redact::redact_diagnostic_atoms(&redacted);
     let redacted = crate::local_redact::redact_prose_digits(&redacted);
     let redacted = crate::local_redact::restore_scanner_context(redacted, &values);
     let redacted = crate::local_redact::restore_benign_uris(redacted, &benign_uris);

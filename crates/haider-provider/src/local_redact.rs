@@ -78,8 +78,14 @@ const SPOKEN_TLD: &str = r"\p{L}[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}]";
 fn dot_separator() -> String {
     // Whitespace before a real dot establishes obfuscation. Letting a plain
     // trailing period consume following spaces would eat the next sentence.
-    format!(r"(?:[.．。]|\s+[.．。]\s*|\s*{OPEN}\s*(?i:dot)\s*{CLOSE}\s*)")
+    format!(
+        r"(?:[.．。]|\s+[.．。]\s*|\s*{OPEN}\s*(?i:dot)\s*{CLOSE}\s*|\s+(?i:dot)\s+|\s*-(?i:dot)-\s*)"
+    )
 }
+
+#[allow(clippy::expect_used)]
+static ADDRESS_DOT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&dot_separator()).expect("shared address dot grammar"));
 
 #[allow(clippy::expect_used)]
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
@@ -97,12 +103,8 @@ static SPOKEN_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     let local_at = format!(
         r"(?P<local>(?:[\p{{L}}\p{{N}}\p{{M}}]+\s+){{1,2}}[\p{{L}}\p{{N}}\p{{M}}]+|{ATOM}(?:[.．。]{ATOM})*)(?:\s+(?i:at)\s+|\s*-(?i:at)-\s*)"
     );
-    let real_dot = format!(r"(?:{SPOKEN_LABEL}(?:[.．。]|\s+[.．。]\s*))+{SPOKEN_TLD}\b");
-    // Literal and spelled dots share the same Unicode domain grammar.
-    // Source/prose evidence is handled after canonical matching.
-    let spoken_dot =
-        format!(r"{SPOKEN_LABEL}(?:\s+(?i:dot)\s+{SPOKEN_LABEL})*\s+(?i:dot)\s+{SPOKEN_TLD}\b");
-    let pattern = format!("{local_at}(?P<domain>{real_dot}|{spoken_dot})");
+    let dot = dot_separator();
+    let pattern = format!("{local_at}(?P<domain>(?:{SPOKEN_LABEL}{dot})+{SPOKEN_TLD})\\b");
     Regex::new(&pattern).expect("static spoken email pattern")
 });
 
@@ -170,11 +172,24 @@ const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 // local policy's plurals and spaced forms; the value still needs secret shape.
 const CREDENTIAL_FIELD: &str = r"_?(?:[A-Za-z][A-Za-z0-9]*[_-])*(?:(?:(?:api|access|refresh|client|security|secret|private|x[ _-]api)[ _-]*)?(?:keys?|tokens?|secrets?|passwords?|credentials?|auth(?:orization)?s?|bearers?)|passwd|pass[ _-]?phrases?|auth[ _-]?tokens?)";
 
+const AUTH_SCHEME_PREFIX: &str = r"(?:Token|Bearer|Basic)\s+";
+
 #[allow(clippy::expect_used)]
 static LABELED_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r#"(?i)\b({CREDENTIAL_FIELD}\b(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:(?:Token|Bearer|Basic)\s+)?|(?:Token|Bearer) |Basic\s+)"#))
+    Regex::new(&format!(r#"(?i)\b({CREDENTIAL_FIELD}\b(?:\\*["'])?\s*(?:[:=]\s*|\s+is\s+)(?:{AUTH_SCHEME_PREFIX})?|{AUTH_SCHEME_PREFIX})"#))
         .expect("explicitly labeled credential")
 });
+
+#[allow(clippy::expect_used)]
+static AUTH_SCHEME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"(?i)\b{AUTH_SCHEME_PREFIX}")).expect("diagnostic auth scheme")
+});
+
+/// Scheme values are scanned before URI/identifier shielding. In this context
+/// only credential shape can preserve a value, never a source/public exception.
+pub(crate) fn redact_scheme_tokens(text: &str) -> String {
+    redact_labeled_values(text, &AUTH_SCHEME)
+}
 
 // Public-domain Webster's Second word list shipped by BSD/macOS, lowercased
 // and sorted. Used only for labelled-value evidence, never URL exemptions.
@@ -187,21 +202,45 @@ fn dictionary_word(word: &str) -> bool {
         || ["n't", "'t", "'s", "'re", "'ve", "'d", "'ll", "'m"]
             .iter()
             .any(|suffix| lower.strip_suffix(suffix).is_some_and(dictionary_word))
+        || ["ies", "ied"].iter().any(|suffix| {
+            lower.strip_suffix(suffix).is_some_and(|stem| {
+                ENGLISH_WORDS
+                    .binary_search(&format!("{stem}y").as_str())
+                    .is_ok()
+            })
+        })
         || ["s", "es", "ed", "ing"].iter().any(|suffix| {
             lower.strip_suffix(suffix).is_some_and(|stem| {
                 ENGLISH_WORDS.binary_search(&stem).is_ok()
                     || ENGLISH_WORDS
                         .binary_search(&format!("{stem}e").as_str())
                         .is_ok()
+                    || matches!(*suffix, "ed" | "ing")
+                        && stem.as_bytes().split_last().is_some_and(|(last, rest)| {
+                            rest.last() == Some(last)
+                                && last.is_ascii_alphabetic()
+                                && !b"aeiou".contains(last)
+                                && stem
+                                    .get(..stem.len() - 1)
+                                    .is_some_and(|base| ENGLISH_WORDS.binary_search(&base).is_ok())
+                        })
             })
         })
+}
+
+fn dictionary_compound(value: &str) -> bool {
+    dictionary_word(value)
+        || value.contains('-')
+            && value
+                .split('-')
+                .all(|word| !word.is_empty() && dictionary_word(word))
 }
 
 fn secret_shaped(value: &str) -> bool {
     let value = value
         .trim_matches(['\'', '"'])
         .trim_end_matches(['.', ':', ';', ',']);
-    // Whitespace phrases and registered hyphenated words have English grammar.
+    // Whitespace phrases and dictionary-word compounds have English grammar.
     // Arbitrary punctuation between dictionary words remains secret evidence.
     let dictionary = value.chars().any(char::is_alphabetic)
         && value.split_whitespace().all(|part| {
@@ -210,7 +249,7 @@ fn secret_shaped(value: &str) -> bool {
                 .trim_end_matches([
                     '.', ',', ':', ';', '!', '?', '(', ')', '[', ']', '{', '}', '<', '>', '"', '\'',
                 ]);
-            dictionary_word(part)
+            dictionary_compound(part)
                 || part.bytes().all(|byte| byte.is_ascii_digit())
                     && value.contains(char::is_whitespace)
         });
@@ -243,14 +282,18 @@ pub(crate) fn masked_credential_hint(value: &str) -> bool {
         && hint.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
-/// Explicit assignments and single-space HTTP auth schemes require a
+/// Explicit assignments and Unicode-whitespace HTTP auth schemes require a
 /// credential-shaped value. Status words and ordinary auth prose carry no
 /// secret evidence merely because of a label.
 pub(crate) fn redact_labeled_tokens(text: &str) -> String {
+    redact_labeled_values(text, &LABELED_TOKEN)
+}
+
+fn redact_labeled_values(text: &str, labels: &Regex) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
-    while let Some(caps) = LABELED_TOKEN.captures(&text[cursor..]) {
-        let Some(prefix) = caps.get(1) else { break };
+    while let Some(caps) = labels.captures(&text[cursor..]) {
+        let Some(prefix) = caps.get(0) else { break };
         let start = cursor + prefix.end();
         let (length, quote) = labeled_value(&text[start..]);
         if length == 0 {
@@ -505,8 +548,10 @@ pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
     let clean = PUBLIC_MODEL_ATOM
         .replace_all(&clean, |caps: &regex::Captures<'_>| {
             let found = &caps[0];
+            let start = caps.get(0).map_or(0, |found| found.start());
             let end = caps.get(0).map_or(0, |found| found.end());
-            if !crate::local_diagnostics::public_model(found)
+            if !context_atom_starts(&clean[..start])
+                || !crate::local_diagnostics::public_model(found)
                 || context_atom_continues(&clean[end..])
             {
                 return found.to_owned();
@@ -526,12 +571,16 @@ pub(crate) fn shield_scanner_context(text: &str) -> (String, Vec<String>) {
             let continues = if request_id {
                 request_id_continues(&clean[end..])
             } else {
-                context_atom_continues(&clean[end..])
+                !SCANNER_FIELD_PREFIX.is_match(&clean[start..])
+                    && context_atom_continues(&clean[end..])
             };
             if continues {
                 return found.to_owned();
             }
-            if request_id && crate::error_detail::safe_request_id(found).is_none() {
+            if request_id
+                && (!context_atom_starts(&clean[..start])
+                    || crate::error_detail::safe_request_id(found).is_none())
+            {
                 return found.to_owned();
             }
             if crate::error_detail::contains_credential_format(found) {
@@ -567,12 +616,31 @@ fn request_id_continues(suffix: &str) -> bool {
             .is_some_and(|tail| tail.starts_with(|ch: char| ch.is_alphanumeric() || ch == '_'))
 }
 
+fn context_atom_starts(before: &str) -> bool {
+    // Assignment punctuation starts a value; an opaque suffix still has to
+    // satisfy the complete-atom continuation check below.
+    before
+        .chars()
+        .next_back()
+        .is_none_or(|ch| atom_separator(ch) || matches!(ch, ':' | '='))
+}
+
 fn context_atom_continues(suffix: &str) -> bool {
-    suffix.starts_with(|ch: char| {
-        ch.is_alphanumeric() || matches!(ch, '_' | '-' | '+' | '/' | '~' | '%')
-    }) || suffix
-        .strip_prefix('.')
-        .is_some_and(|tail| tail.starts_with(|ch: char| ch.is_alphanumeric() || ch == '_'))
+    // Sentence punctuation ends an ID only when it ends the entire atom.
+    // A protected URI is still a continuation, even while represented by an
+    // internal marker; replacing it must not create a new public-ID boundary.
+    suffix
+        .split(atom_separator)
+        .next()
+        .is_some_and(|atom| !atom.trim_end_matches(['.', ':']).is_empty())
+}
+
+fn atom_separator(ch: char) -> bool {
+    ch.is_whitespace()
+        || matches!(
+            ch,
+            ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '\'' | '"' | '`'
+        )
 }
 
 pub(crate) fn restore_scanner_context(mut text: String, values: &[String]) -> String {
@@ -608,28 +676,109 @@ pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
 static PROSE_DIGITS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\p{Nd}+(?:[\s.,:/_+~-]+\p{Nd}+)*").expect("prose numeric run"));
 
+#[allow(clippy::expect_used)]
+static FORMATTED_PHONE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?P<prefix>\+\s*)(?P<number>\p{Nd}[\p{Nd}\s.()/:~-]*\p{Nd})")
+        .expect("explicitly formatted phone number")
+});
+
 /// URL hosts/ports have already been shielded. Nine or more digits in prose
 /// are personal identifiers; validated dates/times retain their diagnostics.
 pub(crate) fn redact_prose_digits(text: &str) -> String {
+    let phone = FORMATTED_PHONE.replace_all(text, |caps: &regex::Captures<'_>| {
+        let start = caps.get(0).map_or(0, |found| found.start());
+        if !numeric_boundary(text[..start].chars().next_back()) {
+            return caps[0].to_owned();
+        }
+        let Some(number) = caps.name("number") else {
+            return caps[0].to_owned();
+        };
+        let long_phone = number.as_str().chars().filter(|ch| ch.is_numeric()).count() >= 9;
+        if long_phone && !prose_numeric_metadata(text, number.start(), number.end()) {
+            format!("{}{MASKED_URL_ATOM}", &caps["prefix"])
+        } else {
+            caps[0].to_owned()
+        }
+    });
+    let text = phone.as_ref();
     PROSE_DIGITS
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let value = &caps[0];
             let start = caps.get(0).map_or(0, |found| found.start());
             let end = start + value.len();
-            let before = &text[..start];
-            let after = &text[end..];
-            let duration = prose_duration(value)
-                && numeric_boundary(before.chars().next_back())
-                && after
-                    .strip_prefix('s')
-                    .is_some_and(|tail| numeric_boundary(tail.chars().next()));
-            let timestamp = prose_timestamp(value)
-                && timestamp_start(before)
-                && timestamp_terminator(after.strip_prefix(['Z', 'z']).unwrap_or(after));
-            if value.chars().filter(|ch| ch.is_numeric()).count() >= 9 && !duration && !timestamp {
-                MASKED_URL_ATOM.to_owned()
+            if value.chars().filter(|ch| ch.is_numeric()).count() >= 9
+                && !prose_numeric_metadata(text, start, end)
+            {
+                mask_numeric_atoms(value)
             } else {
                 value.to_owned()
+            }
+        })
+        .into_owned()
+}
+
+fn prose_numeric_metadata(text: &str, start: usize, end: usize) -> bool {
+    let value = &text[start..end];
+    let before = &text[..start];
+    let after = &text[end..];
+    let duration = prose_duration(value)
+        && numeric_boundary(before.chars().next_back())
+        && after
+            .strip_prefix('s')
+            .is_some_and(|tail| numeric_boundary(tail.chars().next()));
+    let timestamp = prose_timestamp(value)
+        && timestamp_start(before)
+        && timestamp_terminator(after.strip_prefix(['Z', 'z']).unwrap_or(after));
+    duration || timestamp
+}
+
+fn mask_numeric_atoms(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    for part in value.split_inclusive([',', ';']) {
+        let group = part.strip_suffix([',', ';']).unwrap_or(part);
+        let number = group.trim();
+        let start = group.len() - group.trim_start().len();
+        let end = start + number.len();
+        output.push_str(&group[..start]);
+        output.push_str(&mask_numeric_group(number));
+        output.push_str(&group[end..]);
+        output.push_str(&part[group.len()..]);
+    }
+    output
+}
+
+fn mask_numeric_group(value: &str) -> String {
+    #[allow(clippy::expect_used)]
+    static NUMBER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\p{Nd}+(?:\s*[.:_+~-]+\s*\p{Nd}+)*").expect("numeric atom"));
+    let number = value.trim_start_matches(['+', '-']);
+    let sign = &value[..value.len() - number.len()];
+    let groups: Vec<_> = number
+        .split(|ch: char| !ch.is_numeric())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.chars().count())
+        .collect();
+    let digits = groups.iter().sum::<usize>();
+    let card = groups.len() >= 3
+        && groups.first() == Some(&4)
+        && (13..=19).contains(&digits)
+        && groups.iter().all(|width| (3..=6).contains(width));
+    // Recognized identifier group shapes share separator spellings. Other
+    // whitespace/slash-separated numbers remain separate atoms below.
+    let formatted = number
+        .chars()
+        .all(|ch| ch.is_numeric() || ch.is_whitespace() || matches!(ch, '.' | '-' | '/'))
+        && (matches!(groups.as_slice(), [3, 2, 4] | [3, 3, 4] | [1..=3, 3, 3, 4]) || card);
+    if formatted {
+        return format!("{sign}{MASKED_URL_ATOM}");
+    }
+    NUMBER
+        .replace_all(value, |caps: &regex::Captures<'_>| {
+            let atom = &caps[0];
+            if atom.chars().filter(|ch| ch.is_numeric()).count() >= 9 {
+                MASKED_URL_ATOM.to_owned()
+            } else {
+                atom.to_owned()
             }
         })
         .into_owned()
@@ -1163,6 +1312,38 @@ fn sanitize_url(url: &str) -> String {
     result
 }
 
+const FIXED_PUBLIC_ENDPOINTS: &[&str] = &[
+    crate::usage::OPENAI_OAUTH_USAGE_URL,
+    crate::usage::OPENAI_OAUTH_RESET_CREDITS_URL,
+    crate::usage::OPENAI_OAUTH_RESET_CONSUME_URL,
+    crate::usage::ANTHROPIC_OAUTH_USAGE_URL,
+    crate::usage::KIMI_OAUTH_USAGE_URL,
+    crate::usage::GROK_OAUTH_USAGE_URL,
+    crate::oauth_identity::ANTHROPIC_OAUTH_PROFILE_URL,
+];
+
+fn fixed_endpoint_route(host: &str, path: &str) -> bool {
+    FIXED_PUBLIC_ENDPOINTS.iter().any(|url| {
+        url.strip_prefix("https://")
+            .and_then(|rest| rest.split_once('/'))
+            .is_some_and(|(authority, suffix)| {
+                authority == host && format!("/{suffix}").split('?').next() == Some(path)
+            })
+    })
+}
+
+fn fixed_endpoint_query(host: &str, path: &str, key: &str, value: &str) -> bool {
+    FIXED_PUBLIC_ENDPOINTS.iter().any(|url| {
+        let Some((route, query)) = url.split_once('?') else {
+            return false;
+        };
+        route == format!("https://{host}{path}")
+            && query
+                .split('&')
+                .any(|pair| pair.split_once('=') == Some((key, value)))
+    })
+}
+
 /// Exact public diagnostic routes contain no caller-selected capability.
 /// Keep the complete route, without granting any variable path extension.
 fn public_diagnostic_route(host: &str, path: &str) -> bool {
@@ -1181,12 +1362,14 @@ fn public_diagnostic_route(host: &str, path: &str) -> bool {
     ]
     .contains(&(host, path))
         || crate::local_diagnostics::public_route(host, path)
+        || fixed_endpoint_route(host, path)
 }
 
 /// Only documented protocol/UI metadata is public; every other query value
 /// still receives a mask. Fixed metadata contributes no capability digits.
 fn public_query_value(host: &str, path: &str, key: &str, value: &str) -> bool {
-    host == "ai.dev" && path == "/usage" && key == "tab" && value == "rate-limit"
+    fixed_endpoint_query(host, path, key, value)
+        || host == "ai.dev" && path == "/usage" && key == "tab" && value == "rate-limit"
         || host.ends_with(".googleapis.com")
             && path.starts_with("/v1beta/models/")
             && key == "alt"
@@ -1246,6 +1429,13 @@ pub(crate) fn shield_benign_uris(
                 .filter_map(|caps| Some(spoken_mailbox_start(text, &caps)?..caps.get(0)?.end())),
         )
         .collect();
+    let scheme_values: Vec<_> = AUTH_SCHEME
+        .find_iter(text)
+        .map(|prefix| {
+            let (length, _) = labeled_value(&text[prefix.end()..]);
+            prefix.end()..prefix.end() + length
+        })
+        .collect();
     for (found, schemeless) in NETWORK_URL
         .find_iter(text)
         .map(|found| (found, false))
@@ -1258,6 +1448,12 @@ pub(crate) fn shield_benign_uris(
         }))
         .chain(SCHEMELESS_URL.find_iter(text).map(|found| (found, true)))
     {
+        if scheme_values
+            .iter()
+            .any(|span| span.contains(&found.start()))
+        {
+            continue;
+        }
         if schemeless && mailboxes.iter().any(|span| span.contains(&found.start())) {
             continue;
         }
@@ -1290,11 +1486,23 @@ pub(crate) fn shield_benign_uris(
         }
     }
     for found in BENIGN_STACK_PATH.find_iter(text) {
+        if scheme_values
+            .iter()
+            .any(|span| span.contains(&found.start()))
+        {
+            continue;
+        }
         if let Some(end) = benign_stack_path(text, found.start(), found.end()) {
             spans.push((found.start(), end, text[found.start()..end].to_owned()));
         }
     }
     for found in ROUTING_ADDRESS.find_iter(text) {
+        if scheme_values
+            .iter()
+            .any(|span| span.contains(&found.start()))
+        {
+            continue;
+        }
         let value = found.as_str().trim_end_matches('.');
         if text[found.end()..].starts_with(|ch: char| ch.is_alphanumeric() || ch == ':') {
             continue;
@@ -1731,9 +1939,9 @@ fn spoken_mailbox_start(text: &str, caps: &regex::Captures<'_>) -> Option<usize>
     let start = mailbox_value_start(text, local);
     let local_text = &text[start..local.end()];
     let domain = caps.name("domain")?.as_str();
-    let spelled = domain
-        .split_whitespace()
-        .any(|word| word.eq_ignore_ascii_case("dot"));
+    let spelled = ADDRESS_DOT
+        .find_iter(domain)
+        .any(|dot| dot.as_str().to_ascii_lowercase().contains("dot"));
     let tail = &text[found.end()..];
     let known_mail_host = MAIL_DOMAINS.contains(&domain.to_ascii_lowercase().as_str());
     // A weak contact instruction can name a service code or source file.
@@ -2299,6 +2507,62 @@ fn omit_request_repr(text: &str) -> String {
     output
 }
 
+/// Keep fixed routes even inside a long quote. Surrounding request text still
+/// receives the long-value omission; punctuation-only wrappers remain intact.
+fn public_routes_in_long_quote(body: &str) -> Option<String> {
+    let mut routes = Vec::new();
+    let mut outside = String::new();
+    let mut cursor = 0;
+    let mut matches: Vec<_> = NETWORK_URL
+        .find_iter(body)
+        .chain(SCHEMELESS_URL.find_iter(body))
+        .collect();
+    matches.sort_by_key(|found| (found.start(), std::cmp::Reverse(found.end())));
+    for found in matches {
+        if found.start() < cursor {
+            continue;
+        }
+        let route = found.as_str();
+        let authority = route.split_once("://").map_or(route, |(_, rest)| rest);
+        let Some((host, suffix)) = authority.split_once('/') else {
+            continue;
+        };
+        // Sanitization has already masked userinfo and unsafe ports. DNS host
+        // and public-path matching are independent of that routing metadata.
+        let host = host
+            .rsplit('@')
+            .next()
+            .unwrap_or_default()
+            .split(':')
+            .next()
+            .unwrap_or_default();
+        let path = format!("/{suffix}");
+        let path = path
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(['.', ',', ';', ')', ':', ']', '}']);
+        if !fixed_endpoint_route(&host.to_ascii_lowercase(), path) {
+            continue;
+        }
+        outside.push_str(&body[cursor..found.start()]);
+        routes.push(route);
+        cursor = found.end();
+    }
+    if routes.is_empty() {
+        return None;
+    }
+    outside.push_str(&body[cursor..]);
+    if outside
+        .chars()
+        .all(|ch| ch.is_whitespace() || "()[]{}<>".contains(ch))
+    {
+        Some(body.to_owned())
+    } else {
+        Some(format!("[long quoted value omitted] {}", routes.join(" ")))
+    }
+}
+
 fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
@@ -2338,7 +2602,11 @@ fn omit_long_quoted_values(text: &str, single_quoted: bool) -> String {
         let error_message =
             ERROR_OBJECT_KEY.is_match(text) && DIAGNOSTIC_VALUE_KEY.is_match(preceding);
         if body[..close].chars().count() >= LONG_QUOTED_CHARS && !error_message {
-            if delimiter == '"' {
+            if let Some(public) = public_routes_in_long_quote(&body[..close]) {
+                output.push(delimiter);
+                output.push_str(&public);
+                output.push(delimiter);
+            } else if delimiter == '"' {
                 output.push_str(QUOTED_OMITTED);
             } else {
                 output.push_str("'[long quoted value omitted]'");
