@@ -277,7 +277,12 @@ pub fn reduce_command_output(
             // The wave can select this route for diagnostics printed by any
             // program. Without a compiler command, retain bounded text and
             // never infer compiler counts from arguments or printed examples.
-            if crate::rust_output::reduce_compiler(&stripped, rust_budget).is_some() {
+            if provider_request_text_projection_bytes(&stripped) <= rust_budget {
+                // An unclassified compiler view has no authoritative counts.
+                // Keep every source line when it fits, including snippets,
+                // repeated locations, notes and help text.
+                stripped.clone()
+            } else if crate::rust_output::reduce_compiler(&stripped, rust_budget).is_some() {
                 reduce_unclassified_compiler(&stripped)
             } else {
                 stripped.clone()

@@ -292,4 +292,35 @@ fn unclassified_compiler_views_retain_wave_diagnostics_around_test_output() {
         }
     }
     assert_eq!(checked, 12);
+
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/output_corpus/manifest.json")).expect("corpus");
+    for file in [
+        "26-clippy-gate-windows_clippy.log",
+        "35-clippy-gate-windows-client-clippy.log",
+    ] {
+        let row = corpus
+            .as_array()
+            .expect("corpus rows")
+            .iter()
+            .find(|row| row["file"].as_str() == Some(file))
+            .expect("compiler capture");
+        let raw = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/output_corpus")
+                .join(file),
+        )
+        .expect("compiler output");
+        let command = row["command"].as_str().expect("recorded command");
+        assert_eq!(classify_command(command), CommandClass::Unknown);
+        let view = reduce_command_output("process_exec", command, &raw, true, 65536);
+        assert_eq!(
+            view.adapter,
+            wave_output_route::output_adapter("process_exec", &raw)
+        );
+        assert_eq!(
+            view.text, raw,
+            "fitting unclassified compiler output must retain every source line: {file}"
+        );
+    }
 }
