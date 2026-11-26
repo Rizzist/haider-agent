@@ -10,17 +10,21 @@ use std::path::Path;
 const VIEWS: [&str; 3] = ["foreground", "digest", "test-run"];
 
 fn views(raw: &str) -> [String; 3] {
+    views_for_command("cargo test", raw)
+}
+
+fn views_for_command(command: &str, raw: &str) -> [String; 3] {
     let summary = summarize_test_output(raw);
     [
         reduce_command_output(
             "process_exec",
-            "cargo test",
+            command,
             raw,
             true,
             haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
         )
         .text,
-        task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
+        task_completion_digest_for_command(command, raw.as_bytes(), true)
             .expect("digest")
             .0,
         render_test_run_output(
@@ -289,7 +293,12 @@ fn astra_compiler_and_test_only_controls_keep_their_views() {
         if has_tests {
             subset_wave::assert_presentation_bounds(&raw);
         }
-        for (view, actual) in VIEWS.iter().zip(views(&raw)) {
+        let command = if name.starts_with("control-build") {
+            "cargo build"
+        } else {
+            "cargo test"
+        };
+        for (view, actual) in VIEWS.iter().zip(views_for_command(command, &raw)) {
             // The public paging handle is supplied by the caller.
             let expected = row["views"][view]
                 .as_str()
