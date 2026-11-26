@@ -156,6 +156,15 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
             assert!(lookups.iter().all(|lookup| lookup["rc"] == 1));
             CommandClass::Unknown
         };
+        let compiler = command.replacen("cargo", "rustc", 1);
+        let compiler_class = if expected == CommandClass::Test {
+            CommandClass::Compiler
+        } else {
+            CommandClass::Unknown
+        };
+        for compiler in [compiler.clone(), format!("env -i nice -n 5 {compiler}")] {
+            assert_eq!(classify_command(&compiler), compiler_class, "{compiler:?}");
+        }
         for command in [
             command.to_owned(),
             format!("CARGO_TERM_COLOR=never {command}"),
