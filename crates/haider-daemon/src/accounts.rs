@@ -8438,8 +8438,19 @@ async fn handle_provider_configure(
     // the public response so the store can atomically claim and commit the
     // receipt at the current revision; replay stays durable without opening
     // a pending-receipt window for an operation with no profile side effect.
+    // Completing a saved configuration still needs its revision and
+    // publication; the atomic no-op receipt cannot retire that work.
+    let completing_configuration =
+        match lifecycle::confirm_provider_configuration(management, &job.input.provider).await {
+            Ok(pending) => pending,
+            Err(error) => {
+                respond_management_error(&job.route, &error);
+                return;
+            }
+        };
     let mut revision_unchanged = accepted_revision_unchanged
-        .unwrap_or(fresh_command && custom_repoint && !configuration_changed);
+        .unwrap_or(fresh_command && custom_repoint && !configuration_changed)
+        && !completing_configuration;
     if revision_unchanged {
         // A repeated explicit inventory is a true no-op: retain its model
         // metadata and fetched timestamp along with the management revision.
@@ -8526,7 +8537,7 @@ async fn handle_provider_configure(
                 previous_auth_requirement = recovery.previous_auth_requirement;
                 previous_origin = recovery.previous_origin;
                 catalog_producer = recovery.catalog_producer;
-                revision_unchanged = recovery.revision_unchanged;
+                revision_unchanged = recovery.revision_unchanged && !completing_configuration;
             }
         }
         Ok(ManagementClaim::Fresh | ManagementClaim::ResumePending { .. }) => {}
@@ -8795,6 +8806,12 @@ async fn handle_provider_configure(
         && matches!(profile.auth_requirement, ProviderAuthRequirementWire::None)
     {
         enqueue_catalog_discovery(&profile.provider_id, providers, pending_catalog_discoveries);
+    }
+    if let Err(error) =
+        lifecycle::confirm_provider_configuration(management, &profile.provider_id).await
+    {
+        respond_management_error(&job.route, &error);
+        return;
     }
     if let Err(error) = lifecycle::finish(store, management, accounts, providers, false).await {
         respond_management_error(&job.route, &error);

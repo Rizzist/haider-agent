@@ -333,10 +333,12 @@ impl ManagementSnapshot {
                 if generation != observed {
                     continue;
                 }
-                return if profile.provenance
+                return if (profile.provenance
                     == crate::provider_registry::ProviderProvenance::BuiltIn
-                    && crate::provider_registry::catalog_source_for_profile(profile).is_none()
-                {
+                    && crate::provider_registry::catalog_source_for_profile(profile).is_none())
+                    || context.lifecycle.as_ref().is_some_and(|authority| {
+                        authority.injected_route_without_account(provider, alias, descriptor)
+                    }) {
                     Ok(Some(AccountCatalogRead::Maintained(generation)))
                 } else {
                     Err(unavailable())

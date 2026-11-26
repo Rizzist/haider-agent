@@ -19,6 +19,7 @@ pub(super) struct Authority {
     profile: String,
     store: SqliteStoreHandle,
     cache: CatalogEvidenceCache,
+    injected_providers: std::collections::BTreeSet<String>,
     current: Arc<StdMutex<Membership>>,
     dirty: Arc<StdMutex<HashSet<String>>>,
     failed: Arc<AtomicBool>,
@@ -115,6 +116,15 @@ impl Authority {
         self.store.clone()
     }
 
+    pub(super) fn injected_route_without_account(
+        &self,
+        provider: &str,
+        alias: Option<&str>,
+        descriptor: Option<&CredentialDescriptor>,
+    ) -> bool {
+        alias.is_none() && descriptor.is_none() && self.injected_providers.contains(provider)
+    }
+
     pub(super) fn producer(
         &self,
         provider: &str,
@@ -132,11 +142,16 @@ impl Authority {
             row.provider == provider
                 && alias.map_or(row.active, |alias| row.alias.as_str() == alias)
         });
+        // An explicitly registered factory owns credential resolution. Its
+        // unnamed route needs no stored account; named routes and lifecycle
+        // fences below still require their ordinary account evidence.
+        let injected_keyless = self.injected_route_without_account(provider, alias, descriptor);
         if descriptor.is_some_and(|row| !usable(&row.status))
             || (matches!(
                 profile.auth_requirement,
                 ProviderAuthRequirementWire::ApiKey | ProviderAuthRequirementWire::OAuth
-            ) && descriptor.is_none())
+            ) && descriptor.is_none()
+                && !injected_keyless)
         {
             return Err(pending_error());
         }
@@ -761,6 +776,7 @@ pub(super) fn wrap(
         profile,
         store,
         cache: providers.catalog_evidence_cache(),
+        injected_providers: providers.injected_providers().clone(),
         dirty: Arc::new(StdMutex::new(HashSet::new())),
         failed: Arc::new(AtomicBool::new(false)),
         prepared: Arc::default(),
@@ -813,28 +829,217 @@ pub(super) fn install(mut config: AccountActorConfig) -> (AccountActorConfig, Au
     (config, authority)
 }
 
-// A committed removal supersedes earlier configuration receipts for the same
-// provider. They remain in the journal so restart reconciliation preserves
-// ordering, but cannot make that completed removal an unfinished change.
-fn pending_provider_work(rows: &[haider_store::ManagementReceiptRow]) -> Result<bool, HaiderError> {
-    let mut removed = HashSet::new();
+// A later committed configuration or removal supersedes earlier configuration
+// work for that provider. Other pending operations retain their own fences.
+fn pending_provider_work(
+    rows: &[haider_store::ManagementReceiptRow],
+) -> Result<HashSet<String>, HaiderError> {
+    let mut configured = HashSet::new();
+    let mut pending = HashSet::new();
     for row in rows.iter().rev() {
-        if row.state == "committed" && row.method == PROVIDER_REMOVE_METHOD {
-            let identity: ProviderRemoveIdentity =
-                serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
-            removed.insert(identity.provider);
-        } else if row.state == "pending" {
-            if row.method == PROVIDER_CONFIGURE_METHOD {
+        let provider = match row.method.as_str() {
+            PROVIDER_CONFIGURE_METHOD => {
                 let identity: ProviderConfigureIdentity =
                     serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
-                if removed.contains(&identity.input.provider) {
+                if row.state == "pending" && configured.contains(&identity.input.provider) {
                     continue;
                 }
+                identity.input.provider
             }
-            return Ok(true);
+            PROVIDER_REMOVE_METHOD => {
+                let identity: ProviderRemoveIdentity =
+                    serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
+                identity.provider
+            }
+            ACCOUNT_SET_DEFAULT_MODEL_METHOD => {
+                let identity: SetDefaultModelIdentity =
+                    serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
+                identity.provider
+            }
+            PROVIDER_SET_TRUST_METHOD => {
+                let identity: ProviderSetTrustIdentity =
+                    serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
+                identity.provider
+            }
+            _ => return Err(pending_error()),
+        };
+        if row.state == "committed"
+            && matches!(
+                row.method.as_str(),
+                PROVIDER_CONFIGURE_METHOD | PROVIDER_REMOVE_METHOD
+            )
+        {
+            configured.insert(provider);
+        } else if row.state == "pending" {
+            pending.insert(provider);
         }
     }
-    Ok(false)
+    Ok(pending)
+}
+
+#[derive(Default)]
+struct UnfinishedWork {
+    accounts: HashSet<(String, String)>,
+    providers: HashSet<String>,
+    orphaned_stage: bool,
+}
+
+impl UnfinishedWork {
+    async fn read(store: &SqliteStoreHandle, authority: &Authority) -> Result<Self, HaiderError> {
+        let vault = authority
+            .vault
+            .lock()
+            .map_err(|_| pending_error())?
+            .as_ref()
+            .and_then(|boundary| boundary.source.upgrade());
+        let mut staged = HashSet::new();
+        if let Some(vault) = vault {
+            let aliases = tokio::task::spawn_blocking(move || vault.list())
+                .await
+                .map_err(|_| pending_error())??;
+            staged.extend(
+                aliases
+                    .into_iter()
+                    .filter(|alias| alias.as_str().starts_with("__oauth_stage_"))
+                    .map(|alias| alias.as_str().to_owned()),
+            );
+        }
+        let mut work = Self {
+            providers: pending_provider_work(&store.provider_management_receipts().await?)?,
+            ..Self::default()
+        };
+        for row in store.login_receipts().await? {
+            if row.state == "pending" {
+                let identity: LoginIdentity =
+                    serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
+                work.accounts
+                    .insert((identity.provider, identity.physical_alias));
+            }
+        }
+        for row in store.account_add_receipts().await? {
+            let has_stage = staged.remove(oauth_staging_alias(&row.command_id).as_str());
+            if row.state == "pending" || has_stage {
+                let identity: OAuthReceiptIdentity =
+                    serde_json::from_str(&row.request_json).map_err(|_| pending_error())?;
+                work.accounts
+                    .insert((identity.provider().to_owned(), identity.alias().to_owned()));
+                // Pending receipts retain their intended target. Matching can
+                // publish at another alias; its committed descriptor then owns
+                // cleanup, independently of the caller's proposed alias.
+                if has_stage && row.state == "committed" {
+                    let response = row
+                        .response_json
+                        .as_deref()
+                        .and_then(|json| {
+                            serde_json::from_str::<AccountAddReceiptResponse>(json).ok()
+                        })
+                        .filter(|response| {
+                            response.descriptor.provider.as_str() == identity.provider()
+                        });
+                    if let Some(response) = response {
+                        work.accounts.insert((
+                            response.descriptor.provider.clone(),
+                            response.descriptor.alias.as_str().to_owned(),
+                        ));
+                    } else {
+                        work.orphaned_stage = true;
+                    }
+                }
+            }
+        }
+        for row in store.account_remove_receipts().await? {
+            if row.receipt.state == "pending" {
+                work.accounts.insert((row.provider, row.alias));
+            }
+        }
+        // Unknown staged writes have no account proof, so remain conservative.
+        work.orphaned_stage |= !staged.is_empty();
+        Ok(work)
+    }
+
+    fn blocks(
+        &self,
+        change: &haider_store::AccountLifecycleChangeState,
+    ) -> Result<bool, HaiderError> {
+        if self.orphaned_stage {
+            return Ok(true);
+        }
+        let account = change
+            .account_state
+            .as_deref()
+            .map(serde_json::from_str::<AccountChangeState>)
+            .transpose()
+            .map_err(|_| pending_error())?;
+        let provider = change
+            .provider_state
+            .as_deref()
+            .map(serde_json::from_str::<ProviderChangeState>)
+            .transpose()
+            .map_err(|_| pending_error())?;
+        if let Some(account) = &account
+            && (self.providers.contains(&account.provider)
+                || self
+                    .accounts
+                    .contains(&(account.provider.clone(), account.alias.clone())))
+        {
+            return Ok(true);
+        }
+        if let Some(provider) = &provider
+            && (self.providers.contains(&provider.provider)
+                || self
+                    .accounts
+                    .iter()
+                    .any(|(name, _)| name == &provider.provider))
+        {
+            return Ok(true);
+        }
+        Ok(account.is_none()
+            && provider.is_none()
+            && (!self.accounts.is_empty() || !self.providers.is_empty()))
+    }
+}
+
+/// Track this provider's proven saved changes as work owned by the command.
+/// A retry owning such work needs a revision and publication, even when its
+/// profile is unchanged. Intake and completion checks still run in `finish`.
+pub(super) async fn confirm_provider_configuration(
+    management: Option<&ManagementSnapshot>,
+    provider: &str,
+) -> Result<bool, HaiderError> {
+    let Some(management) = management else {
+        return Ok(false);
+    };
+    let authority = management
+        .catalog_evidence
+        .lock()
+        .map_err(|_| pending_error())?
+        .as_ref()
+        .and_then(|context| context.lifecycle.clone());
+    let Some(authority) = authority else {
+        return Ok(false);
+    };
+    let mut confirmed = false;
+    for change in authority
+        .store
+        .pending_account_lifecycle_change_states()
+        .await?
+    {
+        let state = change
+            .provider_state
+            .as_deref()
+            .map(serde_json::from_str::<ProviderChangeState>)
+            .transpose()
+            .map_err(|_| pending_error())?;
+        if state.is_some_and(|state| state.provider == provider) && authority.confirms(&change)? {
+            authority
+                .dirty
+                .lock()
+                .map_err(|_| pending_error())?
+                .insert(change.scope);
+            confirmed = true;
+        }
+    }
+    Ok(confirmed)
 }
 
 /// Roll forward pending lifecycle changes only after all receipts, pruning and
@@ -875,50 +1080,13 @@ pub(super) async fn finish(
     if pending.is_empty() {
         return Ok(());
     }
-    // A committed receipt is not proof that its staged credential was removed.
-    // A later intake/heal must not complete that unfinished cleanup either.
-    let vault = authority
-        .vault
-        .lock()
-        .map_err(|_| pending_error())?
-        .as_ref()
-        .and_then(|boundary| boundary.source.upgrade());
-    if let Some(vault) = vault {
-        let aliases = tokio::task::spawn_blocking(move || vault.list())
-            .await
-            .map_err(|_| pending_error())??;
-        if aliases
-            .iter()
-            .any(|alias| alias.as_str().starts_with("__oauth_stage_"))
-        {
-            return Err(pending_error());
-        }
-    }
     let mut published = management.read().ok_or_else(pending_error)?;
     if published.descriptors != accounts.list()
         || published.catalog_profiles != providers.catalog_profiles()
     {
         return Ok(());
     }
-    if store
-        .login_receipts()
-        .await?
-        .iter()
-        .any(|r| r.state == "pending")
-        || store
-            .account_add_receipts()
-            .await?
-            .iter()
-            .any(|r| r.state == "pending")
-        || pending_provider_work(&store.provider_management_receipts().await?)?
-        || store
-            .management_receipts(ACCOUNT_REMOVE_METHOD.into())
-            .await?
-            .iter()
-            .any(|r| r.state == "pending")
-    {
-        return Ok(());
-    }
+    let unfinished = UnfinishedWork::read(store, &authority).await?;
     let keep = accounts
         .list()
         .iter()
@@ -957,7 +1125,10 @@ pub(super) async fn finish(
         }
     }
     for change in pending {
-        if published.revision <= change.started_revision || !authority.confirms(&change)? {
+        if unfinished.blocks(&change)?
+            || published.revision <= change.started_revision
+            || !authority.confirms(&change)?
+        {
             continue;
         }
         let scope = change.scope;

@@ -108,7 +108,19 @@ fn usage_park_outlives_launcher_linger_and_retires_only_after_reset_completion()
     loop {
         let (state, terminal) = durable_run_head(store.path(), &observed);
         if terminal {
-            assert_eq!(state, "done");
+            if state != "done" {
+                let db = rusqlite::Connection::open(store.path().join("store.sqlite"))
+                    .expect("synthetic run database");
+                let mut query = db
+                    .prepare("SELECT envelope_json FROM events ORDER BY seq")
+                    .expect("run failure query");
+                let events = query
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .expect("run events")
+                    .collect::<Result<Vec<_>, _>>()
+                    .expect("decode run events");
+                panic!("parked run ended {state}; events: {events:?}");
+            }
             break;
         }
         assert!(

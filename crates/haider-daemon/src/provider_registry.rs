@@ -847,6 +847,10 @@ impl<S: ProviderRegistryStoreLike> ProviderRegistry<S> {
         self
     }
 
+    pub(crate) fn injected_providers(&self) -> &std::collections::BTreeSet<String> {
+        &self.injected_providers
+    }
+
     pub(crate) fn get(&self, provider: &str) -> Option<&ProviderProfileV1> {
         self.profiles
             .iter()

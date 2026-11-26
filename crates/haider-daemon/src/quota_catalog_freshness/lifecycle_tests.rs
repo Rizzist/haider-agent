@@ -4608,3 +4608,293 @@ async fn import_status_commands(
     );
     println!("ASTRA-R24-INTAKE-COORDINATE healthy=true after_repair=4096 pending=0");
 }
+
+#[tokio::test]
+async fn lifecycle_injected_catalog_distinguishes_missing_accounts_from_pending_changes() {
+    use super::super::accounts_tests::{open_store, test_store_dir};
+    for injected in [false, true] {
+        let dir = test_store_dir();
+        let store = open_store(dir.path()).await;
+        let names = std::collections::BTreeSet::from([OPENAI_OAUTH_PROVIDER_NAME.to_owned()]);
+        let dependencies = AccountsDependencies {
+            vault: VaultProvision::Available(Arc::new(MemoryVault::new())),
+            gcloud: Arc::new(super::super::accounts_tests::UnreachableGcloud),
+            ..AccountsDependencies::default()
+        };
+        let mut runtime = AccountsRuntime::initialize(
+            &store,
+            &dependencies,
+            dir.path(),
+            "injected-catalog-control",
+            "injected-catalog-worker",
+            "gpt-5.6-sol",
+            &names,
+            true,
+            injected.then_some(&names),
+        )
+        .await
+        .expect("synthetic account runtime");
+        let management = &runtime.facade.management;
+        let view = management.read().expect("publication");
+        assert!(view.descriptors.is_empty());
+        let read = management
+            .account_catalog(&view, OPENAI_OAUTH_PROVIDER_NAME, None, &store)
+            .await;
+        assert_eq!(
+            read.is_ok(),
+            injected,
+            "only the injected factory owns credentials"
+        );
+        assert!(
+            management
+                .account_catalog(
+                    &view,
+                    OPENAI_OAUTH_PROVIDER_NAME,
+                    Some("removed-account"),
+                    &store
+                )
+                .await
+                .is_err(),
+            "a named missing account is never an injected credential-free route"
+        );
+        if injected {
+            let authority = management
+                .catalog_evidence
+                .lock()
+                .expect("context")
+                .as_ref()
+                .expect("evidence")
+                .lifecycle
+                .clone()
+                .expect("authority");
+            let (_, scope) = authority
+                .producer(
+                    OPENAI_OAUTH_PROVIDER_NAME,
+                    None,
+                    &view.catalog_profiles[OPENAI_OAUTH_PROVIDER_NAME],
+                    None,
+                )
+                .expect("injected producer");
+            store
+                .begin_account_lifecycle_change_blocking(&scope)
+                .expect("real pending change");
+            assert!(
+                management
+                    .account_catalog(&view, OPENAI_OAUTH_PROVIDER_NAME, None, &store)
+                    .await
+                    .is_err(),
+                "injected factories still respect a pending lifecycle change"
+            );
+            store
+                .complete_account_lifecycle_change(scope)
+                .await
+                .expect("completed change");
+            assert!(
+                management
+                    .account_catalog(&view, OPENAI_OAUTH_PROVIDER_NAME, None, &store)
+                    .await
+                    .is_ok(),
+                "completed lifecycle work restores the healthy injected catalog"
+            );
+        }
+        if let Some(actor) = runtime.actor.as_mut() {
+            actor.shutdown().await;
+        }
+        drop(runtime);
+        store.close().await.expect("close store");
+    }
+}
+
+#[tokio::test]
+async fn lifecycle_unrelated_pending_work_keeps_only_its_own_account_fenced() {
+    for kind in ["login", "oauth", "staged cleanup", "other provider"] {
+        let (f, lease, initial) = fixture(Update::Same, false, true).await;
+        let facade = f.hub.accounts().expect("facade").expect("accounts");
+        let view = facade.management.read().expect("publication");
+        let authority = facade
+            .management
+            .catalog_evidence
+            .lock()
+            .expect("context")
+            .as_ref()
+            .expect("evidence")
+            .lifecycle
+            .clone()
+            .expect("authority");
+        let a = view
+            .descriptors
+            .iter()
+            .find(|row| row.alias.as_str() == "a")
+            .expect("A");
+        let scope_a = authority.scope_for_account(&view.catalog_profiles[PROVIDER], Some(a));
+        if kind == "login" {
+            let identity = LoginIdentity {
+                provider: PROVIDER.into(),
+                resolved_model: MODEL.into(),
+                display_alias: Some("a".into()),
+                physical_alias: "a".into(),
+                replace_existing: true,
+            };
+            let json = identity.canonical_json().expect("login coordinates");
+            f.store
+                .login_claim_receipt(
+                    "unrelated-login".into(),
+                    blake3::hash(json.as_bytes()).to_hex().to_string(),
+                    json,
+                )
+                .await
+                .expect("pending login");
+        } else if kind == "other provider" {
+            let profile = &view.catalog_profiles[OPENAI_PROVIDER_NAME];
+            let identity = ProviderConfigureIdentity {
+                input: ProviderConfigureInput {
+                    provider: OPENAI_PROVIDER_NAME.into(),
+                    api_family: None,
+                    origin: None,
+                    auth_requirement: None,
+                    enabled: true,
+                    models: profile.configured_models.clone(),
+                    default_model: profile.default_model.clone(),
+                    response_open_timeout_ms: None,
+                    chunk_idle_timeout_ms: None,
+                    semantic_progress_timeout_ms: None,
+                    trust: None,
+                },
+                expected_revision: view.revision,
+            };
+            let (json, digest) = command_json(&identity).expect("provider coordinates");
+            f.store
+                .management_claim_receipt::<ProviderReceipt>(
+                    "unrelated-provider".into(),
+                    PROVIDER_CONFIGURE_METHOD.into(),
+                    digest,
+                    json,
+                    None,
+                    Some(view.revision),
+                )
+                .await
+                .expect("pending other provider");
+        } else {
+            let identity = OAuthAddIdentity {
+                provider: PROVIDER.into(),
+                display_alias: "a".into(),
+                physical_alias: if kind == "staged cleanup" {
+                    "unpublished-proposed-alias"
+                } else {
+                    "a"
+                }
+                .into(),
+                auth_method: "oauth".into(),
+                recovery_target: None,
+            };
+            let json = identity.canonical_json().expect("OAuth coordinates");
+            f.store
+                .account_add_claim_receipt(
+                    "unrelated-oauth".into(),
+                    blake3::hash(json.as_bytes()).to_hex().to_string(),
+                    json,
+                )
+                .await
+                .expect("pending OAuth add");
+            if kind == "staged cleanup" {
+                f.store
+                    .finalize_account_add_receipt(
+                        "unrelated-oauth".into(),
+                        AccountAddReceiptResponse {
+                            descriptor: a.clone(),
+                        },
+                    )
+                    .await
+                    .expect("committed receipt");
+            }
+            facade
+                .vault
+                .as_ref()
+                .expect("synthetic vault")
+                .put(
+                    &oauth_staging_alias("unrelated-oauth"),
+                    b"synthetic retained stage",
+                )
+                .expect("unfinished staging cleanup");
+        }
+        authority
+            .wrap_vault(facade.vault.clone().expect("synthetic vault"))
+            .put(&a.alias, b"synthetic unfinished credential intake")
+            .expect("unfinished A intake through the production vault boundary");
+        assert_eq!(
+            quota_pair_dispatch(&lease, &initial)
+                .await
+                .expect("healthy B remains available"),
+            4096,
+            "{kind}"
+        );
+        let (sink, mut frames) = super::super::accounts_tests::channel_sink();
+        f.actor
+            .commands()
+            .send(AccountCommand::Remove(Box::new(RemoveAccountJob {
+                command_id: format!("unrelated-remove-b-{kind}"),
+                alias: "b".into(),
+                expected_revision: None,
+                route: LoginRoute {
+                    request_id: haider_rpc::RequestId::new("unrelated-remove-b"),
+                    sink,
+                },
+            })))
+            .await
+            .expect("remove B");
+        assert!(
+            matches!(
+                response_for(&mut frames, "unrelated-remove-b").await,
+                ResponseBody::AccountRemove { .. }
+            ),
+            "{kind}: B's completed removal must not wait for unrelated work"
+        );
+        let pending = f
+            .store
+            .pending_account_lifecycle_changes()
+            .await
+            .expect("pending account changes");
+        assert!(
+            pending.iter().any(|(scope, _)| scope == &scope_a),
+            "{kind}: A intake remains pending"
+        );
+        assert_eq!(pending.len(), 1, "{kind}: B's record is completed");
+        let view = facade.management.read().expect("latest publication");
+        assert!(
+            facade
+                .management
+                .account_catalog(&view, PROVIDER, Some("a"), &f.store)
+                .await
+                .is_err(),
+            "{kind}: A still refuses"
+        );
+        let (sink, mut frames) = super::super::accounts_tests::channel_sink();
+        f.actor
+            .commands()
+            .send(AccountCommand::Remove(Box::new(RemoveAccountJob {
+                command_id: format!("unrelated-remove-a-{kind}"),
+                alias: "a".into(),
+                expected_revision: None,
+                route: LoginRoute {
+                    request_id: haider_rpc::RequestId::new("unrelated-remove-a"),
+                    sink,
+                },
+            })))
+            .await
+            .expect("remove A");
+        let response = response_for(&mut frames, "unrelated-remove-a").await;
+        if kind == "other provider" {
+            assert!(
+                matches!(response, ResponseBody::AccountRemove { .. }),
+                "unrelated provider work does not block A: {response:?}"
+            );
+        } else {
+            assert!(
+                matches!(response, ResponseBody::Error { .. }),
+                "{kind}: A's unfinished receipt or actual staged cleanup must remain fenced: {response:?}"
+            );
+        }
+        drop(lease);
+        f.close().await;
+    }
+}
