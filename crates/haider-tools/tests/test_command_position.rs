@@ -189,6 +189,17 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
                 CommandClass::Compiler,
                 "subcommand argument {argument:?}"
             );
+            let mixed = format!("{command}; cargo check --features bad");
+            let raw = include_str!("fixtures/subset_r14/own-native/literal-grep-framing.raw");
+            let view = reduce_command_output("process_exec", &mixed, raw, true, 65536);
+            assert_eq!(view.adapter, OutputAdapter::RustCompiler, "{mixed:?}");
+            let digest = task_completion_digest_for_command(&mixed, raw.as_bytes(), true)
+                .expect("compiler digest")
+                .0;
+            for text in [&view.text, &digest] {
+                assert!(text.contains("rust: 1 error"), "{mixed:?}: {text}");
+                assert!(!text.starts_with("cargo test:"), "{mixed:?}: {text}");
+            }
         }
         assert_eq!(
             classify_command(&format!("grep {command}")),
