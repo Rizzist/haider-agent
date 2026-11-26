@@ -622,7 +622,7 @@ fn astra_r15_wrapper_matrix_and_siblings_keep_program_positions() {
 fn astra_r15_native_shell_views_keep_real_compiler_counts() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r15");
     let commands: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/subset_r15/brace-native-commands.json"
+        "fixtures/subset_r15/brace-native-commands.unix.json"
     ))
     .expect("native commands");
     assert_eq!(commands.as_array().expect("commands").len(), 105);

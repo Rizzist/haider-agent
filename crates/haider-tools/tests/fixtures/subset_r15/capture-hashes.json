@@ -8,8 +8,9 @@
     "sha256": "5b8ed3bf2e7cc369c166dab3e0af67dee0b74684b93818b6b28db4c819e6a787"
   },
   {
-    "path": "brace-native-commands.json",
-    "sha256": "acada382d73c6fba1619660c2499c0c7673ade82a202097fa3221706eb534a0a"
+    "path": "brace-native-commands.unix.json",
+    "sha256": "acada382d73c6fba1619660c2499c0c7673ade82a202097fa3221706eb534a0a",
+    "source": "brace-native-commands.json"
   },
   {
     "path": "syntax-siblings-results.json",
