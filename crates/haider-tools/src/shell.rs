@@ -246,6 +246,7 @@ pub fn reduce_command_output(
     let rust_budget = max_bytes.saturating_sub((max_bytes / 2).min(512));
     let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
+    let class = crate::classify_command(command);
     let adapter = detect_output_adapter(tool, command, &stripped);
     let attributed_test = (adapter == OutputAdapter::Test)
         .then(|| crate::rust_output::reduce_libtest(&stripped, rust_budget))
@@ -272,13 +273,16 @@ pub fn reduce_command_output(
         };
     }
     let selected = match adapter {
-        OutputAdapter::RustCompiler
-            if crate::classify_command(command) == crate::CommandClass::Unknown =>
-        {
+        OutputAdapter::RustCompiler if class == crate::CommandClass::Unknown => {
             // The wave can select this route for diagnostics printed by any
             // program. Without a compiler command, retain bounded text and
             // never infer compiler counts from arguments or printed examples.
-            crate::rust_output::verbatim_cargo_context(&stripped, rust_budget).unwrap_or_default()
+            if crate::rust_output::reduce_compiler(&stripped, rust_budget).is_some() {
+                crate::rust_output::verbatim_cargo_context(&stripped, rust_budget)
+                    .unwrap_or_default()
+            } else {
+                stripped.clone()
+            }
         }
         OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(&stripped, rust_budget)
             .unwrap_or_else(|| stripped.clone()),
@@ -315,6 +319,7 @@ pub fn reduce_command_output(
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
     let rust_header = (!unknown_test
+        && !(adapter == OutputAdapter::RustCompiler && class == crate::CommandClass::Unknown)
         && matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test))
     .then(|| selected.lines().next())
     .flatten()
@@ -338,7 +343,8 @@ pub fn reduce_command_output(
         selected
     };
     let recognized_rust = unknown_test
-        || (matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
+        || ((adapter == OutputAdapter::Test
+            || adapter == OutputAdapter::RustCompiler && class == crate::CommandClass::Compiler)
             && (selected.starts_with("rust:") || selected.starts_with("cargo test:")));
     let semantic_elision =
         (selected != stripped && (!additive_header || output != stripped)).then(|| {
