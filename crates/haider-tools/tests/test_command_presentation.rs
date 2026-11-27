@@ -336,6 +336,8 @@ fn astra_r13_command_syntax_matrix() {
         assert_eq!(class_row["command"], command);
         if command.starts_with("sh ")
             || command.starts_with("bash ")
+            || command.starts_with("if ")
+            || command.starts_with("while ")
             || command == "rustup which cargo"
         {
             assert_eq!(class, CommandClass::Unknown, "{command}");
