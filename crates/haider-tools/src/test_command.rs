@@ -1,4 +1,14 @@
 //! Presentation classification only; this never executes or authorizes a command.
+//!
+//! Allowed shell grammar: a nonempty list of simple commands joined by `&&`,
+//! `||`, `;`, `|` or newline, with one optional trailing `;` or newline. Each
+//! simple command has zero or more unquoted NAME= assignment prefixes, a program
+//! word, and arguments. Words concatenate unquoted ASCII letters/digits and
+//! `_./+:,@%=-`, single-quoted strings, or double-quoted strings without `$`,
+//! backtick, backslash or `!`. Quote removal is the only word transformation.
+//! Reserved words, expansions, redirections, backgrounding, groups, subshells,
+//! malformed syntax and every other unquoted character reject the WHOLE list.
+//! Rejection is unclassified and uses the wave presentation.
 
 use std::collections::VecDeque;
 
@@ -17,7 +27,8 @@ pub enum CommandClass {
 /// compiler invocation, which takes precedence over an unclassified script.
 #[must_use]
 pub fn classify_command(command: &str) -> CommandClass {
-    shell_commands(command, true)
+    shell_commands(command)
+        .unwrap_or_default()
         .into_iter()
         .map(|words| classify_invocation(words.into()))
         .max()
@@ -34,10 +45,10 @@ fn classify_invocation(mut words: VecDeque<String>) -> CommandClass {
         let executable = word.rsplit(['/', '\\']).next().unwrap_or(&word);
         match executable.to_ascii_lowercase().as_str() {
             "cargo" | "cargo.exe" => {
-                return if cargo_test(words.make_contiguous()) {
-                    CommandClass::Test
-                } else {
-                    CommandClass::Compiler
+                return match cargo_test(words.make_contiguous()) {
+                    Some(true) => CommandClass::Test,
+                    Some(false) => CommandClass::Compiler,
+                    None => CommandClass::Unknown,
                 };
             }
             "rustc" | "rustc.exe" => return CommandClass::Compiler,
@@ -252,319 +263,215 @@ fn wrapper_value(
         return false;
     };
     if wrapper == "env" && matches!(option, "S" | "split-string") {
-        // Only literal split strings are modeled. Escapes have env-specific
-        // transformations; incomplete quoting does not expose a program.
-        if value.contains('\\') {
+        // env -S has its own expansion rules. Model only the same literal
+        // words, separated by env's ASCII whitespace; never shell operators.
+        let Some(split) = split_words(&value) else {
             return false;
-        }
-        let mut quote = None;
-        for ch in value.chars() {
-            if ch == '$' && quote != Some('\'') {
-                return false;
-            }
-            if quote == Some(ch) {
-                quote = None;
-            } else if quote.is_none() && matches!(ch, '\'' | '"') {
-                quote = Some(ch);
-            }
-        }
-        if quote.is_some() {
-            return false;
-        }
-        // env -S splits arguments, not shell commands.
-        for word in shell_commands(&value, false).into_iter().flatten().rev() {
-            words.push_front(word);
+        };
+        for word in split.into_iter().rev() {
+            words.push_front(word.value);
         }
     }
     true
 }
 
-fn cargo_test(words: &[String]) -> bool {
-    let mut words = words.iter();
+// Only Cargo's global options may precede the literal subcommand. Unknown
+// options cannot expose a later argument as a subcommand.
+fn cargo_test(words: &[String]) -> Option<bool> {
+    let mut words = words.iter().peekable();
+    if words.peek().is_some_and(|word| word.starts_with('+')) && words.next()?.len() == 1 {
+        return None;
+    }
     while let Some(word) = words.next() {
         match word.as_str() {
-            "test" | "t" | "bench" => return true,
+            "test" | "t" | "bench" => return Some(true),
             "nextest" => return nextest_run(words),
+            "--help" | "--version" | "--list" | "--explain" | "-h" | "-V" => return Some(false),
+            "--locked" | "--offline" | "--frozen" | "--quiet" | "--verbose" => {}
             "--color" | "--config" | "--manifest-path" | "--target-dir" | "--lockfile-path"
             | "-C" | "-Z" => {
-                words.next();
+                words.next()?;
             }
-            _ if word.starts_with('-') || word.starts_with('+') => {}
-            _ => return false,
+            _ if word.starts_with("--explain=") => return Some(false),
+            _ if word.starts_with("--") => {
+                let (name, _) = word.split_once('=')?;
+                if !matches!(
+                    name,
+                    "--color" | "--config" | "--manifest-path" | "--target-dir" | "--lockfile-path"
+                ) {
+                    return None;
+                }
+            }
+            _ if word.starts_with("-Z") || word.starts_with("-C") => {}
+            _ if word.starts_with('-') => {
+                if word.len() == 1 || !word[1..].chars().all(|ch| matches!(ch, 'v' | 'q')) {
+                    return None;
+                }
+            }
+            _ => return Some(false),
         }
     }
-    false
+    None
 }
 
-fn nextest_run<'a>(mut words: impl Iterator<Item = &'a String>) -> bool {
+fn nextest_run<'a>(mut words: impl Iterator<Item = &'a String>) -> Option<bool> {
     while let Some(word) = words.next() {
         match word.as_str() {
             "--color" | "--manifest-path" | "--config-file" | "--user-config-file"
             | "--tool-config-file" | "--profile" | "-P" => {
-                words.next();
+                words.next()?;
             }
-            _ if word.starts_with('-') => {}
-            _ => return word == "run",
+            "--locked" | "--offline" | "--frozen" | "--quiet" | "--verbose" | "-v" | "-q" => {}
+            "--help" | "--version" | "-h" | "-V" => return Some(false),
+            _ if word.starts_with("--") => {
+                let (name, _) = word.split_once('=')?;
+                if !matches!(
+                    name,
+                    "--color"
+                        | "--manifest-path"
+                        | "--config-file"
+                        | "--user-config-file"
+                        | "--tool-config-file"
+                        | "--profile"
+                ) {
+                    return None;
+                }
+            }
+            _ if word.starts_with("-P") && word.len() > 2 => {}
+            _ if word.starts_with('-') => return None,
+            _ => return Some(word == "run"),
         }
     }
-    false
-}
-
-enum Redirect {
-    File,
-    HereDoc { strip_tabs: bool },
+    Some(false)
 }
 
 #[derive(Default)]
-struct ShellWords {
-    word: String,
+struct Word {
+    value: String,
     started: bool,
-    quoted: bool,
     quoted_name: bool,
-    shell: bool,
-    unsupported: bool,
-    words: Vec<String>,
-    redirect: Option<Redirect>,
-    heredocs: Vec<(String, bool)>,
+    quoted: bool,
 }
 
-impl ShellWords {
-    fn push(&mut self, ch: char) {
-        self.word.push(ch);
-        self.started = true;
-    }
-
-    fn finish_word(&mut self) {
-        if !self.started {
-            return;
-        }
-        let word = std::mem::take(&mut self.word);
-        match self.redirect.take() {
-            Some(Redirect::HereDoc { strip_tabs }) => self.heredocs.push((word, strip_tabs)),
-            Some(Redirect::File) => {}
-            None => {
-                // An unsupported compound invalidates the whole script. Its
-                // patterns, declarations and bodies never expose programs.
-                if self.shell && self.words.is_empty() && !self.quoted {
-                    self.unsupported |= matches!(
-                        word.as_str(),
-                        "case"
-                            | "esac"
-                            | "function"
-                            | "coproc"
-                            | "repeat"
-                            | "foreach"
-                            | "end"
-                            | "always"
-                            | "if"
-                            | "then"
-                            | "elif"
-                            | "else"
-                            | "fi"
-                            | "while"
-                            | "until"
-                            | "for"
-                            | "select"
-                            | "do"
-                            | "done"
-                            | "[["
-                            | "]]"
-                    );
-                }
-                // Only unquoted shell prefixes are syntax. Quoted lookalikes
-                // are programs; their arguments remain unclassified.
-                let prefix = self.shell
-                    && self.words.is_empty()
-                    && ((!self.quoted_name && assignment(&word)) || (!self.quoted && word == "!"));
-                if !prefix {
-                    self.words.push(word);
-                }
-            }
-        }
-        self.started = false;
-        self.quoted = false;
-        self.quoted_name = false;
-    }
-
-    fn finish_command(&mut self, commands: &mut Vec<Vec<String>>) {
-        self.finish_word();
-        self.redirect = None;
-        if !self.words.is_empty() {
-            commands.push(std::mem::take(&mut self.words));
-        }
+// A quoted name (even an empty quote before NAME=) is a program, not an
+// assignment. A quoted value after the literal '=' remains an assignment.
+fn finish_word(word: &mut Word, words: &mut Vec<Word>) {
+    if word.started {
+        words.push(std::mem::take(word));
     }
 }
 
-fn skip_heredoc(chars: &mut impl Iterator<Item = char>, delimiter: &str, strip_tabs: bool) {
-    let mut line = String::new();
-    for ch in chars {
-        if ch == '\n' {
-            let candidate = if strip_tabs {
-                line.trim_start_matches('\t')
-            } else {
-                line.as_str()
-            };
-            if candidate == delimiter || candidate.strip_suffix('\r') == Some(delimiter) {
-                break;
-            }
-            line.clear();
-        } else {
-            line.push(ch);
-        }
-    }
+fn allowed_unquoted(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || "_./+:,@%=-".contains(ch)
 }
 
-// Quoted arguments remain words, including empty words. Shell operators split
-// commands only outside quotes; redirection operands and heredoc data do not
-// turn printed command text into an invocation.
-// Shell blanks and newlines separate words; env -S additionally splits ASCII
-// control whitespace. Other whitespace remains part of an argument/program.
-fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
+fn reserved(word: &Word) -> bool {
+    !word.quoted
+        && matches!(
+            word.value.as_str(),
+            "if" | "then"
+                | "elif"
+                | "else"
+                | "fi"
+                | "while"
+                | "until"
+                | "for"
+                | "select"
+                | "do"
+                | "done"
+                | "case"
+                | "in"
+                | "esac"
+                | "function"
+                | "coproc"
+                | "repeat"
+                | "foreach"
+                | "end"
+                | "always"
+        )
+}
+
+fn finish_command(words: &mut Vec<Word>, commands: &mut Vec<Vec<String>>) -> Option<()> {
+    let program = words
+        .iter()
+        .position(|word| word.quoted_name || !assignment(&word.value))?;
+    if reserved(&words[program]) {
+        return None;
+    }
+    commands.push(words.drain(program..).map(|word| word.value).collect());
+    words.clear();
+    Some(())
+}
+
+// A single scanner validates the entire input before exposing any invocation.
+// In env split-string mode, only words and ASCII whitespace are accepted.
+fn literal_words(command: &str, shell: bool) -> Option<Vec<Vec<Word>>> {
     let mut commands = Vec::new();
-    let mut words = ShellWords {
-        shell,
-        ..ShellWords::default()
-    };
+    let mut words = Vec::new();
+    let mut word = Word::default();
     let mut quote = None;
-    let mut escaped = false;
-    let mut comment = false;
-    let mut groups = Vec::new();
+    let mut trailing_allowed = false;
     let mut chars = command.chars().peekable();
     while let Some(ch) = chars.next() {
-        if comment && ch != '\n' {
-            continue;
-        }
-        comment = false;
-        if escaped {
-            if ch != '\n' {
-                words.quoted = true;
-                words.quoted_name |= !words.word.contains('=');
-                words.push(ch);
-            }
-            escaped = false;
-        } else if ch == '\\' && quote != Some('\'') {
-            if quote.is_none()
-                || chars
-                    .peek()
-                    .is_some_and(|next| matches!(next, '$' | '`' | '"' | '\\' | '\n'))
-            {
-                escaped = true;
-            } else {
-                words.push(ch);
-            }
-        } else if quote == Some(ch) {
+        if quote == Some(ch) {
             quote = None;
-        } else if shell
-            && quote != Some('\'')
-            && (ch == '`'
-                || ch == '$'
-                    && chars
-                        .peek()
-                        .is_some_and(|next| matches!(next, '(' | '{' | '[')))
-        {
-            return Vec::new();
         } else if quote.is_some() {
-            words.push(ch);
-        } else if ch == '\'' || ch == '"' {
-            words.started = true;
-            words.quoted = true;
-            words.quoted_name |= !words.word.contains('=');
+            if quote == Some('"') && matches!(ch, '$' | '`' | '\\' | '!') {
+                return None;
+            }
+            word.value.push(ch);
+        } else if matches!(ch, '\'' | '"') {
+            word.started = true;
+            word.quoted = true;
+            word.quoted_name |= !word.value.contains('=');
             quote = Some(ch);
-        } else if ch == '#' && !words.started {
-            if !shell {
-                break;
-            }
-            comment = true;
-        } else if shell && (matches!(ch, '<' | '>') || ch == '&' && chars.peek() == Some(&'>')) {
-            if chars.peek() == Some(&'(') {
-                return Vec::new();
-            }
-            if ch != '&'
-                && words.started
-                && !words.quoted
-                && words.redirect.is_none()
-                && words.word.bytes().all(|byte| byte.is_ascii_digit())
-            {
-                words.word.clear();
-                words.started = false;
-            } else {
-                words.finish_word();
-            }
-            let operator = if ch == '&' {
-                chars.next();
-                '>'
-            } else {
-                ch
-            };
-            let mut width = 1;
-            while chars.peek() == Some(&operator) {
-                chars.next();
-                width += 1;
-            }
-            if chars.peek().is_some_and(|next| matches!(next, '&' | '|')) {
-                chars.next();
-            }
-            let heredoc = if operator == '<' && width == 2 {
-                let strip_tabs = chars.peek() == Some(&'-');
-                if strip_tabs {
-                    chars.next();
-                }
-                Redirect::HereDoc { strip_tabs }
-            } else {
-                Redirect::File
-            };
-            words.redirect = Some(heredoc);
-        } else if shell
-            && matches!(ch, '{' | '}')
-            && !words.started
-            && words.words.is_empty()
-            && words.redirect.is_none()
-            && chars.peek().is_none_or(|next| {
-                matches!(
-                    next,
-                    ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')' | '<' | '>'
-                )
-            })
+        } else if matches!(ch, ' ' | '\t') || !shell && matches!(ch, '\n' | '\r' | '\x0b' | '\x0c')
         {
-            if ch == '{' {
-                groups.push('}');
-            } else if groups.pop() != Some('}') {
-                return Vec::new();
+            finish_word(&mut word, &mut words);
+        } else if shell && matches!(ch, '&' | '|' | ';' | '\n') {
+            finish_word(&mut word, &mut words);
+            if words.is_empty() {
+                return None;
             }
-        } else if shell && ch == '(' {
-            // Only a subshell can open here. A preceding word is a function
-            // declaration (or unsupported syntax), and (( is arithmetic.
-            if words.started
-                || !words.words.is_empty()
-                || words.redirect.is_some()
-                || chars.peek() == Some(&'(')
-            {
-                return Vec::new();
+            trailing_allowed = matches!(ch, ';' | '\n');
+            if (ch == '&' || ch == '|' && chars.peek() == Some(&'|')) && chars.next() != Some(ch) {
+                return None;
             }
-            groups.push(')');
-        } else if shell && ch == ')' {
-            if groups.pop() != Some(')') {
-                return Vec::new();
-            }
-            words.finish_command(&mut commands);
-        } else if shell && matches!(ch, ';' | '&' | '|' | '\n') {
-            words.finish_command(&mut commands);
-            if ch == '\n' {
-                for (delimiter, strip_tabs) in std::mem::take(&mut words.heredocs) {
-                    skip_heredoc(&mut chars, &delimiter, strip_tabs);
-                }
-            }
-        } else if matches!(ch, ' ' | '\t' | '\n') || !shell && matches!(ch, '\r' | '\x0b' | '\x0c')
-        {
-            words.finish_word();
+            commands.push(std::mem::take(&mut words));
+        } else if allowed_unquoted(ch) {
+            word.started = true;
+            word.value.push(ch);
         } else {
-            words.push(ch);
+            return None;
         }
     }
-    words.finish_command(&mut commands);
-    if words.unsupported || quote.is_some() || escaped || !groups.is_empty() {
-        Vec::new()
-    } else {
-        commands
+    if quote.is_some() {
+        return None;
     }
+    finish_word(&mut word, &mut words);
+    if !words.is_empty() {
+        commands.push(words);
+    } else if !commands.is_empty() && !trailing_allowed {
+        return None;
+    }
+    Some(commands)
 }
+
+fn shell_commands(command: &str) -> Option<Vec<Vec<String>>> {
+    let mut commands = Vec::new();
+    for mut words in literal_words(command, true)? {
+        finish_command(&mut words, &mut commands)?;
+    }
+    if commands.is_empty() {
+        return None;
+    }
+    Some(commands)
+}
+
+fn split_words(value: &str) -> Option<Vec<Word>> {
+    Some(literal_words(value, false)?.into_iter().flatten().collect())
+}
+
+#[cfg(test)]
+#[path = "test_command_grammar_tests.rs"]
+mod grammar_tests;

@@ -1,4 +1,8 @@
 #![allow(clippy::expect_used)]
+#[path = "support/shell_grammar.rs"]
+mod shell_grammar;
+#[path = "support/wave_output_route.rs"]
+mod wave_output_route;
 use haider_tools::{
     OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, is_test_command,
     provider_request_text_projection_bytes, reduce_command_output, reduce_tool_output,
@@ -75,6 +79,30 @@ fn command_routing_without_output_framing() {
         "\"C:\\Tools\\cargo.EXE\" test",
         "\"/tmp/tool chain/Cargo\" t",
     ] {
+        if !shell_grammar::allowed(command) {
+            assert_eq!(
+                haider_tools::classify_command(command),
+                haider_tools::CommandClass::Unknown,
+                "{command}"
+            );
+            for tool in ["process_exec", "shell"] {
+                let view =
+                    reduce_command_output(tool, command, &raw, true, REDUCED_TOOL_OUTPUT_MAX_BYTES);
+                assert_eq!(
+                    view.adapter,
+                    wave_output_route::output_adapter(tool, &raw),
+                    "{command}"
+                );
+                let digest = task_completion_digest_for_command(command, raw.as_bytes(), true)
+                    .expect("digest")
+                    .0;
+                assert!(
+                    !digest.lines().any(|line| line.starts_with("rust:")),
+                    "{command}: {digest}"
+                );
+            }
+            continue;
+        }
         assert!(is_test_command(command), "missed test command: {command}");
         for failed in [false, true] {
             let view = reduce_command_output(
@@ -334,7 +362,8 @@ fn astra_r13_command_syntax_matrix() {
         };
         let class = classify_command(command);
         assert_eq!(class_row["command"], command);
-        if command.starts_with("sh ")
+        if !shell_grammar::allowed(command)
+            || command.starts_with("sh ")
             || command.starts_with("bash ")
             || command.starts_with("if ")
             || command.starts_with("while ")
@@ -381,7 +410,7 @@ fn astra_r13_native_command_views() {
         let class = classify_command(command);
         assert_eq!(
             format!("{class:?}"),
-            row["class_"].as_str().expect("class"),
+            shell_grammar::expected_name(command, row["class_"].as_str().expect("class")),
             "{command}"
         );
         let raw = std::str::from_utf8(&bytes).expect("UTF-8");
@@ -405,10 +434,10 @@ fn astra_r13_native_command_views() {
             .0;
         assert_eq!(
             view.adapter,
-            if class == CommandClass::Test {
-                OutputAdapter::Test
-            } else {
-                OutputAdapter::RustCompiler
+            match class {
+                CommandClass::Test => OutputAdapter::Test,
+                CommandClass::Compiler => OutputAdapter::RustCompiler,
+                CommandClass::Unknown => wave_output_route::output_adapter("process_exec", raw),
             },
             "{command}"
         );

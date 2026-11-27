@@ -1,4 +1,6 @@
 #![allow(clippy::expect_used)]
+#[path = "support/shell_grammar.rs"]
+mod shell_grammar;
 #[path = "support/wave_output_route.rs"]
 mod wave_output_route;
 use haider_tools::{
@@ -51,7 +53,11 @@ fn modeled_wrappers_consume_flags_and_values_before_programs() {
             ("grep cargo test", CommandClass::Unknown),
         ] {
             let command = format!("{wrapper} {program}");
-            assert_eq!(classify_command(&command), expected, "{command}");
+            assert_eq!(
+                classify_command(&command),
+                shell_grammar::expected(&command, expected),
+                "{command}"
+            );
         }
     }
 }
@@ -134,12 +140,12 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
         );
         assert_eq!(
             classify_command(&format!("{command}; cargo check")),
-            CommandClass::Compiler,
+            shell_grammar::expected(&format!("{command}; cargo check"), CommandClass::Compiler),
             "{command}"
         );
         assert_eq!(
             classify_command(&format!("{command} | cargo test")),
-            CommandClass::Test,
+            shell_grammar::expected(&format!("{command} | cargo test"), CommandClass::Test),
             "{command}"
         );
     }
@@ -166,7 +172,11 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
             CommandClass::Unknown
         };
         for compiler in [compiler.clone(), format!("env -i nice -n 5 {compiler}")] {
-            assert_eq!(classify_command(&compiler), compiler_class, "{compiler:?}");
+            assert_eq!(
+                classify_command(&compiler),
+                shell_grammar::expected(&compiler, compiler_class),
+                "{compiler:?}"
+            );
         }
         for command in [
             command.to_owned(),
@@ -175,22 +185,25 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
         ] {
             assert_eq!(
                 classify_command(&command),
-                expected,
+                shell_grammar::expected(&command, expected),
                 "native program word {}: {command:?}",
                 row["separator_codepoint"]
             );
             assert_eq!(
                 classify_command(&format!("{command}; cargo check")),
-                if expected == CommandClass::Test {
-                    CommandClass::Test
-                } else {
-                    CommandClass::Compiler
-                },
+                shell_grammar::expected(
+                    &format!("{command}; cargo check"),
+                    if expected == CommandClass::Test {
+                        CommandClass::Test
+                    } else {
+                        CommandClass::Compiler
+                    }
+                ),
                 "{command:?}"
             );
             assert_eq!(
                 classify_command(&format!("{command} | cargo test")),
-                CommandClass::Test,
+                shell_grammar::expected(&format!("{command} | cargo test"), CommandClass::Test),
                 "{command:?}"
             );
         }
@@ -198,7 +211,7 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
             let argument = command.strip_prefix("cargo").expect("Cargo name prefix");
             assert_eq!(
                 classify_command(&format!("cargo {argument}")),
-                CommandClass::Compiler,
+                shell_grammar::expected(&format!("cargo {argument}"), CommandClass::Compiler),
                 "subcommand argument {argument:?}"
             );
             let mixed = format!("{command}; cargo check --features bad");
@@ -209,7 +222,9 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
                 .expect("compiler digest")
                 .0;
             for text in [&view.text, &digest] {
-                assert!(text.contains("rust: 1 error"), "{mixed:?}: {text}");
+                if shell_grammar::allowed(&mixed) {
+                    assert!(text.contains("rust: 1 error"), "{mixed:?}: {text}");
+                }
                 assert!(!text.starts_with("cargo test:"), "{mixed:?}: {text}");
             }
         }
@@ -235,7 +250,7 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
         };
         assert_eq!(
             classify_command(&command),
-            expected,
+            shell_grammar::expected(&command, expected),
             "native env split {}: {command:?}",
             row["codepoint"]
         );
@@ -279,7 +294,7 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
     ] {
         assert_eq!(
             classify_command(command),
-            expected,
+            shell_grammar::expected(command, expected),
             "literal env split word: {command}"
         );
     }
@@ -295,7 +310,7 @@ fn astra_r14_both_syntax_campaigns_follow_program_positions() {
         let command = row["command"].as_str().expect("command");
         assert_eq!(
             format!("{:?}", classify_command(command)),
-            row["expected"].as_str().expect("class"),
+            shell_grammar::expected_name(command, row["expected"].as_str().expect("class")),
             "{command}"
         );
         checked += 1;
@@ -321,7 +336,7 @@ fn astra_r14_native_views_use_the_wave_route_when_unclassified() {
         let class = classify_command(command);
         assert_eq!(
             format!("{class:?}"),
-            row["expected"].as_str().expect("class"),
+            shell_grammar::expected_name(command, row["expected"].as_str().expect("class")),
             "{command}"
         );
         for tool in ["process_exec", "shell"] {
@@ -515,12 +530,12 @@ fn shell_words_keep_literal_braces() {
             );
             assert_eq!(
                 classify_command(&format!("{prefix}; cargo check")),
-                CommandClass::Compiler,
+                CommandClass::Unknown,
                 "shell word: {prefix}"
             );
             assert_eq!(
                 classify_command(&format!("{prefix} | cargo test")),
-                CommandClass::Test,
+                CommandClass::Unknown,
                 "shell word: {prefix}"
             );
         }
@@ -597,7 +612,7 @@ fn unsupported_compounds_never_expose_program_words() {
         );
         assert_eq!(
             classify_command(&format!("{command}\ncargo check")),
-            CommandClass::Compiler,
+            shell_grammar::expected(&format!("{command}\ncargo check"), CommandClass::Compiler),
             "literal control: {command}"
         );
     }
@@ -625,7 +640,7 @@ fn unsupported_compounds_never_expose_program_words() {
     ] {
         assert_eq!(
             classify_command(command),
-            CommandClass::Test,
+            shell_grammar::expected(command, CommandClass::Test),
             "modeled group: {command}"
         );
     }
@@ -652,7 +667,7 @@ fn astra_r15_wrapper_matrix_and_siblings_keep_program_positions() {
         let command = row["command"].as_str().expect("command");
         assert_eq!(
             format!("{:?}", classify_command(command)),
-            row["expected"].as_str().expect("class"),
+            shell_grammar::expected_name(command, row["expected"].as_str().expect("class")),
             "{command}"
         );
     }
@@ -679,7 +694,8 @@ fn astra_r15_native_shell_views_keep_real_compiler_counts() {
     let mut checked = 0;
     for row in commands.as_array().expect("commands") {
         let command = row["command"].as_str().expect("command");
-        let expected = row["expected"].as_str().expect("class");
+        let expected =
+            shell_grammar::expected_name(command, row["expected"].as_str().expect("class"));
         assert_eq!(
             format!("{:?}", classify_command(command)),
             expected,
@@ -752,7 +768,7 @@ fn astra_r15_large_compiler_brace_words_keep_all_180_errors() {
         let command = row["command"].as_str().expect("command");
         assert_eq!(
             classify_command(command),
-            CommandClass::Compiler,
+            shell_grammar::expected(command, CommandClass::Compiler),
             "{command}"
         );
         let bytes = std::fs::read(root.join(format!(
@@ -771,11 +787,19 @@ fn astra_r15_large_compiler_brace_words_keep_all_180_errors() {
                 .expect("digest")
                 .0;
             for text in [&view.text, &digest] {
-                assert!(
-                    text.lines()
-                        .any(|line| line.starts_with("rust: 180 errors")),
-                    "real compiler count: {command}: {text}"
-                );
+                if shell_grammar::allowed(command) {
+                    assert!(
+                        text.lines()
+                            .any(|line| line.starts_with("rust: 180 errors")),
+                        "real compiler count: {command}: {text}"
+                    );
+                } else {
+                    assert_eq!(view.adapter, wave_output_route::output_adapter(tool, raw));
+                    assert!(
+                        !text.lines().any(|line| line.starts_with("rust:")),
+                        "unclassified compiler summary: {command}: {text}"
+                    );
+                }
                 assert!(
                     !text.starts_with("cargo test:"),
                     "false test totals: {command}: {text}"
