@@ -259,6 +259,9 @@ fn wrapper_value(
         }
         let mut quote = None;
         for ch in value.chars() {
+            if ch == '$' && quote != Some('\'') {
+                return false;
+            }
             if quote == Some(ch) {
                 quote = None;
             } else if quote.is_none() && matches!(ch, '\'' | '"') {
@@ -453,7 +456,11 @@ fn shell_commands(command: &str, shell: bool) -> Vec<Vec<String>> {
             quote = None;
         } else if shell
             && quote != Some('\'')
-            && (ch == '`' || ch == '$' && chars.peek() == Some(&'('))
+            && (ch == '`'
+                || ch == '$'
+                    && chars
+                        .peek()
+                        .is_some_and(|next| matches!(next, '(' | '{' | '[')))
         {
             return Vec::new();
         } else if quote.is_some() {

@@ -21182,9 +21182,33 @@
       "sha256": "085b85b260a974041b4d565bbb0f540c394d61cb5082611e4e6672a06d74984e",
       "raw": "subset_r15/large-compiler/literal-brace.raw",
       "command": "printf '%s\\n' prefix{cargo test 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline"
+    },
+    {
+      "source": "sol-r32/expansion/0",
+      "raw": "subset_r15/expansion-word-0.raw",
+      "sha256": "4c5af02a8f4657c656f9757014aa1739985514ca3e893b77d1d2b87b8ca6dfc9",
+      "command": "printf '[%s]' ${ABSENT:-prefix; cargo test }"
+    },
+    {
+      "source": "sol-r32/expansion/1",
+      "raw": "subset_r15/expansion-word-1.raw",
+      "sha256": "6347e2f3f0ecc42b7fb624fef27489284aa97f28020101feeb0a5cac39ff0a33",
+      "command": "printf '[%s]' \"${ABSENT:-prefix; rustc x }\""
+    },
+    {
+      "source": "sol-r32/expansion/2",
+      "raw": "subset_r15/expansion-word-2.raw",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "command": "env -S 'printf %s ${SUBCOMMAND}'"
+    },
+    {
+      "source": "sol-r32/expansion/3",
+      "raw": "subset_r15/expansion-word-3.raw",
+      "sha256": "0dc1675be2ab62ffbd4667b6e0b444b175e8c12afdd90b2ea4026edf36f1f28a",
+      "command": "env -S \"printf %s '\\${SUBCOMMAND}'\""
     }
   ],
   "test_command_views": 8802,
-  "command_views": 9974,
+  "command_views": 9982,
   "command_note": "Commands are presentation scenarios for each input; historical rows without an execution ledger are deliberately exercised as cargo test, including compiler-only prefixes. Unclassified-fixture annotations project every remaining .raw/.log/.txt fixture through an unmodeled program; they do not claim a new native invocation."
 }

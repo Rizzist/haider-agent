@@ -112,6 +112,9 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
         "A\\=cargo cargo test",
         "A'B'=cargo cargo test",
         "env -u cargo test",
+        "env -S 'cargo ${SUBCOMMAND}'",
+        "SUBCOMMAND=test env --split-string='cargo ${SUBCOMMAND}'",
+        "env -S 'cargo \"${SUBCOMMAND}\"'",
         "nice -n cargo test",
         "flock cargo test",
         "taskset cargo test",
@@ -268,6 +271,16 @@ fn unknown_options_and_program_arguments_never_expose_cargo() {
             classify_command(command),
             CommandClass::Unknown,
             "{command}"
+        );
+    }
+    for (command, expected) in [
+        (r#"env -S "cargo test '$'""#, CommandClass::Test),
+        (r#"env -S "cargo '\${SUBCOMMAND}'""#, CommandClass::Compiler),
+    ] {
+        assert_eq!(
+            classify_command(command),
+            expected,
+            "literal env split word: {command}"
         );
     }
 }
@@ -535,6 +548,9 @@ fn unsupported_compounds_never_expose_program_words() {
         "repeat 2; do cargo test; done",
         "foreach item (one two); cargo test; end",
         "{ cargo test; } always { cargo check; }",
+        "printf '[%s]' ${ABSENT:-prefix; cargo test }",
+        "printf '[%s]' \"${ABSENT:-prefix; rustc x }\"",
+        "printf '%s' $[1+2]",
         "(( cargo | test ))",
         "[[ cargo == test ]]",
         "[[ x ]] && cargo test",
@@ -566,6 +582,8 @@ fn unsupported_compounds_never_expose_program_words() {
         "printf coproc repeat foreach always end cargo test",
         "'repeat' cargo test",
         "'coproc' cargo test",
+        "printf '%s' '${ABSENT:-cargo; test }'",
+        "printf '%s' \"\\${ABSENT:-cargo; test }\"",
         "'case' cargo test",
         "'function' cargo test",
         "printf '%s' '$(cargo test)'",
@@ -581,6 +599,20 @@ fn unsupported_compounds_never_expose_program_words() {
             classify_command(&format!("{command}\ncargo check")),
             CommandClass::Compiler,
             "literal control: {command}"
+        );
+    }
+    let native: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/subset_r15/expansion-words.unix.json"
+    ))
+    .expect("native expansion words");
+    assert_eq!(native.as_array().expect("controls").len(), 4);
+    for row in native.as_array().expect("controls") {
+        assert_eq!(row["rc"], 0);
+        let command = row["command"].as_str().expect("command");
+        assert_eq!(
+            classify_command(command),
+            CommandClass::Unknown,
+            "native word: {command}"
         );
     }
     for command in [
