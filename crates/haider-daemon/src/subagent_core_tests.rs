@@ -883,6 +883,7 @@ fn e1a_worker_maps_denial_anchor_miss_and_nonzero_process_to_failure_status() {
         effect: EffectId::new("effect-exit-1"),
         command_arg_digest: "blake3:args".into(),
         workspace_revision: None,
+        workspace_mutation: None,
         status: ToolStatus::Failed,
         exit_code: Some(1),
         signal: None,
@@ -916,6 +917,7 @@ fn process_accounting_fixture(
         effect: haider_protocol::ids::EffectId::new(format!("effect-{name}")),
         command_arg_digest: format!("blake3:args-{name}"),
         workspace_revision: None,
+        workspace_mutation: None,
         status: if failed {
             haider_protocol::item::ToolStatus::Failed
         } else {
@@ -8030,4 +8032,106 @@ async fn explicit_child_provider_pick_clears_inherited_route_and_reapplies_budge
     drop(delegation);
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close");
+}
+
+/// Establishment commits the delegation before the actor can publish its
+/// AgentSpawned outcome. Resolve through that exact storage seam, including a
+/// nested parent, while rejecting unknown, ancestor and sibling ownership.
+#[tokio::test]
+async fn committed_child_resolves_before_spawn_fact_for_root_and_nested_parent() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let parent = SessionId::new("resolve-parent");
+    let run = RunId::new("resolve-parent-run");
+    accept_parent_with_interaction_mode(
+        &hub,
+        &parent,
+        &run,
+        "resolve-child",
+        haider_protocol::session::SessionInteractionModeV1::Autonomous,
+    )
+    .await;
+    let delegation = DelegationHandle::new(hub.clone());
+    let mut parent_session = parent.clone();
+    let mut parent_run = run;
+    let mut parent_agent = None;
+    for depth in 1..=2 {
+        let metadata = hub
+            .session_metadata(&parent_session)
+            .await
+            .expect("metadata")
+            .expect("parent");
+        delegation
+            .establish(
+                SpawnCoordinates {
+                    parent_session_id: parent_session.clone(),
+                    parent_run_id: parent_run,
+                    parent_branch_id: None,
+                    parent_agent_id: parent_agent,
+                    tool_item_id: haider_protocol::ids::ItemId::new(format!(
+                        "resolve-item-{depth}"
+                    )),
+                    call_id: format!("resolve-call-{depth}"),
+                    metadata,
+                    agent_type: None,
+                    lockdown: false,
+                    auto_hermetic: false,
+                },
+                SpawnSubagent::from_tool_args(serde_json::json!({
+                    "task":"resolve child", "prompt":"do not launch", "background":true
+                }))
+                .expect("request"),
+            )
+            .await
+            .expect("establish without publishing or launching");
+        let record = hub
+            .delegations_for_parent_session(parent_session.clone())
+            .await
+            .expect("committed rows")
+            .remove(0);
+        let events = store
+            .read(&parent_session, 0, 4096)
+            .await
+            .expect("parent journal");
+        assert!(!events.iter().any(|event| matches!(
+            event.payload.decode_event(),
+            Ok(EventPayload::AgentSpawned(_))
+        )));
+        assert_eq!(
+            delegation
+                .resolve_child(&parent_session, &record.agent_id)
+                .await
+                .expect("resolve"),
+            Some(record.clone())
+        );
+        for (wrong_parent, agent) in [
+            (parent_session.clone(), AgentId::new("unknown-agent")),
+            (record.child_session_id.clone(), record.agent_id.clone()),
+            (SessionId::new("other-session"), record.agent_id.clone()),
+        ] {
+            assert!(
+                delegation
+                    .resolve_child(&wrong_parent, &agent)
+                    .await
+                    .expect("negative lookup")
+                    .is_none()
+            );
+        }
+        if depth == 2 {
+            assert!(
+                delegation
+                    .resolve_child(&parent, &record.agent_id)
+                    .await
+                    .expect("grandchild is not direct")
+                    .is_none()
+            );
+        }
+        parent_session = record.child_session_id;
+        parent_run = record.child_run_id;
+        parent_agent = Some(record.agent_id);
+    }
+    drop(delegation);
+    hub.shutdown().await.expect("hub close");
+    store.close().await.expect("store close");
 }

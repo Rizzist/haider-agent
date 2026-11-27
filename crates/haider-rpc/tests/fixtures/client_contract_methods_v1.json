@@ -2,6 +2,12 @@
   "contract": "haider-client-wire/v1",
   "methods": [
     {
+      "request_method": "agent.resolve",
+      "response_method": "agent.resolve",
+      "request": {"method":"agent.resolve","session_id":"session-parent","agent":"agent-child"},
+      "response": {"method":"agent.resolve","manifest":{"agent":"agent-child","role":"subagent","task":"pending child","model_profile":"fake-model","grant":{"tools":[],"effect_ceiling":[]},"placement":{"placement":"local"},"lease":"lease-child","fencing_epoch":3,"attempt":0,"coordinates":{"child_session_id":"session-child","parent_session_id":"session-parent","background":true}}}
+    },
+    {
       "request_method": "agent.cancel_all",
       "response_method": "agent.cancel_all",
       "request": {"method":"agent.cancel_all","command_id":"command-cancel-all","session_id":"session-parent","worker_generation":3},

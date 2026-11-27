@@ -1470,3 +1470,88 @@ async fn no_progress_window_tracks_output_not_wall_time() {
     assert!(started.elapsed() < std::time::Duration::from_secs(15));
     close_fixture(fixture).await;
 }
+
+/// The permission-answer window cannot become a command wall after approval.
+#[cfg(unix)]
+#[tokio::test]
+async fn autobackground_real_tool_script_keeps_process_inline_and_explicit_wall_cancels() {
+    let fixture = mobile_dispatcher_fixture_with_policy(
+        "auto-real-script",
+        "script walls",
+        Arc::new(FakeMobileBackend::default()),
+        None,
+        true,
+    )
+    .await;
+    let mut script: serde_json::Value = serde_json::from_str(&two_process_exec_script(
+        "sleep 0.2; printf one",
+        "printf two",
+    ))
+    .expect("script");
+    for node in script["graph"]["nodes"].as_array_mut().expect("nodes") {
+        if node["evidence_type"] == "OrchAskPauseV1" {
+            node["config"]["wait_ms"] = serde_json::json!(10);
+        }
+    }
+    let item = ItemId::new("auto-real-script-item");
+    let result = crate::tasks::TEST_OBSERVATION
+        .scope(
+            std::time::Duration::from_millis(10),
+            fixture.dispatcher.execute(
+                &fixture.run_id,
+                &item,
+                "auto-real-script-call",
+                "tool_script",
+                serde_json::Value::String(script.to_string()),
+                &CancelToken::new(),
+            ),
+        )
+        .await
+        .expect("script dispatch");
+    let ToolDispatchResult::Completed(result) = result else {
+        panic!("unexpected approval")
+    };
+    assert_eq!(
+        result.status,
+        ToolResultStatus::Completed,
+        "{}",
+        result.preview
+    );
+    let mut script: serde_json::Value = serde_json::from_str(&two_process_exec_script(
+        "sleep 30; printf leaked > leaked",
+        "printf two",
+    ))
+    .expect("script");
+    script["limits"] = serde_json::json!({"script_wall_ms":150});
+    let result = fixture
+        .dispatcher
+        .execute(
+            &fixture.run_id,
+            &ItemId::new("auto-real-wall-item"),
+            "auto-real-wall-call",
+            "tool_script",
+            serde_json::Value::String(script.to_string()),
+            &CancelToken::new(),
+        )
+        .await
+        .expect("wall dispatch");
+    let ToolDispatchResult::Completed(result) = result else {
+        panic!("unexpected approval")
+    };
+    let terminal: serde_json::Value = serde_json::from_str(&result.preview).expect("terminal");
+    assert_eq!(terminal["status"], "timed_out", "{terminal}");
+    assert!(!std::path::Path::new(&fixture.cwd).join("leaked").exists());
+    let events = fixture
+        .store
+        .read(&fixture.session_id, 0, 256)
+        .await
+        .expect("events");
+    assert!(
+        !events.iter().any(
+            |event| haider_protocol::task::TaskEventPayload::from_payload_value(&event.payload)
+                .is_some()
+        ),
+        "script steps stay inline"
+    );
+    close_fixture(fixture).await;
+}
