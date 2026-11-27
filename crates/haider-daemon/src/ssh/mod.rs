@@ -50,3 +50,7 @@ mod setup_failure_tests;
 #[cfg(test)]
 #[path = "ssh_setup_timeout_tests.rs"]
 mod setup_timeout_tests;
+
+#[cfg(test)]
+#[path = "ssh_exec_timeout_tests.rs"]
+mod exec_timeout_tests;

@@ -82,7 +82,7 @@ fn task_metadata(cwd: &str) -> SessionMetadataV1 {
     }
 }
 
-async fn create_task_session(hub: &SessionHub, name: &str, cwd: &str) -> SessionId {
+pub(crate) async fn create_task_session(hub: &SessionHub, name: &str, cwd: &str) -> SessionId {
     let session_id = SessionId::new(name.to_owned());
     hub.create_internal_session(SessionCreateCommand {
         resolved_model: None,
@@ -114,7 +114,12 @@ async fn create_task_session(hub: &SessionHub, name: &str, cwd: &str) -> Session
 /// the worker lease and the store rejects terminal runs). The run stays
 /// Queued, which the idle/active law deliberately does NOT treat as
 /// steerable — a queued run has no live harness.
-async fn prepare_tool_run(hub: &SessionHub, session_id: &SessionId, run_id: &RunId, label: &str) {
+pub(crate) async fn prepare_tool_run(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    run_id: &RunId,
+    label: &str,
+) {
     hub.accept_internal_turn(TurnAcceptCommand {
         command_id: format!("submit-{label}"),
         request_digest: format!("submit-{label}-digest"),
@@ -171,7 +176,7 @@ async fn terminalize_tool_run(
         .expect("terminalize tool run");
 }
 
-async fn task_dispatcher(
+pub(crate) async fn task_dispatcher(
     hub: &SessionHub,
     session_id: &SessionId,
     cwd: &str,
@@ -181,13 +186,26 @@ async fn task_dispatcher(
     task_dispatcher_with_grant(hub, session_id, cwd, label, context_run, None).await
 }
 
-async fn task_dispatcher_with_grant(
+pub(crate) async fn task_dispatcher_with_grant(
     hub: &SessionHub,
     session_id: &SessionId,
     cwd: &str,
     label: &str,
     context_run: &RunId,
     grant: Option<haider_protocol::agent::Grant>,
+) -> Arc<dyn ToolDispatcher> {
+    task_dispatcher_with_grant_and_deadline(hub, session_id, cwd, label, context_run, grant, None)
+        .await
+}
+
+pub(crate) async fn task_dispatcher_with_grant_and_deadline(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    cwd: &str,
+    label: &str,
+    context_run: &RunId,
+    grant: Option<haider_protocol::agent::Grant>,
+    run_deadline: Option<tokio::time::Instant>,
 ) -> Arc<dyn ToolDispatcher> {
     let lease = hub
         .acquire_worker_lease(session_id.clone())
@@ -204,7 +222,7 @@ async fn task_dispatcher_with_grant(
             turn_ordinal: 1,
             provider_request_ordinals: haider_provider::ProviderRequestOrdinal::new(0),
             turn_trace: None,
-            run_deadline: None,
+            run_deadline,
             branch_id: None,
             device_id: DeviceId::new(format!("{label}-tool-device")),
             event_ids: Arc::new(EventIdGenerator::new(format!("{label}-tool-event"))),
@@ -576,7 +594,7 @@ async fn e1d_dispatch_rejects_tool_above_child_grant_ceiling() {
     store.close().await.expect("store close");
 }
 
-async fn dispatch(
+pub(crate) async fn dispatch(
     dispatcher: &Arc<dyn ToolDispatcher>,
     run_id: &RunId,
     call_id: &str,
@@ -600,7 +618,10 @@ async fn dispatch(
     serde_json::from_str(result.payload_text()).expect("tool preview is JSON")
 }
 
-async fn read_all(store: &SqliteStoreHandle, session_id: &SessionId) -> Vec<RawEnvelope> {
+pub(crate) async fn read_all(
+    store: &SqliteStoreHandle,
+    session_id: &SessionId,
+) -> Vec<RawEnvelope> {
     let mut envelopes = Vec::new();
     let mut cursor = 0;
     loop {
@@ -615,7 +636,7 @@ async fn read_all(store: &SqliteStoreHandle, session_id: &SessionId) -> Vec<RawE
     }
 }
 
-fn task_facts(envelopes: &[RawEnvelope]) -> Vec<(RawEnvelope, TaskEventPayload)> {
+pub(crate) fn task_facts(envelopes: &[RawEnvelope]) -> Vec<(RawEnvelope, TaskEventPayload)> {
     envelopes
         .iter()
         .filter_map(|envelope| {
@@ -639,7 +660,10 @@ fn completed_fact(
         })
 }
 
-fn started_fact(envelopes: &[RawEnvelope], task: &TaskId) -> Option<(RawEnvelope, TaskStarted)> {
+pub(crate) fn started_fact(
+    envelopes: &[RawEnvelope],
+    task: &TaskId,
+) -> Option<(RawEnvelope, TaskStarted)> {
     task_facts(envelopes)
         .into_iter()
         .find_map(|(envelope, fact)| match fact {
@@ -650,7 +674,7 @@ fn started_fact(envelopes: &[RawEnvelope], task: &TaskId) -> Option<(RawEnvelope
         })
 }
 
-async fn wait_for_completed(
+pub(crate) async fn wait_for_completed(
     hub: &SessionHub,
     store: &SqliteStoreHandle,
     session_id: &SessionId,
@@ -677,11 +701,11 @@ async fn wait_for_completed(
     .expect("task completion fact journals")
 }
 
-fn pgid_dead(pid: i32) -> bool {
+pub(crate) fn pgid_dead(pid: i32) -> bool {
     haider_tools::probe_group_liveness(pid) == PidLiveness::Dead
 }
 
-async fn wait_for_pgid_death(pid: i32) {
+pub(crate) async fn wait_for_pgid_death(pid: i32) {
     timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
         while !pgid_dead(pid) {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -691,7 +715,7 @@ async fn wait_for_pgid_death(pid: i32) {
     .expect("process group dies");
 }
 
-fn workspace() -> (tempfile::TempDir, String) {
+pub(crate) fn workspace() -> (tempfile::TempDir, String) {
     let dir = tempfile::tempdir().expect("workspace");
     let canonical = std::fs::canonicalize(dir.path()).expect("canonical workspace");
     let text = canonical.to_string_lossy().into_owned();
@@ -1289,7 +1313,7 @@ impl ProviderFactory for FixedProviderFactory {
 /// Effect-phase sink for the steer test's standalone broker: the four-phase
 /// law is pinned elsewhere (tools + e2e dispatch tests); LT4's subject is
 /// steer delivery only.
-struct DropJournal;
+pub(crate) struct DropJournal;
 
 #[async_trait]
 impl haider_tools::JournalSink for DropJournal {

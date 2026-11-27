@@ -27,7 +27,7 @@ use crate::shell_registry::{ShellControl, ShellHandle};
 
 const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
-const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
 // DNS/TCP gets 10 s; SSH negotiation and authentication share 30 s. The
 // entire PTY setup gets 50 s, including pool contention, reconnects and
 // channel admission. Leave room for the typed reply inside the RPC's 60 s.
@@ -273,10 +273,7 @@ impl SshRuntime {
         &self,
         request: SshExecRequest,
     ) -> Result<SshShellResultWire, SshError> {
-        let timeout = request
-            .timeout
-            .unwrap_or(DEFAULT_COMMAND_TIMEOUT)
-            .min(MAX_COMMAND_TIMEOUT);
+        let timeout = command_timeout(request.timeout);
         let future = self.exec_inner(&request);
         match tokio::time::timeout(timeout, future).await {
             Ok(result) => result,
@@ -1071,6 +1068,12 @@ fn unix_ms() -> u64 {
         .as_millis()
         .try_into()
         .unwrap_or(u64::MAX)
+}
+
+pub(super) fn command_timeout(requested: Option<Duration>) -> Duration {
+    requested
+        .unwrap_or(DEFAULT_COMMAND_TIMEOUT)
+        .min(MAX_COMMAND_TIMEOUT)
 }
 
 #[cfg(test)]

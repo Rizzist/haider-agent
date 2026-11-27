@@ -17,8 +17,8 @@ use haider_protocol::context::{elide_text_head_tail, provider_request_text_proje
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
-/// Wall-clock limit for one foreground `test_run` invocation. Real suites
-/// routinely exceed the 60-second `process_exec` default; the point of the
+/// Foreground observation window for one `test_run` invocation. Real suites
+/// routinely exceed the 60-second `process_exec` observation window; the point of the
 /// affordance is one call per run.
 pub const TEST_RUN_WALL_TIMEOUT_SECS: u64 = 600;
 /// Combined-output termination threshold for `test_run`. Verbose suite logs
@@ -32,13 +32,13 @@ pub const TEST_RUN_UNKNOWN_TAIL_MAX_BYTES: usize = 2 * 1024;
 /// Cap on individually listed failing tests; the capture holds the rest.
 pub const TEST_RUN_MAX_LISTED_FAILURES: usize = 50;
 
-/// The `test_run` execution bounds: `process_exec` defaults with the wall and
-/// output limits above. Same broker, same policy, same capture pipeline.
+/// The `test_run` execution bounds: no default hard deadline and the wider
+/// output limit above. Same broker, same policy, same capture pipeline.
 #[must_use]
 pub fn test_run_process_bounds() -> crate::ProcessBounds {
     crate::ProcessBounds {
         max_output_bytes: TEST_RUN_MAX_OUTPUT_BYTES,
-        wall_timeout: std::time::Duration::from_secs(TEST_RUN_WALL_TIMEOUT_SECS),
+        wall_timeout: std::time::Duration::MAX,
         ..Default::default()
     }
 }

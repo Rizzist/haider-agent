@@ -683,3 +683,96 @@ reconciliation. A reader retaining an old sidecar handle must reopen the root
 to see this change. Full transcript exports omit the hidden prompt; incremental
 exports cannot undo already-consumed display rows, so retraction-aware automation
 uses raw journal replay and applies the fact to its own projection.
+
+### Foreground commands that keep running (v0.0.973)
+
+On desktop, a local `process_exec` waits for up to 60 seconds and `test_run`
+for up to 600 seconds. These are observation windows, not process deadlines.
+If the command still runs, the existing `tool_result` envelope has a Completed
+**dispatch** status and this additive result preview:
+
+```json
+{"status":"still_running","state":"running","task_id":"task-…","name":"cargo","output_bytes":1024,"collect":"task_output (wait_ms observes completion); completion reports to the session; stop with task_kill"}
+```
+
+`output_bytes` counts the secret-redacted output captured so far when this
+receipt is prepared; it is not a terminal count.
+
+The same process and process group continue exactly once. The session's existing
+`task_started`/`task_completed` facts make output, terminal status and completion
+notices reachable. Use `task_output` with that `task_id` (and `cursor` for pages),
+and optionally `wait_ms` in `0..=86400000` to observe completion in one call.
+Observation expiry returns the live task without killing it. Completion also
+arrives automatically as a session notice. The foreground result of a command that finishes within the
+window keeps its existing shape; `wall_timeout_ms: 0` means there was no hard
+wall. An explicit `background: true` still returns its existing immediate
+`state: running` receipt.
+
+Handoff preparation is session-owned while the task-started fact is being
+written. Closing or dropping the foreground caller during that write does not
+abandon supervision or restart the command. The receipt and foreground close
+fence are released after durable registration. If publishing the task-started
+fact fails, the handoff owner requests supervised cancellation and waits for
+cleanup before reporting that error.
+
+At actual process completion, converted commands also publish the existing
+`ProcessSignalRecorded` fact for the original run and effect in the same
+transaction as `TaskCompleted`. The store stamps the signal at that completion's
+workspace revision, including any mutation reported by the command. Its transcript
+digest includes output before and after transfer. The `still_running` receipt
+publishes no terminal process evidence. Workflow evidence keeps its existing
+provenance and freshness checks.
+
+Output is captured from spawn, including bytes preceding the handoff, through
+stream-aware redaction. Converted tasks use the existing bounded background
+retention, tail and paging rules (512 KiB retained head, bounded completion
+tail, honest truncation). After transfer there is no second growing foreground
+spill or foreground output-cap kill. Before transfer the existing foreground
+output limits still apply (1 MiB for `process_exec`, 2 MiB for `test_run`).
+
+`timeout_ms` is a positive integer in `1..=86400000` on `process_exec` and
+`test_run`. It opts into the hard TERM → grace → KILL wall and the existing typed
+`wall_timeout` result; it disables automatic transfer. It is rejected with
+`background: true`, whose lifetime is controlled by `task_kill`. Permission and
+lockdown checks run before the single spawn; transfer does not ask or spawn again.
+An explicitly bounded caller run also retains foreground ownership, so its
+wall or request deadline can cancel the command through the run's existing fence.
+
+Inside `tool_script`, a process step stays inline until it finishes or the
+script's explicitly configured wall, child wall, caller run deadline or
+cancellation stops it. Omitted script/child/no-progress walls impose no deadline.
+Automatic transfer admission uses 64 reservations per session, accounting
+for already live tasks atomically. At saturation new local commands remain foreground-owned
+without a time wall; no running command is killed to make capacity.
+Automatic transfer also requires `task_output` and `task_kill` within the active
+tool grant and fixed lockdown envelope. Restricted envelopes retain foreground
+ownership without a default time wall. This does not broaden a grant.
+
+
+The TUI's direct `!` shell command uses the same 60-second transfer. Its command
+receipt ends without an exit code at transfer; the task row/fleet entry owns the
+subsequent process state and exit. Esc/turn cancel and run stop cancel a command
+that is still foreground-owned. After transfer it follows existing explicit
+background-task semantics: main-thread stop, subagent cancel and turn completion
+leave the task running. Close its shell or use `task_kill` to stop it. Session
+deletion and graceful daemon shutdown stop all owned task groups. Subagent stop
+modes retain their documented main/selected/all scope; they do not implicitly
+close independent task handles.
+
+Restart durability is the existing background-task contract, not resumable OS
+pipe capture. Graceful daemon stop journals a killed terminal after group
+cleanup. Following abrupt daemon death, adoption recovers the durable task handle,
+requests cleanup of a stale group and records an explicit orphan failure/output
+loss. It never silently resubmits the command or claims recovered output. The
+existing Unix escaped-process-group and PID-reuse recovery residuals still apply;
+Windows keeps the same owned Job Object until completion or cancellation.
+
+SSH and Android system shells do not support transfer yet. Their documented
+interim hard wall is 600 seconds; `process_exec.timeout_ms` overrides it. SSH's
+`ssh_shell.timeout_s` remains supported. Android keeps app-UID policy and normal
+exit group cleanup. These interim walls are an explicit platform exception to
+local desktop auto-backgrounding.
+
+Task polling keeps the existing loop-guard allowance described above. Repeated
+identical no-progress `task_output` calls can still trigger the result guard;
+productive polling within the allowance works. For long waits use `task_output(wait_ms=…)` instead of repeatedly reading an unchanged tail. Task-source monitors watch a background task by `task_id` and report its completion digest.

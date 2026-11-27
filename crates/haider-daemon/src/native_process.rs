@@ -52,7 +52,7 @@ fn spawn_retained<T: Send + 'static>(
     let activity = owner.as_ref().map(|owner| Arc::clone(&owner.activity));
     let task_owner = owner.clone();
     let (abort, cancellation) = futures_util::future::AbortHandle::new_pair();
-    let task = tokio::spawn(async move {
+    let work = async move {
         let _activity = activity;
         if let Ok(result) =
             futures_util::future::Abortable::new(NativeOwner::scope(task_owner, work), cancellation)
@@ -60,12 +60,14 @@ fn spawn_retained<T: Send + 'static>(
         {
             let _ = send.send(result);
         }
-    });
+    };
     if let Some(owner) = owner {
         owner
             .hub
             .task_registry()
-            .track_pipeline(&owner.session, task);
+            .spawn_pipeline(&owner.session, work);
+    } else {
+        drop(tokio::spawn(work));
     }
     (receive, abort)
 }
