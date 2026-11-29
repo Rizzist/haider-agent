@@ -192,7 +192,7 @@ impl ChildObserver for PendingSpawnObserver {
             },
             head_seq: journal.len() as u64,
             metadata: None,
-            running_tasks: Vec::new(),
+            running_tasks: Some(Vec::new()),
             latest_context_footprint: None,
             envelopes: journal
                 .iter()
