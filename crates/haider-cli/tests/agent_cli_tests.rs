@@ -3135,6 +3135,12 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
             .append_worker(&mut [fact])
             .expect("durable orphan start");
     }
+    // Finish daemon startup before launching concurrent wait/control clients.
+    profile.json(
+        &["agent", "list", parent.as_str(), "--json"],
+        "haider.agent.list.v1",
+        0,
+    );
     let mut waiter = profile
         .command(&[
             "agent",
@@ -3200,6 +3206,9 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
     );
     profile.stop();
     let (exit, document) = holder_exit(waiter, STOP_OBSERVATION);
+    assert!(exit.is_some_and(|code| code != 0), "{exit:?}: {document}");
+    assert_eq!(document["ok"], false, "{document}");
+
     assert_ne!(
         document["error"]["code"], "not_found",
         "{exit:?}: {document}"
