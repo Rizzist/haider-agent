@@ -82,7 +82,7 @@ async fn missing_registered_agent_emits_terminal_digest() {
     store.close().await.expect("store close");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn completed_task_monitor_reads_durable_fact_after_reopen() {
     let world = MonitorWorld::new("completed-task-reopen").await;
     let completed = haider_protocol::task::TaskCompleted {
@@ -132,6 +132,25 @@ async fn completed_task_monitor_reads_durable_fact_after_reopen() {
         ),
     ];
     world.hub.append(&mut facts).await.unwrap();
+    // Leave an independent live start for the next daemon life to recover.
+    let orphan = haider_protocol::task::TaskStarted {
+        task: TaskId::new("monitor-reopen-orphan"),
+        name: "recovering orphan".into(),
+        command: "fixture orphan".into(),
+        pid: 999_999_990,
+        started_at_ms: 1,
+    };
+    let mut orphan_facts = [monitor_envelope(
+        &world.session,
+        Some(&world.run),
+        None,
+        None,
+        "monitor-reopen-orphan-start",
+        world.hub.device_id(),
+        world.hub.worker_generation(),
+        orphan.to_payload_value().unwrap(),
+    )];
+    world.hub.append(&mut orphan_facts).await.unwrap();
     let MonitorWorld {
         store,
         hub,
@@ -151,6 +170,24 @@ async fn completed_task_monitor_reads_durable_fact_after_reopen() {
         crate::session_hub::SessionHubConfig::default(),
     )
     .unwrap();
+    let gate = crate::tasks_adoption_tests::RecoveryGate::default();
+    let worker_gate = gate.clone();
+    let facade = crate::tasks::TaskFacade::new(hub.clone());
+    let worker_facade = facade.clone();
+    let recovery_session = session.clone();
+    let recovery = tokio::spawn(async move {
+        worker_facade
+            .adopt_session_with_probe(&recovery_session, move |pid| worker_gate.probe(pid))
+            .await
+    });
+    timeout(monitor_report_wait(), gate.entered.notified())
+        .await
+        .expect("orphan recovery entered");
+    let owned = timeout(
+        monitor_report_wait(),
+        facade.owns_task(&session, &completed.task),
+    )
+    .await;
     assert!(hub.task_registry().get(&session, &completed.task).is_none());
     let service = MonitorService::default();
     service.activate(hub.downgrade());
@@ -171,6 +208,9 @@ async fn completed_task_monitor_reads_durable_fact_after_reopen() {
         .unwrap();
     let extra = subscription.try_recv();
     let cache_empty = hub.task_registry().get(&session, &completed.task).is_none();
+    gate.release();
+    recovery.await.unwrap().unwrap();
+    assert!(owned.expect("durable ownership stays responsive").unwrap());
     service.shutdown().await.unwrap();
     hub.shutdown().await.unwrap();
     store.close().await.unwrap();

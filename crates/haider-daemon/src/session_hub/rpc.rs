@@ -5559,6 +5559,30 @@ impl HubConnection {
                 self.session_observe_batch(request_id, session_ids, last_event_limit, metadata_only)
                     .await
             }
+            RequestBody::AgentResolve { session_id, agent } => {
+                if let Err(message) = authorize(&self.capabilities, Operation::View) {
+                    return self.respond_error(
+                        request_id,
+                        ERROR_CODE_CAPABILITY_DENIED,
+                        message,
+                        false,
+                        None,
+                    );
+                }
+                let record = match DelegationHandle::new(self.hub.clone())
+                    .resolve_child(&session_id, &agent)
+                    .await
+                {
+                    Ok(record) => record,
+                    Err(error) => return self.respond_turn_error(request_id, error),
+                };
+                self.send(WireFrame::Response {
+                    request_id,
+                    body: ResponseBody::AgentResolve {
+                        manifest: record.map(|record| record.manifest),
+                    },
+                })
+            }
             RequestBody::SessionFleet { session_id } => {
                 if let Err(message) = authorize(&self.capabilities, Operation::View) {
                     return self.respond_error(
@@ -16655,7 +16679,10 @@ impl HubConnection {
                 None,
             );
         }
-        let record = match self.hub.delegation(agent.clone()).await {
+        let record = match DelegationHandle::new(self.hub.clone())
+            .resolve_child(&session_id, &agent)
+            .await
+        {
             Ok(Some(record)) => record,
             Ok(None) => {
                 return self.respond_error(
@@ -16668,23 +16695,6 @@ impl HubConnection {
             }
             Err(error) => return self.respond_turn_error(request_id, error),
         };
-        let parent_agent_id = match self
-            .hub
-            .delegation_for_child_session(session_id.clone())
-            .await
-        {
-            Ok(parent) => parent.map(|parent| parent.agent_id),
-            Err(error) => return self.respond_turn_error(request_id, error),
-        };
-        if record.parent_session_id != session_id || record.parent_agent_id != parent_agent_id {
-            return self.respond_error(
-                request_id,
-                ERROR_CODE_CAPABILITY_DENIED,
-                "agent cancellation requires an owned direct child",
-                false,
-                None,
-            );
-        }
 
         let _operation = self.hub.inner.stop_operations.lock().await;
         let request_json = serde_json::to_string(&serde_json::json!({

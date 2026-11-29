@@ -25,3 +25,24 @@ fn operator_spawn_requires_feature_while_legacy_headless_shape_is_unchanged() {
     assert_eq!(spawn.additive_shape_feature(), Some(FEATURE_AGENT_CLI_V1));
     assert_eq!(serde_json::to_value(&spawn).expect("spawn encoding"), wire);
 }
+
+#[test]
+fn exact_child_resolution_is_additive_and_preserves_absence() {
+    let wire = json!({"method":"agent.resolve","session_id":"parent","agent":"child"});
+    let request: RequestBody = serde_json::from_value(wire.clone()).expect("lookup");
+    assert_eq!(
+        request.additive_shape_feature(),
+        Some(haider_rpc::FEATURE_AGENT_RESOLVE_V1)
+    );
+    assert_eq!(
+        serde_json::to_value(request).expect("request encoding"),
+        wire
+    );
+    let absent: haider_rpc::ResponseBody =
+        serde_json::from_value(json!({"method":"agent.resolve","manifest":null}))
+            .expect("absent child");
+    assert!(matches!(
+        absent,
+        haider_rpc::ResponseBody::AgentResolve { manifest: None }
+    ));
+}

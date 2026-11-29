@@ -2996,3 +2996,186 @@ fn session_config_clear_notices_survive_rpc_and_cli_projection() {
     }
     fixture.stop();
 }
+
+/// A committed child may still be awaiting its parent's AgentSpawned fact.
+/// Recovery and shutdown must not turn that handle into a false not-found.
+/// The finite waits deliberately expire: this fixture never publishes the
+/// pending spawn, so no child report is available to collect.
+#[cfg(unix)]
+#[test]
+fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
+    use haider_protocol::ids::{AgentId, DeviceId, EventId, ItemId, RunId, SessionId, TaskId};
+    use haider_store::{DelegationState, EventStore, SessionCreateCommand};
+    use std::os::unix::process::CommandExt as _;
+
+    struct Orphan(std::process::Child);
+    impl Drop for Orphan {
+        fn drop(&mut self) {
+            if self.0.try_wait().ok().flatten().is_none()
+                && let Some(pid) =
+                    rustix::process::Pid::from_raw(i32::try_from(self.0.id()).expect("owned PID"))
+            {
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+            }
+            let _ = self.0.wait();
+        }
+    }
+    let profile = Profile::new(report_script("seed report"));
+    let seed = profile.spawn();
+    profile.wait(&seed, 0);
+    profile.stop();
+    let parent = SessionId::new(field(&seed, "session_id"));
+    let task = TaskId::new("pending-child-recovery-orphan");
+    let ready = profile.root.path().join("orphan-ready");
+    let reaping = profile.root.path().join("orphan-reaping");
+    // The TERM witness proves shutdown overlaps actual process recovery;
+    // the ordinary two-second reaper grace remains unchanged.
+    let mut orphan = Orphan(
+        Command::new("sh")
+            .arg("-c")
+            .arg(
+                "trap 'echo reaping > \"$2\"' TERM; echo ready > \"$1\"; while :; do sleep 1; done",
+            )
+            .arg("orphan-fixture")
+            .arg(&ready)
+            .arg(&reaping)
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("owned orphan group"),
+    );
+    wait_for("orphan ready", STOP_OBSERVATION, || ready.exists());
+    let pending_agent = AgentId::new("pending-child-during-recovery");
+    {
+        let store = EventStore::open(&profile.profile).expect("offline fixture store");
+        let mut pending = store
+            .delegation(&AgentId::new(field(&seed, "agent_id")))
+            .expect("seed relation")
+            .expect("seed child");
+        pending.agent_id = pending_agent.clone();
+        pending.child_session_id = SessionId::new("pending-recovery-child");
+        pending.child_run_id = RunId::new("pending-recovery-child-run");
+        pending.call_id = "pending-recovery-call".into();
+        pending.tool_item_id = ItemId::new("pending-recovery-tool");
+        pending.state = DelegationState::Spawned;
+        pending.report = None;
+        pending.manifest.agent = pending_agent.clone();
+        let coordinates = pending
+            .manifest
+            .coordinates
+            .as_mut()
+            .expect("seed coordinates");
+        coordinates["child_session_id"] = json!(pending.child_session_id);
+        coordinates["child_run_id"] = json!(pending.child_run_id);
+        store
+            .create_session(&SessionCreateCommand {
+                resolved_model: None,
+                command_id: "pending-recovery-create".into(),
+                request_digest: "pending-recovery-create".into(),
+                request_json: "{}".into(),
+                session_id: pending.child_session_id.clone(),
+                cwd: profile.workspace.to_string_lossy().into_owned(),
+                provider: "fake".into(),
+                model_catalog_key: None,
+                model: "fake-model".into(),
+                max_tokens: 4096,
+                max_tokens_source: None,
+                permission_overrides: None,
+                effort: None,
+                fast: false,
+                cache_policy: Default::default(),
+                system_prompt_version: "fixture".into(),
+                event_id: EventId::new("pending-recovery-created"),
+                device_id: DeviceId::new("fixture"),
+            })
+            .expect("child committed before acceptance");
+        store
+            .create_delegation(&pending)
+            .expect("pending durable spawn relation");
+        let mut fact = store
+            .read_for(
+                haider_platform::phase_trace::StoreReadCaller::Unattributed,
+                &parent,
+                0,
+                1,
+            )
+            .expect("seed envelope")
+            .remove(0);
+        fact.seq = 0;
+        fact.event_id = EventId::new("pending-child-orphan-start");
+        fact.run_id = Some(pending.parent_run_id.clone());
+        fact.worker_generation = store.worker_generation();
+        fact.payload = haider_protocol::task::TaskStarted {
+            task: task.clone(),
+            name: "owned recovery fixture".into(),
+            command: "fixture orphan".into(),
+            pid: i32::try_from(orphan.0.id()).expect("owned PID"),
+            started_at_ms: 1,
+        }
+        .to_payload_value()
+        .expect("orphan payload")
+        .into();
+        store
+            .append_worker(&mut [fact])
+            .expect("durable orphan start");
+    }
+    let mut waiter = profile
+        .command(&[
+            "agent",
+            "wait",
+            parent.as_str(),
+            pending_agent.as_str(),
+            "--json",
+            "--timeout",
+            "30s",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("real pending child waiter");
+    wait_for("TERM proves orphan recovery", STOP_OBSERVATION, || {
+        reaping.exists()
+    });
+    assert!(
+        waiter.try_wait().expect("wait status").is_none(),
+        "pending owned child remains observable"
+    );
+    assert!(
+        !profile.journal(parent.as_str()).iter().any(|event| {
+            event["payload"]["type"] == "agent_spawned"
+                && event["payload"]["agent"] == pending_agent.as_str()
+        }),
+        "spawn publication is still pending during recovery"
+    );
+    profile.stop();
+    let (exit, document) = holder_exit(waiter, STOP_OBSERVATION);
+    assert_ne!(
+        document["error"]["code"], "not_found",
+        "{exit:?}: {document}"
+    );
+    assert!(
+        orphan.0.try_wait().expect("reaped orphan status").is_some(),
+        "shutdown joins orphan recovery"
+    );
+    let output = profile.run(&[
+        "agent",
+        "wait",
+        parent.as_str(),
+        pending_agent.as_str(),
+        "--json",
+        "--timeout",
+        "1s",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(124),
+        "{} / {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let waited: Value = serde_json::from_slice(&output.stdout).expect("bounded pending wait JSON");
+    assert_eq!(waited["error"]["code"], "timeout", "{waited}");
+    profile.stop();
+}

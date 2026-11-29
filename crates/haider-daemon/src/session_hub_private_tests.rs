@@ -10827,3 +10827,201 @@ async fn r7_check_stop_lookup_epoch(finish_while_waiting: bool, wait_on_admissio
         "stop of the completed original run changed the successor session's monitor epoch; a report that captured the old epoch is now durably dismissed"
     );
 }
+
+#[tokio::test]
+async fn autobackground_full_shutdown_cancellation_aborts_unmoved_session_actors() {
+    let root = tempfile::tempdir().expect("temp store");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let sessions: Vec<_> = (0..3)
+        .map(|index| SessionId::new(format!("auto-shutdown-idle-actor-{index}")))
+        .collect();
+    let mut actor_owners = Vec::new();
+    let mut actor_states = Vec::new();
+    for (index, session) in sessions.iter().enumerate() {
+        hub.create_internal_session(create_command(session, &format!("auto-idle-{index}")))
+            .await
+            .expect("create session");
+        actor_owners.push(hub.actor_for(session.clone()).await.expect("session actor"));
+        actor_states.push(
+            lock(&hub.inner.session_actor_tasks)
+                .expect("actor registry")
+                .get(session)
+                .expect("registered actor")
+                .abort_handle(),
+        );
+    }
+    let actors_were_live = actor_states.iter().all(|actor| !actor.is_finished());
+    let facade = crate::tasks::TaskFacade::new(hub.clone());
+    let reservation = facade
+        .reserve_foreground(&sessions[0])
+        .await
+        .expect("reservation")
+        .expect("capacity");
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let cohort = tokio::spawn({
+        let entered = Arc::clone(&entered);
+        let release = Arc::clone(&release);
+        let owned_store = store.clone();
+        async move {
+            entered.notify_one();
+            release.notified().await;
+            drop(reservation);
+            drop(owned_store);
+        }
+    });
+    hub.task_registry().track_pipeline(&sessions[0], cohort);
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .expect("reserved cohort entered");
+    let mut shutdown = tokio::spawn({
+        let hub = hub.clone();
+        async move { hub.shutdown().await }
+    });
+    let admission_closed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match facade.reserve_foreground(&sessions[0]).await {
+                Ok(reservation) => drop(reservation),
+                Err(_) => break,
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .is_ok();
+    let was_pending = !shutdown.is_finished();
+    shutdown.abort();
+    let cancelled = matches!((&mut shutdown).await, Err(error) if error.is_cancelled());
+    let actors_stopped_before_cleanup = tokio::time::timeout(Duration::from_secs(5), async {
+        while actor_states.iter().any(|actor| !actor.is_finished()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .is_ok();
+    let forced_fence_before_cleanup = hub.inner.force_stop.load(Ordering::Acquire);
+    // Cleanup must not make the captured forced-path ownership assertion pass.
+    release.notify_one();
+    let _ = hub.task_registry().join_session(&sessions[0]).await;
+    let _ = hub.shutdown().await;
+    drop(actor_owners);
+    store.close().await.expect("store close");
+    assert!(
+        actors_were_live && admission_closed && was_pending && cancelled,
+        "cancel an active full drain with three live session actors"
+    );
+    assert!(
+        actors_stopped_before_cleanup,
+        "cancelled full shutdown left unmoved session actors owning the store"
+    );
+    assert!(
+        forced_fence_before_cleanup,
+        "cancelled full shutdown must raise the forced-stop fence"
+    );
+}
+
+struct ConcurrentShutdownObserver {
+    guarded: Arc<tokio::sync::Notify>,
+}
+
+impl SessionHubObserver for ConcurrentShutdownObserver {
+    fn observe(&self, observation: HubObservation) {
+        if matches!(observation, HubObservation::ShutdownGuarded) {
+            self.guarded.notify_one();
+        }
+    }
+}
+
+async fn verify_concurrent_full_shutdown_owner(cancel_waiter: bool) {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let guarded = Arc::new(tokio::sync::Notify::new());
+    let hub = SessionHub::with_observer(
+        store.clone(),
+        SessionHubConfig::default(),
+        Arc::new(ConcurrentShutdownObserver {
+            guarded: Arc::clone(&guarded),
+        }),
+    )
+    .expect("hub");
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::clone(&entered);
+    let gate = Arc::clone(&release);
+    let retained_store = store.clone();
+    let actor = tokio::spawn(async move {
+        started.notify_one();
+        gate.notified().await;
+        drop(retained_store);
+    });
+    let actor_state = actor.abort_handle();
+    hub.inner
+        .actor_tasks
+        .lock()
+        .expect("actor owners")
+        .push(actor);
+    entered.notified().await;
+    let first_hub = hub.clone();
+    let first = tokio::spawn(async move { first_hub.shutdown().await });
+    let owner_join_started = tokio::time::timeout(Duration::from_secs(5), guarded.notified()).await;
+    let first_pending = !first.is_finished() && !actor_state.is_finished();
+    let second_hub = hub.clone();
+    let mut second = tokio::spawn(async move { second_hub.shutdown().await });
+    let second_returned_before_release = tokio::time::timeout(Duration::from_secs(1), async {
+        while !second.is_finished() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .is_ok();
+    let waiter_cancelled = if cancel_waiter {
+        second.abort();
+        (&mut second).await.is_err_and(|error| error.is_cancelled())
+    } else {
+        true
+    };
+    let owner_stayed_live = !first.is_finished() && !actor_state.is_finished();
+    let fence_before_release = hub.inner.force_stop.load(Ordering::Acquire);
+    // Always settle the actual store-retaining actor before assertions,
+    // including the broken path where a second caller returned early.
+    release.notify_one();
+    let first_outcome = first.await.expect("first shutdown joins");
+    let second_outcome = if cancel_waiter {
+        None
+    } else {
+        Some(second.await.expect("second shutdown joins"))
+    };
+    let _ = hub.shutdown().await;
+    store.close().await.expect("store close");
+    owner_join_started.expect("first caller owns the actor drain");
+    assert!(first_pending, "the first caller must have live actor work");
+    assert!(
+        !second_returned_before_release,
+        "second full shutdown returned while the first owned a store-retaining actor"
+    );
+    assert!(
+        waiter_cancelled && owner_stayed_live && !fence_before_release,
+        "a waiting shutdown reader must not cancel or force the active owner"
+    );
+    assert_eq!(
+        first_outcome.expect("first shutdown"),
+        SessionHubShutdownOutcome::Graceful
+    );
+    if let Some(outcome) = second_outcome {
+        assert_eq!(
+            outcome.expect("second shutdown"),
+            SessionHubShutdownOutcome::Graceful
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn autobackground_full_shutdown_serializes_actor_drain_owners() {
+    verify_concurrent_full_shutdown_owner(false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn autobackground_full_shutdown_cancelled_waiter_preserves_actor_drain_owner() {
+    verify_concurrent_full_shutdown_owner(true).await;
+}

@@ -69,13 +69,7 @@ async fn session_join_drains_cleanup_registered_by_a_joined_producer() {
     let join = registry.join_session(&session);
     tokio::pin!(join);
     assert!(futures_util::poll!(&mut join).is_pending());
-    assert!(
-        !registry
-            .pipelines
-            .lock()
-            .expect("pipelines")
-            .contains_key(&session)
-    );
+    assert!(registry.pipeline_lock().sessions.contains_key(&session));
     release_producer
         .send(())
         .expect("produce cleanup during join");
@@ -86,13 +80,7 @@ async fn session_join_drains_cleanup_registered_by_a_joined_producer() {
     );
     release_cleanup.send(()).expect("finish cleanup");
     join.await.expect("all cohorts joined");
-    assert!(
-        !registry
-            .pipelines
-            .lock()
-            .expect("pipelines")
-            .contains_key(&session)
-    );
+    assert!(!registry.pipeline_lock().sessions.contains_key(&session));
 }
 
 #[test]
@@ -611,4 +599,119 @@ async fn toolshape_task_output_original_hash_survives_completion_eviction_and_ad
     assert!(serde_json::from_str::<serde_json::Value>(&legacy_output.preview).is_ok());
     hub.shutdown().await.expect("hub shutdown");
     store.close().await.expect("store close");
+}
+
+/// Stop generations survive coalesced notifications without poisoning later
+/// admissions. A full hub close remains a permanent admission fence.
+#[test]
+fn autobackground_stop_generation_fences_coalesced_and_sealed_admission() {
+    let registry = TaskRegistry::default();
+    let session = SessionId::new("stop-generation-admission");
+    let _ = registry
+        .lock()
+        .insert(session.clone(), SessionTasks::default());
+    let before_stop = registry.shutdown.borrow().generation;
+    // Neither pending registration needs to have polled an earlier stop.
+    let _ = registry.stop_current_generation();
+    let _ = registry.stop_current_generation();
+    let after_stop = registry.shutdown.borrow().generation;
+    let output = shared_task_output(16, 16);
+    let assert_admission = |label: &str, generation, cancelled| {
+        for foreground in [false, true] {
+            let task = TaskId::new(format!("{label}-{foreground}"));
+            let (kill, signal) = task_kill_channel();
+            let mut entry = running_entry(&task, Arc::clone(&output));
+            entry.kill = Some(kill);
+            if foreground {
+                assert!(registry.insert_foreground(&session, entry, generation));
+            } else {
+                registry.insert_at_generation(&session, entry, generation);
+            }
+            assert_eq!(
+                *signal.borrow(),
+                cancelled,
+                "{label}: foreground={foreground} must respect its admission cohort"
+            );
+        }
+    };
+    assert_admission("late", before_stop, true);
+    assert_admission("fresh", after_stop, false);
+    registry.close_admission();
+    // A subsequent cohort stop must never reopen a fully closed hub.
+    let _ = registry.stop_current_generation();
+    let after_close = registry.shutdown.borrow().generation;
+    assert_admission("sealed", after_close, true);
+}
+
+#[tokio::test]
+async fn autobackground_full_shutdown_expired_budget_cannot_report_graceful() {
+    let registry = TaskRegistry::default();
+    let force_stop = AtomicBool::new(false);
+    let expired = tokio::time::Instant::now() - Duration::from_millis(1);
+    let outcome = registry
+        .close_pipelines(&force_stop, expired)
+        .await
+        .expect("close");
+    assert_eq!(outcome, TaskPipelineDrain::Forced);
+    assert!(
+        force_stop.load(Ordering::Acquire),
+        "expired grace raises the store fence"
+    );
+}
+
+/// Eviction during an active serialized recovery cannot erase a named start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn named_start_evicted_during_recovery_keeps_durable_ownership() {
+    let fixture =
+        crate::tasks_adoption_tests::RecoveryFixture::new("evicted-during-recovery").await;
+    let task = TaskId::new("evicted-named-start");
+    let registry = fixture.hub.task_registry();
+    let entry = running_entry(&task, shared_task_output(0, 0));
+    let mut facts = [fixture.facade.task_fact_envelope(
+        &fixture.session,
+        &entry.run_id,
+        None,
+        None,
+        "evicted-named-start-fact",
+        TaskStarted {
+            task: task.clone(),
+            name: entry.name.clone(),
+            command: "fixture".into(),
+            pid: 999_999_991,
+            started_at_ms: 1,
+        }
+        .to_payload_value()
+        .expect("started payload"),
+        PromptRender::Omit,
+    )];
+    fixture
+        .hub
+        .append(&mut facts)
+        .await
+        .expect("named durable start");
+    registry.insert(&fixture.session, entry);
+    assert!(registry.get(&fixture.session, &task).is_some());
+    registry
+        .lock()
+        .get_mut(&fixture.session)
+        .expect("projection")
+        .tasks
+        .remove(&task);
+    assert!(registry.get(&fixture.session, &task).is_none());
+    let owned = tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        fixture.facade.owns_task(&fixture.session, &task),
+    )
+    .await;
+    let missing = fixture
+        .facade
+        .owns_task(&fixture.session, &TaskId::new("missing-start"))
+        .await;
+    fixture.finish().await;
+    assert!(
+        owned
+            .expect("ownership stays responsive during recovery")
+            .expect("ownership")
+    );
+    assert!(!missing.expect("missing start remains unowned"));
 }

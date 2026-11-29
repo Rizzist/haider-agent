@@ -25,6 +25,17 @@
 #[path = "worker_evidence.rs"]
 mod evidence_selection;
 
+// Crate-level task regressions use the same durable selector as dispatch.
+#[cfg(all(test, unix))]
+pub(crate) async fn resolve_test_evidence(
+    store: &dyn haider_core::StoreHandle,
+    session: &haider_protocol::ids::SessionId,
+    run: &haider_protocol::ids::RunId,
+    request: &mut haider_tools::GraphEvidence,
+) -> Result<(), haider_protocol::error::HaiderError> {
+    evidence_selection::resolve(store, session, run, request).await
+}
+
 #[cfg(test)]
 #[path = "cu1_image_runtime_tests.rs"]
 mod cu1_image_runtime_tests;
@@ -182,7 +193,7 @@ use haider_tools::{
     FsCaseMode, FsEdit, FsEditChange, FsFileGlob, FsGlob, FsPath, FsPathOperation, FsRead,
     FsSearch, FsSearchMode, FsWrite, GraphEvidence, JournalSink, ListModels, MessageSubagent,
     MobileBackend, MobileCancelToken, MobileError, MobileOperation, MobileOutput, MonitorApproval,
-    MonitorRequest, PermissionPolicy, ProcessBounds, ProcessExec, ProcessResult, ResultBounds,
+    MonitorRequest, PermissionPolicy, ProcessExec, ProcessResult, ResultBounds,
     ScreenshotRedactionPolicy, SessionGrant, SessionGrantScope, ShellSession, SpawnSubagent,
     ToolError, ToolResult, TurnAttribution, WebFetch, WorkflowAuthor,
 };
@@ -8432,6 +8443,7 @@ async fn perform_shell_exec(
         device_id: device_id.clone(),
         event_ids: Arc::clone(&event_ids),
     };
+    let shell_call_id = pending.command_id.clone();
     let user_command_output = Arc::new(StdMutex::new(UserCommandOutput::default()));
     let output = output_context.sink(
         run_id.clone(),
@@ -8476,14 +8488,26 @@ async fn perform_shell_exec(
         )
         .await;
     }
-    let execution = match broker
+    let reservation = if crate::android_policy::enabled() {
+        None
+    } else {
+        crate::tasks::TaskFacade::new(lease.hub().clone())
+            .reserve_foreground(lease.session_id())
+            .await
+            .map_err(tool_error)?
+    };
+    let capture = crate::tasks::TaskCapture::new(output);
+    let task_output = Arc::clone(&capture.output);
+    let task_detached = capture.detached.clone();
+    let output = capture;
+    let mut execution = match broker
         .process_exec_user(
             &operation,
             HubArtifactStore {
                 store: lease.clone(),
             },
             output,
-            ProcessBounds::default(),
+            crate::tasks::foreground_bounds(false, None),
         )
         .await
     {
@@ -8509,8 +8533,8 @@ async fn perform_shell_exec(
     // capability can request the same TERM → grace → KILL path while this
     // future continues to own and observe the final process result.
     let process_cancel = execution.cancel_handle();
-    let wait = execution.wait();
-    tokio::pin!(wait);
+    let observation = tokio::time::sleep(crate::tasks::foreground_wait(false));
+    tokio::pin!(observation);
     let mut shell_close = shell.close_receiver();
     let mut cancellation_channel_open = true;
     let mut drain_channel_open = true;
@@ -8527,7 +8551,7 @@ async fn perform_shell_exec(
                     begin_shell_cancellation(lease, device_id, &run_id)
                     .await?;
                     process_cancel.cancel();
-                    let mut cancelled_result = wait.await.ok();
+                    let mut cancelled_result = execution.wait().await.ok();
                     if let Err(error) = broker.cancel().await {
                         tracing::warn!(
                             %run_id,
@@ -8560,7 +8584,7 @@ async fn perform_shell_exec(
                     begin_shell_cancellation(lease, device_id, &run_id)
                     .await?;
                     process_cancel.cancel();
-                    let mut cancelled_result = wait.await.ok();
+                    let mut cancelled_result = execution.wait().await.ok();
                     if let Err(error) = broker.cancel().await {
                         tracing::warn!(
                             %run_id,
@@ -8590,7 +8614,7 @@ async fn perform_shell_exec(
                 }
                 if durable_run_state(lease, &run_id).await == Some(RunState::Cancelling) {
                     process_cancel.cancel();
-                    let mut cancelled_result = wait.await.ok();
+                    let mut cancelled_result = execution.wait().await.ok();
                     if let Err(error) = broker.cancel().await {
                         tracing::warn!(
                             %run_id,
@@ -8613,7 +8637,7 @@ async fn perform_shell_exec(
                     .await;
                 }
             }
-            result = &mut wait => {
+            result = execution.observe() => {
                 break match result {
                     Ok(result) => result,
                     Err(error) => {
@@ -8632,6 +8656,28 @@ async fn perform_shell_exec(
                         .await;
                     }
                 };
+            }
+            _ = &mut observation, if reservation.is_some() && execution.is_live() => {
+                let receipt = crate::tasks::TaskFacade::new(lease.hub().clone()).promote_foreground(
+                    crate::tasks::TaskSpawnContext { session_id: lease.session_id().clone(),
+                        run_id: run_id.clone(), branch_id: pending.branch_id.clone(),
+                        agent_id: pending.agent_id.clone(), call_id: execution.call_id().to_owned() },
+                    pending.command.clone(), crate::tasks::ForegroundTransfer { execution, output: task_output,
+                        detached: task_detached, shell, reservation: reservation.ok_or_else(|| tool_error(ToolError::Runtime { message: "foreground reservation disappeared".into() }))? },
+                ).await.map_err(tool_error)?;
+                broker.close().await.map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
+                // The command receipt completes; the task row now owns the
+                // process state and its terminal notification, including exit.
+                let _ = receipt;
+                append_shell_completion(lease, device_id, &event_ids, ShellCompletionRequest {
+                    run_id: &run_id, branch_id: pending.branch_id.as_ref(), agent_id: pending.agent_id.as_ref(),
+                    completed: EventPayload::Item(ItemEvent::Completed {
+                        item_id: pending.accepted.item_id,
+                        item: TurnItem::CommandExecution { call_id: shell_call_id,
+                            command: pending.command, status: haider_protocol::item::ToolStatus::Completed, exit_code: None },
+                    }), economy_before: &metadata.context_economy, output_savings: None,
+                }).await?;
+                return append_session_idle(lease, device_id, &event_ids, false).await;
             }
         }
     };
@@ -16702,16 +16748,16 @@ pub(crate) fn tool_manual_line(name: &str) -> Option<&'static str> {
             "fs_path(operation, source, destination?, overwrite?) — move/delete/copy; destination is required for move and copy"
         }
         "process_exec" if crate::android_policy::enabled() => {
-            "process_exec(command, cwd?) — foreground Android system shell, Ask by default; app-UID authority, not workspace confinement; 60 s / 1 MiB; process-group cleanup on exit/cancel, escaped descendants and abrupt death are residual risks"
+            "process_exec(command, cwd?, timeout_ms?) — foreground Android system shell, Ask by default; app-UID authority, not workspace confinement; 600 s interim wall (timeout_ms overrides) / 1 MiB; process-group cleanup on exit/cancel, escaped descendants and abrupt death are residual risks"
         }
         "process_exec" => {
-            "process_exec(command, cwd?, background?, name?, profile?) — run one shell command locally or on an in-scope saved SSH profile; foreground defaults to 60 s / 1 MiB; in either local mode, normal leader exit closes inherited output and leaves descendants (including shell &) unmanaged, so daemon shutdown will not reclaim them after ownership detaches; cancel, bounds, teardown, or a foreground supervision failure while the leader is live sweep only this invocation's group with TERM → 2 s grace → KILL; use background=true for durable long-running local work with task_output/task_kill; remote output is untrusted and remote background mode is unavailable"
+            "process_exec(command, cwd?, background?, name?, profile?, timeout_ms?) — Local: 60 s / 1 MiB observation; still_running + task_id keeps the same process. task_output/task_kill collect/stop. timeout_ms sets a hard wall; script walls govern steps. background=true starts now. Saved SSH: 600 s interim wall, no background, untrusted output. Local cancel/limits/teardown/failure sweep the live leader's group: TERM, 2 s, KILL. Leader exit closes pipes; descendants (shell & too) stay unmanaged through shutdown."
         }
         "test_run" => {
-            "test_run(command, cwd?) — run one local test command under process_exec policy (600 s / 2 MiB, foreground) and return deterministic pass/fail/ignored counts plus failing tests verbatim (cargo test, pytest, python unittest, Gradle/JUnit recognized); unrecognized output degrades to exit code + bounded tail, never invented counts; page the full capture with task_output(cap:<call_id>)"
+            "test_run(command, cwd?, timeout_ms?) — run one local test command under process_exec policy (600 s foreground observation / 2 MiB; still_running + task_id, timeout_ms hard wall) and return deterministic pass/fail/ignored counts plus failing tests verbatim (cargo test, pytest, python unittest, Gradle/JUnit recognized); unrecognized output degrades to exit code + bounded tail, never invented counts; page the full capture with task_output(cap:<call_id>)"
         }
         "task_output" => {
-            "task_output(task_id, cursor?) — page background output or a foreground capture handle; foreground cursors count secret-redacted UTF-8 bytes; follow next_cursor until exhausted"
+            "task_output(task_id, cursor?, wait_ms?) — optionally observe completion (expiry does not kill), then page background output or a foreground capture handle; foreground cursors count secret-redacted UTF-8 bytes; follow next_cursor until exhausted"
         }
         "task_kill" => "task_kill(task_id) — terminate a background task's whole process group",
         "web_fetch" => {
@@ -18134,6 +18180,7 @@ struct SshShellOperation {
     command: String,
     cwd: Option<String>,
     timeout_s: Option<u32>,
+    timeout_ms: Option<u64>,
 }
 
 fn ssh_tool_refusal(
@@ -18186,12 +18233,16 @@ impl EffectOperation for SshShellOperation {
     }
 
     fn arguments(&self) -> ToolResult<serde_json::Value> {
-        Ok(serde_json::json!({
+        let mut args = serde_json::json!({
             "profile": self.profile,
             "command": self.command,
             "cwd": self.cwd,
             "timeout_s": self.timeout_s,
-        }))
+        });
+        if let Some(timeout_ms) = self.timeout_ms {
+            args["timeout_ms"] = serde_json::json!(timeout_ms);
+        }
+        Ok(args)
     }
 
     fn approval_preview(&self) -> Vec<String> {
@@ -18243,6 +18294,7 @@ enum ParsedToolOperation {
         background: bool,
         name: Option<String>,
         remote_profile: Option<String>,
+        timeout_ms: Option<u64>,
     },
     SpawnSubagent(Box<SpawnSubagent>),
     TaskKill(String),
@@ -19453,6 +19505,7 @@ impl BrokerToolDispatcher {
                     background,
                     name,
                     remote_profile,
+                    timeout_ms: process_timeout_ms(args)?,
                 })
             }
             // The summarizing variant reuses the ProcessExec operation shape
@@ -19471,6 +19524,7 @@ impl BrokerToolDispatcher {
                     background: false,
                     name: None,
                     remote_profile: None,
+                    timeout_ms: process_timeout_ms(args)?,
                 })
             }
             RegisteredToolRoute::SpawnSubagent => SpawnSubagent::from_tool_args(args.clone())
@@ -19530,6 +19584,7 @@ impl BrokerToolDispatcher {
                     command: required_string(args, "command")?,
                     cwd: optional_string(args, "cwd")?,
                     timeout_s,
+                    timeout_ms: None,
                 }))
             }
             RegisteredToolRoute::FsWrite if name == "write" => {
@@ -19766,9 +19821,11 @@ impl BrokerToolDispatcher {
                 command: operation.command.clone(),
                 cwd: operation.cwd.clone(),
                 timeout: bounded_ssh_timeout(
-                    operation
-                        .timeout_s
-                        .map(|seconds| Duration::from_secs(u64::from(seconds))),
+                    operation.timeout_ms.map(Duration::from_millis).or_else(|| {
+                        operation
+                            .timeout_s
+                            .map(|seconds| Duration::from_secs(u64::from(seconds)))
+                    }),
                     self.run_deadline,
                 ),
                 close: Some(shell.close_receiver()),
@@ -20362,13 +20419,16 @@ impl BrokerToolDispatcher {
 
         let child_cancel = CancelToken::new();
         let child_item_id = ItemId::new(pending.item_id.clone());
-        let child = self.execute_shared(
-            run_id,
-            &child_item_id,
-            &pending.call_id,
-            &pending.tool,
-            Arc::new(pending.args.0.clone()),
-            &child_cancel,
+        let child = crate::tasks::SCRIPT_PROCESS.scope(
+            (),
+            self.execute_shared(
+                run_id,
+                &child_item_id,
+                &pending.call_id,
+                &pending.tool,
+                Arc::new(pending.args.0.clone()),
+                &child_cancel,
+            ),
         );
         tokio::pin!(child);
         let deadline = async move {
@@ -22127,6 +22187,23 @@ impl ToolDispatcher for BrokerToolDispatcher {
                 return Ok(ToolDispatchResult::Completed(grant_ceiling_result(name)));
             }
         }
+        // Automatic ownership transfer must leave both observation and stop
+        // reachable under the same grant and fixed dispatch envelope.
+        let auto_background_controls_allowed =
+            ["task_output", "task_kill"].into_iter().all(|tool| {
+                self.lockdown.as_ref().is_none_or(|lockdown| {
+                    lockdown.tools_allowed.iter().any(|allowed| allowed == tool)
+                }) && effective_grant.is_none_or(|grant| {
+                    grant.tools.iter().any(|allowed| allowed == tool)
+                        && registered_tool_by_name(tool).is_some_and(|entry| {
+                            grant_admits_tool_manifest(
+                                grant,
+                                &entry.manifest.name,
+                                &entry.manifest.effects,
+                            )
+                        })
+                })
+            });
         let route = match registered_tool_route(name) {
             Some(route) => route,
             None => {
@@ -23682,6 +23759,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     background,
                     name,
                     remote_profile,
+                    timeout_ms,
                 } = parsed
                 else {
                     return Err(cached_operation_route_mismatch(route));
@@ -23730,6 +23808,7 @@ impl ToolDispatcher for BrokerToolDispatcher {
                         command: operation.command.clone(),
                         cwd: requested_cwd.clone(),
                         timeout_s: None,
+                        timeout_ms: *timeout_ms,
                     };
                     let (result, retain_for_approval) = self
                         .dispatch_ssh_shell(broker, &policy, &remote, run_id, item_id, call_id)
@@ -23796,21 +23875,32 @@ impl ToolDispatcher for BrokerToolDispatcher {
                         PromptRender::Omit,
                         None,
                     );
+                    let capture = crate::tasks::TaskCapture::new(output);
+                    let task_output = Arc::clone(&capture.output);
+                    let task_detached = capture.detached.clone();
+                    let output = capture;
                     let started = SystemTime::now();
-                    // Wider wall/output bounds are the ONLY execution-side
-                    // difference for test_run: real suites outlive the
-                    // 60-second interactive default. Same broker, same
-                    // policy, same capture pipeline.
-                    let bounds = if summarize_tests {
-                        haider_tools::test_run_process_bounds()
+                    let bounds = crate::tasks::foreground_bounds(summarize_tests, *timeout_ms);
+                    let reservation = if timeout_ms.is_none()
+                        && auto_background_controls_allowed
+                        && self.run_deadline.is_none()
+                        && !crate::android_policy::enabled()
+                        && crate::tasks::SCRIPT_PROCESS.try_with(|_| ()).is_err()
+                    {
+                        self.tasks
+                            .reserve_foreground(&self.session_id)
+                            .await
+                            .map_err(tool_error)?
                     } else {
-                        ProcessBounds::default()
+                        None
                     };
+                    let auto_background = reservation.is_some();
+                    let foreground_wait = crate::tasks::foreground_wait(summarize_tests);
                     match broker
                         .process_exec(operation, &policy, cas, output, bounds)
                         .await
                     {
-                        Ok(execution) => {
+                        Ok(mut execution) => {
                             let process_cancel = execution.cancel_handle();
                             let shell = match self.output.store.hub().shell_registry().open(
                                 haider_rpc::ShellKindWire::Local,
@@ -23845,26 +23935,34 @@ impl ToolDispatcher for BrokerToolDispatcher {
                                     message: error.to_string(),
                                 }));
                             }
-                            let wait = execution.wait();
-                            tokio::pin!(wait);
+                            let observation = tokio::time::sleep(foreground_wait);
+                            tokio::pin!(observation);
                             let mut close = shell.close_receiver();
                             let mut close_open = true;
-                            let mut dispatch_cancel_pending = true;
+                            let mut cancel_open = true;
                             let waited = loop {
                                 tokio::select! {
-                                    result = &mut wait => break result,
-                                    // The dispatch token (turn cancel, or an
-                                    // orchestration deadline / no-progress
-                                    // stop) terminates the foreground process
-                                    // instead of waiting for it to exit.
-                                    () = cancel.cancelled(), if dispatch_cancel_pending => {
-                                        dispatch_cancel_pending = false;
+                                    biased;
+                                    result = execution.observe() => break result,
+                                    _ = cancel.cancelled(), if cancel_open => {
+                                        cancel_open = false;
                                         process_cancel.cancel();
                                     }
+                                    _ = &mut observation, if auto_background && cancel_open && execution.is_live() => {
+                                        return self.tasks.promote_foreground(
+                                            crate::tasks::TaskSpawnContext {
+                                                session_id: self.session_id.clone(), run_id: run_id.clone(),
+                                                branch_id: self.branch_id.clone(), agent_id: self.parent_agent_id.clone(),
+                                                call_id: call_id.to_owned(),
+                                            }, operation.command.clone(), crate::tasks::ForegroundTransfer { execution,
+                                            output: task_output, detached: task_detached, shell,
+                                            reservation: reservation.ok_or_else(|| tool_error(ToolError::Runtime { message: "foreground reservation disappeared".into() }))? },
+                                        ).await.map(ToolDispatchResult::Completed).map_err(tool_error);
+                                    }
                                     changed = close.changed(), if close_open => {
-                                        if changed.is_err() {
-                                            close_open = false;
-                                        } else if *close.borrow_and_update() {
+                                        if changed.is_err() { close_open = false; }
+                                        else if *close.borrow_and_update() {
+                                            cancel_open = false;
                                             process_cancel.cancel();
                                         }
                                     }
@@ -24108,9 +24206,21 @@ impl ToolDispatcher for BrokerToolDispatcher {
                     Ok(cursor) => cursor,
                     Err(error) => return model_tool_argument_failure(error),
                 };
-                self.tasks
-                    .task_output(&self.session_id, &task_id, cursor)
-                    .await
+                let wait_ms = match optional_u64(&args, "wait_ms") {
+                    Ok(wait_ms) => wait_ms.unwrap_or(0),
+                    Err(error) => return model_tool_argument_failure(error),
+                };
+                tokio::select! {
+                    output = self.tasks.task_output_wait(&self.session_id, &task_id, cursor, wait_ms) => output,
+                    _ = cancel.cancelled() => {
+                        // An observation has no process ownership: cancel only
+                        // this wait and leave its independently owned task live.
+                        let mut output = self.tasks.task_output(&self.session_id, &task_id, cursor).await.map_err(tool_error)?;
+                        output.status = ToolResultStatus::Cancelled;
+                        output.reason = Some("task completion observation was cancelled".into());
+                        Ok(output)
+                    }
+                }
             }
             RegisteredToolRoute::TaskKill => {
                 let operation = parsed_operation
@@ -26639,9 +26749,11 @@ fn process_exec_definition() -> ToolDefinition {
     if crate::android_policy::enabled() {
         return ToolDefinition {
             name: "process_exec".into(),
-            description: "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 60 s / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.".into(),
+            description: "Run a foreground command with the Android system shell under ProcessExec policy (Ask by default). Executes as the app UID: cwd is workspace-contained, filesystem/network access is NOT workspace-confined. 600 s interim wall (timeout_ms overrides) / 1 MiB limits; normal exit and cancellation sweep the process group; escaped descendants and abrupt daemon death remain containment risks. No remote or background mode.".into(),
             input_schema: serde_json::json!({
                 "type":"object", "properties": {
+                "timeout_ms": {"type":"integer", "minimum":1, "maximum":86400000,
+                    "description":"Opt-in hard wall in milliseconds; terminates the process group at the deadline"},
                     "command":{"type":"string"}, "cwd":{"type":"string"}
                 }, "required":["command"], "additionalProperties":false
             }),
@@ -26657,8 +26769,10 @@ fn process_exec_definition() -> ToolDefinition {
     ToolDefinition {
         name: "process_exec".into(),
         description: "Run one non-interactive shell command inside the session workspace. \
-                      Foreground execution defaults to a 60-second wall limit and 1 MiB \
-                      combined-output limit. Cancellation, either limit, explicit \
+                      Foreground execution observes for 60 seconds before transferring the same \
+                      process to a durable task (still_running + task_id). timeout_ms opts into a \
+                      hard wall; tool_script steps instead follow explicit script walls. \
+                      The foreground output limit is 1 MiB. Cancellation, a limit, explicit \
                       teardown, and foreground supervision failure while the leader is \
                       live terminate only this \
                       invocation's process group with TERM, a 2-second grace period, then \
@@ -26675,6 +26789,8 @@ fn process_exec_definition() -> ToolDefinition {
         input_schema: serde_json::json!({
             "type": "object",
             "properties": {
+                "timeout_ms": {"type":"integer", "minimum":1, "maximum":86400000,
+                    "description":"Opt-in hard wall in milliseconds; terminates the process group at the deadline"},
                 "command": {
                     "type": "string",
                     "minLength": 1,
@@ -26725,7 +26841,9 @@ fn test_run_definition() -> ToolDefinition {
                       python unittest, Gradle/JUnit) plus each failing test's output VERBATIM. \
                       Unrecognized output degrades honestly to the exit code and a bounded \
                       tail (format \"unknown\"); counts are never inferred. Execution follows \
-                      the process_exec permission policy with a 600-second wall limit and a \
+                      the process_exec permission policy, observes for 600 seconds before \
+                      transferring to a durable task (still_running + task_id), with an opt-in \
+                      timeout_ms hard wall and a \
                       2 MiB output limit, foreground and local only; the complete \
                       secret-redacted capture stays pageable with \
                       task_output({\"task_id\":\"cap:<call_id>\"})."
@@ -26733,6 +26851,8 @@ fn test_run_definition() -> ToolDefinition {
         input_schema: serde_json::json!({
             "type": "object",
             "properties": {
+                "timeout_ms": {"type":"integer", "minimum":1, "maximum":86400000,
+                    "description":"Opt-in hard wall in milliseconds; terminates the process group at the deadline"},
                 "command": {
                     "type": "string",
                     "minLength": 1,
@@ -26749,6 +26869,21 @@ fn test_run_definition() -> ToolDefinition {
             "additionalProperties": false,
         }),
     }
+}
+
+fn process_timeout_ms(args: &serde_json::Value) -> ToolResult<Option<u64>> {
+    let timeout = optional_u64(args, "timeout_ms")?;
+    if timeout.is_some_and(|ms| ms == 0 || ms > 86_400_000) {
+        return Err(ToolError::invalid_argument(
+            "timeout_ms must be in 1..=86400000",
+        ));
+    }
+    if timeout.is_some() && optional_bool(args, "background")?.unwrap_or(false) {
+        return Err(ToolError::invalid_argument(
+            "timeout_ms is foreground-only; use task_kill for background tasks",
+        ));
+    }
+    Ok(timeout)
 }
 
 fn required_string(args: &serde_json::Value, field: &str) -> ToolResult<String> {
@@ -27672,7 +27807,10 @@ impl HubCommandOutputContext {
     }
 }
 
-fn process_signal_from_result(run_id: &RunId, result: &ProcessResult) -> ProcessSignalRecorded {
+pub(crate) fn process_signal_from_result(
+    run_id: &RunId,
+    result: &ProcessResult,
+) -> ProcessSignalRecorded {
     let subject_digest = process_signal_subject_digest(
         &result.command_arg_digest,
         &result.transcript_digest,

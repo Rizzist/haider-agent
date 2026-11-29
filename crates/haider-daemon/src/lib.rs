@@ -91,6 +91,8 @@ mod endpoint;
 #[path = "endpoint_tests.rs"]
 mod endpoint_tests;
 mod error;
+#[cfg(all(test, unix))]
+mod exec_autobackground_tests;
 mod foreground_capture;
 mod gcloud;
 mod haider_code_plan;
@@ -151,6 +153,8 @@ mod ssh;
 #[cfg(test)]
 mod subagent_core_tests;
 mod tasks;
+#[cfg(all(test, unix))]
+mod tasks_adoption_tests;
 #[cfg(all(test, unix))]
 mod tasks_runtime_tests;
 #[cfg(test)]

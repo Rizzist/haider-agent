@@ -1000,6 +1000,34 @@ pub(super) async fn run_session_actor(
                 );
                 let _ = completed.send(result);
             }
+            ActorCommand::RecordTaskCompletion {
+                completion,
+                process,
+                steer,
+                completed,
+            } => {
+                let result = store
+                    .record_task_completion(completion, process, steer)
+                    .await;
+                let envelopes = result
+                    .as_ref()
+                    .ok()
+                    .filter(|commit| !commit.envelopes.is_empty())
+                    .map(|commit| commit.envelopes.as_slice());
+                publish_graph_commit(
+                    envelopes,
+                    worker.as_ref(),
+                    &session_id,
+                    &mut head,
+                    &mut authority_epoch,
+                    &mut attachments,
+                    catch_up_byte_budget,
+                    &observer,
+                    &metrics,
+                    &hooks,
+                );
+                let _ = completed.send(result);
+            }
             ActorCommand::RecordProcessSignal { command, completed } => {
                 let result = store.record_process_signal(command).await;
                 let envelopes = match &result {
