@@ -3149,6 +3149,41 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
         .stderr(Stdio::null())
         .spawn()
         .expect("real pending child waiter");
+    // View-only wait/read operations deliberately do not start recovery.
+    // Register through the public task-monitor door, whose ownership check
+    // admits adoption without waiting for the orphan's output projection.
+    let status: Value =
+        serde_json::from_slice(&profile.run(&["status", "--json", "--no-spawn"]).stdout)
+            .expect("running daemon status");
+    let endpoint = PathBuf::from(field(&status["daemon"], "socket_path"));
+    tokio::runtime::Builder::new_current_thread().enable_all().build().expect("monitor runtime")
+        .block_on(async {
+            let connection = haider_client::connect(&endpoint, haider_client::ClientConfig::default())
+                .await.expect("recovery control connection");
+            let attached = connection.client.request(haider_rpc::RequestBody::SessionAttach {
+                session_id: parent.clone(), after_seq: 0, mode: haider_rpc::AttachMode::Control,
+                sealed_replay: false,
+            }).await.expect("attach recovery owner");
+            let haider_rpc::ResponseBody::SessionAttach { attach_state, .. } = attached else {
+                panic!("expected control attach: {attached:?}");
+            };
+            let registered = connection.client.request(haider_rpc::RequestBody::MonitorRegister {
+                command_id: haider_rpc::CommandId::new("pending-child-orphan-monitor"),
+                session_id: parent.clone(), worker_generation: attach_state.worker_generation,
+                source: haider_rpc::MonitorSourceWire::Task { task_id: task.to_string() },
+                filter: Some(haider_rpc::MonitorFilterWire {
+                    field: haider_rpc::MonitorFilterFieldWire::Payload,
+                    operator: haider_rpc::MonitorFilterOperatorWire::Contains,
+                    value: "MATCH_NEVER_RECOVERY_FIXTURE".into(), case_sensitive: true,
+                }),
+                action: haider_rpc::MonitorActionWire { report: true, follow_up: None },
+                occurrence: haider_rpc::MonitorOccurrenceWire::Every,
+                lifetime: haider_rpc::MonitorLifetimeWire::Session,
+            }).await.expect("admit real orphan recovery");
+            assert!(matches!(&registered, haider_rpc::ResponseBody::MonitorRegister { receipt }
+                if matches!(&receipt.outcome, haider_rpc::MonitorRegisterOutcomeWire::Registered { .. })), "{registered:?}");
+            let _ = connection.client.close();
+        });
     wait_for("TERM proves orphan recovery", STOP_OBSERVATION, || {
         reaping.exists()
     });
