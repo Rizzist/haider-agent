@@ -3008,16 +3008,20 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
     use haider_store::{DelegationState, EventStore, SessionCreateCommand};
     use std::os::unix::process::CommandExt as _;
 
-    struct Orphan(std::process::Child);
+    struct Orphan {
+        pid: rustix::process::Pid,
+        exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        reaper: Option<std::thread::JoinHandle<()>>,
+    }
     impl Drop for Orphan {
         fn drop(&mut self) {
-            if self.0.try_wait().ok().flatten().is_none()
-                && let Some(pid) =
-                    rustix::process::Pid::from_raw(i32::try_from(self.0.id()).expect("owned PID"))
-            {
-                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+            if !self.exited.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ =
+                    rustix::process::kill_process_group(self.pid, rustix::process::Signal::KILL);
             }
-            let _ = self.0.wait();
+            if let Some(reaper) = self.reaper.take() {
+                let _ = reaper.join();
+            }
         }
     }
     let profile = Profile::new(report_script("seed report"));
@@ -3030,22 +3034,32 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
     let reaping = profile.root.path().join("orphan-reaping");
     // The TERM witness proves shutdown overlaps actual process recovery;
     // the ordinary two-second reaper grace remains unchanged.
-    let mut orphan = Orphan(
-        Command::new("sh")
-            .arg("-c")
-            .arg(
-                "trap 'echo reaping > \"$2\"' TERM; echo ready > \"$1\"; while :; do sleep 1; done",
-            )
-            .arg("orphan-fixture")
-            .arg(&ready)
-            .arg(&reaping)
-            .process_group(0)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("owned orphan group"),
-    );
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg("trap 'echo reaping > \"$2\"' TERM; echo ready > \"$1\"; while :; do sleep 1; done")
+        .arg("orphan-fixture")
+        .arg(&ready)
+        .arg(&reaping)
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("owned orphan group");
+    let pid = rustix::process::Pid::from_raw(i32::try_from(child.id()).expect("owned PID"))
+        .expect("positive PID");
+    let exited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let child_exited = std::sync::Arc::clone(&exited);
+    let orphan = Orphan {
+        pid,
+        exited,
+        reaper: Some(std::thread::spawn(move || {
+            child
+                .wait()
+                .expect("reap fixture leader during daemon cleanup");
+            child_exited.store(true, std::sync::atomic::Ordering::SeqCst);
+        })),
+    };
     wait_for("orphan ready", STOP_OBSERVATION, || ready.exists());
     let pending_agent = AgentId::new("pending-child-during-recovery");
     {
@@ -3111,7 +3125,7 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
             task: task.clone(),
             name: "owned recovery fixture".into(),
             command: "fixture orphan".into(),
-            pid: i32::try_from(orphan.0.id()).expect("owned PID"),
+            pid: orphan.pid.as_raw_nonzero().get(),
             started_at_ms: 1,
         }
         .to_payload_value()
@@ -3156,7 +3170,7 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
         "{exit:?}: {document}"
     );
     assert!(
-        orphan.0.try_wait().expect("reaped orphan status").is_some(),
+        orphan.exited.load(std::sync::atomic::Ordering::SeqCst),
         "shutdown joins orphan recovery"
     );
     let output = profile.run(&[
