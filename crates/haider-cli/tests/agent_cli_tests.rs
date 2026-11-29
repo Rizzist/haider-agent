@@ -3218,6 +3218,13 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
         orphan.exited.load(std::sync::atomic::Ordering::SeqCst),
         "shutdown joins orphan recovery"
     );
+    // Keep daemon startup outside the observation deadline, so a timeout
+    // proves the owned pending handle was observed rather than a cold start.
+    profile.json(
+        &["agent", "list", parent.as_str(), "--json"],
+        "haider.agent.list.v1",
+        0,
+    );
     let output = profile.run(&[
         "agent",
         "wait",
@@ -3226,6 +3233,7 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
         "--json",
         "--timeout",
         "1s",
+        "--no-spawn",
     ]);
     assert_eq!(
         output.status.code(),
@@ -3236,5 +3244,20 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
     );
     let waited: Value = serde_json::from_slice(&output.stdout).expect("bounded pending wait JSON");
     assert_eq!(waited["error"]["code"], "timeout", "{waited}");
+    let unknown = profile.json(
+        &[
+            "agent",
+            "wait",
+            parent.as_str(),
+            "missing-r9-child",
+            "--json",
+            "--timeout",
+            "1s",
+            "--no-spawn",
+        ],
+        "haider.agent.wait.v1",
+        70,
+    );
+    assert_eq!(unknown["error"]["code"], "not_found", "{unknown}");
     profile.stop();
 }
