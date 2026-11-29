@@ -3005,7 +3005,7 @@ fn session_config_clear_notices_survive_rpc_and_cli_projection() {
 #[test]
 fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
     use haider_protocol::ids::{AgentId, DeviceId, EventId, ItemId, RunId, SessionId, TaskId};
-    use haider_store::{DelegationState, EventStore, SessionCreateCommand};
+    use haider_store::{DelegationState, SessionCreateCommand, Store};
     use std::os::unix::process::CommandExt as _;
 
     struct Orphan {
@@ -3063,7 +3063,7 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
     wait_for("orphan ready", STOP_OBSERVATION, || ready.exists());
     let pending_agent = AgentId::new("pending-child-during-recovery");
     {
-        let store = EventStore::open(&profile.profile).expect("offline fixture store");
+        let store = Store::open(&profile.profile).expect("offline fixture store");
         let mut pending = store
             .delegation(&AgentId::new(field(&seed, "agent_id")))
             .expect("seed relation")
