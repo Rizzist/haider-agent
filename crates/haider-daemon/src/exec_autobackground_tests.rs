@@ -2061,39 +2061,20 @@ async fn autobackground_full_shutdown_joins_completion_child_spawned_during_drai
 }
 
 #[tokio::test]
-async fn autobackground_preserves_command_class_for_completion() {
+async fn autobackground_shell_commands_keep_wave_output_route() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    for (label, subcommand, class, compiler_summary) in [
-        (
-            "auto-class-test",
-            "test",
-            haider_tools::CommandClass::Test,
-            false,
-        ),
-        (
-            "auto-class-compiler",
-            "check",
-            haider_tools::CommandClass::Compiler,
-            true,
-        ),
-        (
-            "auto-class-unknown",
-            "test",
-            haider_tools::CommandClass::Unknown,
-            false,
-        ),
+    for (label, subcommand) in [
+        ("auto-shell-test", "test"),
+        ("auto-shell-compiler", "check"),
+        ("auto-shell-unknown", "unknown"),
     ] {
         let (_profile, workspace, store, hub, session, run, dispatcher) = fixture(label).await;
         let program = workspace.path().join("cargo");
         std::fs::write(&program, "#!/bin/sh\nprintf 'before\\n'\nwhile [ ! -f finish ]; do sleep 0.01; done\ni=1; while [ $i -le 80 ]; do printf 'error[E0308]: auto_%s\\n --> src/lib.rs:%s:59\\n' $i $i; i=$((i+1)); done\n").expect("controlled Cargo program");
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
             .expect("executable Cargo program");
-        let mut command = format!("'{}' {subcommand}", program.display());
-        if class == haider_tools::CommandClass::Unknown {
-            command.push_str(" # unclassified shell grammar");
-        }
-        assert_eq!(haider_tools::classify_command(&command), class);
+        let command = format!("'{}' {subcommand}", program.display());
         let receipt = TEST_OBSERVATION
             .scope(
                 Duration::from_millis(25),
@@ -2144,13 +2125,9 @@ async fn autobackground_preserves_command_class_for_completion() {
                 .expect("expected digest")
                 .0
         );
-        assert_eq!(
-            digest.lines().any(|line| line.starts_with("rust:")),
-            compiler_summary,
-            "{label}: {digest}"
+        assert!(
+            !digest.lines().any(|line| line.starts_with("rust:")),
+            "{digest}"
         );
-        if compiler_summary {
-            assert!(digest.starts_with("rust: 80 errors"), "{digest}");
-        }
     }
 }

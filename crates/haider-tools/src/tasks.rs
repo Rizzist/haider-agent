@@ -481,7 +481,7 @@ pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, 
     task_completion_digest_for_command("", retained, failed)
 }
 
-/// Completion digest using the same command classification as foreground output.
+/// Completion digest using the same output route as foreground shell output.
 #[must_use]
 pub fn task_completion_digest_for_command(
     command: &str,
@@ -502,40 +502,34 @@ pub fn task_completion_digest_for_command(
         failed,
         crate::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    // Rust content must fit the smaller notice before a generic cap can cut
-    // a diagnostic block or a failure body. Both budgets use the same parser.
-    let rust_reduction = ((reduced.adapter == crate::OutputAdapter::RustCompiler
-        && reduced.text.starts_with("rust:"))
-        || (reduced.adapter == crate::OutputAdapter::Test
-            && reduced.text.starts_with("cargo test:")))
-        && reduced
-            .savings
-            .as_ref()
-            .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"))
-        || (haider_protocol::context::provider_request_text_projection_bytes(&reduced.text)
-            > digest_budget
-            && match reduced.adapter {
-                crate::OutputAdapter::RustCompiler => {
-                    crate::rust_output::reduce_compiler(&output, digest_budget).is_some()
-                }
-                crate::OutputAdapter::Test => true,
-                _ => false,
-            });
+    // Re-render both routes at the notice budget. Compiler text may be an
+    // example printed by any program, so a diagnostic parser cannot decide
+    // whether this output needs its cap or its exact omission disclosure.
     let text = if haider_protocol::context::provider_request_text_projection_bytes(&reduced.text)
         > digest_budget
-        && rust_reduction
-    {
+        && matches!(
+            reduced.adapter,
+            crate::OutputAdapter::RustCompiler | crate::OutputAdapter::Test
+        ) {
         crate::shell::reduce_command_output("process_exec", command, &output, failed, digest_budget)
             .text
     } else {
         reduced.text
     };
-    let digest = haider_protocol::context::elide_text_head_tail(
-        &text,
-        digest_budget,
-        "background_task_digest_byte_cap",
-    )
-    .map_or(text, |elided| elided.text);
+    let digest = if haider_protocol::context::provider_request_text_projection_bytes(&text)
+        > digest_budget
+    {
+        crate::shell::mark_text_elision_with_provider_budget(
+            &text,
+            digest_budget,
+            "background_task_digest_byte_cap",
+            0,
+            true,
+        )
+        .text
+    } else {
+        text
+    };
     let complete = digest == output || digest.ends_with(&output);
     Some((digest, complete))
 }

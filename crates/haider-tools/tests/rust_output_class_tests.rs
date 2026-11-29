@@ -42,7 +42,7 @@ fn compiler_keeps_secondary_spans_macro_notes_and_multiline_suggestions() {
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
     assert!(reduced.text.contains(block.trim_end()));
-    assert!(reduced.text.starts_with("rust: 1 error, 0 warnings"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
 }
 
 #[test]
@@ -82,12 +82,12 @@ fn diagnostic_messages_with_cargo_control_words_remain_whole_blocks() {
             haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
         );
         assert!(reduced.text.contains(block.trim_end()));
-        assert!(reduced.text.starts_with("rust:"));
+        assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     }
 }
 
 #[test]
-fn compiler_reports_parsed_and_reported_totals_for_each_crate() {
+fn shell_compiler_output_retains_reported_totals_for_each_crate() {
     let output = padded(concat!(
         "error[E0308]: mismatched types\n  --> src/a.rs:2:3\n",
         "error: could not compile `a` due to 2 previous errors; 3 warnings emitted\n",
@@ -104,20 +104,22 @@ fn compiler_reports_parsed_and_reported_totals_for_each_crate() {
     assert!(
         reduced
             .text
-            .contains("parsed 2 errors; rustc reported 3 errors")
+            .contains("due to 2 previous errors; 3 warnings emitted")
     );
     assert!(
         reduced
             .text
-            .contains("parsed 0 warnings; rustc reported 4 warnings")
+            .contains("due to 1 previous error; 1 warning emitted")
     );
+    assert!(reduced.text.contains("src/a.rs:2:3") && reduced.text.contains("src/b.rs:5:6"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.contains("could not compile `a`"));
     assert!(reduced.text.contains("could not compile `b`"));
     assert!(!reduced.text.contains("all shown"));
 }
 
 #[test]
-fn reported_count_overflow_is_unknown_and_never_panics() {
+fn shell_output_retains_large_counts_without_parsing_or_overflow() {
     let maximum = usize::MAX;
     let output = padded(&format!(
         "error[E0308]: mismatch\n  --> src/lib.rs:2:3\nerror: could not compile `a` due to {maximum} previous errors; {maximum} warnings emitted\nerror: could not compile `b` due to 2 previous errors; 2 warnings emitted\n"
@@ -129,13 +131,8 @@ fn reported_count_overflow_is_unknown_and_never_panics() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert_eq!(
-        reduced
-            .text
-            .matches("total unknown (count overflow)")
-            .count(),
-        2
-    );
+    assert!(reduced.text.contains(&maximum.to_string()));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.contains("could not compile `a`"));
     assert!(reduced.text.contains("could not compile `b`"));
     assert!(!reduced.text.contains("all shown"));
@@ -154,7 +151,7 @@ fn reported_count_overflow_is_unknown_and_never_panics() {
 }
 
 #[test]
-fn cargo_process_failure_keeps_its_cause_and_unknown_total() {
+fn cargo_process_failure_keeps_its_cause_without_invented_total() {
     let output = padded(concat!(
         "error: could not compile `fixture`\n\n",
         "Caused by:\n",
@@ -167,13 +164,13 @@ fn cargo_process_failure_keeps_its_cause_and_unknown_total() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert!(reduced.text.contains("cargo total unknown"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.contains("Caused by:"));
     assert!(reduced.text.contains("signal: 9, SIGKILL: kill"));
 }
 
 #[test]
-fn errors_precede_exactly_ten_warning_locations() {
+fn shell_compiler_output_keeps_all_fitting_warning_locations() {
     let mut output = padded("");
     for index in 0..13 {
         output.push_str(&format!(
@@ -191,25 +188,16 @@ fn errors_precede_exactly_ten_warning_locations() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert!(
-        reduced
-            .text
-            .contains("warning cap 10: 10 listed by location, 3 counted")
-    );
-    let error = reduced.text.find("error[E0308]").expect("error");
-    let warning = reduced.text.find("warning: unused").expect("warning");
-    assert!(error < warning);
-    assert_eq!(reduced.text.matches("warning: unused").count(), 10);
-    assert!(
-        reduced
-            .text
-            .contains("warning: unused value 9 --> src/w9.rs:2:3")
-    );
-    assert!(!reduced.text.contains("src/w10.rs"));
+    for index in 0..13 {
+        assert!(reduced.text.contains(&format!("src/w{index}.rs:2:3")));
+    }
+    assert!(reduced.text.contains("src/main.rs:8:9"));
+    assert_eq!(reduced.text.matches("warning: unused").count(), 13);
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
 }
 
 #[test]
-fn clippy_policy_boilerplate_is_deduplicated_per_lint() {
+fn fitting_shell_clippy_output_keeps_policy_and_all_locations() {
     let mut output = padded("");
     for (index, lint) in ["lint_one", "lint_one", "lint_two"].iter().enumerate() {
         output.push_str(&format!(
@@ -223,13 +211,13 @@ fn clippy_policy_boilerplate_is_deduplicated_per_lint() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert_eq!(reduced.text.matches("index.html#lint_one").count(), 1);
+    assert_eq!(reduced.text.matches("index.html#lint_one").count(), 2);
     assert_eq!(reduced.text.matches("index.html#lint_two").count(), 1);
     assert_eq!(reduced.text.matches("src/main.rs:").count(), 3);
 }
 
 #[test]
-fn compiler_budget_indexes_omitted_blocks_even_with_json_escaping() {
+fn shell_compiler_output_caps_escaped_bodies_and_keeps_180_errors() {
     let mut output = String::new();
     for index in 0..180 {
         output.push_str(&format!(
@@ -247,23 +235,16 @@ fn compiler_budget_indexes_omitted_blocks_even_with_json_escaping() {
     );
     assert!(reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(provider_request_text_projection_bytes(&reduced.text) < REDUCED_TOOL_OUTPUT_MAX_BYTES);
-    assert!(reduced.text.contains("of 180 errors"));
-    assert!(!reduced.text.contains("shown 180 of 180 errors"));
-    let shown = reduced
-        .text
-        .lines()
-        .filter(|line| line.starts_with("error[E0308]: mismatch"))
-        .count();
-    let omitted: usize = reduced
-        .text
-        .lines()
-        .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
-        .expect("bounded index omission")
-        .parse()
-        .expect("exact count");
-    assert_eq!(shown + omitted, 180);
-    assert!(reduced.text.contains("error[E0308]: mismatch 0\n"));
-    assert!(reduced.text.contains("--> src/main.rs:0:1"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
+    for index in 0..180 {
+        assert!(
+            reduced
+                .text
+                .contains(&format!("error[E0308]: mismatch {index}\n"))
+        );
+        assert!(reduced.text.contains(&format!("--> src/main.rs:{index}:1")));
+    }
+    assert!(reduced.text.contains("task_output"));
 }
 
 fn failures(count: usize, body_bytes: usize, totals: bool) -> String {
@@ -447,7 +428,7 @@ fn doctest_compiler_diagnostics_survive_a_large_failure_body() {
     );
     assert!(reduced.text.contains("Couldn't compile the test."));
     assert!(reduced.text.contains("to rerun pass `--doc`"));
-    assert!(!reduced.text.contains("ordinary test context"));
+    assert!(provider_request_text_projection_bytes(&reduced.text) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
 }
 
 #[test]
@@ -498,7 +479,7 @@ fn summary_only_failed_capture_reports_missing_names_honestly() {
 }
 
 #[test]
-fn short_rust_adds_counts_without_omissions_and_background_matches() {
+fn short_shell_compiler_output_stays_verbatim_and_background_matches() {
     let output = "error[E0308]: mismatch\n  --> src/main.rs:2:3\nhelp: change the type\n";
     let reduced = reduce_command_output(
         "process_exec",
@@ -507,8 +488,7 @@ fn short_rust_adds_counts_without_omissions_and_background_matches() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert!(reduced.text.starts_with("rust: 1 error"));
-    assert!(reduced.text.contains("rustc total unknown"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.ends_with(output));
     assert!(reduced.savings.is_none());
     let (digest, complete) =
@@ -532,13 +512,19 @@ fn small_ansi_rust_accounts_for_transformation_and_keeps_source_lines() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
+    let Some(savings) = reduced.savings else {
+        assert_eq!(
+            reduced.text, output,
+            "a fitting ANSI capture stays whole when metadata would grow it"
+        );
+        return;
+    };
     assert!(
         reduced
             .text
             .contains("error[E0308]: mismatch\n  --> src/main.rs:2:3")
     );
-    let savings = reduced.savings.expect("ANSI transformation");
-    assert!(!savings.omitted_bytes_exact);
+    assert!(savings.omitted_bytes_exact);
     assert_eq!(
         savings.input_bytes as usize,
         provider_request_text_projection_bytes(output)
@@ -579,7 +565,7 @@ fn non_rust_and_unparsed_output_keep_existing_routes() {
         false,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert_eq!(reduced.adapter, OutputAdapter::Test);
+    assert_eq!(reduced.adapter, OutputAdapter::Generic);
     assert!(reduced.text.ends_with(unfinished));
     assert_eq!(
         subset_wave::assert_compiler_regions(unfinished, "bare test header"),
@@ -597,16 +583,24 @@ fn non_rust_and_unparsed_output_keep_existing_routes() {
             true,
             haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
         );
-        let expected = haider_tools::elide_text_head_tail(
-            &inline.text,
-            haider_protocol::task::TASK_TAIL_BYTES - 1024,
-            "background_task_digest_byte_cap",
-        )
-        .map_or(inline.text, |elided| elided.text);
         let (digest, _) =
             task_completion_digest_for_command("cargo check", output.as_bytes(), true)
                 .expect("digest");
-        assert_eq!(digest, expected);
+        let cap = haider_protocol::task::TASK_TAIL_BYTES - 1024;
+        assert!(provider_request_text_projection_bytes(&digest) <= cap);
+        let marker: serde_json::Value = digest
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|v| v["haider_elision_v1"]["omitted_bytes_exact"] == true)
+            .expect("digest omission marker");
+        let info = &marker["haider_elision_v1"];
+        let head = info["retained_head_bytes"].as_u64().expect("head") as usize;
+        let tail = info["retained_tail_bytes"].as_u64().expect("tail") as usize;
+        let omitted = info["omitted_bytes"].as_u64().expect("omitted") as usize;
+        assert_eq!(info["omitted_bytes_exact"], true);
+        assert_eq!(head + tail + omitted, inline.text.len());
+        assert!(digest.starts_with(&inline.text[..head]));
+        assert!(digest.ends_with(&inline.text[inline.text.len() - tail..]));
     }
 }
 
@@ -636,12 +630,9 @@ fn background_compiler_budget_preserves_indexes_and_exact_body_counts() {
         .count();
     let bodies_shown = shown + shortened;
     assert!(shown < blocks.len());
-    assert!(digest.contains(&format!("shown {bodies_shown} of 12 errors")));
-    assert!(digest.contains(&format!(
-        "{} error bodies omitted",
-        blocks.len() - bodies_shown
-    )));
-    assert!(digest.contains("headline/location index retained"));
+    assert!(bodies_shown <= blocks.len());
+    assert!(!digest.lines().any(|line| line.starts_with("rust:")));
+    assert!(digest.contains("compiler output lines omitted; page with task_output"));
     let (again, _) =
         task_completion_digest_for_command("cargo check", output.as_bytes(), true).expect("digest");
     assert_eq!(digest, again);

@@ -7452,10 +7452,22 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../haider-tools/tests/fixtures/output_budget");
-    for (name, command) in [
-        ("n3-many-errors-8000.log", "cargo check"),
-        ("n2-many-fail-two-binaries.log", "cargo test"),
-        ("n11-many-snapshot-asserts.log", "cargo test"),
+    for (name, command, omission) in [
+        (
+            "n3-many-errors-8000.log",
+            "cargo check",
+            "more compiler output lines omitted; page with task_output",
+        ),
+        (
+            "n2-many-fail-two-binaries.log",
+            "cargo test",
+            "more omitted; page with task_output",
+        ),
+        (
+            "n11-many-snapshot-asserts.log",
+            "cargo test",
+            "more omitted; page with task_output",
+        ),
     ] {
         let raw = std::fs::read_to_string(root.join(name)).expect("Opus budget fixture");
         let (digest, complete) =
@@ -7487,7 +7499,7 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
             "{name}: {} B notice",
             notice.len()
         );
-        assert!(notice.contains("more omitted; page with task_output"));
+        assert!(notice.contains(omission));
         assert!(notice.contains("list_tools({\"filter\":\"task_output\"}) first"));
         assert!(notice.contains("task-0123456789abcdef0123456789abcdef"));
         // Old over-cap digest and legacy tail facts must also obey the ceiling.
@@ -7817,8 +7829,8 @@ async fn clipped_legacy_process_envelopes_replay_with_their_capture_paging_hint(
 }
 
 #[test]
-fn test_command_replay_retains_medium_unframed_diagnostics() {
-    let raw = (0..80)
+fn shell_command_replay_retains_wave_compiler_diagnostics() {
+    let diagnostics = (0..80)
         .map(|n| format!("error[E0308]: replay_{n}\n --> src/lib.rs:{n}:59\n"))
         .collect::<String>();
     // Each progress row is 64 bytes, so the replay buffer's 2 KiB stream
@@ -7826,7 +7838,7 @@ fn test_command_replay_retains_medium_unframed_diagnostics() {
     let raw = format!(
         "{}{}",
         format!("{:<63}\n", "    Checking dependency v0.1.0").repeat(64),
-        raw
+        diagnostics
     );
     assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
     for command in [
@@ -7843,7 +7855,7 @@ fn test_command_replay_retains_medium_unframed_diagnostics() {
                 .lines()
                 .any(|line| line.starts_with("rust:"))
         );
-        for line in raw.lines() {
+        for line in diagnostics.lines() {
             assert!(view.output_preview.contains(line), "lost {line}");
         }
     }

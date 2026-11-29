@@ -311,7 +311,15 @@ fn astra_compiler_and_test_only_controls_keep_their_views() {
                     assert!(actual.contains(marker), "{name}: {view}: {marker}");
                 }
             } else {
+                let expected = if *view != "test-run" && expected.starts_with("rust:") {
+                    expected.split_once('\n').expect("old compiler header").1
+                } else {
+                    &expected
+                };
                 assert_eq!(actual, expected, "{name}: {view}");
+                if *view != "test-run" {
+                    assert!(!actual.lines().any(|line| line.starts_with("rust:")));
+                }
             }
         }
     }

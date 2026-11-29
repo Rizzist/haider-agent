@@ -153,7 +153,7 @@ fn giant_headline_with_repeated_policy_does_not_multiply_its_length() {
     };
     let (small, _) = fastest("giant headline, 125 policy lines", &giant(125));
     let (large, text) = fastest("giant headline, 1000 policy lines", &giant(1000));
-    assert!(text.contains("\n1 more omitted; page with task_output\n"));
+    assert!(text.contains("\n1 more compiler output lines omitted; page with task_output\n"));
     // The 1 MiB headline dominates; cloning or hashing it once per policy
     // line multiplies the cost by the line count (8x here).
     assert_linear("1000 vs 125 policy lines", small, large, 1, 3);

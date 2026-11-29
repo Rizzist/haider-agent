@@ -43,7 +43,6 @@ mod shell;
 mod spawn_subagent;
 mod task_outcome;
 mod tasks;
-mod test_command;
 mod test_summary;
 mod todo_write;
 mod usage_reset;
@@ -167,7 +166,6 @@ pub use tasks::{
     task_completion_digest, task_completion_digest_for_command, task_kill_channel,
     task_kill_manifest, task_output_manifest,
 };
-pub use test_command::{CommandClass, classify_command, is_test_command};
 pub use test_summary::{
     TEST_RUN_FAILURE_DETAIL_MAX_BYTES, TEST_RUN_MAX_LISTED_FAILURES, TEST_RUN_MAX_OUTPUT_BYTES,
     TEST_RUN_UNKNOWN_TAIL_MAX_BYTES, TEST_RUN_WALL_TIMEOUT_SECS, TestCounts, TestFailure,

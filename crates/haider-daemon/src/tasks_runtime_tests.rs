@@ -1151,10 +1151,6 @@ async fn run_task_to_completion(label: &str, command: &str) -> (TaskCompleted, V
         entry.command, command,
         "durable command survives task reload"
     );
-    assert_eq!(
-        haider_tools::classify_command(&entry.command),
-        haider_tools::classify_command(command)
-    );
     reloaded.shutdown().await.expect("shutdown reloaded hub");
     store.close().await.expect("store close");
     (completed, bytes)
@@ -2628,17 +2624,13 @@ fn cargo_output_fixture(body: &str) -> (tempfile::TempDir, String) {
 }
 
 #[tokio::test]
-async fn unframed_test_command_completion_uses_test_presentation() {
+async fn unframed_shell_test_completion_uses_wave_output_route() {
     // The program produces test output before any libtest framing. The
     // recorded command still invokes Cargo in program position.
     let (_fixture, cargo) = cargo_output_fixture(
         "i=0; while [ $i -lt 80 ]; do printf 'error[E0308]: background_%s\\n --> src/lib.rs:%s:59\\n' $i $i; i=$((i+1)); done",
     );
     let command = format!("{cargo} bench");
-    assert_eq!(
-        haider_tools::classify_command(&command),
-        haider_tools::CommandClass::Test
-    );
     let (completed, bytes) = run_task_to_completion("unframed-bench", &command).await;
     let digest = completed.output_digest.expect("digest");
     assert!(
@@ -2654,46 +2646,33 @@ async fn unframed_test_command_completion_uses_test_presentation() {
 }
 
 #[tokio::test]
-async fn command_class_survives_background_completion() {
+async fn shell_output_route_survives_background_completion() {
     let (_fixture, cargo) =
         cargo_output_fixture("printf 'error[E0308]: mismatched types\\n --> src/lib.rs:2:43\\n'");
-    for (name, command, class, compiler) in [
+    for (name, command) in [
         (
             "compiler-framing",
             format!("printf 'running 1 test\\n'; {cargo} check"),
-            haider_tools::CommandClass::Compiler,
-            true,
         ),
         (
             "unknown-framing",
             "printf 'running 1 test\\nerror[E0308]: printed example\\n --> src/lib.rs:2:43\\n'".to_owned(),
-            haider_tools::CommandClass::Unknown,
-            false,
         ),
         (
             "test-command",
             format!("{cargo} test"),
-            haider_tools::CommandClass::Test,
-            false,
         ),
         (
             "wrapped-test",
             "cargo() { printf 'error[E0308]: printed example\\n --> src/lib.rs:2:43\\n'; }; wrapper() { cargo test; }; wrapper cargo test".to_owned(),
-            haider_tools::CommandClass::Unknown,
-            false,
         ),
     ] {
-        assert_eq!(haider_tools::classify_command(&command), class, "{name}");
         let (completed, bytes) = run_task_to_completion(name, &command).await;
         let digest = completed.output_digest.expect("digest");
         let expected = haider_tools::task_completion_digest_for_command(&command, &bytes, false)
             .expect("digest")
             .0;
         assert_eq!(digest, expected, "{name}");
-        assert_eq!(
-            digest.lines().any(|line| line.starts_with("rust:")),
-            compiler,
-            "{name}: {digest}"
-        );
+        assert!(!digest.lines().any(|line| line.starts_with("rust:")), "{digest}");
     }
 }

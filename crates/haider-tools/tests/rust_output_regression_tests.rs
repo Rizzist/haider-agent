@@ -127,8 +127,9 @@ fn v2_giant_linker_and_type_keep_headlines_locations_and_later_small_error() {
     assert!(
         reduced
             .text
-            .contains("headline/location index retained for 1")
+            .contains("compiler output lines omitted; page with task_output")
     );
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(!reduced.text.contains("shown 0 of 2"));
     let raw = format!(
         "error[E0308]: giant type\n  --> src/giant.rs:3:4\n   | ^^^ expected type\n   = note: {}\nerror[E0425]: small later error\n  --> src/small.rs:9:2\nhelp: import `missing`\n",
@@ -164,22 +165,25 @@ fn v2_over_cap_prioritizes_whole_bodies_then_a_bounded_identity_index() {
         true,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    let shown = reduced
-        .text
-        .lines()
-        .filter(|line| line.starts_with("error[E0308]: mismatch"))
-        .count();
     let omitted: usize = reduced
         .text
         .lines()
-        .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
-        .expect("bounded index omission")
+        .find_map(|line| {
+            line.strip_suffix(" more compiler output lines omitted; page with task_output")
+        })
+        .expect("exact line omission")
         .parse()
-        .expect("exact count");
-    assert_eq!(shown + omitted, 300);
+        .expect("count");
+    let source: std::collections::HashSet<_> = raw.lines().collect();
+    let shown = reduced
+        .text
+        .lines()
+        .filter(|line| !line.is_empty() && source.contains(line))
+        .count();
+    assert_eq!(shown + omitted, raw.lines().count());
     assert!(reduced.text.contains("error[E0308]: mismatch 0\n"));
     assert!(reduced.text.contains("--> src/lib.rs:0:2\n"));
-    assert!(reduced.text.contains("headline/location index retained"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
 }
 
@@ -357,7 +361,7 @@ fn v6_cargo_failed_target_verdict_is_not_a_compiler_error() {
             haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
         )
         .text
-        .starts_with("rust: 1 error")
+        .contains("--> src/macro.rs:7:8")
     );
 }
 
@@ -427,7 +431,7 @@ fn repair_indexes_larger_than_a_budget_obey_foreground_and_background_caps() {
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
     assert!(!complete);
     for view in [&reduced.text, &digest] {
-        assert!(view.contains("more omitted; page with task_output"));
+        assert!(view.contains("more compiler output lines omitted; page with task_output"));
         assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
     }
 }
@@ -455,6 +459,6 @@ fn oversized_warning_only_output_keeps_repair_identities_without_an_error() {
     ] {
         assert!(reduced.text.contains(line), "missing {line}");
     }
-    assert!(reduced.text.contains("diagnostic block shortened"));
+    assert!(reduced.text.contains("haider_elision_v1"));
     assert!(reduced.text.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
 }

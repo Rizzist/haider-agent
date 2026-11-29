@@ -36,9 +36,6 @@ fn astra_r12_test_output_retains_wave_compiler_text() {
     let mut checked = 0;
     for row in rows.as_array().expect("rows") {
         let command = row["command"].as_str().expect("command");
-        if !haider_tools::is_test_command(command) {
-            continue;
-        }
         let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("raw");
         let raw = std::str::from_utf8(&bytes).expect("UTF-8");
         let summary = haider_tools::summarize_test_output(raw);
@@ -88,7 +85,11 @@ fn astra_r12_test_output_retains_wave_compiler_text() {
             // With no wave attribution, a fitting capture is verbatim. The
             // native marker ledger below distinguishes real compiler output
             // from examples printed by test binaries when a view is capped.
-            if summary.counts.is_none()
+            if (name == "test-run"
+                || haider_tools::reduce_tool_output(row["tool"].as_str().expect("tool"), raw, true)
+                    .adapter
+                    == haider_tools::OutputAdapter::Test)
+                && summary.counts.is_none()
                 && summary.failures.is_empty()
                 && haider_tools::provider_request_text_projection_bytes(raw) + 512
                     <= if name == "foreground" {
@@ -118,7 +119,7 @@ fn astra_r12_test_output_retains_wave_compiler_text() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 684);
+    assert_eq!(checked, 700);
 }
 
 #[test]
@@ -128,7 +129,7 @@ fn every_test_command_view_has_no_parsed_compiler_summary() {
             .expect("manifest");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut checked = 0;
-    let expected = manifest["command_views"].as_u64().expect("expected views") as usize;
+    let expected = manifest["captures"].as_array().expect("captures").len() * 3;
     for row in manifest["captures"].as_array().expect("captures") {
         let data = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("bytes");
         let raw = std::str::from_utf8(&data).expect("UTF-8");
@@ -315,17 +316,9 @@ fn multiline_compiler_control_messages_keep_spans_without_false_totals() {
                         "lost multiline span: {text}"
                     );
                     assert!(text.contains("SECOND_LINE"), "lost continuation: {text}");
-                    let header = text
-                        .lines()
-                        .find(|line| line.starts_with("rust:"))
-                        .expect("non-test compiler summary");
                     assert!(
-                        header.starts_with("rust: 1 error, 0 warnings"),
-                        "false compiler total: {header}"
-                    );
-                    assert!(
-                        !header.contains("rustc reported"),
-                        "message parsed as a total: {header}"
+                        !text.lines().any(|line| line.starts_with("rust:")),
+                        "invented compiler summary: {text}"
                     );
                 }
             }

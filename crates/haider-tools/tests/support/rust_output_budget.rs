@@ -15,6 +15,28 @@ fn fixture(name: &str) -> String {
     .expect("Opus regression fixture")
 }
 
+fn assert_compiler_line_accounting(raw: &str, view: &str) {
+    let clean = raw.replace("\x1b[31m", "").replace("\x1b[0m", "");
+    let source: std::collections::HashSet<_> = clean.lines().collect();
+    let omitted: usize = view
+        .lines()
+        .find_map(|line| {
+            line.strip_suffix(" more compiler output lines omitted; page with task_output")
+        })
+        .expect("exact compiler omission count and paging")
+        .parse()
+        .expect("count");
+    let shown = view
+        .lines()
+        .filter(|line| !line.is_empty() && source.contains(line))
+        .count();
+    assert_eq!(
+        shown + omitted,
+        clean.lines().count(),
+        "inexact source line accounting: {view}"
+    );
+}
+
 fn assert_caps(command: &str, raw: &str) -> String {
     subset_wave::assert_presentation_bounds(raw);
     let reduced = reduce_command_output(
@@ -42,6 +64,10 @@ fn assert_caps(command: &str, raw: &str) -> String {
     );
     assert!(!complete);
     for text in [&reduced.text, &digest] {
+        if reduced.adapter == haider_tools::OutputAdapter::RustCompiler {
+            assert_compiler_line_accounting(raw, text);
+            continue;
+        }
         let line = text
             .lines()
             .find(|line| {
@@ -131,22 +157,7 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
             assert!(provider_request_text_projection_bytes(&raw) > REDUCED_TOOL_OUTPUT_MAX_BYTES);
             let view = assert_caps("cargo check", &raw);
             assert!(view.lines().any(|line| line == "error[E0308]: mismatch 0"));
-            let omitted: usize = view
-                .lines()
-                .find(|line| line.ends_with(" more omitted; page with task_output"))
-                .expect("omission count")
-                .split_whitespace()
-                .next()
-                .expect("count")
-                .parse()
-                .expect("integer");
-            assert_eq!(
-                view.lines()
-                    .filter(|line| line.starts_with("error[E0308]: mismatch "))
-                    .count()
-                    + omitted,
-                count
-            );
+            assert_compiler_line_accounting(&raw, &view);
         }
     }
     // Unrecognized output shares the same hard first-send ceiling, without
@@ -250,7 +261,7 @@ fn long_snapshot_values_are_excerpted_in_the_compact_view() {
 }
 
 #[test]
-fn complete_bodies_fill_the_three_hundred_error_budget() {
+fn three_hundred_error_shell_output_keeps_identities_and_exact_omissions() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
     // The real round-1 300-error capture is also used by the evidence probe.
     let raw = std::fs::read_to_string(
@@ -280,50 +291,21 @@ fn complete_bodies_fill_the_three_hundred_error_budget() {
         assert!(view.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
         let used = provider_request_text_projection_bytes(&view);
         assert!(used <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
-        if tests.is_empty() {
-            // Non-test compiler output still compacts complete diagnostics
-            // and fills the original foreground budget.
-            let complete = view.matches("expected due to this").count();
-            assert!(complete >= 155, "only {complete} complete bodies");
-            assert!(used >= 64_000, "unused body budget: {used}");
-        } else {
-            // A mixed test command keeps Cargo text verbatim, without a
-            // compiler summary or a promise to compact 300 compiler bodies.
-            subset_wave::assert_compiler_regions(&combined, "300-error mixed test command");
-            assert!(view.contains("cargo test: 1 failed"));
-            assert!(view.contains("repair extra"));
-            let (_, context) = view
-                .split_once("Cargo output (verbatim):\n```text\n")
-                .expect("verbatim Cargo context");
-            let (body, _) = context.split_once("\n```").expect("closed context");
-            assert!(provider_request_text_projection_bytes(body) <= 8192);
-            let source: std::collections::HashSet<_> = combined.lines().collect();
-            assert!(
-                body.split('\n').all(|line| source.contains(line)),
-                "Cargo text was rewritten"
-            );
-            let omitted = view
+        assert_compiler_line_accounting(&combined, &view);
+        assert!(
+            !view
                 .lines()
-                .find_map(|line| {
-                    line.split_once(" more Cargo output lines omitted;")
-                        .map(|(count, _)| count.parse::<usize>().expect("exact omitted count"))
-                })
-                .expect("Cargo omission count");
-            // This fixed transcript adds one Running banner, three framing
-            // blank lines and one Cargo rerun footer to the compiler capture.
-            assert!(raw.ends_with('\n'));
-            assert_eq!(body.split('\n').count() + omitted, raw.lines().count() + 5);
-            for marker in [
-                raw.lines()
-                    .find(|line| line.starts_with("error["))
-                    .expect("compiler error"),
-                raw.lines()
-                    .find(|line| line.trim_start().starts_with("-->"))
-                    .expect("compiler span"),
-            ] {
-                assert!(view.contains(marker), "lost compiler identity: {marker}");
-            }
-            assert!(view.contains("task_output"));
+                .any(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
+        );
+        for marker in raw
+            .lines()
+            .filter(|line| line.starts_with("error[") || line.trim_start().starts_with("-->"))
+        {
+            assert!(view.contains(marker), "lost compiler identity: {marker}");
+        }
+        if !tests.is_empty() {
+            assert!(view.contains("tests/extra.rs:9:5:"));
+            assert!(view.contains("repair extra"));
         }
     }
 }
@@ -336,20 +318,7 @@ fn cap_counts_remain_exact_with_escaping_crlf_and_long_unicode_identities() {
     for newline in ["\n", "\r\n"] {
         let raw = (0..100).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "body ".repeat(1000))).collect::<String>().replace('\n', newline);
         let view = assert_caps("cargo check", &raw);
-        let shown = view
-            .lines()
-            .filter(|line| line.starts_with("error[E0308]: mismatch"))
-            .count();
-        let omitted: usize = view
-            .lines()
-            .find(|line| line.ends_with(" more omitted; page with task_output"))
-            .expect("omitted")
-            .split_whitespace()
-            .next()
-            .expect("count")
-            .parse()
-            .expect("count number");
-        assert_eq!(shown + omitted, 100);
+        assert_compiler_line_accounting(&raw, &view);
     }
 }
 

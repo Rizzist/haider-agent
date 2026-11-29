@@ -604,7 +604,12 @@ pub fn assert_presentation_bounds(raw: &str) -> TestRunSummary {
             false,
         ),
     ] {
-        assert!(haider_tools::provider_request_text_projection_bytes(&text) <= cap);
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&text) <= cap,
+            "output cap: {} > {cap}; public={public}; input bytes={}",
+            haider_tools::provider_request_text_projection_bytes(&text),
+            raw.len()
+        );
         if public && raw.len() > 64 * 1024 {
             assert!(text.contains("task_output"));
         }
@@ -717,90 +722,47 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
         TestRunRenderContext, reduce_command_output, render_test_run_output,
         task_completion_digest_for_command,
     };
-    let class = haider_tools::classify_command(command);
-    let test_command = class == haider_tools::CommandClass::Test;
-    let mut checked = 0;
-    if test_command {
-        let summary = haider_tools::summarize_test_output(raw);
-        for (view, text) in [
-            reduce_command_output(
-                "process_exec",
-                command,
-                raw,
-                true,
-                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
-            )
-            .text,
-            task_completion_digest_for_command(command, raw.as_bytes(), true)
-                .expect("digest")
-                .0,
-            render_test_run_output(
-                &summary,
-                raw,
-                &TestRunRenderContext {
-                    call_id: "test-command",
-                    exit_code: Some(101),
-                    output_bytes: raw.len() as u64,
-                    source_unavailable_bytes_at_least: 0,
-                    capture_retained: true,
-                    limit_reached: None,
-                },
-            ),
-        ]
-        .iter()
-        .enumerate()
-        {
-            assert!(
-                !text.lines().any(|line| line.starts_with("rust:")),
-                "{label} view {view}: test command invented compiler summary: {text}"
-            );
-            checked += 1;
-        }
-    } else {
-        let view = reduce_command_output(
-            "process_exec",
-            command,
-            raw,
-            true,
-            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
-        );
-        let digest = task_completion_digest_for_command(command, raw.as_bytes(), true)
-            .expect("digest")
-            .0;
-        if class == haider_tools::CommandClass::Unknown {
-            assert_eq!(
-                view.adapter,
-                wave_output_route::output_adapter("process_exec", raw),
-                "{label}: unclassified command differs from wave route"
-            );
-        }
-        if class == haider_tools::CommandClass::Compiler {
-            assert_ne!(
-                view.adapter,
-                haider_tools::OutputAdapter::Test,
-                "{label}: compiler command selected test output"
-            );
-            assert!(
-                !digest.starts_with("cargo test:"),
-                "{label}: compiler digest claimed tests"
-            );
-        }
+    let summary = haider_tools::summarize_test_output(raw);
+    let view = reduce_command_output(
+        "process_exec",
+        command,
+        raw,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    assert_eq!(
+        view.adapter,
+        wave_output_route::output_adapter("process_exec", raw),
+        "{label}: shell output route"
+    );
+    let digest = task_completion_digest_for_command(command, raw.as_bytes(), true)
+        .expect("digest")
+        .0;
+    for (text, cap) in [(&view.text, 65536), (&digest, 4096)] {
         assert!(
-            haider_tools::provider_request_text_projection_bytes(&view.text)
-                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
-            "{label}: foreground cap"
+            haider_tools::provider_request_text_projection_bytes(text) <= cap,
+            "{label}: output cap"
         );
         assert!(
-            haider_tools::provider_request_text_projection_bytes(&digest) <= 4096,
-            "{label}: digest cap"
+            !text.lines().any(|line| line.starts_with("rust:")),
+            "{label}: invented compiler summary"
         );
-        if view.adapter == haider_tools::OutputAdapter::Test {
-            assert!(
-                !view.text.lines().any(|line| line.starts_with("rust:")),
-                "{label}: script test output invented compiler summary"
-            );
-        }
-        checked += 2;
     }
-    checked
+    let public = render_test_run_output(
+        &summary,
+        raw,
+        &TestRunRenderContext {
+            call_id: "test-run",
+            exit_code: Some(101),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        },
+    );
+    assert!(
+        !public.lines().any(|line| line.starts_with("rust:")),
+        "{label}: typed test presentation"
+    );
+    3
 }

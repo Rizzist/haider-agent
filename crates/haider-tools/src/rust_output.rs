@@ -144,7 +144,7 @@ impl Write for ByteCounter {
     }
 }
 
-const PAGE_HINT: &str =
+pub(crate) const PAGE_HINT: &str =
     "call list_tools({\"filter\":\"task_output\"}) first, then task_output for the capture";
 
 fn omitted_line(count: usize) -> String {
@@ -328,6 +328,9 @@ pub(crate) fn has_compiler_output(input: &str) -> bool {
 
 /// Returns `None` when no Rust diagnostic was parsed, so content detection can
 /// fall back to the previous generic or non-Rust route without losing output.
+// Retained as the reducer hook shared with the dependent Rust diagnostic lanes.
+// Shell presentation selects source text without generating these summaries.
+#[allow(dead_code)]
 pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
     let mut blocks = Vec::new();
     let mut block = Vec::new();
@@ -1976,5 +1979,14 @@ mod budget_tests {
                 assert_eq!(omitted + view.matches("repair context").count(), 100);
             }
         }
+    }
+    #[test]
+    fn compiler_reducer_hook_remains_available_for_diagnostics() {
+        let raw = "error[E0308]: mismatch\n --> src/lib.rs:7:8\nhelp: use the expected type\n";
+        let view = super::reduce_compiler(raw, 4096).expect("compiler reducer hook");
+        assert!(view.starts_with("rust: 1 error"));
+        assert!(view.contains("error[E0308]: mismatch"));
+        assert!(view.contains("src/lib.rs:7:8"));
+        assert!(view.contains("use the expected type"));
     }
 }

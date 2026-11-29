@@ -46,7 +46,7 @@ fn rust_reducer_keeps_distinct_sites_with_identical_headlines() {
 }
 
 #[test]
-fn rust_reducer_only_deduplicates_identical_complete_blocks() {
+fn warning_only_shell_output_keeps_the_wave_route_and_source_blocks() {
     let mut output = "   Checking dependency v0.1.0\n".repeat(120);
     let repeated = "warning: unused variable: `value`\n  --> src/lib.rs:2:9\n   |\n2  | let value = 1;\n   |     ^^^^^ help: if this is intentional, prefix it with an underscore\n";
     output.push_str(repeated);
@@ -60,18 +60,14 @@ fn rust_reducer_only_deduplicates_identical_complete_blocks() {
         false,
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    assert_eq!(reduced.adapter, OutputAdapter::RustCompiler);
-    assert!(
-        reduced
-            .text
-            .contains("1 identical duplicate blocks removed")
-    );
+    assert_eq!(reduced.adapter, OutputAdapter::Generic);
+    assert!(!reduced.text.contains("identical duplicate blocks removed"));
     assert_eq!(
         reduced
             .text
             .matches("warning: unused variable: `value`")
             .count(),
-        2
+        3
     );
     assert!(reduced.text.contains("src/lib.rs:2:9"));
     assert!(reduced.text.contains("src/lib.rs:8:9"));
@@ -138,7 +134,8 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         reduced.saved_tokens_estimate,
         reduced.before_tokens.saturating_sub(reduced.after_tokens)
     );
-    assert!(reduced.text.contains("\"haider_elision_v1\""));
+    assert_eq!(reduced.text, rust);
+    assert!(reduced.savings.is_none());
     assert!(reduced.text.contains("error[E0308]"));
     assert!(reduced.text.contains("src/lib.rs:7:9"));
     assert!(reduced.text.contains("^^^^^"));
@@ -146,7 +143,6 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         reduced.text.contains("For more information"),
         "sub-retention-window diagnostics stay byte-complete after ANSI stripping"
     );
-    assert!(!reduced.text.contains("\u{1b}["));
 
     let plain_rust = concat!(
         "error: expected one of `;` or `}`\n",
@@ -365,7 +361,7 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
             ContextSavingsMeasurement::ProviderRequestBytesDivFourV1
         );
         if name == "cargo" {
-            assert!(reduced.text.starts_with("rust:"));
+            assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
             assert!(reduced.text.ends_with(&fixture));
         } else {
             assert!(reduced.after_tokens <= reduced.before_tokens, "{name}");
@@ -377,7 +373,7 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
         let expected = match name {
             "listing" => (900, 57),
             "grep" => (421, 421),
-            "cargo" => (62, 77),
+            "cargo" => (62, 62),
             "3kb-file" => (821, 60),
             _ => unreachable!("fixture names are closed"),
         };
@@ -389,9 +385,9 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
     let saved_per_million_input_tokens = total_saved.saturating_mul(1_000_000) / total_before;
     assert_eq!(
         (total_before, total_after, total_saved),
-        (2_204, 615, 1_589)
+        (2_204, 600, 1_604)
     );
-    assert_eq!(saved_per_million_input_tokens, 720_961);
+    assert_eq!(saved_per_million_input_tokens, 727_767);
     eprintln!(
         "output-diet cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} saved_tokens_estimate={total_saved} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );

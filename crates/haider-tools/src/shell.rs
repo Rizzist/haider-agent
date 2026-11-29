@@ -12,7 +12,7 @@ use haider_protocol::context::{
     provider_request_text_projection_bytes,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::path::{Path, PathBuf};
 
@@ -230,12 +230,12 @@ pub fn reduce_tool_output_with_budget(
     reduce_command_output(tool, "", output, failed, max_bytes)
 }
 
-/// Reduce output using the executed command as the presentation authority.
-/// Unclassified commands use the wave's output routing.
+/// Reduce shell output using the wave's output route.
+/// The recorded command is display metadata and never selects presentation.
 #[must_use]
 pub fn reduce_command_output(
     tool: &str,
-    command: &str,
+    _command: &str,
     output: &str,
     failed: bool,
     max_bytes: usize,
@@ -246,8 +246,7 @@ pub fn reduce_command_output(
     let rust_budget = max_bytes.saturating_sub((max_bytes / 2).min(512));
     let input_projection_bytes = provider_request_text_projection_bytes(output);
     let stripped = strip_ansi(output);
-    let class = crate::classify_command(command);
-    let adapter = detect_output_adapter(tool, command, &stripped);
+    let adapter = detect_output_adapter(tool, &stripped);
     let attributed_test = (adapter == OutputAdapter::Test)
         .then(|| crate::rust_output::reduce_libtest(&stripped, rust_budget))
         .flatten();
@@ -255,7 +254,7 @@ pub fn reduce_command_output(
     if unknown_test && input_projection_bytes <= max_bytes {
         let tokens = estimated_tokens(input_projection_bytes);
         let mut text = output.to_owned();
-        if has_test_framing(command, &stripped) {
+        if has_test_framing(&stripped) {
             let complete = format!("test output: totals unknown\n{output}");
             if provider_request_text_projection_bytes(&complete) <= max_bytes {
                 text = complete;
@@ -273,23 +272,19 @@ pub fn reduce_command_output(
         };
     }
     let selected = match adapter {
-        OutputAdapter::RustCompiler if class == crate::CommandClass::Unknown => {
+        OutputAdapter::RustCompiler => {
             // The wave can select this route for diagnostics printed by any
-            // program. Without a compiler command, retain bounded text and
+            // program. Retain bounded text and
             // never infer compiler counts from arguments or printed examples.
             if provider_request_text_projection_bytes(&stripped) <= rust_budget {
                 // An unclassified compiler view has no authoritative counts.
                 // Keep complete compiler context when it fits, including
                 // snippets, repeated locations, notes and help text.
-                unclassified_compiler_context(&stripped)
-            } else if crate::rust_output::reduce_compiler(&stripped, rust_budget).is_some() {
-                reduce_unclassified_compiler(&stripped)
+                fitting_compiler_context(&stripped)
             } else {
-                stripped.clone()
+                reduce_shell_compiler(&stripped, rust_budget)
             }
         }
-        OutputAdapter::RustCompiler => crate::rust_output::reduce_compiler(&stripped, rust_budget)
-            .unwrap_or_else(|| stripped.clone()),
         OutputAdapter::Test => attributed_test.unwrap_or_else(|| {
             let header = "test output: totals unknown";
             let body_budget =
@@ -322,33 +317,23 @@ pub fn reduce_command_output(
         && provider_request_text_projection_bytes(&stripped) <= rust_budget;
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
-    let rust_presentation = adapter == OutputAdapter::Test
-        || adapter == OutputAdapter::RustCompiler && class == crate::CommandClass::Compiler;
-    let rust_header = (!unknown_test && rust_presentation)
+    let test_presentation = adapter == OutputAdapter::Test;
+    let test_header = (!unknown_test && test_presentation)
         .then(|| selected.lines().next())
         .flatten()
-        .filter(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
+        .filter(|line| line.starts_with("cargo test:"))
         .map(str::to_owned);
-    let additive_header = retention_window && rust_header.is_some();
+    let additive_header = retention_window && test_header.is_some();
     let selected = if additive_header {
-        let header = rust_header.as_deref().unwrap_or_default();
-        let header = if header.starts_with("rust:") {
-            format!(
-                "{} — full output shown verbatim",
-                header.split("; shown").next().unwrap_or(header)
-            )
-        } else {
-            header.to_owned()
-        };
+        let header = test_header.as_deref().unwrap_or_default();
         format!("{header}\n{stripped}")
     } else if retention_window {
         stripped.clone()
     } else {
         selected
     };
-    let recognized_rust = unknown_test
-        || (rust_presentation
-            && (selected.starts_with("rust:") || selected.starts_with("cargo test:")));
+    let recognized_test =
+        unknown_test || (test_presentation && selected.starts_with("cargo test:"));
     let semantic_elision =
         (selected != stripped && (!additive_header || output != stripped)).then(|| {
             if selected.trim().is_empty() && !stripped.trim().is_empty() {
@@ -387,35 +372,16 @@ pub fn reduce_command_output(
         // Allow for the paging pointer and accounting footer that the process
         // presenter appends. A medium Rust capture stays verbatim when the
         // complete reduced view would be larger than the source.
-        if recognized_rust && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
+        if recognized_test && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
             // A verbatim fallback is available only when its provider
             // projection fits. Small savings cannot override the hard cap.
             if input_projection_bytes > max_bytes {
                 return true;
             }
-            // A capped warning view must earn its overhead by removing
-            // progress noise. For a moderate diagnostic-only capture, keep
-            // the complete repair text instead of saving bytes by hiding
-            // warning locations the previous reducer exposed.
-            let capped_warnings = selected.lines().any(|header| {
-                header.starts_with("rust:")
-                    && header.contains("(warning cap ")
-                    && !header.contains(", 0 counted)")
-            });
-            if capped_warnings && input_projection_bytes <= rust_budget {
-                let progress_bytes = stripped
-                    .split_inclusive('\n')
-                    .filter(|line| crate::rust_output::progress(line))
-                    .map(str::len)
-                    .sum::<usize>();
-                if progress_bytes < 2048 {
-                    return false;
-                }
-            }
             provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
                 < input_projection_bytes
         } else {
-            recognized_rust || output != stripped || elided.text.len() < stripped.len()
+            recognized_test || output != stripped || elided.text.len() < stripped.len()
         }
     });
     let mut selected = if semantic_elision.is_some() || additive_header {
@@ -438,7 +404,7 @@ pub fn reduce_command_output(
     let mut elided = semantic_elision
         .or(ansi_elision)
         .or_else(|| elide_text_head_tail(&selected, max_bytes, "process_output_byte_cap"));
-    if recognized_rust
+    if recognized_test
         && !additive_header
         && output.len() <= max_bytes
         && input_projection_bytes <= max_bytes
@@ -459,7 +425,7 @@ pub fn reduce_command_output(
     if !additive_header
         && elided.is_none()
         && adapter == OutputAdapter::Test
-        && let Some(header) = rust_header.filter(|header| header.starts_with("cargo test:"))
+        && let Some(header) = test_header.filter(|header| header.starts_with("cargo test:"))
         && selected.lines().next() != Some(header.as_str())
     {
         let complete = format!("{header}\n{selected}");
@@ -505,6 +471,13 @@ pub fn reduce_command_output(
         reduced = capped.text.clone();
         elided = Some(capped);
     }
+    if adapter == OutputAdapter::RustCompiler
+        && input_projection_bytes <= max_bytes
+        && provider_request_text_projection_bytes(&reduced) > input_projection_bytes
+    {
+        reduced = output.to_owned();
+        elided = None;
+    }
     let before_tokens = estimated_tokens(input_projection_bytes);
     let after_tokens = estimated_text_tokens(&reduced);
     ReducedToolOutput {
@@ -532,43 +505,36 @@ const fn output_adapter_name(adapter: OutputAdapter) -> &'static str {
 }
 
 // This only labels already selected test output; it never selects a route.
-fn has_test_framing(command: &str, output: &str) -> bool {
+fn has_test_framing(output: &str) -> bool {
     output.lines().any(|line| {
-            line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
+        line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
                 || line.starts_with("Doc-tests ")
                 || line.starts_with("   Doc-tests ")
                 || line.starts_with("test result:")
                 // Output-only callers cannot know custom target paths. A
                 // Cargo runner banner is framing, independent of its path.
-                || command.is_empty() && line.strip_prefix("     Running ").or_else(|| line.strip_prefix("Running "))
+                || line.strip_prefix("     Running ").or_else(|| line.strip_prefix("Running "))
                     .is_some_and(|runner| !runner.starts_with('`'))
                 || (line.starts_with("Starting ") || line.starts_with("    Starting "))
                     && (line.contains(" tests across ") || line.contains(" test across "))
-        })
+    })
 }
 
-fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapter {
-    let class = crate::classify_command(command);
-    if tool == "test_run" || class == crate::CommandClass::Test {
+fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
+    // test_run is typed. Every shell command follows the wave's output route,
+    // including output that contains both compiler diagnostics and test text.
+    if tool == "test_run" {
         return OutputAdapter::Test;
     }
     let lower = output.to_ascii_lowercase();
-    // Unclassified commands use the wave's output routing, in its original
-    // order. Known compiler commands keep the compiler adapter; printed test
-    // framing cannot override them.
-    let compiler_output = if class == crate::CommandClass::Unknown {
-        lower.contains("error[")
-            || lower.contains("could not compile")
-            || (lower.contains("error:") && output.contains(" --> "))
-    } else {
-        crate::rust_output::has_compiler_output(output)
-    };
-    if compiler_output {
+    if lower.contains("error[")
+        || lower.contains("could not compile")
+        || (lower.contains("error:") && output.contains(" --> "))
+    {
         OutputAdapter::RustCompiler
-    } else if class == crate::CommandClass::Unknown
-        && (lower.contains("test result:")
-            || lower.contains("failures:")
-            || lower.lines().any(|line| line.ends_with(" ... ok")))
+    } else if lower.contains("test result:")
+        || lower.contains("failures:")
+        || lower.lines().any(|line| line.ends_with(" ... ok"))
     {
         OutputAdapter::Test
     } else if (tool == "process_exec" || tool == "gh")
@@ -606,10 +572,10 @@ fn detect_output_adapter(tool: &str, command: &str, output: &str) -> OutputAdapt
     }
 }
 
-// Unclassified commands use the wave's diagnostic selection without
+// Shell commands use the wave's diagnostic selection without
 // generating counts. Keeping this selection also preserves a later real
 // diagnostic when an earlier test printed many example diagnostics.
-fn unclassified_compiler_context(input: &str) -> String {
+fn fitting_compiler_context(input: &str) -> String {
     let preamble_bytes: usize = input
         .split_inclusive('\n')
         .take_while(|line| crate::rust_output::progress(line))
@@ -623,45 +589,137 @@ fn unclassified_compiler_context(input: &str) -> String {
     }
 }
 
-fn reduce_unclassified_compiler(input: &str) -> String {
-    let mut kept = Vec::new();
-    let mut seen = HashSet::new();
-    let mut keep_first_arrow = false;
-    let mut arrow_kept = false;
-    for line in input.lines() {
-        let trimmed = line.trim_start();
-        let plain_diagnostic = (trimmed.starts_with("error:")
-            && !trimmed.starts_with("error: aborting")
-            && !trimmed.contains("could not compile"))
-            || trimmed.starts_with("warning:");
-        if trimmed.starts_with("error[") || trimmed.starts_with("warning[") || plain_diagnostic {
-            let new_diagnostic = seen.insert(trimmed.to_owned());
-            keep_first_arrow = new_diagnostic;
-            arrow_kept = false;
-            if new_diagnostic {
-                kept.push(line.to_owned());
-            }
+// Select source lines only. Shell output can contain compiler examples, so
+// neither diagnostic counts nor test totals are inferred on this route.
+fn reduce_shell_compiler(input: &str, budget: usize) -> String {
+    let lines: Vec<_> = input.lines().collect();
+    let mut keep = vec![false; lines.len()];
+    let costs: Vec<_> = lines
+        .iter()
+        .map(|line| provider_request_text_projection_bytes(line) + 1)
+        .collect();
+    let footer = format!(
+        "{} more compiler output lines omitted; page with task_output\n{}\n",
+        lines.len(),
+        crate::rust_output::PAGE_HINT
+    );
+    let mut remaining = budget.saturating_sub(provider_request_text_projection_bytes(&footer));
+    // A diagnostic and its locations form one selection unit. Secondary
+    // spans, panic locations and long-running-test notices are source text,
+    // independent of any interpretation of the command or test ownership.
+    let anchor = |line: &str| {
+        let line = line.trim_start();
+        line.starts_with("error[")
+            || line.starts_with("error:")
+            || line.starts_with("warning[")
+            || line.starts_with("warning:")
+            || line.starts_with("thread '")
+            || line.contains("has been running for over")
+    };
+    if !lines.iter().any(|line| anchor(line)) {
+        return input.to_owned();
+    }
+    let mut units = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !anchor(line) {
             continue;
         }
-        if trimmed.starts_with("-->") && keep_first_arrow && !arrow_kept {
-            kept.push(line.to_owned());
-            arrow_kept = true;
-            continue;
-        }
-        if keep_first_arrow && line.contains('|') && line.contains('^') {
-            kept.push(line.to_owned());
-            keep_first_arrow = false;
-            continue;
-        }
-        if (trimmed.contains("could not compile")
-            || trimmed.contains("error emitted")
-            || trimmed.starts_with("error: aborting"))
-            && seen.insert(trimmed.to_owned())
+        let mut unit = vec![index];
+        if line.trim_start().starts_with("thread '")
+            && index + 1 < lines.len()
+            && costs[index + 1] <= 512
+            && !lines[index + 1].trim().is_empty()
         {
-            kept.push(line.to_owned());
+            unit.push(index + 1);
+        }
+        let mut source_context = false;
+        for (next, line) in lines.iter().enumerate().skip(index + 1) {
+            if anchor(line) {
+                break;
+            }
+            let trimmed = line.trim_start();
+            source_context |= line.contains('|') && line.contains('^')
+                || trimmed.starts_with("help:")
+                || trimmed.starts_with("= note:");
+            if trimmed.starts_with("-->") || trimmed.starts_with(":::") {
+                unit.push(next);
+            }
+        }
+        unit.dedup();
+        units.push((unit, source_context));
+    }
+    // Select units with source repair context first. This keeps a later
+    // diagnostic visible when earlier output contains many bare examples,
+    // without declaring which lines came from a compiler or a test.
+    for contextual in [true, false] {
+        for (unit, source_context) in &units {
+            if *source_context != contextual {
+                continue;
+            }
+            let cost: usize = unit.iter().filter(|&&n| !keep[n]).map(|&n| costs[n]).sum();
+            if cost <= remaining {
+                for &n in unit {
+                    keep[n] = true;
+                }
+                remaining -= cost;
+            }
         }
     }
-    collapse_repeated_lines(&kept)
+    // Repair context has priority over ordinary output. Keep complete lines;
+    // never synthesize compiler summaries or rewrite a source location.
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let repair = trimmed.starts_with("-->")
+            || trimmed.starts_with(":::")
+            || trimmed.starts_with("help:")
+            || trimmed.starts_with("note:")
+            || trimmed.starts_with("= ")
+            || trimmed.contains('|')
+            || trimmed.starts_with("Caused by:")
+            || trimmed.contains("process didn't exit")
+            || trimmed.starts_with("test ") && trimmed.ends_with(" ... FAILED")
+            || trimmed.starts_with("Couldn't compile the test.");
+        if repair && !keep[index] && costs[index] <= remaining {
+            keep[index] = true;
+            remaining -= costs[index];
+        }
+    }
+    // Keep continuations in diagnostic and panic blocks before considering
+    // unrelated output. Blank lines delimit these source blocks; no test
+    // section boundary or owner is inferred here.
+    for compiler_context in [true, false] {
+        let mut in_context = false;
+        for index in 0..lines.len() {
+            let line = lines[index].trim_start();
+            if anchor(line) {
+                let diagnostic = line.starts_with("error") || line.starts_with("warning");
+                in_context = compiler_context == diagnostic;
+            } else if line.is_empty() {
+                in_context = false;
+            }
+            if in_context && !keep[index] && costs[index] <= remaining {
+                keep[index] = true;
+                remaining -= costs[index];
+            }
+        }
+    }
+    let omitted = keep.iter().filter(|&&kept| !kept).count();
+    let mut selected = lines
+        .iter()
+        .zip(keep)
+        .filter_map(|(line, keep)| keep.then_some(*line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !selected.is_empty() {
+        selected.push('\n');
+    }
+    if omitted > 0 {
+        selected.push_str(&format!(
+            "{omitted} more compiler output lines omitted; page with task_output\n{}\n",
+            crate::rust_output::PAGE_HINT
+        ));
+    }
+    selected
 }
 
 pub(crate) fn strip_ansi(input: &str) -> String {
@@ -872,9 +930,18 @@ fn reduce_stack_trace(input: &str) -> String {
         .filter_map(|(index, line)| is_stack_frame(line).then_some(index))
         .collect::<Vec<_>>();
     let mut keep = vec![false; lines.len()];
+    let mut cause_continuation = false;
     for (index, line) in lines.iter().enumerate() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains("caused by:") || lower.contains("exception") || lower.contains("error") {
+        if lower.contains("caused by:") {
+            cause_continuation = true;
+            keep[index] = true;
+        } else if line.trim().is_empty() || is_stack_frame(line) {
+            cause_continuation = false;
+        } else if cause_continuation {
+            keep[index] = true;
+        }
+        if lower.contains("exception") || lower.contains("error") {
             keep[index] = true;
         }
     }
@@ -1281,5 +1348,5 @@ fn display_env_value(name: &str, value: Option<String>) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "test_command_position_route_tests.rs"]
-mod command_position_route_tests;
+#[path = "shell_output_route_tests.rs"]
+mod shell_output_route_tests;

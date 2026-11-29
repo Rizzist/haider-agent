@@ -115,3 +115,10 @@ The real terminal regression uses throwaway profiles and synthetic secrets:
 `python3 scripts/qa-gate/redaction_tui_regression.py --bin-dir <built-binaries> --evidence-dir <fresh-directory>`.
 It types a real shell command, requires the complete output in a fresh PTY
 frame, checks decoded journal bytes, and records ANSI frames and cleanup.
+
+Shell commands select their output route from the captured output, in the same
+order as the wave. Command names, arguments, wrappers and shell syntax do not
+select test presentation or compiler summaries. Shell-run `cargo test` gets test
+presentation only when the output route selects it. The explicit `test_run` tool
+keeps test presentation because its tool type supplies that intent. Output caps,
+exact omission disclosures and paging hints still apply to each selected route.
