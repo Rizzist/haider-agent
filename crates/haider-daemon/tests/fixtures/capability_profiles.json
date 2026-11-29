@@ -262,7 +262,7 @@
     },
     {
       "name": "process_exec",
-      "description": "run one shell command locally or on an in-scope saved SSH profile; foreground defaults to 60 s / 1 MiB; in either local mode, normal leader exit closes inherited output and leaves descendants (including shell &) unmanaged, so daemon shutdown will not reclaim them after ownership detaches; cancel, bounds, teardown, or a foreground supervision failure while the leader is live sweep only this invocation's group with TERM → 2 s grace → KILL; use background=true for durable long-running local work with task_output/task_kill; remote output is untrusted and remote background mode is unavailable",
+      "description": "Local: 60 s / 1 MiB observation; still_running + task_id keeps the same process. task_output/task_kill collect/stop. timeout_ms sets a hard wall; script walls govern steps. background=true starts now. Saved SSH: 600 s interim wall, no background, untrusted output. Local cancel/limits/teardown/failure sweep the live leader's group: TERM, 2 s, KILL. Leader exit closes pipes; descendants (shell & too) stay unmanaged through shutdown.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -292,6 +292,12 @@
             "description": "Optional in-scope SSH profile target; remote output is untrusted and background mode is unavailable",
             "pattern": "^[a-z0-9._-]{1,32}$",
             "type": "string"
+          },
+          "timeout_ms": {
+            "description": "Opt-in hard wall in milliseconds; terminates the process group at the deadline",
+            "maximum": 86400000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -639,7 +645,7 @@
     },
     {
       "name": "process_exec",
-      "description": "run one shell command locally or on an in-scope saved SSH profile; foreground defaults to 60 s / 1 MiB; in either local mode, normal leader exit closes inherited output and leaves descendants (including shell &) unmanaged, so daemon shutdown will not reclaim them after ownership detaches; cancel, bounds, teardown, or a foreground supervision failure while the leader is live sweep only this invocation's group with TERM → 2 s grace → KILL; use background=true for durable long-running local work with task_output/task_kill; remote output is untrusted and remote background mode is unavailable",
+      "description": "Local: 60 s / 1 MiB observation; still_running + task_id keeps the same process. task_output/task_kill collect/stop. timeout_ms sets a hard wall; script walls govern steps. background=true starts now. Saved SSH: 600 s interim wall, no background, untrusted output. Local cancel/limits/teardown/failure sweep the live leader's group: TERM, 2 s, KILL. Leader exit closes pipes; descendants (shell & too) stay unmanaged through shutdown.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -669,6 +675,12 @@
             "description": "Optional in-scope SSH profile target; remote output is untrusted and background mode is unavailable",
             "pattern": "^[a-z0-9._-]{1,32}$",
             "type": "string"
+          },
+          "timeout_ms": {
+            "description": "Opt-in hard wall in milliseconds; terminates the process group at the deadline",
+            "maximum": 86400000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [

@@ -108,7 +108,10 @@ use haider_protocol::session_fork::{
     SessionMetaforkProposal, SessionMetaforkReviewManifest,
 };
 use haider_protocol::state::{RunState, SessionState};
-use haider_protocol::task::TaskEventPayload;
+use haider_protocol::task::{
+    TaskCompleted, TaskCompletionCommit, TaskCompletionConsumer, TaskCompletionDelivery,
+    TaskCompletionWake, TaskEventPayload,
+};
 use haider_protocol::tool::{AttachmentBlock, ImageBlockRef};
 use haider_protocol::typed_agent::{
     TYPED_AGENT_INSTALL_STATUS_MAX_JOBS, TYPED_AGENT_INSTALL_WATCH_PAGE_MAX_EVENTS,
@@ -5903,6 +5906,166 @@ impl Store {
         Ok(GraphFinalizationOutcome::ConfirmRequired { menu, envelopes })
     }
 
+    /// Commit completion evidence before its optional durable notice. A run
+    /// that stopped since the caller's scan receives queued delivery instead.
+    #[allow(clippy::result_large_err)]
+    pub fn record_task_completion(
+        &self,
+        completion: &RawEnvelope,
+        process: Option<&ProcessSignalCommand>,
+        steer: Option<&TurnAcceptCommand>,
+    ) -> StoreResult<TaskCompletionCommit> {
+        let mut completed = decode_task_completion(completion)?;
+        if let Some(steer) = steer {
+            validate_command_identity(
+                &steer.command_id,
+                &steer.request_digest,
+                &steer.request_json,
+            )?;
+            if steer.session_id != completion.session_id
+                || steer.worker_generation != completion.worker_generation
+                || steer.mode != DeliveryMode::Steer
+                || steer.agent_id != completion.agent_id
+            {
+                return Err(store_error(
+                    ErrorCode::InvalidArgument,
+                    "task completion steer coordinates do not match the task",
+                    false,
+                ));
+            }
+        }
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        if let Some(existing) = load_envelope_by_event_id(&transaction, &completion.event_id)? {
+            let actual = decode_task_completion(&existing)?;
+            // Delivery and workspace stamps are store-owned; do not re-decide
+            // them from whichever run happens to be active during replay.
+            completed.delivery = actual.delivery;
+            completed.completion_consumer = actual.completion_consumer.clone();
+            let mut replay = completion.clone();
+            replay.payload = completed
+                .to_payload_value()
+                .map_err(|error| corrupt(format!("cannot encode task completion: {error}")))?
+                .into();
+            validate_transferred_task_completion_replay(&transaction, &replay)?;
+            if let Some(process) = process {
+                self.record_process_signal_in_transaction(&transaction, process, Some(&replay))?;
+            }
+            let wake = if let Some(steer) = steer
+                && actual.delivery == TaskCompletionDelivery::DeliveredSteer
+                && actual.completion_consumer.as_ref().is_some_and(|consumer| {
+                    consumer.run_id == steer.run_id && consumer.branch_id == steer.branch_id
+                }) {
+                lookup_turn_accept_receipt(
+                    &transaction,
+                    &steer.command_id,
+                    &steer.request_digest,
+                    &steer.request_json,
+                )?
+                .map(|accepted| TaskCompletionWake {
+                    run_id: accepted.run_id,
+                    accepted_seq: accepted.accepted_seq,
+                })
+            } else {
+                None
+            };
+            transaction.commit().map_err(map_sqlite_error)?;
+            return Ok(TaskCompletionCommit {
+                completion: actual,
+                wake,
+                envelopes: Vec::new(),
+            });
+        }
+        if completion.worker_generation != self.worker_generation {
+            return Err(stale_generation(
+                completion.worker_generation,
+                self.worker_generation,
+            ));
+        }
+        require_typed_session(&transaction, &completion.session_id)?;
+        let steer = match steer {
+            Some(steer) => {
+                let states = latest_run_states(&transaction, &completion.session_id)?;
+                states
+                    .get(&steer.run_id)
+                    .is_some_and(|(state, _, branch)| {
+                        !state.is_terminal()
+                            && !matches!(state, RunState::Queued | RunState::Cancelling)
+                            && branch == &steer.branch_id
+                    })
+                    .then_some(steer)
+            }
+            None => None,
+        };
+        completed.delivery = if steer.is_some() {
+            TaskCompletionDelivery::DeliveredSteer
+        } else {
+            TaskCompletionDelivery::DeliveredQueued
+        };
+        completed.completion_consumer = steer.map(|steer| TaskCompletionConsumer {
+            run_id: steer.run_id.clone(),
+            branch_id: steer.branch_id.clone(),
+        });
+        let mut completion = completion.clone();
+        completion.render.prompt = if steer.is_some() {
+            PromptRender::Omit
+        } else {
+            PromptRender::Verbatim
+        };
+        completion.payload = completed
+            .to_payload_value()
+            .map_err(|error| corrupt(format!("cannot encode task completion: {error}")))?
+            .into();
+        let mut envelopes = if let Some(process) = process {
+            match self.record_process_signal_in_transaction(
+                &transaction,
+                process,
+                Some(&completion),
+            )? {
+                ProcessSignalOutcome::Committed { envelopes, .. } => envelopes,
+                ProcessSignalOutcome::IdempotentReplay { .. } => {
+                    return Err(corrupt("process signal exists without its task completion"));
+                }
+            }
+        } else {
+            let session_id = completion.session_id.clone();
+            let mut envelopes = vec![completion];
+            append_transaction_envelopes(&transaction, &session_id, now_ms()?, &mut envelopes)?;
+            envelopes
+        };
+        let actual = decode_task_completion(&envelopes[0])?;
+        let wake = if let Some(steer) = steer {
+            let outcome = self.accept_turn_in_transaction(&transaction, steer, None, None, true)?;
+            let accepted = match outcome {
+                TurnAcceptOutcome::Committed {
+                    accepted,
+                    envelopes: notices,
+                } => {
+                    envelopes.extend(notices);
+                    accepted
+                }
+                TurnAcceptOutcome::IdempotentReplay { accepted } => accepted,
+            };
+            if accepted.disposition != TurnAdmissionDisposition::SteerPending {
+                return Err(corrupt("task completion cannot start a fresh run"));
+            }
+            Some(TaskCompletionWake {
+                run_id: accepted.run_id,
+                accepted_seq: accepted.accepted_seq,
+            })
+        } else {
+            None
+        };
+        transaction.commit().map_err(map_sqlite_error)?;
+        Ok(TaskCompletionCommit {
+            completion: actual,
+            wake,
+            envelopes,
+        })
+    }
+
     /// Appends one daemon-observed process signal, or returns the exact
     /// already-committed signal when a lost response is replayed.
     #[allow(clippy::result_large_err)]
@@ -5910,12 +6073,47 @@ impl Store {
         &self,
         command: &ProcessSignalCommand,
     ) -> StoreResult<ProcessSignalOutcome> {
+        self.record_process_signal_with_completion(command, None)
+    }
+
+    /// The completion mutation and its original process evidence share one commit.
+    #[allow(clippy::result_large_err)]
+    pub fn record_task_process_completion(
+        &self,
+        command: &ProcessSignalCommand,
+        completion: &RawEnvelope,
+    ) -> StoreResult<ProcessSignalOutcome> {
+        self.record_process_signal_with_completion(command, Some(completion))
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn record_process_signal_with_completion(
+        &self,
+        command: &ProcessSignalCommand,
+        task_completion: Option<&RawEnvelope>,
+    ) -> StoreResult<ProcessSignalOutcome> {
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
+        let outcome =
+            self.record_process_signal_in_transaction(&transaction, command, task_completion)?;
+        transaction.commit().map_err(map_sqlite_error)?;
+        Ok(outcome)
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn record_process_signal_in_transaction(
+        &self,
+        transaction: &Transaction<'_>,
+        command: &ProcessSignalCommand,
+        task_completion: Option<&RawEnvelope>,
+    ) -> StoreResult<ProcessSignalOutcome> {
+        if let Some(completion) = task_completion {
+            validate_transferred_task_completion(command, completion)?;
+        }
         let event_id = process_signal_event_id(&command.session_id, &command.signal.effect_id);
-        if let Some(envelope) = load_envelope_by_event_id(&transaction, &event_id)? {
+        if let Some(envelope) = load_envelope_by_event_id(transaction, &event_id)? {
             let existing = envelope.payload.decode_event().map_err(|error| {
                 corrupt(format!(
                     "process signal event {} does not decode: {error}",
@@ -5945,12 +6143,14 @@ impl Store {
                     "process signal replay does not match the committed signal provenance",
                 ));
             }
+            if let Some(completion) = task_completion {
+                validate_transferred_task_completion_replay(transaction, completion)?;
+            }
             let recorded = RecordedProcessSignal {
                 effect_id: command.signal.effect_id.clone(),
                 signal_seq: envelope.seq,
                 worker_generation: envelope.worker_generation,
             };
-            transaction.commit().map_err(map_sqlite_error)?;
             return Ok(ProcessSignalOutcome::IdempotentReplay {
                 recorded,
                 signal: existing_signal,
@@ -5962,17 +6162,26 @@ impl Store {
                 self.worker_generation,
             ));
         }
-        require_typed_session(&transaction, &command.session_id)?;
+        require_typed_session(transaction, &command.session_id)?;
         let mut signal = command.signal.clone();
+        let now = now_ms()?;
+        let mut envelopes = Vec::new();
+        if let Some(completion) = task_completion {
+            envelopes.push(completion.clone());
+            append_transaction_envelopes(transaction, &command.session_id, now, &mut envelopes)?;
+        }
         if command.stamp_workspace_revision {
-            let outcome_seq = process_effect_outcome_seq(
-                &transaction,
-                &command.session_id,
-                &signal.run_id,
-                &signal.effect_id,
-            )?;
+            let outcome_seq = match envelopes.first() {
+                Some(completion) => completion.seq,
+                None => process_effect_outcome_seq(
+                    transaction,
+                    &command.session_id,
+                    &signal.run_id,
+                    &signal.effect_id,
+                )?,
+            };
             let revision =
-                workspace_revision_at_or_before(&transaction, &command.session_id, outcome_seq)?;
+                workspace_revision_at_or_before(transaction, &command.session_id, outcome_seq)?;
             signal.workspace_revision = Some(revision);
             signal.subject_digest = process_signal_subject_digest(
                 &signal.command_arg_digest,
@@ -5980,9 +6189,9 @@ impl Store {
                 signal.workspace_revision.as_ref(),
             );
         }
-        validate_process_signal_provenance(&transaction, &command.session_id, &signal)?;
-        let now = now_ms()?;
-        let mut envelopes = vec![unstamped_command_envelope(
+        // Failed/canceled executions retain their literal process evidence.
+        let _ = validate_process_signal_provenance(transaction, &command.session_id, &signal)?;
+        let mut signal_envelopes = [unstamped_command_envelope(
             event_id,
             &command.session_id,
             command.branch_id.clone(),
@@ -5992,13 +6201,13 @@ impl Store {
             EventPayload::ProcessSignalRecorded(signal.clone()),
             PromptRender::Omit,
         )?];
-        append_transaction_envelopes(&transaction, &command.session_id, now, &mut envelopes)?;
+        append_transaction_envelopes(transaction, &command.session_id, now, &mut signal_envelopes)?;
         let recorded = RecordedProcessSignal {
             effect_id: signal.effect_id.clone(),
-            signal_seq: envelopes[0].seq,
+            signal_seq: signal_envelopes[0].seq,
             worker_generation: self.worker_generation,
         };
-        transaction.commit().map_err(map_sqlite_error)?;
+        envelopes.extend(signal_envelopes);
         Ok(ProcessSignalOutcome::Committed {
             recorded,
             signal,
@@ -18013,7 +18222,8 @@ fn validate_graph_evidence_authority(
             }
             let loaded = load_process_signal(transaction, session_id, signal_ref)?;
             let signal = &loaded.signal;
-            validate_process_signal_provenance(transaction, session_id, signal)?;
+            let process_succeeded =
+                validate_process_signal_provenance(transaction, session_id, signal)?;
             if signal.subject_digest != subject_digest {
                 return Err(graph_evidence_error(
                     ErrorCode::RevisionConflict,
@@ -18042,6 +18252,16 @@ fn validate_graph_evidence_authority(
                         slot.id, signal.exit_code
                     ),
                 ));
+            }
+            if command.verdict == EvidenceVerdict::Green {
+                validate_process_completion_green(
+                    transaction,
+                    session_id,
+                    signal,
+                    process_succeeded,
+                    loaded.branch_id.as_ref(),
+                    &slot.id,
+                )?;
             }
             Ok(GraphEvidenceSource::ProcessSignal {
                 run_id: signal.run_id.clone(),
@@ -19204,6 +19424,89 @@ fn workspace_revision_at_or_before(
 }
 
 #[allow(clippy::result_large_err)]
+fn decode_task_completion(envelope: &RawEnvelope) -> StoreResult<TaskCompleted> {
+    match TaskEventPayload::from_payload_value(&envelope.payload) {
+        Some(TaskEventPayload::TaskCompleted(completed)) => Ok(completed),
+        _ => Err(store_error(
+            ErrorCode::InvalidArgument,
+            "expected a task completion fact",
+            false,
+        )),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+fn validate_transferred_task_completion_replay(
+    transaction: &Transaction<'_>,
+    completion: &RawEnvelope,
+) -> StoreResult<()> {
+    let existing = load_envelope_by_event_id(transaction, &completion.event_id)?;
+    let matches = existing.as_ref().is_some_and(|existing| {
+        let normalize = |payload: &RawPayload| {
+            let mut event = TaskEventPayload::from_payload_value(payload)?;
+            if let TaskEventPayload::TaskCompleted(completed) = &mut event
+                && let Some(mutation) = &mut completed.workspace_mutation
+            {
+                mutation.workspace_revision = None;
+                mutation.subject_digest = None;
+            }
+            Some(event)
+        };
+        existing.session_id == completion.session_id
+            && existing.run_id == completion.run_id
+            && existing.branch_id == completion.branch_id
+            && existing.worker_generation == completion.worker_generation
+            && normalize(&existing.payload) == normalize(&completion.payload)
+    });
+    if !matches {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "mismatched_signal_provenance",
+            "process signal replay does not match its committed task completion",
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::result_large_err)]
+fn validate_transferred_task_completion(
+    command: &ProcessSignalCommand,
+    envelope: &RawEnvelope,
+) -> StoreResult<()> {
+    let completed = haider_protocol::task::TaskEventPayload::from_payload_value(&envelope.payload)
+        .and_then(|event| match event {
+            haider_protocol::task::TaskEventPayload::TaskCompleted(completed) => Some(completed),
+            haider_protocol::task::TaskEventPayload::TaskStarted(_) => None,
+        });
+    let expected_task = haider_protocol::task::foreground_task_id(
+        &command.session_id,
+        &command.signal.run_id,
+        &command.signal.call_id,
+        &command.signal.effect_id,
+    );
+    if !command.stamp_workspace_revision
+        || envelope.session_id != command.session_id
+        || envelope.run_id.as_ref() != Some(&command.signal.run_id)
+        || envelope.branch_id != command.branch_id
+        || envelope.worker_generation != command.worker_generation
+        || completed.as_ref().is_none_or(|completed| {
+            completed.task != expected_task
+                || completed
+                    .workspace_mutation
+                    .as_ref()
+                    .is_some_and(|mutation| mutation.effect_id != command.signal.effect_id)
+        })
+    {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "mismatched_signal_provenance",
+            "task completion does not match its original process signal",
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::result_large_err)]
 fn process_effect_outcome_seq(
     transaction: &Transaction<'_>,
     session_id: &SessionId,
@@ -19257,11 +19560,77 @@ fn process_effect_outcome_seq(
 }
 
 #[allow(clippy::result_large_err)]
+fn validate_process_completion_green(
+    transaction: &Transaction<'_>,
+    session_id: &SessionId,
+    signal: &ProcessSignalRecorded,
+    process_succeeded: bool,
+    branch_id: Option<&BranchId>,
+    slot_id: &str,
+) -> StoreResult<()> {
+    if !process_succeeded {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "unsuccessful_process_claimed_green",
+            format!(
+                "evidence slot `{slot_id}` claimed green from a non-successful process completion"
+            ),
+        ));
+    }
+    let task = haider_protocol::task::foreground_task_id(
+        session_id,
+        &signal.run_id,
+        &signal.call_id,
+        &signal.effect_id,
+    );
+    let event_id = EventId::new(format!("task-completed-{}", task.as_str()));
+    let Some(envelope) = load_envelope_by_event_id(transaction, &event_id)? else {
+        let started_id = EventId::new(format!("task-started-{}", task.as_str()));
+        if load_envelope_by_event_id(transaction, &started_id)?.is_some() {
+            return Err(graph_evidence_error(
+                ErrorCode::InvalidArgument,
+                "incomplete_task_claimed_green",
+                format!(
+                    "evidence slot `{slot_id}` claimed green before its transferred task completed"
+                ),
+            ));
+        }
+        // Ordinary foreground commands have neither transferred task fact.
+        return Ok(());
+    };
+    let completed = decode_task_completion(&envelope)?;
+    if envelope.session_id != *session_id
+        || envelope.run_id.as_ref() != Some(&signal.run_id)
+        || envelope.branch_id.as_ref() != branch_id
+        || completed.task != task
+    {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "mismatched_signal_provenance",
+            "process task completion does not match the selected signal",
+        ));
+    }
+    if !matches!(
+        &completed.state,
+        haider_protocol::task::TaskTerminalState::Completed { exit_code: Some(0) }
+    ) {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "unsuccessful_task_claimed_green",
+            format!(
+                "evidence slot `{slot_id}` claimed green from a non-successful task completion"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::result_large_err)]
 fn validate_process_signal_provenance(
     transaction: &Transaction<'_>,
     session_id: &SessionId,
     signal: &ProcessSignalRecorded,
-) -> StoreResult<()> {
+) -> StoreResult<bool> {
     if signal.call_id.trim().is_empty()
         || signal.command_arg_digest.trim().is_empty()
         || signal.transcript_digest.trim().is_empty()
@@ -19304,6 +19673,7 @@ fn validate_process_signal_provenance(
         .map_err(map_sqlite_error)?;
     let mut matched_intent = false;
     let mut matched_terminal = false;
+    let mut process_succeeded = true;
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
         let envelope = decode_envelope_column(transaction, row, 0).map_err(|error| {
             corrupt(format!(
@@ -19340,6 +19710,7 @@ fn validate_process_signal_provenance(
                     ));
                 }
                 matched_terminal = true;
+                process_succeeded &= outcome == EffectOutcome::Ok;
             }
             _ => {}
         }
@@ -19351,7 +19722,7 @@ fn validate_process_signal_provenance(
             "process signal is missing its durable process intent or terminal outcome",
         ));
     }
-    Ok(())
+    Ok(process_succeeded)
 }
 
 fn graph_confirm_menu(status: &GraphStatus, node: &GraphNodeName, attempt: u32) -> Menu {

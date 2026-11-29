@@ -328,3 +328,26 @@ async fn android_process_exec_is_ask_default_and_rejects_alternate_modes() {
     );
     super::mobile_runtime_tests::close_fixture(fixture).await;
 }
+
+#[test]
+fn autobackground_android_interim_wall_and_explicit_timeout_are_kept_local() {
+    assert_eq!(
+        crate::tasks::foreground_bounds(false, None).wall_timeout,
+        std::time::Duration::from_secs(600)
+    );
+    assert_eq!(
+        crate::tasks::foreground_bounds(false, Some(17)).wall_timeout,
+        std::time::Duration::from_millis(17)
+    );
+    let process = registered_tool_by_name("process_exec").expect("process");
+    assert_eq!(
+        process.manifest.input_schema["properties"]["timeout_ms"]["minimum"],
+        1
+    );
+    assert!(
+        process.manifest.input_schema["properties"]
+            .get("background")
+            .is_none()
+    );
+    assert!(registered_tool_by_name("task_output").is_none());
+}

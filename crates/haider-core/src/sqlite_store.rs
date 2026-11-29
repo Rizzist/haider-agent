@@ -742,6 +742,35 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.record_process_signal(&command))).await
     }
 
+    /// Publishes task evidence and optional completion steer in one transaction.
+    pub async fn record_task_completion(
+        &self,
+        completion: RawEnvelope,
+        process: Option<ProcessSignalCommand>,
+        steer: Option<TurnAcceptCommand>,
+    ) -> Result<haider_protocol::task::TaskCompletionCommit, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.record_task_completion(&completion, process.as_ref(), steer.as_ref())
+            })
+        })
+        .await
+    }
+
+    /// Commits a transferred task's completion and process signal together.
+    pub async fn record_task_process_completion(
+        &self,
+        command: ProcessSignalCommand,
+        completion: RawEnvelope,
+    ) -> Result<ProcessSignalOutcome, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.record_task_process_completion(&command, &completion))
+        })
+        .await
+    }
+
     /// Preflights a durable session-create receipt before workspace I/O.
     pub async fn session_create_receipt(
         &self,

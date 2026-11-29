@@ -1509,11 +1509,12 @@ fn every_advertised_tool_has_native_semantics_without_a_duplicate_manual() {
         .description;
     for required in [
         "60 s / 1 MiB",
-        "in either local mode, normal leader exit closes inherited output",
-        "descendants (including shell &) unmanaged",
-        "daemon shutdown will not reclaim them after ownership detaches",
-        "supervision failure while the leader is live",
-        "sweep only this invocation's group with TERM → 2 s grace → KILL",
+        "still_running + task_id",
+        "timeout_ms sets a hard wall",
+        "Leader exit closes pipes",
+        "descendants (shell & too) stay unmanaged through shutdown",
+        "cancel/limits/teardown/failure sweep the live leader's group",
+        "TERM, 2 s, KILL",
         "background=true",
         "task_output/task_kill",
     ] {
@@ -1672,8 +1673,8 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // Keep wave's stricter pre-diet comparator (before docsync's +304 bytes).
     // Provider-dialect JSON framing is measured separately by AHRB.
     const PRE_DIET_INSTRUCT_PIPE_BYTES: usize = 13_602;
-    // Prior wire pack plus explicit child-handle and bounded-wait schemas.
-    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 7_183;
+    // Child-handle and bounded-wait schemas plus foreground handoff and timeout_ms.
+    const EXPECTED_PLATFORM_INVARIANT_PIPE_BYTES: usize = 7_177;
     let factory: Arc<dyn TurnToolFactory> = Arc::new(BrokerToolFactory);
     let authorized =
         advertised_tool_definitions(&factory, None, "fake", WebCapabilityDegrade::default());
@@ -1708,16 +1709,18 @@ fn instruct_pipe_shrinks_the_advertised_wire_pack() {
     // default instruct-pipe pack is unchanged: the large orchestration schema
     // remains discovery-only until explicitly promoted. Both stop scopes and
     // the optional request-budget description are included in this pin.
+    // Foreground handoff metadata and optional timeout_ms schemas add 1,338
+    // platform-invariant bytes; platform-specific shell deltas stay intact.
     #[cfg(target_os = "linux")]
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_417;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 46_755;
     #[cfg(target_os = "macos")]
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_368;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 46_706;
     #[cfg(target_os = "windows")]
     // `tool_script` nests the platform-specific `process_exec` schema, so
     // Windows carries the historical 3-byte command-description delta twice.
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_364;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 46_702;
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    const EXPECTED_FULL_PREFIX_BYTES: usize = 45_362;
+    const EXPECTED_FULL_PREFIX_BYTES: usize = 46_700;
     config.tools = authorized;
     config.enable_tool_discovery(Vec::new());
     let tools = config.tool_definitions();

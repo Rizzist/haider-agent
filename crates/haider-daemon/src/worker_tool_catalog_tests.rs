@@ -1025,6 +1025,7 @@ async fn ssh_shell_ask_default_is_enforced_by_the_effect_broker() {
         command: "uname -a".into(),
         cwd: None,
         timeout_s: Some(30),
+        timeout_ms: None,
     };
     assert!(matches!(
         haider_tools::SessionGrant::for_effect(operation.effect_class(), "ssh-command-shape").scope,
@@ -1117,7 +1118,7 @@ fn test_run_catalog_mirrors_process_exec_policy_without_widening_it() {
     let properties = schema["properties"].as_object().expect("properties");
     assert_eq!(
         properties.keys().collect::<Vec<_>>(),
-        ["command", "cwd"],
+        ["command", "cwd", "timeout_ms"],
         "foreground-only: no background/name/profile arguments"
     );
     // Lockdown parity: not in the fixed allowlist, so both the pack filter
@@ -1129,4 +1130,28 @@ fn test_run_catalog_mirrors_process_exec_policy_without_widening_it() {
             .iter()
             .any(|name| name == "test_run")
     );
+}
+
+#[test]
+fn autobackground_timeout_ms_is_validated_before_spawn_and_remains_foreground_only() {
+    assert_eq!(
+        process_timeout_ms(&serde_json::json!({})).expect("absent"),
+        None
+    );
+    for ms in [1, 100, 86_400_000] {
+        assert_eq!(
+            process_timeout_ms(&serde_json::json!({"timeout_ms":ms})).expect("explicit"),
+            Some(ms)
+        );
+    }
+    for args in [
+        serde_json::json!({"timeout_ms":0}),
+        serde_json::json!({"timeout_ms":86_400_001}),
+        serde_json::json!({"timeout_ms":-1}),
+        serde_json::json!({"timeout_ms":0.5}),
+        serde_json::json!({"timeout_ms":"100"}),
+        serde_json::json!({"timeout_ms":100,"background":true}),
+    ] {
+        assert!(process_timeout_ms(&args).is_err(), "{args}");
+    }
 }

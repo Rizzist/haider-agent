@@ -2247,6 +2247,24 @@ impl DelegationHandle {
         }
     }
 
+    /// Resolve ownership from the committed delegation, independently of spawn
+    /// publication. A missing parent AgentSpawned fact does not negate this link.
+    pub(crate) async fn resolve_child(
+        &self,
+        parent_session: &SessionId,
+        agent: &AgentId,
+    ) -> Result<Option<DelegationRecord>, HaiderError> {
+        let Some(record) = self.hub.delegation(agent.clone()).await? else {
+            return Ok(None);
+        };
+        if record.parent_session_id != *parent_session
+            || record.parent_agent_id != self.agent_for_session(parent_session).await?
+        {
+            return Ok(None);
+        }
+        Ok(Some(record))
+    }
+
     /// Delivers one direct-child message through the same durable STEER seam
     /// as stall supervision, or starts a fresh immediate turn when the child
     /// has no nonterminal run.
@@ -2256,8 +2274,7 @@ impl DelegationHandle {
         request: MessageSubagent,
     ) -> Result<AgentMessageReceipt, HaiderError> {
         let record = self
-            .hub
-            .delegation(request.agent.clone())
+            .resolve_child(&coordinates.parent_session_id, &request.agent)
             .await?
             .ok_or_else(|| not_owned_child(&request.agent))?;
         if record.parent_session_id != coordinates.parent_session_id

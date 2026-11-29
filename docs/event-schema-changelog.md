@@ -168,6 +168,24 @@ than borrowing the current session. Later turns resolve their own selections.
 These remain existing Extension items with additive JSON fields, decodable
 by the schema-33 wave base.
 
+### v0.0.973 — foreground execution can continue as a task
+
+Local desktop `process_exec` and direct `!` commands that exceed the 60-second
+foreground wait transfer in place to existing background tasks; `test_run`
+uses a 600-second observation window. The tool-result preview additively gains
+`status: still_running`, `state: running` and `task_id`. No persisted enum or RPC
+method is added. The existing task lifecycle supplies output, exit status,
+completion notices, cancellation and restart orphan recovery. Short commands
+keep the current result shape; `wall_timeout_ms: 0` means no hard deadline. The existing
+terminal process-signal fact still appears at actual exit, with the complete
+transcript digest and original run/effect identity.
+
+`timeout_ms` opts into a hard foreground wall. Script process steps follow
+explicit script walls; omitted script/child/no-progress time walls do not kill
+productive work. SSH and Android shells use a documented 600-second interim
+wall until task transfer is implemented. See the foreground-commands section
+of `docs/jsonl-run-contract-v1.md` for output bounds and stop semantics.
+
 ### v0.0.973 — subagent activity on fleet nodes
 
 `FleetNodeWire` (`session.fleet`, `haider agent list --json`) gains two

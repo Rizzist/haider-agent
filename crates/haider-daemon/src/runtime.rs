@@ -2006,6 +2006,16 @@ impl ConnectionRuntime {
                         let deadline = *idle_linger_deadline
                             .get_or_insert_with(|| tokio::time::Instant::now() + idle_ttl);
                         if tokio::time::Instant::now() >= deadline {
+                            // A healthy ephemeral launcher losing its last
+                            // client is not a request to kill session-owned
+                            // commands. Explicit daemon stop still drains them.
+                            if !endpoint_degraded && context.hub.has_live_background_tasks() {
+                                idle_linger_deadline = Some(
+                                    tokio::time::Instant::now()
+                                        + idle_ttl.max(Duration::from_millis(100)),
+                                );
+                                continue;
+                            }
                             let durable_quiescent = match context
                                 .hub
                                 .daemon_is_durably_quiescent_with_monitors()

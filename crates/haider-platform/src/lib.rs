@@ -82,6 +82,8 @@ pub use local_date::{
     CivilDateError, CivilDateSample, civil_from_unix_days, local_utc_offset_seconds,
     sample_local_civil_date, sample_utc_civil_date, sample_with_offset,
 };
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub use process::process_group_has_live_member;
 pub use process::program_on_path;
 #[cfg(target_os = "macos")]
 pub use process::{MacosProcessState, macos_process_states, process_group_contains_only_leader};
