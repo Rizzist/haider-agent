@@ -3131,8 +3131,9 @@ fn pending_child_wait_survives_shutdown_during_orphan_recovery() {
         .to_payload_value()
         .expect("orphan payload")
         .into();
+        // Task facts commit independently of the delegating run's state.
         store
-            .append_worker(&mut [fact])
+            .append_owned(&mut [fact])
             .expect("durable orphan start");
     }
     // Finish daemon startup before launching concurrent wait/control clients.
