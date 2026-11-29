@@ -38,7 +38,8 @@ LANG `C`, HOME equal to the pinned workspace root, and TMPDIR equal to command
 cwd. Ambient environment-name allowlists are rejected in standalone ProcessExec;
 no account or daemon environment is inherited. Explicit values written in shell
 text have the authority of that command. Commands are noninteractive, pipe-based,
-one-shot executions, with a 60 s wall limit and 1 MiB combined-output threshold.
+one-shot executions, with a 600 s interim wall limit and 1 MiB combined-output
+threshold. Model `timeout_ms` selects an explicit deadline.
 There is no PTY, persistent cwd/environment, package manager, or stdin facade.
 
 ## Authorization and availability
@@ -115,3 +116,11 @@ still the cross-desktop detach contract: Haider clears `KILL_ON_JOB_CLOSE`
 before releasing its final Job handle, so a live descendant is not swept merely
 because its leader exited. If that flag cannot be cleared, Haider retains the
 exact handle instead of closing it and violating the normal-completion contract.
+
+
+The 973 desktop auto-background feature does not apply to Android system shells.
+Android foreground commands now use a 600-second interim hard wall (previously
+60 seconds); model `process_exec(timeout_ms=…)` opts into a different deadline.
+Direct-human commands use the same 600-second interim wall. Output caps, app-UID
+policy, cancellation, normal-exit group cleanup and the named abrupt-death
+residuals above remain in force. Android still rejects background/remote mode.

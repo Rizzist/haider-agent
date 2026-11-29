@@ -841,6 +841,7 @@ fn every_request_method_has_a_golden_request_and_success_response() {
         "agent.cancel",
         "agent.cancel_all",
         "agent.message",
+        "agent.resolve",
         "artifact.put",
         "branch.create",
         "checkpoint.list",
@@ -964,8 +965,8 @@ fn every_request_method_has_a_golden_request_and_success_response() {
         .collect::<BTreeSet<_>>();
     assert_eq!(
         expected_methods.len(),
-        138,
-        "merged methods include usage.reset_apply, turn.retract, peer injection and agent.cancel_all"
+        139,
+        "merged methods include agent.resolve for committed children awaiting spawn publication"
     );
     assert_eq!(
         request_methods_declared_in_source(),
@@ -1017,7 +1018,7 @@ fn every_request_method_has_a_golden_request_and_success_response() {
     assert_eq!(fixture.contract, "haider-client-wire/v1");
     assert_eq!(
         fixture.methods.len(),
-        70,
+        71,
         "the supplemental fixture must contain every method absent from the union transcript"
     );
     for pair in fixture.methods {

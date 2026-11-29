@@ -15,10 +15,11 @@
 
 use crate::broker::{EffectBroker, EffectOperation, PermissionPolicy};
 use crate::process::{
-    Captured, PreparedProcessExec, ProcessBounds, ProcessExec, begin_group_termination,
-    observe_process_leader_exit, platform_group_exists, process_arguments, process_group_exists,
-    read_output, reap_process_leader, set_anchored_current_dir, shell_command, signal_group,
-    signal_group_for_sweep, signal_platform_group_for_sweep,
+    Captured, OutputPipeClosure, PreparedProcessExec, ProcessBounds, ProcessExec,
+    begin_group_termination, kill_group_for_sweep, observe_process_leader_exit,
+    platform_group_exists, process_arguments, process_group_exists, read_output,
+    reap_process_leader, set_anchored_current_dir, shell_command, signal_group,
+    signal_group_for_sweep,
 };
 use crate::workspace_receipt::WorkspaceReceiptLease;
 use crate::{ToolError, ToolResult};
@@ -177,21 +178,115 @@ impl EffectOperation for PreparedBackgroundExec<'_> {
     }
 }
 
-/// A freshly spawned, unsupervised background child. The caller must hand it
-/// to [`supervise_background`] promptly; dropping it leaks the child until
-/// the session-close fence.
+/// A freshly spawned background child. Cancellation ownership remains with
+/// this value until supervision relinquishes it before reaping the leader.
+/// Dropping an untransferred owner terminates its original process group.
 pub struct BackgroundSpawn {
     pub call_id: String,
     pub effect: EffectId,
     /// Process-group leader pid (`pgid == pid`).
     pub pid: i32,
-    child: Child,
+    process: BackgroundChild,
     stdout: ChildStdout,
     stderr: ChildStderr,
     pid_handle: Pid,
-    process_group: ProcessGroup,
     workspace_root: PathBuf,
     workspace_receipt: WorkspaceReceiptLease,
+}
+
+// Keep Child and cancellation authority together. Drop runs before the
+// Child field is released, so a live or unreaped leader still pins its PGID.
+struct BackgroundChild {
+    child: Option<Child>,
+    group: ProcessGroup,
+    pid: Pid,
+    cancel_on_drop: bool,
+}
+
+impl Drop for BackgroundChild {
+    fn drop(&mut self) {
+        if !self.cancel_on_drop {
+            return;
+        }
+        let Some(child) = self.child.take() else {
+            return;
+        };
+        let _ = haider_platform::signal_process_group(self.group, Signal::KILL);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            // Reaping owns only native resources, never a hub/store handle.
+            drop(runtime.spawn(reap_abandoned_background(child, self.group, self.pid)));
+        } else {
+            haider_platform::release_process_group(self.group);
+            drop(child);
+        }
+    }
+}
+
+fn report_abandoned_background_error(
+    reported: &mut bool,
+    pid: Pid,
+    phase: &str,
+    error: impl std::fmt::Display,
+) {
+    if !*reported {
+        // Cleanup must continue even if a detached caller closed stderr.
+        let _ = std::io::Write::write_fmt(
+            &mut std::io::stderr().lock(),
+            format_args!(
+                "haiderd: abandoned background group {} {phase} failed; retrying: {error}\n",
+                pid.as_raw_nonzero()
+            ),
+        );
+        *reported = true;
+    }
+}
+
+async fn reap_abandoned_background(mut child: Child, group: ProcessGroup, pid: Pid) {
+    // Report the first cleanup fault without flooding stderr on each retry.
+    let mut failure_reported = false;
+    loop {
+        match observe_process_leader_exit(pid).await {
+            Ok(()) => break,
+            Err(error) => report_abandoned_background_error(
+                &mut failure_reported,
+                pid,
+                "leader observation",
+                error,
+            ),
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    loop {
+        #[cfg(target_os = "macos")]
+        let complete = haider_platform::process_group_contains_only_leader(group, pid);
+        #[cfg(not(target_os = "macos"))]
+        let complete = haider_platform::process_group_exists(group).map(|exists| !exists);
+        match complete {
+            Ok(true) => break,
+            Ok(false) => {
+                let _ = haider_platform::signal_process_group(group, Signal::KILL);
+            }
+            Err(error) => report_abandoned_background_error(
+                &mut failure_reported,
+                pid,
+                "group observation",
+                error,
+            ),
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Relinquish authority BEFORE reaping: never probe/signal this numeric
+    // group again after the leader can release its PID for reuse.
+    haider_platform::release_process_group(group);
+    loop {
+        match child.wait().await {
+            Ok(_) => return,
+            Err(error) => {
+                report_abandoned_background_error(&mut failure_reported, pid, "leader reap", error)
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 impl std::fmt::Debug for BackgroundSpawn {
@@ -356,11 +451,15 @@ impl EffectBroker {
             call_id: resolved.call_id.clone(),
             effect: intent.effect.clone(),
             pid: pid_handle.as_raw_nonzero().get(),
-            child,
+            process: BackgroundChild {
+                child: Some(child),
+                group: platform_group,
+                pid: pid_handle,
+                cancel_on_drop: true,
+            },
             stdout,
             stderr,
             pid_handle,
-            process_group: platform_group,
             workspace_root,
             workspace_receipt,
         };
@@ -508,7 +607,7 @@ impl TaskOutputBuffer {
         self.commit(bytes);
     }
 
-    fn append_stream(&mut self, stream: OutputStream, bytes: &[u8]) {
+    pub fn append_stream(&mut self, stream: OutputStream, bytes: &[u8]) {
         self.track_progress(stream, bytes);
         // Classify before the retained-head or completion-tail bounds can
         // split a credential. Unfinished lines remain replaceable live views.
@@ -517,7 +616,7 @@ impl TaskOutputBuffer {
         self.commit(&safe);
     }
 
-    fn finish_streams(&mut self) {
+    pub fn finish_streams(&mut self) {
         for mut redactor in std::mem::take(&mut self.pending_lines) {
             self.commit(&redactor.finish_bytes());
         }
@@ -693,14 +792,24 @@ async fn supervise_background_with_exit_observation(
         call_id,
         effect,
         pid: _,
-        mut child,
+        mut process,
         stdout,
         stderr,
         pid_handle: pid,
-        process_group: group,
         workspace_root,
         workspace_receipt,
     } = spawn;
+    let group = process.group;
+    let Some(child) = process.child.as_mut() else {
+        return BackgroundExitStatus {
+            exit_code: None,
+            signal: None,
+            killed: false,
+            fault: Some("background child ownership was already released".into()),
+            workspace_mutation: None,
+        };
+    };
+    let pipe_closure = OutputPipeClosure::capture(&stdout, &stderr);
     let (captured_sender, mut captured) = mpsc::channel(1);
     let (output_stop, stdout_stop) = watch::channel(false);
     let (stdout_ready_sender, stdout_ready) = tokio::sync::oneshot::channel();
@@ -784,6 +893,9 @@ async fn supervise_background_with_exit_observation(
                 }
             }, if pipe_drain_deadline.is_some() => {
                 pipe_drain_deadline = None;
+                if pipe_closure.can_finish_drain(&captured) {
+                    continue;
+                }
                 output_open = false;
                 escalation_notes.push(
                     "output pipes remained open after the process-group sweep; \
@@ -831,8 +943,9 @@ async fn supervise_background_with_exit_observation(
                 };
                 if kill_deadline.is_none() {
                     sweep_group = None;
+                    process.cancel_on_drop = false;
                     reap_process_leader(
-                        &mut child,
+                        child,
                         &stdin,
                         &call_id,
                         &mut exit_status,
@@ -889,12 +1002,7 @@ async fn supervise_background_with_exit_observation(
                     }
                     Ok(true) => {
                         if let Err(error) =
-                            signal_platform_group_for_sweep(
-                                group,
-                                pid,
-                                Signal::KILL,
-                                leader_is_zombie,
-                            ).await
+                            kill_group_for_sweep(group, pid, leader_is_zombie).await
                         {
                             escalation_notes.push(format!(
                                 "SIGKILL escalation failed for background task group {}: {error}",
@@ -916,8 +1024,9 @@ async fn supervise_background_with_exit_observation(
                 }
                 if kill_deadline.is_none() && leader_exit_observed && !leader_reaped {
                     sweep_group = None;
+                    process.cancel_on_drop = false;
                     reap_process_leader(
-                        &mut child,
+                        child,
                         &stdin,
                         &call_id,
                         &mut exit_status,
@@ -941,6 +1050,7 @@ async fn supervise_background_with_exit_observation(
         // from returning while descendants remain alive behind a retained
         // registry handle.
         if !normal_completion_relinquished {
+            process.cancel_on_drop = false;
             haider_platform::release_process_group(group);
         }
         if !leader_reaped {
@@ -1116,7 +1226,7 @@ mod supervisor_tests {
             .await
             .expect("spawn background process");
         let pid = spawn.pid;
-        let mut fixture_group = crate::process::FixtureProcessGroup::new(spawn.process_group);
+        let mut fixture_group = crate::process::FixtureProcessGroup::new(spawn.process.group);
         let (_kill, kill_signal) = task_kill_channel();
         let observer_started = descendant_started.clone();
         let exit_observation: BackgroundLeaderExitObservation = Box::pin(async move {
@@ -1270,14 +1380,17 @@ pub fn task_output_manifest() -> haider_protocol::tool::ToolManifest {
     haider_protocol::tool::ToolManifest {
         name: "task_output".into(),
         description: "Read a foreground capture handle or bounded output from a background task started with \
-                      process_exec background=true. Without a cursor it returns the \
-                      rolling tail preview; with a cursor it pages the retained output."
+                      process_exec background=true or automatic foreground handoff. Without a cursor it returns the \
+                      rolling tail preview; with a cursor it pages the retained output. Optional wait_ms waits \
+                      for completion or an observation deadline; it never stops the task."
             .into(),
         effects: vec![],
         dispatch: haider_protocol::tool::DispatchMode::Await,
         input_schema: json!({
             "type": "object",
             "properties": {
+                "wait_ms": { "type":"integer", "minimum":0, "maximum":86400000,
+                    "description":"Optional completion observation wait; expiry returns the live task without killing it" },
                 "task_id": {
                     "type": "string",
                     "minLength": 1,

@@ -13,7 +13,9 @@
 //! group escape `killpg`. The supervisor never claims kernel-level containment
 //! for those processes; stronger containment is reserved for a later wave.
 
-use crate::broker::{EffectBroker, EffectOperation, FinalizerObserver, PermissionPolicy};
+use crate::broker::{
+    EffectBroker, EffectFinish, EffectOperation, FinalizerObserver, PermissionPolicy,
+};
 use crate::filesystem::CasSink;
 use crate::shell::UserProcessExec;
 use crate::{ToolError, ToolResult};
@@ -49,6 +51,14 @@ use tokio::time::{Sleep, sleep};
 #[cfg(all(test, target_os = "macos"))]
 #[path = "process_sweep_tests.rs"]
 mod sweep_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "process_linux_sweep_tests.rs"]
+mod linux_sweep_tests;
+
+#[cfg(all(test, unix))]
+#[path = "process_pipe_drain_tests.rs"]
+mod pipe_drain_tests;
 
 #[cfg(all(test, unix))]
 #[path = "process_completion_fixture.rs"]
@@ -324,9 +334,13 @@ impl EffectOperation for PreparedProcessExec {
 
     fn summary(&self) -> String {
         format!(
-            "{} [timeout={}ms, output_cap={} bytes]",
+            "{} [timeout={}, output_cap={} bytes]",
             self.operation.summary(),
-            self.bounds.wall_timeout.as_millis(),
+            if self.bounds.wall_timeout == Duration::MAX {
+                "unbounded".to_owned()
+            } else {
+                format!("{}ms", self.bounds.wall_timeout.as_millis())
+            },
             self.bounds.max_output_bytes,
         )
     }
@@ -342,8 +356,12 @@ impl EffectOperation for PreparedProcessExec {
     fn approval_preview(&self) -> Vec<String> {
         let mut preview = self.operation.approval_preview();
         preview.push(format!(
-            "Limits: {}ms wall clock, {} output bytes",
-            self.bounds.wall_timeout.as_millis(),
+            "Limits: {} wall clock, {} output bytes",
+            if self.bounds.wall_timeout == Duration::MAX {
+                "unbounded".to_owned()
+            } else {
+                format!("{}ms", self.bounds.wall_timeout.as_millis())
+            },
             self.bounds.max_output_bytes,
         ));
         preview
@@ -357,7 +375,8 @@ pub struct ProcessBounds {
     /// durably retained whole; reaching it terminates the process group and
     /// reports a typed failed result.
     pub max_output_bytes: usize,
-    /// Hard wall-clock limit from successful spawn through process exit.
+    /// Opt-in hard wall from successful spawn through exit. `Duration::MAX`
+    /// disables the deadline; foreground observation belongs to the caller.
     pub wall_timeout: Duration,
     pub kill_grace: Duration,
 }
@@ -367,7 +386,7 @@ impl Default for ProcessBounds {
         Self {
             max_inline_bytes: crate::ORCHESTRATION_PREVIEW_MAX_BYTES,
             max_output_bytes: 1024 * 1024,
-            wall_timeout: Duration::from_secs(60),
+            wall_timeout: Duration::MAX,
             kill_grace: Duration::from_secs(2),
         }
     }
@@ -392,6 +411,8 @@ pub struct ProcessResult {
     pub effect: EffectId,
     pub command_arg_digest: String,
     pub workspace_revision: Option<WorkspaceRevision>,
+    /// Workspace attribution retained by a transferred task.
+    pub workspace_mutation: Option<WorkspaceMutation>,
     pub status: ToolStatus,
     pub exit_code: Option<i32>,
     /// Terminating signal when no conventional exit code exists.
@@ -480,6 +501,13 @@ pub struct ProcessExecution {
     cancel: watch::Sender<bool>,
     result: oneshot::Receiver<ToolResult<ProcessResult>>,
     finalizer: Option<FinalizerObserver>,
+    pid: i32,
+    started_at_ms: u64,
+    registry: ProcessRegistry,
+    handoff: watch::Sender<bool>,
+    detached: Arc<AtomicBool>,
+    finish: Option<EffectFinish>,
+    live: Arc<AtomicBool>,
 }
 
 /// Cloneable cancellation capability for a live process execution.
@@ -527,7 +555,43 @@ impl ProcessExecution {
         self.cancel.send_replace(true);
     }
 
-    pub async fn wait(mut self) -> ToolResult<ProcessResult> {
+    /// The same leader/group remains supervised when ownership leaves the turn.
+    pub fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    pub fn started_at_ms(&self) -> u64 {
+        self.started_at_ms
+    }
+
+    /// Group ownership ends before result/CAS bookkeeping may settle. A
+    /// finished command must not become a task just because that write is slow.
+    pub fn is_live(&self) -> bool {
+        self.live.load(Ordering::Acquire)
+    }
+
+    /// Give a handoff owner supervision while it publishes durable task state.
+    /// This handle still cancels on drop. The foreground effect and close fence
+    /// remain pending until detach completes after durable registration.
+    pub fn begin_handoff(&mut self) {
+        self.detached.store(true, Ordering::Release);
+        self.registry.remove(&self.call_id, &self.effect);
+    }
+
+    /// Terminalize the foreground effect at its ownership-transfer boundary,
+    /// then release the broker's close fence. The session must durably register
+    /// the task before calling this method.
+    pub async fn detach(&mut self) -> ToolResult<()> {
+        self.begin_handoff();
+        if let Some(finish) = self.finish.take() {
+            finish.finish_outcome(EffectOutcome::Ok).await?;
+        }
+        self.handoff.send_replace(true);
+        Ok(())
+    }
+
+    /// Cancellation-safe observation: dropping this future retains the handle.
+    pub async fn observe(&mut self) -> ToolResult<ProcessResult> {
         let result = (&mut self.result)
             .await
             .map_err(|error| ToolError::Runtime {
@@ -537,6 +601,10 @@ impl ProcessExecution {
             finalizer.observe();
         }
         result?
+    }
+
+    pub async fn wait(mut self) -> ToolResult<ProcessResult> {
+        self.observe().await
     }
 }
 
@@ -887,6 +955,13 @@ impl EffectBroker {
                     .await;
             }
         };
+        let started_at_ms = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis(),
+        )
+        .unwrap_or(u64::MAX);
         let Some(raw_pid) = child.id() else {
             return self
                 .finish(
@@ -977,7 +1052,12 @@ impl EffectBroker {
         let registry = self.processes.clone();
         let finish = self.effect_finish(&intent);
         let (result_sender, result) = oneshot::channel();
-        let finalizer_id = self.register_finalizer(async move {
+        let detach_finish = self.effect_finish(&intent);
+        let detached = Arc::new(AtomicBool::new(false));
+        let supervisor_detached = Arc::clone(&detached);
+        let execution_live = Arc::clone(&live);
+        let (handoff, mut handed_off) = watch::channel(false);
+        let supervisor = tokio::spawn(async move {
             let mut process_result = supervise_process(Supervisor {
                 child,
                 stdout,
@@ -996,6 +1076,7 @@ impl EffectBroker {
                 cas: Box::new(cas),
                 output: Arc::new(output),
                 bounds,
+                detached: supervisor_detached,
                 #[cfg(windows)]
                 process_trace,
             })
@@ -1019,6 +1100,9 @@ impl EffectBroker {
                         subject_digest: None,
                         redacted_content: false,
                     });
+            if let Ok(result) = &mut process_result.result {
+                result.workspace_mutation = workspace_mutation.clone();
+            }
             let outcome = match (&process_result.result, process_result.cancelled) {
                 (_, true) => match &process_result.escalation_note {
                     Some(note) => EffectOutcome::CancelledEscalated { note: note.clone() },
@@ -1045,6 +1129,35 @@ impl EffectBroker {
             let _ = result_sender.send(delivered);
             error
         });
+        // Construct the guard before registration: an unpolled finalizer can
+        // also be abandoned. Durable transfer releases it synchronously,
+        // before the foreground effect's awaited terminal write.
+        let mut supervisor = AbortSupervisor {
+            task: supervisor,
+            detached: Arc::clone(&detached),
+        };
+        let finalizer_id = self.register_finalizer(async move {
+            // Abort on broker abandonment until a durable task owns supervision.
+            tokio::select! {
+                result = &mut supervisor.task => {
+                    match result {
+                        Ok(error) => error,
+                        Err(error) => Some(ToolError::Runtime { message: format!("process supervisor failed: {error}") }),
+                    }
+                }
+                changed = handed_off.changed() => {
+                    if changed.is_ok() && *handed_off.borrow() {
+                        // The session pipeline owns the result and cancellation.
+                        None
+                    } else {
+                        match (&mut supervisor.task).await {
+                            Ok(error) => error,
+                            Err(error) => Some(ToolError::Runtime { message: format!("process supervisor failed: {error}") }),
+                        }
+                    }
+                }
+            }
+        });
         let finalizer = self.finalizer_observer(finalizer_id);
         Ok(ProcessExecution {
             call_id: operation.call_id,
@@ -1052,6 +1165,13 @@ impl EffectBroker {
             cancel,
             result,
             finalizer: Some(finalizer),
+            pid: pid.as_raw_nonzero().get(),
+            started_at_ms,
+            registry: self.processes.clone(),
+            handoff,
+            detached,
+            finish: Some(detach_finish),
+            live: execution_live,
         })
     }
 
@@ -1101,8 +1221,21 @@ struct Supervisor {
     cas: Box<dyn CasSink>,
     output: Arc<dyn CommandOutputSink>,
     bounds: ProcessBounds,
+    detached: Arc<AtomicBool>,
     #[cfg(windows)]
     process_trace: bool,
+}
+
+struct AbortSupervisor {
+    task: tokio::task::JoinHandle<Option<ToolError>>,
+    detached: Arc<AtomicBool>,
+}
+impl Drop for AbortSupervisor {
+    fn drop(&mut self) {
+        if !self.detached.load(Ordering::Acquire) {
+            self.task.abort();
+        }
+    }
 }
 
 struct ProcessGroupAuthority {
@@ -1164,6 +1297,66 @@ type LeaderExitObservation = Pin<Box<dyn Future<Output = ToolResult<()>> + Send>
 pub(crate) enum Captured {
     Chunk(OutputStream, Vec<u8>),
     ReadError(OutputStream, std::io::Error),
+}
+
+/// Distinguishes an escaped writer from output readers that have not yet
+/// delivered EOF. Duplicate read ends do not keep a pipe's writers alive.
+pub(crate) struct OutputPipeClosure {
+    #[cfg(unix)]
+    descriptors: Option<[std::os::fd::OwnedFd; 2]>,
+}
+
+impl OutputPipeClosure {
+    pub(crate) fn capture(
+        stdout: &tokio::process::ChildStdout,
+        stderr: &tokio::process::ChildStderr,
+    ) -> Self {
+        #[cfg(unix)]
+        let descriptors = (|| {
+            let stdout = stdout.as_fd().try_clone_to_owned()?;
+            let stderr = stderr.as_fd().try_clone_to_owned()?;
+            std::io::Result::Ok([stdout, stderr])
+        })()
+        .ok();
+        #[cfg(windows)]
+        let _ = (stdout, stderr);
+        Self {
+            #[cfg(unix)]
+            descriptors,
+        }
+    }
+
+    pub(crate) fn can_finish_drain(&self, captured: &mpsc::Receiver<Captured>) -> bool {
+        if captured.is_closed() {
+            // Any queued bytes are finite, including a reader's final chunk.
+            return true;
+        }
+        #[cfg(unix)]
+        {
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let Some(descriptors) = &self.descriptors else {
+                return false;
+            };
+            let mut pipes = [
+                PollFd::new(&descriptors[0], PollFlags::IN),
+                PollFd::new(&descriptors[1], PollFlags::IN),
+            ];
+            let immediate = Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            poll(&mut pipes, Some(&immediate)).is_ok()
+                && pipes.iter().all(|pipe| {
+                    let events = pipe.revents();
+                    events.contains(PollFlags::HUP)
+                        && !events.intersects(PollFlags::ERR | PollFlags::NVAL)
+                })
+        }
+        #[cfg(windows)]
+        {
+            false
+        }
+    }
 }
 
 struct BufferedOutput {
@@ -1305,6 +1498,7 @@ async fn supervise_process_with_exit_observation(
         mut cas,
         output,
         bounds,
+        detached,
         #[cfg(windows)]
         process_trace,
     } = supervisor;
@@ -1314,6 +1508,7 @@ async fn supervise_process_with_exit_observation(
         group: Some(group),
         kill_on_abort: cfg!(feature = "android-standalone"),
     };
+    let pipe_closure = OutputPipeClosure::capture(&stdout, &stderr);
     let (captured_sender, mut captured) = mpsc::channel(1);
     let (output_stop, stdout_stop) = watch::channel(false);
     let (stdout_ready_sender, stdout_ready) = oneshot::channel();
@@ -1361,8 +1556,9 @@ async fn supervise_process_with_exit_observation(
     let mut group_termination_started = false;
     let mut natural_completion_won = false;
     let mut limit_reached = None;
-    let mut wall_deadline = Box::pin(sleep(bounds.wall_timeout));
-    let mut wall_deadline_open = true;
+    let mut wall_deadline =
+        (bounds.wall_timeout != Duration::MAX).then(|| Box::pin(sleep(bounds.wall_timeout)));
+    let mut wall_deadline_open = wall_deadline.is_some();
     #[cfg(windows)]
     let mut first_output_traced = false;
 
@@ -1405,7 +1601,7 @@ async fn supervise_process_with_exit_observation(
                     Err(_) => cancel_open = false,
                 }
             }
-            () = &mut wall_deadline, if wall_deadline_open && !leader_exit_observed && limit_reached.is_none() => {
+            () = async { if let Some(deadline) = wall_deadline.as_mut() { deadline.await; } }, if wall_deadline_open && !leader_exit_observed && limit_reached.is_none() => {
                 wall_deadline_open = false;
                 limit_reached = Some(ProcessLimit::WallTimeout);
                 group_termination_started = true;
@@ -1426,6 +1622,11 @@ async fn supervise_process_with_exit_observation(
                 }
             }, if pipe_drain_deadline.is_some() => {
                 pipe_drain_deadline = None;
+                if pipe_closure.can_finish_drain(&captured) {
+                    // A delayed reader still owns a sender, or has queued its
+                    // last bytes. Drain that finite output through real EOF.
+                    continue;
+                }
                 output_open = false;
                 escalation_notes.push(
                     "output pipes remained open after the process-group sweep; \
@@ -1444,6 +1645,34 @@ async fn supervise_process_with_exit_observation(
                                 "haider-daemon windows-process phase=first-output bytes={}",
                                 bytes.len()
                             );
+                        }
+                        if detached.load(Ordering::Acquire) {
+                            // Task capture has its own bounded retention. Discard
+                            // foreground spill rather than growing a second CAS.
+                            // Keep task output through cancellation, including
+                            // the command's final TERM-handler diagnostics.
+                            spill = None;
+                            transcript.clear();
+                            transcript_payload_bytes = 0;
+                            transcript_hasher.update(&bytes);
+                            output_bytes = output_bytes.saturating_add(bytes.len());
+                            if let Err(error) = output.emit(&call_id, ItemDelta::CommandOutput {
+                                stream, chunk_b64: BASE64.encode(&bytes),
+                            }).await {
+                                fatal.get_or_insert(error);
+                                group_termination_started = true;
+                                begin_group_termination(
+                                    group_authority.group,
+                                    pid,
+                                    false,
+                                    bounds.kill_grace,
+                                    &mut kill_deadline,
+                                    &mut fatal,
+                                    &mut escalation_notes,
+                                    &mut lifecycle_events,
+                                ).await;
+                            }
+                            continue;
                         }
                         if cancelled || limit_reached.is_some() {
                             source_elided_bytes_at_least =
@@ -1708,12 +1937,7 @@ async fn supervise_process_with_exit_observation(
                     }
                     Ok(true) => {
                         if let Err(error) =
-                            signal_platform_group_for_sweep(
-                                group,
-                                pid,
-                                Signal::KILL,
-                                leader_is_zombie,
-                            ).await
+                            kill_group_for_sweep(group, pid, leader_is_zombie).await
                         {
                             let note = format!(
                                 "SIGKILL escalation failed for process group {}: {error}",
@@ -1781,7 +2005,7 @@ async fn supervise_process_with_exit_observation(
     if let Err(error) = output.finish(&call_id).await {
         fatal.get_or_insert(error);
     }
-    let artifact_result = if transcript_failed {
+    let artifact_result = if detached.load(Ordering::Acquire) || transcript_failed {
         Ok(None)
     } else if let Some(spill) = spill {
         match spill.finish() {
@@ -1839,6 +2063,7 @@ async fn supervise_process_with_exit_observation(
         effect,
         command_arg_digest,
         workspace_revision,
+        workspace_mutation: None,
         status: if cancelled {
             ToolStatus::Cancelled
         } else if limit_reached.is_some() {
@@ -1864,7 +2089,11 @@ async fn supervise_process_with_exit_observation(
         artifact,
         escalation_note: escalation_note.clone(),
         limit_reached,
-        wall_timeout_ms: u64::try_from(bounds.wall_timeout.as_millis()).unwrap_or(u64::MAX),
+        wall_timeout_ms: if bounds.wall_timeout == Duration::MAX {
+            0
+        } else {
+            u64::try_from(bounds.wall_timeout.as_millis()).unwrap_or(u64::MAX)
+        },
         max_output_bytes: bounds.max_output_bytes,
         transcript_high_water_bytes,
         lifecycle_events,
@@ -2072,7 +2301,47 @@ pub(crate) async fn signal_group_for_sweep(
             message: "signal process group: invalid process id".into(),
         });
     };
-    signal_platform_group_for_sweep(group, pid, signal, leader_is_zombie).await
+    let delivered = signal_platform_group_for_sweep(group, pid, signal, leader_is_zombie).await?;
+    // This signal-only API is also used for restart orphan recovery. Supervised
+    // KILL uses the retained authority below, through positive confirmation.
+    #[cfg(windows)]
+    if delivered && signal == Signal::KILL {
+        haider_platform::release_process_group(group);
+    }
+    Ok(delivered)
+}
+
+/// The caller keeps the original leader unreaped (or the exact Windows Job
+/// registered) until cleanup is positively confirmed. Signal acceptance alone
+/// does not establish that the group's members have finished exiting.
+pub(crate) async fn kill_group_for_sweep(
+    group: ProcessGroup,
+    pid: Pid,
+    leader_is_zombie: bool,
+) -> ToolResult<()> {
+    signal_platform_group_for_sweep(group, pid, Signal::KILL, leader_is_zombie).await?;
+    #[cfg(target_os = "macos")]
+    let confirmed = confirm_macos_group_swept(group, pid, leader_is_zombie).await;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let confirmed = confirm_group_cleanup(|| {
+        #[cfg(all(test, target_os = "linux"))]
+        if let Some(result) = linux_sweep_tests::probe_override(group) {
+            return result;
+        }
+        haider_platform::process_group_has_live_member(group)
+    })
+    .await;
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
+    let confirmed = confirm_group_cleanup(|| haider_platform::process_group_exists(group)).await;
+    if !confirmed {
+        return Err(ToolError::Runtime {
+            message: format!(
+                "process group {} cleanup was not confirmed after SIGKILL",
+                pid.as_raw_nonzero()
+            ),
+        });
+    }
+    Ok(())
 }
 
 pub(crate) async fn signal_platform_group_for_sweep(
@@ -2099,16 +2368,7 @@ async fn finish_sweep_signal(
     leader_is_zombie: bool,
 ) -> ToolResult<bool> {
     match result {
-        Ok(()) => {
-            // A Windows KILL terminates the entire Job Object. Drop the exact
-            // token immediately so a terminal escalation cannot retain a
-            // stale job handle (or later act on a recycled PID).
-            #[cfg(windows)]
-            if signal == Signal::KILL {
-                haider_platform::release_process_group(group);
-            }
-            Ok(true)
-        }
+        Ok(()) => Ok(true),
         Err(error) if haider_platform::process_error_is_missing(&error) => Ok(false),
         Err(error)
             if sweep_permission_means_only_zombie(group, pid, leader_is_zombie, &error).await =>
@@ -2122,6 +2382,26 @@ async fn finish_sweep_signal(
             ),
         }),
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn confirm_group_cleanup(mut has_live_member: impl FnMut() -> std::io::Result<bool>) -> bool {
+    // Linux/Android enumerate procfs, excluding zombies and reaped members.
+    // A withheld/unreadable row remains live/unknown and must be retried;
+    // even a transient probe error is never a cleanup witness. Windows queries
+    // ActiveProcesses on the retained Job, releasing it only when it is empty.
+    // Other Unix uses killpg(0): a zombie-only group may exhaust this bound,
+    // producing an explicit cleanup fault instead of claiming completion.
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if matches!(has_live_member(), Ok(false)) {
+                return true;
+            }
+            sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 async fn sweep_permission_means_only_zombie(
@@ -2142,13 +2422,7 @@ async fn sweep_permission_means_only_zombie(
         // retain the Child/PGID and allow that transition to finish. Requiring
         // the pinned zombie to be the ONLY member also preserves a real denial
         // for live (including foreign-uid) descendants of an exited leader.
-        confirm_swept_group(|| {
-            if !leader_is_zombie && !haider_platform::process_leader_exited(pid)? {
-                return Ok(false);
-            }
-            haider_platform::process_group_contains_only_leader(group, pid)
-        })
-        .await
+        confirm_macos_group_swept(group, pid, leader_is_zombie).await
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -2158,10 +2432,20 @@ async fn sweep_permission_means_only_zombie(
 }
 
 #[cfg(target_os = "macos")]
+async fn confirm_macos_group_swept(group: ProcessGroup, pid: Pid, leader_is_zombie: bool) -> bool {
+    confirm_swept_group(|| {
+        if !leader_is_zombie && !haider_platform::process_leader_exited(pid)? {
+            return Ok(false);
+        }
+        haider_platform::process_group_contains_only_leader(group, pid)
+    })
+    .await
+}
+
+#[cfg(target_os = "macos")]
 async fn confirm_swept_group(mut probe: impl FnMut() -> std::io::Result<bool>) -> bool {
-    // A bounded confirmation after a failed signal, independent of a caller's
-    // possibly tiny TERM grace. Expiry/inspection failure retains the original
-    // signal error; this never turns an uncertain group into successful cleanup.
+    // Confirmation is bounded independently of a caller's TERM grace. Expiry
+    // or inspection failure never turns uncertain cleanup into success.
     tokio::time::timeout(Duration::from_secs(1), async {
         loop {
             match probe() {
@@ -2669,6 +2953,7 @@ mod supervisor_tests {
                     control_gate: Arc::new(StdMutex::new(())),
                     cas: Box::new(NoopCas),
                     output: Arc::new(NoopOutput),
+                    detached: Arc::new(AtomicBool::new(false)),
                     bounds: ProcessBounds {
                         kill_grace: Duration::from_millis(10),
                         ..ProcessBounds::default()
@@ -2836,6 +3121,7 @@ mod supervisor_tests {
                     control_gate: Arc::new(StdMutex::new(())),
                     cas: Box::new(NoopCas),
                     output: Arc::new(NoopOutput),
+                    detached: Arc::new(AtomicBool::new(false)),
                     bounds: ProcessBounds {
                         kill_grace: Duration::from_millis(100),
                         ..ProcessBounds::default()
