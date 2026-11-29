@@ -152,6 +152,8 @@ mod shell_registry;
 mod ssh;
 #[cfg(test)]
 mod subagent_core_tests;
+#[cfg(test)]
+mod task_recovery_test_support;
 mod tasks;
 #[cfg(all(test, unix))]
 mod tasks_adoption_tests;

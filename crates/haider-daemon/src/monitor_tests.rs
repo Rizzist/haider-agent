@@ -170,7 +170,7 @@ async fn completed_task_monitor_reads_durable_fact_after_reopen() {
         crate::session_hub::SessionHubConfig::default(),
     )
     .unwrap();
-    let gate = crate::tasks_adoption_tests::RecoveryGate::default();
+    let gate = crate::task_recovery_test_support::RecoveryGate::default();
     let worker_gate = gate.clone();
     let facade = crate::tasks::TaskFacade::new(hub.clone());
     let worker_facade = facade.clone();

@@ -660,6 +660,7 @@ async fn autobackground_full_shutdown_expired_budget_cannot_report_graceful() {
 }
 
 /// Eviction during an active serialized recovery cannot erase a named start.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn named_start_evicted_during_recovery_keeps_durable_ownership() {
     let fixture =
