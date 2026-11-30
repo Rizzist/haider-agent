@@ -1218,6 +1218,10 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
         assert_eq!(result, replay, "same input must reproduce exactly: {name}");
         let value: serde_json::Value =
             serde_json::from_str(result.payload_text()).expect("process preview JSON");
+        if name == "cargo" {
+            assert_eq!(value["output"].as_str(), Some(output.as_str()));
+            assert_eq!(value["output_adapter"], "rust_compiler");
+        }
         let (before, after, net) = if let Some(savings_value) = value.get("context_savings_detail")
         {
             let savings: haider_protocol::context::OutputSavings =
@@ -1277,14 +1281,14 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
     assert!(total_net > 0);
     let saved_per_million_input_tokens = total_net.saturating_mul(1_000_000)
         / i64::try_from(total_before).expect("fixture tokens fit i64");
-    // Sub-retention-window process output remains byte-complete. The short
-    // Cargo fixture now adds a Rust count header, increasing both projection
-    // totals by 15 tokens without claiming any extra savings.
+    // Sub-retention-window process output remains byte-complete, as on the
+    // wave. The Cargo fixture contributes 196 tokens to each projection:
+    // command metadata no longer adds the 15-token Rust count header.
     assert_eq!(
         (total_before, total_after, total_net),
-        (2_818, 1_362, 1_456)
+        (2_803, 1_347, 1_456)
     );
-    assert_eq!(saved_per_million_input_tokens, 516_678);
+    assert_eq!(saved_per_million_input_tokens, 519_443);
     eprintln!(
         "process-boundary cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} net_tokens_saved_estimate={total_net} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );
@@ -7236,8 +7240,27 @@ fn process_repair_index_obeys_envelope_and_execution_limit_caps() {
             haider_tools::provider_request_text_projection_bytes(view)
                 <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
         );
-        assert!(view.contains("more omitted; page with task_output"));
+        assert_eq!(payload["output_adapter"], "rust_compiler");
+        let omitted: usize = view
+            .lines()
+            .find_map(|line| {
+                line.strip_suffix(" more compiler output lines omitted; page with task_output")
+            })
+            .expect("exact omitted source-line count and paging hint")
+            .parse()
+            .expect("omitted line count");
+        let source_lines: std::collections::HashSet<_> = output.lines().collect();
+        let shown = view
+            .lines()
+            .filter(|line| !line.is_empty() && source_lines.contains(line))
+            .count();
+        assert_eq!(shown + omitted, output.lines().count());
+        assert!(omitted > 0);
+        assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
         assert!(view.contains("error[E0308]: mismatch 0\n"));
+        assert!(view.contains(&format!("  --> {path}src/lib.rs:0:2\n")));
+        assert!(view.contains("   | ^^^ wrong type\n"));
+        eprintln!("compiler-cap limit={limit:?} shown={shown} omitted={omitted}");
     }
 }
 
@@ -7366,7 +7389,10 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
             "gen-over-cap-build",
             "cargo build",
             include_str!("../../haider-tools/tests/fixtures/output_budget/gen-over-cap-build.log"),
-            155,
+            // The wave selects compiler output. The lane's source-line presentation
+            // retains 149 complete bodies after reserving paging and terminal
+            // metadata; 155 was the removed command-based compiler presentation.
+            149,
         ),
     ] {
         let mut input = process_accounting_fixture(name, raw, true);
@@ -7374,7 +7400,12 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
         input.exit_code = Some(101);
         input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:footer"));
         let terminal = format!("[exit_code={}]", input.exit_code.expect("failure exit"));
+        let wave_presentation = crate::worker::process_result(input.clone());
         let bounded = crate::worker::process_result_with_command(command, input, None, None);
+        assert_eq!(
+            bounded, wave_presentation,
+            "{name}: command changed the output route"
+        );
         let view = complete_view(&bounded, &terminal);
         let bodies = if name == "gen-many-fail-tests" {
             view.matches("assertion `left == right` failed:").count()
@@ -7385,8 +7416,12 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
             bodies >= minimum_bodies,
             "{name}: only {bodies} complete bodies"
         );
-        assert!(haider_tools::provider_request_text_projection_bytes(&view) >= 64_000);
+        let projected_bytes = haider_tools::provider_request_text_projection_bytes(&view);
+        assert!(projected_bytes >= 64_000);
         assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
+        eprintln!(
+            "presentation-cap fixture={name} bodies={bodies} projected_bytes={projected_bytes} paging=true"
+        );
     }
     let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
     let bounded =
@@ -7397,6 +7432,7 @@ fn process_presentation_caps_include_paging_and_json_control_characters() {
         payload["output"], output,
         "complete success at the ceiling stays verbatim"
     );
+    eprintln!("presentation-cap complete-success=true");
 }
 
 #[cfg(unix)]
@@ -8301,13 +8337,23 @@ fn test_command_process_presentation_retains_unframed_diagnostics() {
         "cargo check; cargo test --lib",
         "cargo bench",
         "cargo nextest run",
+        "cargo test",
+        "cargo check",
+        "printf diagnostics",
+        "",
     ] {
         let input = process_accounting_fixture("test-command", &raw, true);
+        let wave_presentation =
+            crate::worker::process_result_with_command("", input.clone(), None, Some(raw.clone()));
         let result =
             crate::worker::process_result_with_command(command, input, None, Some(raw.clone()));
         let envelope: serde_json::Value =
             serde_json::from_str(result.payload_text()).expect("process result");
-        assert_eq!(envelope["output_adapter"], "test");
+        assert_eq!(
+            result, wave_presentation,
+            "{command}: command changed the output route"
+        );
+        assert_eq!(envelope["output_adapter"], "rust_compiler");
         let view = envelope["output"].as_str().expect("output");
         assert!(!view.lines().any(|line| line.starts_with("rust:")));
         for line in raw.lines() {
