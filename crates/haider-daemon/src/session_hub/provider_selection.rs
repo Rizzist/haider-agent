@@ -1,0 +1,943 @@
+//! Rebuildable provider selection facts, sealed to the immutable journal.
+//!
+//! Keep only selection inputs, never provider request bodies. A cold reader
+//! folds once; subsequent readers extend the durable cursor. The historical
+//! run reducer below remains shared with legacy recovery.
+use super::*;
+
+const PROJECTION: &str = "provider-selection-v1";
+// Bump when retained fields or their reduction semantics change.
+const VERSION: u32 = 1;
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct ProviderSelectionFold {
+    #[cfg(test)]
+    #[serde(skip)]
+    pub suffix_rows: usize,
+    pub version: u32,
+    pub head_seq: u64,
+    pub boundary: Option<EventId>,
+    pub generation: Option<u64>,
+    pub states: HashMap<RunId, RunState>,
+    pub branches: HashMap<RunId, Option<BranchId>>,
+    pub admitted: HashMap<RunId, u64>,
+    pub started: HashMap<RunId, u64>,
+    pub specs: HashMap<RunId, haider_protocol::headless::HeadlessRunSpecV1>,
+    pub pairs: HashMap<RunId, ActiveRunOutputPairSnapshot>,
+    pub pinned_at: HashMap<RunId, u64>,
+    pub terminal_at: HashMap<RunId, u64>,
+    pub first_pin_at: HashMap<RunId, u64>,
+    pub epoch_origins: HashMap<u64, (u64, bool)>,
+    pub changes: Vec<(u64, RunOutputPairChange)>,
+}
+
+pub(super) fn selection_item(event: &RawEnvelope) -> bool {
+    use haider_protocol::session::{
+        RunOutputPairPinnedV1, RunOutputProviderRouteV1, RunOutputRouteSnapshotV1,
+    };
+    crate::payload_select::completed_extension_kind(&event.payload).is_some_and(|kind| {
+        kind == RunOutputPairPinnedV1::KIND
+            || kind == RunOutputProviderRouteV1::RESOLVED_KIND
+            || kind == RunOutputRouteSnapshotV1::RESOLVED_KIND
+            || kind == "run_worker_pickup_v1"
+            || kind == "provider_pair_switch_v1"
+    })
+}
+
+impl SessionHub {
+    pub(super) async fn provider_selection_fold(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<ProviderSelectionFold, HaiderError> {
+        let store = &self.inner.store;
+        let checkpoint = match store
+            .projection_checkpoint(session_id, PROJECTION.into(), "session".into())
+            .await
+        {
+            Ok(value) => value,
+            Err(error) if error.code == ErrorCode::StoreCorrupt => None,
+            Err(error) => return Err(error),
+        };
+        let mut fold = checkpoint
+            .as_ref()
+            .and_then(|checkpoint| {
+                rmp_serde::from_slice::<ProviderSelectionFold>(&checkpoint.payload)
+                    .ok()
+                    .filter(|fold| {
+                        fold.version == VERSION
+                            && fold.head_seq == checkpoint.through_seq
+                            && fold.boundary.as_ref() == Some(&checkpoint.boundary_event_id)
+                    })
+            })
+            .unwrap_or_default();
+        loop {
+            // A metadata-only page validates the retained prefix without
+            // decoding it. Mutation generation also catches edits before it.
+            let boundary = store
+                .read_reducer_page_with_boundary_for(
+                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                    session_id,
+                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
+                    1,
+                    1,
+                    &["run_state"],
+                )
+                .await?;
+            let Some((through_seq, event_id)) = boundary.observed_head.clone() else {
+                return Ok(ProviderSelectionFold::default());
+            };
+            if fold.head_seq > 0
+                && !fold
+                    .boundary
+                    .as_ref()
+                    .zip(fold.generation)
+                    .is_some_and(|(id, generation)| {
+                        boundary.confirms_fence(fold.head_seq, id, generation)
+                    })
+            {
+                fold = ProviderSelectionFold::default();
+            }
+            if fold.head_seq == through_seq {
+                return Ok(fold);
+            }
+            self.advance_provider_selection(session_id, &mut fold, through_seq)
+                .await?;
+            let final_boundary = store
+                .read_reducer_page_with_boundary_for(
+                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                    session_id,
+                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, through_seq),
+                    1,
+                    1,
+                    &["run_state"],
+                )
+                .await?;
+            if !boundary
+                .observed_mutation_generation
+                .is_some_and(|generation| {
+                    final_boundary.confirms_fence(through_seq, &event_id, generation)
+                })
+            {
+                fold = ProviderSelectionFold::default();
+                continue;
+            }
+            fold.version = VERSION;
+            fold.boundary = Some(event_id.clone());
+            fold.generation = boundary.observed_mutation_generation;
+            let payload = rmp_serde::to_vec_named(&fold).map_err(|error| {
+                HaiderError::new(
+                    ErrorCode::Internal,
+                    format!("provider selection checkpoint: {error}"),
+                    false,
+                )
+            })?;
+            store
+                .put_projection_checkpoint(haider_core::SessionProjectionCheckpoint {
+                    session_id: session_id.clone(),
+                    projection: PROJECTION.into(),
+                    timeline_key: "session".into(),
+                    through_seq,
+                    boundary_event_id: event_id,
+                    payload,
+                })
+                .await?;
+            return Ok(fold);
+        }
+    }
+}
+
+impl SessionHub {
+    /// Reads the pair fixed for this run, with its subsequent automatic
+    /// switches and explicit rebinds. Ordinary selections never alter it.
+    pub(crate) async fn run_output_pair(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        self.read_run_output_pair(session_id, Some(run_id)).await
+    }
+
+    pub(crate) async fn active_run_output_pair(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        self.read_run_output_pair(session_id, None).await
+    }
+
+    async fn read_run_output_pair(
+        &self,
+        session_id: &SessionId,
+        requested_run: Option<&RunId>,
+    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderSelection,
+            async {
+                let fold = self.provider_selection_fold(session_id).await?;
+                self.reduce_run_output_pair(session_id, requested_run, fold)
+                    .await
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn reduce_run_output_pair(
+        &self,
+        session_id: &SessionId,
+        requested_run: Option<&RunId>,
+        fold: ProviderSelectionFold,
+    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        let ProviderSelectionFold {
+            states,
+            branches,
+            admitted,
+            started,
+            specs,
+            mut pairs,
+            mut pinned_at,
+            terminal_at,
+            first_pin_at,
+            epoch_origins,
+            changes,
+            ..
+        } = fold;
+        let active = started
+            .iter()
+            .filter(|(run_id, _)| {
+                states
+                    .get(*run_id)
+                    .is_some_and(|state| !state.is_terminal())
+            })
+            .max_by_key(|(_, seq)| *seq)
+            .map(|(run_id, _)| run_id);
+        let Some(target) = requested_run.or(active) else {
+            return Ok(None);
+        };
+        pairs.retain(|run_id, _| run_id == target);
+        let route_boundary = if specs.contains_key(target) {
+            admitted.get(target).copied()
+        } else {
+            match (started.get(target), first_pin_at.get(target)) {
+                (Some(start), Some(pin)) => Some((*start).min(*pin)),
+                (Some(start), None) => Some(*start),
+                (None, pin) => pin.copied(),
+            }
+        };
+        // Old recovery writers added their first pin after the run had
+        // already started. That checkpoint cannot move the route boundary
+        // past intervening next-turn selections, even if coordinates match.
+        if pairs.get(target).is_some_and(|pair| !pair.complete_pin)
+            && started
+                .get(target)
+                .zip(pinned_at.get(target))
+                .is_some_and(|(start, pin)| start < pin)
+        {
+            pairs.remove(target);
+            pinned_at.remove(target);
+        }
+        // Compatibility with journals written before the durable pin existed.
+        // Only headless specs use admission; native legacy runs use start.
+        let mut legacy_boundaries = started.clone();
+        for run_id in specs.keys() {
+            if let Some(seq) = admitted.get(run_id) {
+                legacy_boundaries.entry(run_id.clone()).or_insert(*seq);
+            }
+        }
+        for (run_id, seq) in &pinned_at {
+            legacy_boundaries.entry(run_id.clone()).or_insert(*seq);
+        }
+        legacy_boundaries.retain(|run_id, _| run_id == target);
+        for (run_id, start_seq) in &legacy_boundaries {
+            if pairs
+                .get(run_id)
+                .is_some_and(|pair| pair.route_snapshot.is_complete())
+            {
+                continue;
+            }
+            let spec = specs.get(run_id);
+            let seq = if let Some(pin) = pinned_at.get(run_id) {
+                *pin
+            } else if spec.is_some() {
+                admitted.get(run_id).copied().unwrap_or(*start_seq)
+            } else {
+                *start_seq
+            };
+            if let Some(snapshot) = self
+                .inner
+                .store
+                .session_output_pair_at(session_id.clone(), seq)
+                .await?
+            {
+                if let Some(pair) = pairs.get_mut(run_id) {
+                    if snapshot.provider == pair.provider {
+                        let mut history = snapshot.route;
+                        history.overlay(pair.route_snapshot.clone());
+                        pair.route_snapshot = history;
+                    }
+                    continue;
+                }
+                pinned_at.insert(run_id.clone(), seq);
+                let route = if spec.is_some_and(|spec| spec.provider != snapshot.provider) {
+                    haider_store::RunOutputRouteHistory::missing()
+                } else {
+                    snapshot.route
+                };
+                pairs.insert(
+                    run_id.clone(),
+                    ActiveRunOutputPairSnapshot {
+                        branch_id: branches.get(run_id).cloned().flatten(),
+                        durably_pinned: false,
+                        complete_pin: false,
+                        latest_rebind_seq: 0,
+                        run_id: run_id.clone(),
+                        provider: spec.map_or(snapshot.provider, |spec| spec.provider.clone()),
+                        resolved_model: spec
+                            .map_or(snapshot.resolved_model, |spec| spec.resolved_model.clone()),
+                        model_catalog_key: spec.map_or(snapshot.model_catalog_key, |spec| {
+                            spec.model_catalog_key.clone()
+                        }),
+                        model: spec.map_or(snapshot.model, |spec| spec.model.clone()),
+                        max_tokens: spec.map_or(snapshot.max_tokens, |spec| spec.max_output_tokens),
+                        source: snapshot.source,
+                        route_snapshot: route,
+                    },
+                );
+            } else if !pairs.contains_key(run_id) {
+                return Err(haider_protocol::session::run_route_history_unavailable(
+                    "run has no historical creation metadata",
+                ));
+            }
+        }
+        let mut prepared = haider_store::RunOutputSwitchOwnership::default();
+        let mut last_active_rebind = 0;
+        let mut latest_rebind_seq = 0;
+        let mut legacy_checkpoint_tainted = false;
+        for (seq, change) in changes {
+            match change {
+                RunOutputPairChange::SwitchPrepared {
+                    run_id,
+                    provider,
+                    model,
+                    rebind_seq,
+                    resolved_alias,
+                    model_catalog_key,
+                    output_budget,
+                } => {
+                    let rebind_seq = rebind_seq.unwrap_or(latest_rebind_seq);
+                    // Installing the target and its served-account witness is
+                    // part of the selection transaction. A subsequent rebind
+                    // must validate this model and own its replacement route,
+                    // even while Core is awaiting cache-transition bookkeeping.
+                    if rebind_seq == latest_rebind_seq
+                        && pinned_at.get(&run_id).is_some_and(|pin| *pin < seq)
+                        && terminal_at.get(&run_id).is_none_or(|end| *end >= seq)
+                        && let Some(pair) = pairs.get_mut(&run_id)
+                    {
+                        if pair.provider != provider {
+                            pair.route_snapshot.clear_selectors();
+                        }
+                        pair.provider.clone_from(&provider);
+                        pair.model.clone_from(&model);
+                        pair.resolved_model = None;
+                        pair.model_catalog_key = model_catalog_key;
+                        if let Some(budget) = output_budget {
+                            pair.max_tokens = budget.max_tokens;
+                            pair.source = Some(budget.source);
+                        }
+                        pair.route_snapshot
+                            .record_switch_observation(resolved_alias);
+                    }
+                    prepared.prepare(seq, &run_id, &provider, &model, rebind_seq);
+                }
+                RunOutputPairChange::LegacyCheckpoint {
+                    run_id,
+                    selection_epoch,
+                } => {
+                    if pinned_at.get(&run_id).is_some_and(|pin| *pin < seq)
+                        && terminal_at.get(&run_id).is_none_or(|end| *end >= seq)
+                        && let Some(pair) = pairs.get(&run_id)
+                    {
+                        // Compare at the checkpoint, after earlier owned
+                        // switches/rebinds, rather than against today's route.
+                        legacy_checkpoint_tainted =
+                            !pair.route_snapshot.epoch_matches(Some(selection_epoch));
+                    }
+                }
+                RunOutputPairChange::Switch {
+                    run_id,
+                    provider,
+                    model,
+                    resolved_alias,
+                    selection_seq,
+                    source_rebind_seq,
+                    model_catalog_key,
+                    output_budget,
+                } => {
+                    if pinned_at.get(&run_id).is_none_or(|pin| *pin >= seq)
+                        || terminal_at.get(&run_id).is_some_and(|end| *end < seq)
+                    {
+                        continue;
+                    }
+                    let reference = source_rebind_seq.map_or(
+                        haider_store::RunOutputSwitchReference::Selection(selection_seq),
+                        haider_store::RunOutputSwitchReference::Generation,
+                    );
+                    let owned = prepared.allows(
+                        reference,
+                        &run_id,
+                        &provider,
+                        Some(&model),
+                        latest_rebind_seq,
+                        last_active_rebind != 0,
+                    );
+                    if !owned {
+                        continue;
+                    }
+                    if let Some(pair) = pairs.get_mut(&run_id) {
+                        if pair.provider != provider {
+                            pair.route_snapshot.clear_selectors();
+                        }
+                        pair.provider = provider;
+                        pair.model = model;
+                        pair.resolved_model = None;
+                        pair.model_catalog_key = model_catalog_key;
+                        if let Some(budget) = output_budget {
+                            pair.max_tokens = budget.max_tokens;
+                            pair.source = Some(budget.source);
+                        }
+                        pair.route_snapshot
+                            .record_switch_observation(resolved_alias);
+                    }
+                }
+                RunOutputPairChange::Route {
+                    run_id,
+                    provider,
+                    model,
+                    route,
+                } => {
+                    if pinned_at.get(&run_id).is_none_or(|pin| *pin >= seq)
+                        || terminal_at.get(&run_id).is_some_and(|end| *end < seq)
+                    {
+                        continue;
+                    }
+                    if let Some(pair) = pairs.get_mut(&run_id)
+                        && provider
+                            .as_ref()
+                            .is_none_or(|provider| provider == &pair.provider)
+                        && model.as_ref().is_none_or(|model| {
+                            model == &pair.model || model == pair.model_coordinate()
+                        })
+                        && (pair
+                            .route_snapshot
+                            .matches_rebind(route.rebind_id.as_deref())
+                            || (pair.route_snapshot.rebind_unknown()
+                                && provider.is_some()
+                                && model.is_some()))
+                    {
+                        let borrowed_epoch = route
+                            .selection_epoch
+                            .and_then(|epoch| epoch_origins.get(&epoch))
+                            .is_some_and(|(origin, ordinary)| {
+                                *ordinary
+                                    && route_boundary.is_some_and(|boundary| *origin > boundary)
+                            })
+                            && !pair.route_snapshot.epoch_matches(route.selection_epoch);
+                        if !borrowed_epoch {
+                            let unscoped_legacy = provider.is_none() || model.is_none();
+                            pair.route_snapshot.record_resolution(
+                                route,
+                                legacy_checkpoint_tainted && unscoped_legacy,
+                            );
+                        }
+                    }
+                }
+                RunOutputPairChange::Rebind { rebound, route } => {
+                    latest_rebind_seq = seq;
+                    if route_boundary.is_some_and(|boundary| seq > boundary)
+                        && terminal_at.get(target).is_none_or(|end| *end >= seq)
+                    {
+                        last_active_rebind = seq;
+                    }
+                    if !pairs.keys().any(|run_id| {
+                        pinned_at.get(run_id).is_some_and(|pin| *pin < seq)
+                            && terminal_at.get(run_id).is_none_or(|end| *end >= seq)
+                    }) {
+                        continue;
+                    }
+                    let route = if let Some(route) = route {
+                        haider_store::RunOutputRouteHistory::known(route)
+                    } else {
+                        self.inner
+                            .store
+                            .session_output_pair_at(session_id.clone(), seq)
+                            .await?
+                            .map(|snapshot| snapshot.route)
+                            .unwrap_or_else(haider_store::RunOutputRouteHistory::missing)
+                    };
+                    for (run_id, pair) in &mut pairs {
+                        if pinned_at.get(run_id).is_none_or(|pin| *pin >= seq)
+                            || terminal_at.get(run_id).is_some_and(|end| *end < seq)
+                        {
+                            continue;
+                        }
+                        last_active_rebind = seq;
+                        pair.provider.clone_from(&rebound.provider);
+                        pair.route_snapshot = route.clone();
+                        legacy_checkpoint_tainted = false;
+                        if let Some(active) = rebound
+                            .active_output_budget
+                            .as_ref()
+                            .filter(|active| active.run_id == *run_id && active.model == pair.model)
+                        {
+                            pair.max_tokens = active.budget.max_tokens;
+                            pair.source = Some(active.budget.source);
+                        } else if pair.durably_pinned || specs.contains_key(run_id) {
+                            if !pair.durably_pinned
+                                && specs.contains_key(run_id)
+                                && started.get(run_id).is_some_and(|start| *start < seq)
+                            {
+                                // Before admission pins, an active headless rebind
+                                // replaced the spec's budget. Recover that change
+                                // from its own fact or history, never today's row.
+                                if let Some(budget) = rebound.output_budget {
+                                    pair.max_tokens = budget.max_tokens;
+                                    pair.source = Some(budget.source);
+                                } else {
+                                    let historical = self
+                                        .inner
+                                        .store
+                                        .session_output_pair_at(session_id.clone(), seq)
+                                        .await?
+                                        .ok_or_else(|| {
+                                            haider_protocol::session::run_route_history_unavailable(
+                                                "legacy headless rebind has no historical budget",
+                                            )
+                                        })?;
+                                    pair.max_tokens = historical.max_tokens;
+                                    pair.source = historical.source;
+                                }
+                            }
+                            // Queued headless specs are already pinned even though
+                            // they have no active record in this rebind receipt.
+                            if let Some(mut view) = self
+                                .accounts()
+                                .map_err(|error| {
+                                    HaiderError::new(ErrorCode::Internal, error.to_string(), false)
+                                })?
+                                .and_then(|accounts| accounts.management.read())
+                            {
+                                view.scope_catalog_for_account(
+                                    &pair.provider,
+                                    rebound.account.as_deref(),
+                                );
+                                let authority = crate::model_select::ModelSelectionAuthority::new(
+                                    self.creatable_providers().map_err(|error| {
+                                        HaiderError::new(
+                                            ErrorCode::Internal,
+                                            error.to_string(),
+                                            false,
+                                        )
+                                    })?,
+                                    Some(view.providers),
+                                );
+                                let selection = authority
+                                    .validate_selection_with_status(
+                                        &pair.provider,
+                                        Some(&pair.provider),
+                                        &pair.model,
+                                    )
+                                    .map_err(|refusal| {
+                                        HaiderError::new(
+                                            ErrorCode::InvalidArgument,
+                                            format!(
+                                                "recovered provider rebind rejected the active model: {}",
+                                                refusal.message()
+                                            ),
+                                            false,
+                                        )
+                                    })?;
+                                let budget = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
+                                    .apply(selection.max_output_tokens, selection.explicit_max_output_tokens);
+                                pair.max_tokens = budget.max_tokens;
+                                pair.source = Some(budget.source);
+                            }
+                        } else if let Some(budget) = rebound.output_budget {
+                            pair.max_tokens = budget.max_tokens;
+                            pair.source = Some(budget.source);
+                        }
+                    }
+                }
+            }
+        }
+        for pair in pairs.values_mut() {
+            pair.latest_rebind_seq = latest_rebind_seq;
+        }
+        let pair = pairs.remove(target);
+        if requested_run.is_some()
+            && let Some(pair) = pair.as_ref()
+        {
+            pair.route_snapshot.require_snapshot()?;
+        }
+        Ok(pair)
+    }
+
+    pub(super) async fn advance_provider_selection(
+        &self,
+        session_id: &SessionId,
+        fold: &mut ProviderSelectionFold,
+        through_seq: u64,
+    ) -> Result<(), HaiderError> {
+        use haider_protocol::session::RunOutputPairPinnedV1;
+        let automatic_runs = self
+            .inner
+            .store
+            .automatic_run_switches(session_id.clone())
+            .await?;
+        let mut cursor = fold.head_seq;
+        let mut rows_read = 0;
+        let ProviderSelectionFold {
+            states,
+            branches,
+            admitted,
+            started,
+            specs,
+            pairs,
+            pinned_at,
+            terminal_at,
+            first_pin_at,
+            epoch_origins,
+            changes,
+            ..
+        } = fold;
+        while cursor < through_seq {
+            let page = self
+                .inner
+                .store
+                .read_for(
+                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                    session_id,
+                    cursor,
+                    usize::try_from(through_seq - cursor)
+                        .unwrap_or(256)
+                        .min(256),
+                )
+                .await?;
+            let count = page.len();
+            rows_read += count;
+            for event in page {
+                if event.seq != cursor.saturating_add(1) {
+                    return Err(HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        "provider selection suffix is not contiguous",
+                        false,
+                    ));
+                }
+                cursor = event.seq;
+                let payload_kind = event
+                    .payload
+                    .get("type")
+                    .and_then(serde_json::Value::as_str);
+                if payload_kind == Some("model_selected")
+                    && let Some(selected) =
+                        haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
+                    && let Some(epoch) = selected.selection_epoch
+                {
+                    epoch_origins
+                        .entry(epoch)
+                        .or_insert((event.seq, !selected.route_only));
+                }
+                if payload_kind == Some("session_provider_rebound")
+                    && let Some(rebound) =
+                        haider_protocol::session::SessionProviderRebound::from_payload_value(
+                            &event.payload,
+                        )
+                {
+                    if let Some(epoch) = rebound.selection_epoch {
+                        epoch_origins.entry(epoch).or_insert((event.seq, false));
+                    }
+                    let route = event
+                        .payload
+                        .get("route_snapshot")
+                        .cloned()
+                        .map(serde_json::from_value)
+                        .transpose()
+                        .map_err(|error| {
+                            HaiderError::new(
+                                ErrorCode::StoreCorrupt,
+                                format!("invalid rebind snapshot: {error}"),
+                                false,
+                            )
+                        })?;
+                    changes.push((
+                        event.seq,
+                        RunOutputPairChange::Rebind {
+                            rebound: Box::new(rebound),
+                            route,
+                        },
+                    ));
+                }
+                // Legacy automatic receipts prove the run owner. Ordinary
+                // selections with equal coordinates do not enter this map.
+                if event.run_id.is_none()
+                    && let Some(run_id) = automatic_runs.get(&event.seq)
+                    && let Some(selected) =
+                        haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
+                {
+                    changes.push((
+                        event.seq,
+                        RunOutputPairChange::SwitchPrepared {
+                            run_id: run_id.clone(),
+                            model_catalog_key: selected.model_catalog_key,
+                            output_budget: None,
+                            provider: selected.provider,
+                            model: selected.model,
+                            rebind_seq: None,
+                            resolved_alias: None,
+                        },
+                    ));
+                }
+                if let Some(run_id) = event.run_id.as_ref()
+                    && let Some(rebind_seq) = event
+                        .payload
+                        .get("automatic_rebind_seq")
+                        .and_then(serde_json::Value::as_u64)
+                    && let Some(selected) =
+                        haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
+                {
+                    changes.push((
+                        event.seq,
+                        RunOutputPairChange::SwitchPrepared {
+                            run_id: run_id.clone(),
+                            model_catalog_key: selected.model_catalog_key,
+                            output_budget: event
+                                .payload
+                                .get("automatic_output_budget")
+                                .cloned()
+                                .map(serde_json::from_value)
+                                .transpose()
+                                .map_err(|error| {
+                                    HaiderError::new(
+                                        ErrorCode::StoreCorrupt,
+                                        format!("invalid prepared output budget: {error}"),
+                                        false,
+                                    )
+                                })?,
+                            provider: selected.provider,
+                            model: selected.model,
+                            rebind_seq: Some(rebind_seq),
+                            resolved_alias: event
+                                .payload
+                                .get("automatic_resolved_alias")
+                                .and_then(serde_json::Value::as_str)
+                                .map(str::to_owned),
+                        },
+                    ));
+                }
+                let Some(run_id) = event.run_id.as_ref() else {
+                    continue;
+                };
+                if payload_kind == Some("headless_run_configured")
+                    && let Some(
+                        haider_protocol::headless::HeadlessRunEventPayload::HeadlessRunConfigured(
+                            spec,
+                        ),
+                    ) = haider_protocol::headless::HeadlessRunEventPayload::from_payload_value(
+                        &event.payload,
+                    )
+                {
+                    specs.entry(run_id.clone()).or_insert(spec);
+                }
+                if event
+                    .payload
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("run_state")
+                    && let Ok(EventPayload::RunState(state)) = event.payload.decode_event()
+                {
+                    branches
+                        .entry(run_id.clone())
+                        .or_insert_with(|| event.branch_id.clone());
+                    if matches!(state, RunState::Queued) {
+                        admitted.entry(run_id.clone()).or_insert(event.seq);
+                    } else {
+                        started.entry(run_id.clone()).or_insert(event.seq);
+                    }
+                    if state.is_terminal() {
+                        terminal_at.insert(run_id.clone(), event.seq);
+                    }
+                    states.insert(run_id.clone(), state);
+                }
+                if selection_item(&event)
+                    && let Ok(EventPayload::Item(ItemEvent::Completed {
+                        item: TurnItem::Extension { kind, data },
+                        ..
+                    })) = event.payload.decode_event()
+                {
+                    if kind == RunOutputPairPinnedV1::KIND {
+                        let pin: RunOutputPairPinnedV1 =
+                            serde_json::from_value(data).map_err(|error| {
+                                HaiderError::new(
+                                    ErrorCode::StoreCorrupt,
+                                    format!("invalid run output pair: {error}"),
+                                    false,
+                                )
+                            })?;
+                        first_pin_at.entry(run_id.clone()).or_insert(event.seq);
+                        let complete_pin = pin.route_snapshot.is_some();
+                        if !complete_pin
+                            && started.get(run_id).is_some_and(|start| *start < event.seq)
+                            && let Some(epoch) = pin
+                                .provider_route
+                                .as_ref()
+                                .and_then(|route| route.selection_epoch)
+                        {
+                            changes.push((
+                                event.seq,
+                                RunOutputPairChange::LegacyCheckpoint {
+                                    run_id: run_id.clone(),
+                                    selection_epoch: epoch,
+                                },
+                            ));
+                        }
+                        // The first complete pin is authoritative. An upgrade
+                        // may repair an older pin, but another checkpoint must
+                        // never replace a complete run boundary.
+                        if pairs
+                            .get(run_id)
+                            .is_none_or(|pair| !pair.complete_pin && complete_pin)
+                        {
+                            pinned_at.insert(run_id.clone(), event.seq);
+                            pairs.insert(
+                                run_id.clone(),
+                                ActiveRunOutputPairSnapshot {
+                                    branch_id: event.branch_id.clone(),
+                                    durably_pinned: true,
+                                    complete_pin,
+                                    latest_rebind_seq: 0,
+                                    run_id: run_id.clone(),
+                                    provider: pin.provider,
+                                    resolved_model: pin.resolved_model,
+                                    model_catalog_key: pin.model_catalog_key,
+                                    model: pin.model,
+                                    max_tokens: pin.max_tokens,
+                                    source: Some(pin.source),
+                                    route_snapshot: pin
+                                        .route_snapshot
+                                        .map(haider_store::RunOutputRouteHistory::known)
+                                        .or_else(|| {
+                                            pin.provider_route.map(
+                                                haider_store::RunOutputRouteHistory::legacy_pin,
+                                            )
+                                        })
+                                        .unwrap_or_else(
+                                            haider_store::RunOutputRouteHistory::missing,
+                                        ),
+                                },
+                            );
+                        }
+                    } else if kind
+                        == haider_protocol::session::RunOutputProviderRouteV1::RESOLVED_KIND
+                        || kind == haider_protocol::session::RunOutputRouteSnapshotV1::RESOLVED_KIND
+                    {
+                        let provider = data
+                            .get("provider")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned);
+                        let model = data
+                            .get("model")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned);
+                        let route: haider_protocol::session::RunOutputRouteSnapshotV1 = if kind
+                            == haider_protocol::session::RunOutputProviderRouteV1::RESOLVED_KIND
+                        {
+                            serde_json::from_value::<
+                                haider_protocol::session::RunOutputProviderRouteV1,
+                            >(data)
+                            .map(Into::into)
+                        } else {
+                            serde_json::from_value(data)
+                        }
+                        .map_err(|error| {
+                            HaiderError::new(
+                                ErrorCode::StoreCorrupt,
+                                format!("invalid run output route: {error}"),
+                                false,
+                            )
+                        })?;
+                        if let Some(epoch) = route.selection_epoch {
+                            epoch_origins.entry(epoch).or_insert((event.seq, false));
+                        }
+                        changes.push((
+                            event.seq,
+                            RunOutputPairChange::Route {
+                                run_id: run_id.clone(),
+                                provider,
+                                model,
+                                route,
+                            },
+                        ));
+                    } else if kind == "run_worker_pickup_v1" {
+                        started.entry(run_id.clone()).or_insert(event.seq);
+                    } else if kind == "provider_pair_switch_v1"
+                        && let Some(model) =
+                            data.get("to_model").and_then(serde_json::Value::as_str)
+                        && let Some(provider) =
+                            data.get("to_provider").and_then(serde_json::Value::as_str)
+                    {
+                        changes.push((
+                            event.seq,
+                            RunOutputPairChange::Switch {
+                                run_id: run_id.clone(),
+                                provider: provider.to_owned(),
+                                model: model.to_owned(),
+                                model_catalog_key: data
+                                    .get("model_catalog_key")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(str::to_owned),
+                                output_budget: data
+                                    .get("output_budget")
+                                    .cloned()
+                                    .map(serde_json::from_value)
+                                    .transpose()
+                                    .map_err(|error| {
+                                        HaiderError::new(
+                                            ErrorCode::StoreCorrupt,
+                                            format!("invalid automatic output budget: {error}"),
+                                            false,
+                                        )
+                                    })?,
+                                source_rebind_seq: data
+                                    .get("source_rebind_seq")
+                                    .and_then(serde_json::Value::as_u64),
+                                selection_seq: data
+                                    .get("selection_seq")
+                                    .and_then(serde_json::Value::as_u64),
+                                resolved_alias: data
+                                    .get("resolved_alias")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(str::to_owned),
+                            },
+                        ));
+                    }
+                }
+            }
+            if count < 256 {
+                break;
+            }
+        }
+        if cursor != through_seq {
+            return Err(HaiderError::new(
+                ErrorCode::StoreCorrupt,
+                "provider selection suffix is incomplete",
+                false,
+            ));
+        }
+        fold.head_seq = cursor;
+        #[cfg(test)]
+        {
+            fold.suffix_rows = rows_read;
+        }
+        #[cfg(not(test))]
+        let _ = rows_read;
+        Ok(())
+    }
+}

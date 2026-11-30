@@ -1622,6 +1622,8 @@ pub(super) struct ObserveDigestCache {
     full_rebuilds: AtomicU64,
     #[cfg(test)]
     replay_rows: AtomicU64,
+    #[cfg(test)]
+    rpc_rows: AtomicU64,
 }
 
 const MAX_OBSERVE_READY_ENTRIES: usize = 256;
@@ -1647,6 +1649,8 @@ impl Default for ObserveDigestCache {
             full_rebuilds: AtomicU64::new(0),
             #[cfg(test)]
             replay_rows: AtomicU64::new(0),
+            #[cfg(test)]
+            rpc_rows: AtomicU64::new(0),
         }
     }
 }
@@ -1655,6 +1659,7 @@ enum ObserveCacheEntry {
     Building {
         token: u64,
         pending: Vec<RawEnvelope>,
+        publication: watch::Sender<()>,
         completion: watch::Sender<Option<Arc<ObserveFoldSnapshot>>>,
         _permit: OwnedSemaphorePermit,
     },
@@ -2214,6 +2219,7 @@ impl ObserveDigestCache {
                                     Box::new(ObserveCacheEntry::Building {
                                         token,
                                         pending: Vec::new(),
+                                        publication: watch::channel(()).0,
                                         completion,
                                         _permit: building_permit,
                                     }),
@@ -2230,6 +2236,70 @@ impl ObserveDigestCache {
                     .acquire_owned()
                     .await
                     .ok();
+            }
+        }
+    }
+
+    /// A warm suffix usually belongs to the actor commit whose durability
+    /// just woke the head query. Consume its publication instead of reading
+    /// the same rows again. A stalled publisher or external writer still gets
+    /// the sealed journal fallback after a bounded wait.
+    async fn await_publication(
+        &self,
+        session_id: &SessionId,
+        build_token: u64,
+        prefix: &mut ObserveFold,
+        through_seq: u64,
+    ) {
+        let mut publication = {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match state.sessions.get(session_id).map(Box::as_ref) {
+                Some(ObserveCacheEntry::Building {
+                    token, publication, ..
+                }) if *token == build_token => publication.subscribe(),
+                _ => return,
+            }
+        };
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            {
+                let mut state = self
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let Some(ObserveCacheEntry::Building { token, pending, .. }) =
+                    state.sessions.get_mut(session_id).map(Box::as_mut)
+                else {
+                    return;
+                };
+                if *token != build_token {
+                    return;
+                }
+                let mut consumed = 0;
+                for envelope in pending.iter() {
+                    if envelope.seq > through_seq
+                        || envelope.seq > prefix.head_seq.saturating_add(1)
+                    {
+                        break;
+                    }
+                    if envelope.seq > prefix.head_seq {
+                        prefix.apply_ref(envelope);
+                    }
+                    consumed += 1;
+                }
+                pending.drain(..consumed);
+                if prefix.head_seq >= through_seq {
+                    return;
+                }
+            }
+            if !matches!(
+                tokio::time::timeout_at(deadline, publication.changed()).await,
+                Ok(Ok(()))
+            ) {
+                return;
             }
         }
     }
@@ -2297,6 +2367,21 @@ impl ObserveDigestCache {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn note_rpc_rows(&self, rows: usize) {
+        self.rpc_rows.fetch_add(rows as u64, Ordering::Relaxed);
+    }
+
+    pub(super) fn admit_new_session(&self, session_id: &SessionId, initial_model: &str) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !state.sessions.contains_key(session_id) {
+            state.insert_ready(session_id.clone(), ObserveFold::new(initial_model));
+        }
+    }
+
     pub(super) fn observe_committed(&self, envelopes: &[RawEnvelope]) {
         let Some(first) = envelopes.first() else {
             return;
@@ -2313,7 +2398,14 @@ impl ObserveDigestCache {
         };
         let mut ready_bytes = None;
         match entry.as_mut() {
-            ObserveCacheEntry::Building { pending, .. } => pending.extend_from_slice(envelopes),
+            ObserveCacheEntry::Building {
+                pending,
+                publication,
+                ..
+            } => {
+                pending.extend_from_slice(envelopes);
+                publication.send_replace(());
+            }
             ObserveCacheEntry::Ready {
                 fold,
                 deep_bytes,
@@ -2350,23 +2442,6 @@ impl ObserveDigestCache {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove_ready(session_id);
-    }
-
-    /// Evicts only the exact idle-head fold. A later append makes the head
-    /// mismatch, so an old delayed release can never discard current state.
-    pub(super) fn remove_ready_at_head(&self, session_id: &SessionId, head_seq: u64) -> usize {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let released = match state.sessions.get(session_id).map(Box::as_ref) {
-            Some(ObserveCacheEntry::Ready {
-                fold, deep_bytes, ..
-            }) if fold.head_seq == head_seq => *deep_bytes,
-            _ => return 0,
-        };
-        state.remove_ready(session_id);
-        released
     }
 
     #[cfg(test)]
@@ -2769,6 +2844,54 @@ mod observe_cache_retention_tests {
         cache.abandon(&id, token, Some(prefix));
     }
 
+    #[tokio::test]
+    async fn observe_incremental_publication_supplies_the_sealed_suffix_without_a_read() {
+        let cache = Arc::new(ObserveDigestCache::default());
+        let id = SessionId::new("observe-inflight-publication");
+        cache
+            .state
+            .lock()
+            .expect("cache")
+            .insert_ready(id.clone(), fold(&id, 10, 0));
+        let CacheStart::BuildAndInstall(token, Some(mut prefix), through) =
+            cache.start(&id, || async { Ok(11) }).await.expect("seal")
+        else {
+            panic!("warm builder")
+        };
+        let waiter = tokio::spawn({
+            let (cache, id) = (cache.clone(), id.clone());
+            async move {
+                cache
+                    .await_publication(&id, token, &mut prefix, through)
+                    .await;
+                prefix
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let subscribed = {
+                    let state = cache.state.lock().expect("cache");
+                    matches!(state.sessions.get(&id).map(Box::as_ref),
+                        Some(ObserveCacheEntry::Building { publication, .. }) if publication.receiver_count() > 0)
+                };
+                if subscribed { break; }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("reader awaits publication");
+        cache.observe_committed(&[fold_envelope(&id, 11), fold_envelope(&id, 12)]);
+        let prefix = waiter.await.expect("reader joins");
+        assert_eq!(
+            prefix.head_seq, 11,
+            "publication must honor the sealed head"
+        );
+        assert_eq!(
+            cache.install(id, *prefix, token).expect("install").head_seq,
+            12,
+            "publication after the seal remains pending for installation"
+        );
+        assert_eq!(cache.replay_rows.load(Ordering::Relaxed), 0);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn observe_incremental_reader_between_durability_and_publication_reads_only_delta() {
         struct Boundary {
@@ -2810,6 +2933,7 @@ mod observe_cache_retention_tests {
             .expect("warm");
         let cache = &hub.inner.observe_digests;
         let cold_count = cache.full_rebuilds.load(Ordering::Relaxed);
+        let replay_count = cache.replay_rows.load(Ordering::Relaxed);
         boundary.armed.store(true, Ordering::SeqCst);
         let append = tokio::spawn({
             let hub = hub.clone();
@@ -2836,7 +2960,7 @@ mod observe_cache_retention_tests {
             .expect("snapshot");
         assert_eq!(snapshot.head_seq, appended_seq);
         assert_eq!(cache.full_rebuilds.load(Ordering::Relaxed), cold_count);
-        assert_eq!(cache.replay_rows.load(Ordering::Relaxed), 1);
+        assert_eq!(cache.replay_rows.load(Ordering::Relaxed) - replay_count, 1);
         hub.shutdown().await.expect("hub close");
         store.close().await.expect("store close");
     }
@@ -2897,7 +3021,16 @@ mod observe_cache_retention_tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn observe_incremental_100_unique_turns_with_list_watch_peer_and_append_readers() {
+    async fn observe_incremental_120_unique_turns_with_list_watch_peer_and_append_readers() {
+        observe_continued_turns_without_reader_admission(true).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn observe_incremental_120_repeated_turns_with_list_watch_peer_and_append_readers() {
+        observe_continued_turns_without_reader_admission(false).await;
+    }
+
+    async fn observe_continued_turns_without_reader_admission(unique: bool) {
         struct CompletingProviderFactory(Arc<haider_provider::FakeProvider>);
         #[async_trait::async_trait]
         impl crate::worker::ProviderFactory for CompletingProviderFactory {
@@ -2956,9 +3089,6 @@ mod observe_cache_retention_tests {
         })
         .await
         .expect("create");
-        cached_observe_snapshot(&hub, &id, "fake-model")
-            .await
-            .expect("warm");
         let cold_count = hub
             .inner
             .observe_digests
@@ -2971,11 +3101,8 @@ mod observe_cache_retention_tests {
                 ConnectionTransport::LocalSameUid,
             )
             .expect("connection");
-        connection
-            .session_list_watch(RequestId::new("delta-watch"))
-            .expect("watch");
         let provider = Arc::new(haider_provider::FakeProvider::new(
-            (1..=100)
+            (1..=120)
                 .flat_map(|turn| {
                     [
                         haider_provider::FakeStep::EmitText {
@@ -2994,12 +3121,15 @@ mod observe_cache_retention_tests {
         let workers = manager.handle();
         hub.install_worker_manager(workers.clone())
             .expect("workers");
+        let readers_start = Arc::new(tokio::sync::Notify::new());
         let readers_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let readers = tokio::spawn({
             let hub = hub.clone();
             let id = id.clone();
             let readers_done = readers_done.clone();
+            let readers_start = readers_start.clone();
             async move {
+                readers_start.notified().await;
                 while !readers_done.load(Ordering::Acquire) {
                     session_observe_digest(&hub, id.clone(), 10, true)
                         .await
@@ -3012,7 +3142,16 @@ mod observe_cache_retention_tests {
                 }
             }
         });
-        for turn in 1..=100 {
+        for turn in 1..=120 {
+            // Astra's first periodic metadata reader arrived several turns
+            // after creation. Earlier session.read calls must not secretly
+            // warm the summary cache for this regression.
+            if turn == 4 {
+                connection
+                    .session_list_watch(RequestId::new("delta-watch"))
+                    .expect("watch");
+                readers_start.notify_one();
+            }
             let accepted = hub
                 .accept_turn(TurnAcceptCommand {
                     command_id: format!("delta-turn-{turn}"),
@@ -3023,7 +3162,11 @@ mod observe_cache_retention_tests {
                     branch_id: None,
                     run_id: RunId::new(format!("delta-run-{turn}")),
                     agent_id: None,
-                    text: format!("unique prompt {turn}"),
+                    text: if unique {
+                        format!("unique prompt {turn}")
+                    } else {
+                        "repeated prompt".into()
+                    },
                     attachments: Vec::new(),
                     mode: DeliveryMode::Queue,
                     queued_event_id: EventId::new(format!("delta-queued-{turn}")),
@@ -3049,14 +3192,38 @@ mod observe_cache_retention_tests {
             })
             .await
             .expect("turn reaches terminal state");
-            let completed = cached_observe_snapshot(&hub, &id, "fake-model")
+            if turn >= 4 {
+                let completed = cached_observe_snapshot(&hub, &id, "fake-model")
+                    .await
+                    .expect("completed provider turn");
+                assert_eq!(
+                    completed.run_id,
+                    Some(RunId::new(format!("delta-run-{turn}")))
+                );
+                assert_eq!(completed.run_state, haider_rpc::ObserveRunStateWire::Idle);
+            }
+            let head = store.latest_seq(&id).await.expect("read head");
+            connection
+                .session_read(
+                    RequestId::new(format!("read-{turn}")),
+                    id.clone(),
+                    SeqRange {
+                        start_seq: head,
+                        end_seq: head,
+                    },
+                )
                 .await
-                .expect("completed provider turn");
+                .expect("continued read RPC");
             assert_eq!(
-                completed.run_id,
-                Some(RunId::new(format!("delta-run-{turn}")))
+                hub.inner.observe_digests.rpc_rows.load(Ordering::Relaxed)
+                    + hub
+                        .inner
+                        .observe_digests
+                        .replay_rows
+                        .load(Ordering::Relaxed),
+                turn,
+                "turn {turn} read more than one RPC journal row"
             );
-            assert_eq!(completed.run_state, haider_rpc::ObserveRunStateWire::Idle);
             // Also exercise the general append acknowledgement boundary.
             let mut event = [fold_envelope(&id, 10_000 + turn)];
             event[0].seq = 0;
@@ -3073,15 +3240,17 @@ mod observe_cache_retention_tests {
             if let Some(head) = cache_head {
                 assert!(head >= event[0].seq);
             }
-            connection
-                .session_list(
-                    RequestId::new(format!("list-{turn}")),
-                    None,
-                    20,
-                    haider_rpc::SessionListOrderWire::IdAsc,
-                )
-                .await
-                .expect("list RPC");
+            if turn >= 4 {
+                connection
+                    .session_list(
+                        RequestId::new(format!("list-{turn}")),
+                        None,
+                        20,
+                        haider_rpc::SessionListOrderWire::IdAsc,
+                    )
+                    .await
+                    .expect("list RPC");
+            }
             assert_eq!(
                 hub.inner
                     .observe_digests
@@ -3095,13 +3264,13 @@ mod observe_cache_retention_tests {
         readers.await.expect("readers");
         assert_eq!(
             provider.requests().len(),
-            100,
+            120,
             "all turns reached the provider"
         );
         let snapshot = cached_observe_snapshot(&hub, &id, "fake-model")
             .await
             .expect("final");
-        assert_eq!(snapshot.turns, 100);
+        assert_eq!(snapshot.turns, 120);
         assert_eq!(
             hub.inner
                 .observe_digests
@@ -3109,8 +3278,16 @@ mod observe_cache_retention_tests {
                 .load(Ordering::Relaxed),
             cold_count
         );
+        assert_eq!(
+            hub.inner
+                .observe_digests
+                .replay_rows
+                .load(Ordering::Relaxed),
+            0,
+            "continued turns must not add an observation history query"
+        );
         eprintln!(
-            "100 completed unique provider turns: requests=100 historical_full_rebuilds=0 suffix_rows={}",
+            "120 completed provider turns: requests=120 historical_full_rebuilds=0 suffix_rows={}",
             hub.inner
                 .observe_digests
                 .replay_rows
@@ -3326,20 +3503,59 @@ mod observe_cache_retention_tests {
         assert!(!cache.contains(&SessionId::new("observe-ready-1")));
     }
 
-    #[test]
-    fn idle_release_removes_only_the_exact_observe_head() {
-        let cache = ObserveDigestCache::default();
-        let session_id = SessionId::new("observe-idle-release");
-        cache
-            .state
-            .lock()
-            .expect("cache state")
-            .insert_ready(session_id.clone(), fold(&session_id, 7, 128));
-        assert_eq!(cache.remove_ready_at_head(&session_id, 6), 0);
-        assert!(cache.contains(&session_id), "stale idle head cannot evict");
-        assert!(cache.remove_ready_at_head(&session_id, 7) > 0);
-        assert!(!cache.contains(&session_id));
-        assert_eq!(cache.stats(), (0, 0, 0));
+    #[tokio::test]
+    async fn idle_release_keeps_the_bounded_observe_fold_for_the_next_turn() {
+        let root = tempfile::tempdir().expect("profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let id = SessionId::new("observe-idle-retained");
+        let mut initial = (1..=7)
+            .map(|n| {
+                let mut event = fold_envelope(&id, n);
+                event.seq = 0;
+                event
+            })
+            .collect::<Vec<_>>();
+        store.append(&mut initial).await.expect("initial journal");
+        cached_observe_snapshot(&hub, &id, "fake-model")
+            .await
+            .expect("initial fold");
+        let cold = hub
+            .inner
+            .observe_digests
+            .full_rebuilds
+            .load(Ordering::Relaxed);
+        let replay_rows = hub
+            .inner
+            .observe_digests
+            .replay_rows
+            .load(Ordering::Relaxed);
+        SessionHub::release_idle_derived_state(&Arc::downgrade(&hub.inner), &id, 6).await;
+        SessionHub::release_idle_derived_state(&Arc::downgrade(&hub.inner), &id, 7).await;
+        assert!(hub.inner.observe_digests.contains(&id));
+        let mut next = [fold_envelope(&id, 8)];
+        next[0].seq = 0;
+        hub.append(&mut next).await.expect("next turn fact");
+        let snapshot = cached_observe_snapshot(&hub, &id, "fake-model")
+            .await
+            .expect("continued fold");
+        assert_eq!(snapshot.head_seq, 8);
+        assert_eq!(
+            hub.inner
+                .observe_digests
+                .full_rebuilds
+                .load(Ordering::Relaxed),
+            cold
+        );
+        assert_eq!(
+            hub.inner
+                .observe_digests
+                .replay_rows
+                .load(Ordering::Relaxed),
+            replay_rows
+        );
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close");
     }
 
     #[tokio::test]
@@ -3863,6 +4079,7 @@ mod observe_cache_retention_tests {
 /// Deterministic cache-miss/cold-start oracle. It consumes a sealed journal
 /// prefix in sequence order and is intentionally retained independently of
 /// the incremental commit path so parity can be asserted directly.
+#[cfg(test)]
 async fn rebuild_observe_fold(
     store: &dyn StoreHandle,
     session_id: &SessionId,
@@ -3981,6 +4198,10 @@ async fn cached_observe_snapshot(
                 if let Some(prefix) = guard.prefix.as_mut() {
                     // The guard owns this prefix across awaits, so a cancelled
                     // suffix read restores its last contiguous progress.
+                    hub.inner
+                        .observe_digests
+                        .await_publication(session_id, token, prefix, sealed_head)
+                        .await;
                     extend_observe_fold(
                         &hub.inner.store,
                         session_id,
@@ -3993,11 +4214,12 @@ async fn cached_observe_snapshot(
                 let fold = match guard.prefix.take() {
                     Some(fold) => *fold,
                     None => {
-                        rebuild_observe_fold(
+                        advance_observe_fold(
                             &hub.inner.store,
                             session_id,
                             sealed_head,
-                            initial_model,
+                            ObserveFold::new(initial_model),
+                            Some(&hub.inner.observe_digests),
                         )
                         .await?
                     }

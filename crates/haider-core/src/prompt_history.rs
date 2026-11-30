@@ -125,6 +125,10 @@ pub struct PromptCompactionPlanRequest<'a> {
 #[derive(Default)]
 pub struct PromptHistoryCache {
     sessions: Mutex<HashMap<SessionId, CachedPromptSession>>,
+    // Compilation temporarily owns a session outside `sessions` across store
+    // awaits. Serialize its readers and idle compaction so an overlapping
+    // caller cannot mistake that ownership transfer for a cold cache.
+    operations: Mutex<HashMap<SessionId, std::sync::Weak<Mutex<()>>>>,
     touch_clock: AtomicU64,
 }
 
@@ -978,6 +982,21 @@ impl PromptHistoryCompiler {
 }
 
 impl PromptHistoryCache {
+    async fn lock_session(&self, session_id: &SessionId) -> tokio::sync::OwnedMutexGuard<()> {
+        let mut operations = self.operations.lock().await;
+        operations.retain(|_, operation| operation.strong_count() > 0);
+        let operation = operations
+            .get(session_id)
+            .and_then(std::sync::Weak::upgrade)
+            .unwrap_or_else(|| {
+                let operation = Arc::new(Mutex::new(()));
+                operations.insert(session_id.clone(), Arc::downgrade(&operation));
+                operation
+            });
+        drop(operations);
+        operation.lock_owned().await
+    }
+
     /// Samples one cache's retained shape for the opt-in memory-attribution
     /// harness. This is diagnostic only; cache admission never reads it.
     pub async fn retention_stats(&self) -> PromptHistoryRetentionStats {
@@ -1018,6 +1037,7 @@ impl PromptHistoryCache {
     /// prefix, while a shape the suffix cannot prove still falls back to a
     /// complete journal replay.
     pub async fn compact_session_history(&self, session_id: &SessionId) -> usize {
+        let _operation = self.lock_session(session_id).await;
         haider_platform::phase_trace::measure_active(
             haider_platform::phase_trace::Phase::ProviderViewCompile,
             async {
@@ -1044,6 +1064,7 @@ impl PromptHistoryCache {
         branch_id: Option<&BranchId>,
         agent_id: Option<&AgentId>,
     ) -> Result<Option<Option<NodeId>>, HaiderError> {
+        let _operation = self.lock_session(session_id).await;
         haider_platform::phase_trace::measure_active(
             haider_platform::phase_trace::Phase::ProviderViewCompile,
             async {
@@ -1100,6 +1121,7 @@ impl PromptHistoryCache {
     /// quiescent session. The daemon calls this only after proving the journal
     /// is still at the same idle head.
     pub async fn evict_session_bodies(&self, session_id: &SessionId) -> usize {
+        let _operation = self.lock_session(session_id).await;
         let mut sessions = self.sessions.lock().await;
         let Some(cached) = sessions.get_mut(session_id) else {
             return 0;
@@ -1118,6 +1140,7 @@ impl PromptHistoryCache {
         agent_id: Option<&AgentId>,
         current_run: &RunId,
     ) -> Result<CompiledPromptProjection, HaiderError> {
+        let _operation = self.lock_session(session_id).await;
         haider_platform::phase_trace::measure_active(
             haider_platform::phase_trace::Phase::ProviderViewCompile,
             async {
@@ -1741,6 +1764,9 @@ async fn replay_cached_session_without_authority(
     session_id: &SessionId,
     head_seq: u64,
 ) -> Result<CachedPromptSession, HaiderError> {
+    haider_platform::phase_trace::measure_active(
+        haider_platform::phase_trace::Phase::PromptHistoryReplay,
+        async {
     let mut cached = CachedPromptSession::default();
     let mut cursor = 0;
     while cursor < head_seq {
@@ -1769,6 +1795,8 @@ async fn replay_cached_session_without_authority(
     cached.flush_boundary_rows();
     cached.head_seq = head_seq;
     Ok(cached)
+        },
+    ).await
 }
 
 async fn prompt_authority_probe(
@@ -1884,6 +1912,44 @@ fn canonicalize_reply_envelope(
     }
     let oldest_handoff = envelope.seq.saturating_sub(64);
     completed_reply_arenas.retain(|_, (completed_seq, _)| *completed_seq >= oldest_handoff);
+}
+
+/// Omitted metadata cannot become provider output when the current run
+/// becomes history. Command origins and context savings are different: the
+/// render prepass consumes them even when their own row is omitted.
+fn omitted_prompt_metadata(envelope: &RawEnvelope) -> bool {
+    if envelope.render.prompt != PromptRender::Omit
+        || envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            != Some("item")
+        || !matches!(
+            envelope
+                .payload
+                .get("event")
+                .and_then(serde_json::Value::as_str),
+            Some("started" | "completed")
+        )
+    {
+        return false;
+    }
+    let Some(item) = envelope.payload.get("item") else {
+        return false;
+    };
+    if item.get("item").and_then(serde_json::Value::as_str) != Some("extension") {
+        return false;
+    }
+    item.get("kind")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|kind| {
+            !matches!(
+                kind,
+                haider_protocol::item::USER_COMMAND_ORIGIN_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND
+            )
+        })
 }
 
 impl CachedPromptSession {
@@ -2192,6 +2258,7 @@ impl CachedPromptSession {
             envelope.seq <= head_seq
                 && envelope.run_id.as_ref() == Some(current_run)
                 && scoped(envelope, branch_id, agent_id)
+                && !omitted_prompt_metadata(envelope)
                 && envelope.payload.decode_event().is_ok_and(|payload| {
                     matches!(
                         payload,

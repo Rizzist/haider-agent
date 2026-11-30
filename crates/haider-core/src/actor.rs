@@ -6095,8 +6095,9 @@ impl HarnessActor {
             logical_request_cacheable_history_end =
                 wake_remap.boundary(logical_request_cacheable_history_end);
             let switch_ordinal_before_context = provider_pair_switch_ordinal;
-            let request_projection_compacted = match self
-                .enforce_context_policy(
+            let request_projection_compacted = match haider_platform::phase_trace::measure_active(
+                haider_platform::phase_trace::Phase::ProviderViewCompile,
+                self.enforce_context_policy(
                     &run_id,
                     &mut messages,
                     &mut current_turn_start,
@@ -6108,8 +6109,9 @@ impl HarnessActor {
                     &mut compaction_guard_consumed,
                     &mut provider_pair_switch_ordinal,
                     &mut thinking_pending,
-                )
-                .await
+                ),
+            )
+            .await
             {
                 Ok(compacted) => compacted,
                 Err(DriveError::RebindPending) => continue 'requests,
@@ -6361,8 +6363,12 @@ impl HarnessActor {
                 cache_metadata: Some(cache_metadata.clone()),
                 tool_result_image_projection: request_image_projection,
             };
-            self.provider_slot_evidence =
-                haider_provider::ProviderSlotEvidence::from_request(&provider_request);
+            self.provider_slot_evidence = {
+                let _phase = haider_platform::phase_trace::scope(
+                    haider_platform::phase_trace::Phase::ProviderViewRequest,
+                );
+                haider_provider::ProviderSlotEvidence::from_request(&provider_request)
+            };
             let projected_input_tokens =
                 estimate_if_budget_guarded(self.config.provider_budget_guard.as_deref(), || {
                     estimate_provider_request_input_tokens(

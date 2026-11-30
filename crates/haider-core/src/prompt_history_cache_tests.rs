@@ -15,6 +15,310 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
 
 struct NoArtifacts;
 
+#[derive(Default)]
+struct PausedPromptStore {
+    inner: RevisionStore,
+    pause: std::sync::atomic::AtomicBool,
+    reached: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl StoreHandle for PausedPromptStore {
+    async fn append(&self, events: &mut [RawEnvelope]) -> Result<CommittedRange, HaiderError> {
+        self.inner.append(events).await
+    }
+    async fn read(
+        &self,
+        id: &SessionId,
+        cursor: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner.read(id, cursor, limit).await
+    }
+    async fn latest_seq(&self, id: &SessionId) -> Result<u64, HaiderError> {
+        self.inner.latest_seq(id).await
+    }
+    async fn branch_lineage(
+        &self,
+        id: &SessionId,
+        branch: Option<&BranchId>,
+    ) -> Result<Vec<BranchDescriptor>, HaiderError> {
+        self.inner.branch_lineage(id, branch).await
+    }
+    async fn read_reducer_page_with_boundary(
+        &self,
+        id: &SessionId,
+        cursor: ReducerPageCursor,
+        limit: usize,
+        budget: usize,
+        kinds: &'static [&'static str],
+    ) -> Result<ReducerPage, HaiderError> {
+        if self.pause.swap(false, AtomicOrdering::SeqCst) {
+            self.reached.notify_one();
+            self.release.notified().await;
+        }
+        self.inner
+            .read_reducer_page_with_boundary(id, cursor, limit, budget, kinds)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn overlapping_prompt_readers_keep_the_warm_cursor_while_a_reader_awaits_the_store() {
+    let store = Arc::new(PausedPromptStore::default());
+    let cache = Arc::new(PromptHistoryCache::default());
+    let session = SessionId::new("prompt-overlap");
+    let run = RunId::new("prompt-overlap-run");
+    store
+        .append(&mut [visible_user(
+            &session,
+            &run,
+            "overlap-user",
+            "retained prompt",
+        )])
+        .await
+        .expect("journal");
+    let expected = cache
+        .compile_provider_projection_with_artifacts(
+            store.as_ref(),
+            &NoArtifacts,
+            &session,
+            None,
+            None,
+            &run,
+        )
+        .await
+        .expect("warm");
+    store.inner.reset_read_counts();
+    store.pause.store(true, AtomicOrdering::SeqCst);
+    let first = tokio::spawn({
+        let (store, cache, session, run) =
+            (store.clone(), cache.clone(), session.clone(), run.clone());
+        async move {
+            cache
+                .compile_provider_projection_with_artifacts(
+                    store.as_ref(),
+                    &NoArtifacts,
+                    &session,
+                    None,
+                    None,
+                    &run,
+                )
+                .await
+        }
+    });
+    store.reached.notified().await;
+    let second = tokio::spawn({
+        let (store, cache, session, run) =
+            (store.clone(), cache.clone(), session.clone(), run.clone());
+        async move {
+            cache
+                .compile_provider_projection_with_artifacts(
+                    store.as_ref(),
+                    &NoArtifacts,
+                    &session,
+                    None,
+                    None,
+                    &run,
+                )
+                .await
+        }
+    });
+    // Let the overlapping reader reach cache admission while the first owns
+    // its resident entry outside the map. The old path rebuilt from zero.
+    tokio::task::yield_now().await;
+    store.release.notify_one();
+    assert_eq!(first.await.expect("first joins").expect("first"), expected);
+    assert_eq!(
+        second.await.expect("second joins").expect("second"),
+        expected
+    );
+    assert_eq!(
+        store.inner.full_read_count(),
+        0,
+        "overlapping warm readers replayed history"
+    );
+}
+
+#[tokio::test]
+async fn omitted_turn_setup_items_keep_prompt_history_incremental_for_120_turns() {
+    let store = RevisionStore::default();
+    let cache = PromptHistoryCache::default();
+    let session = SessionId::new("prompt-setup-metadata");
+    let mut parent = None;
+    for turn in 0..120 {
+        let run = RunId::new(format!("metadata-run-{turn}"));
+        let user_node = NodeId::new(format!("metadata-user-{turn}"));
+        let mut events = vec![visible_user(
+            &session,
+            &run,
+            &format!("metadata-input-{turn}"),
+            &format!("turn {turn}"),
+        )];
+        let mut node = pressure_envelope(&session, 0);
+        node.event_id = EventId::new(format!("metadata-user-node-{turn}"));
+        node.run_id = Some(run.clone());
+        node.payload = serde_json::to_value(EventPayload::NodeCommitted(TreeNode {
+            node: user_node.clone(),
+            parent,
+            kind: NodeKind::UserTurn {
+                text: format!("turn {turn}"),
+                attachments: Vec::new(),
+            },
+        }))
+        .expect("user node")
+        .into();
+        events.push(node);
+        for kind in [
+            "run_output_pair_pinned_v1",
+            "run_worker_pickup_v1",
+            "cache_request_attempt_v1",
+            "context_footprint_v1",
+            "future_omitted_metadata",
+        ] {
+            let mut metadata = pressure_envelope(&session, 0);
+            metadata.event_id = EventId::new(format!("metadata-{kind}-{turn}"));
+            metadata.run_id = Some(run.clone());
+            metadata.payload = serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+                item_id: ItemId::new(format!("metadata-{kind}-{turn}")),
+                item: TurnItem::Extension {
+                    kind: kind.into(),
+                    data: serde_json::json!({}),
+                },
+            }))
+            .expect("metadata item")
+            .into();
+            events.push(metadata);
+        }
+        store
+            .append(&mut events)
+            .await
+            .expect("accept with setup facts");
+        let expected = PromptHistoryCompiler::compile(&store, &session, None, None, &run)
+            .await
+            .expect("full oracle");
+        store.reset_read_counts();
+        let actual = cache
+            .compile_provider_projection_with_artifacts(
+                &store,
+                &NoArtifacts,
+                &session,
+                None,
+                None,
+                &run,
+            )
+            .await
+            .expect("cached history");
+        assert_eq!(actual.messages, expected, "turn {turn}");
+        if turn > 0 {
+            assert_eq!(
+                store.full_read_count(),
+                0,
+                "turn {turn} replayed the journal after omitted setup facts"
+            );
+        }
+        let answer_node = NodeId::new(format!("metadata-answer-node-{turn}"));
+        let mut terminal = Vec::new();
+        for (label, fact) in [
+            (
+                "answer",
+                EventPayload::Item(ItemEvent::Completed {
+                    item_id: ItemId::new(format!("metadata-answer-{turn}")),
+                    item: TurnItem::AgentMessage {
+                        text: format!("answer {turn}").into(),
+                    },
+                }),
+            ),
+            (
+                "node",
+                EventPayload::NodeCommitted(TreeNode {
+                    node: answer_node.clone(),
+                    parent: Some(user_node),
+                    kind: NodeKind::AssistantCommit {
+                        text: format!("answer {turn}").into(),
+                        verdict: VerifyVerdict::NotApplicable,
+                    },
+                }),
+            ),
+            ("done", EventPayload::RunState(RunState::Done)),
+        ] {
+            let mut envelope = pressure_envelope(&session, 0);
+            envelope.event_id = EventId::new(format!("metadata-terminal-{label}-{turn}"));
+            envelope.run_id = Some(run.clone());
+            if label == "answer" {
+                envelope.render.prompt = PromptRender::Verbatim;
+            }
+            envelope.payload = serde_json::to_value(fact).expect("terminal fact").into();
+            terminal.push(envelope);
+        }
+        store.append(&mut terminal).await.expect("terminal history");
+        cache.compact_session_history(&session).await;
+        assert!(
+            !cache
+                .sessions
+                .lock()
+                .await
+                .get(&session)
+                .expect("resident")
+                .bodies_evicted,
+            "turn {turn} could not retain its compiled prefix"
+        );
+        parent = Some(answer_node);
+    }
+}
+
+#[test]
+fn prompt_prefix_admission_keeps_output_and_prepass_facts_as_negative_controls() {
+    let session = SessionId::new("prompt-metadata-controls");
+    for event in ["started", "completed"] {
+        let mut envelope = pressure_envelope(&session, 0);
+        envelope.payload = serde_json::json!({"type":"item", "event":event, "item_id":"metadata-control", "item":{"item":"extension", "kind":"future_metadata", "data":{}}}).into();
+        assert!(omitted_prompt_metadata(&envelope));
+        envelope.render.prompt = PromptRender::Verbatim;
+        assert!(
+            !omitted_prompt_metadata(&envelope),
+            "visible metadata must retain the conservative admission check"
+        );
+    }
+    for kind in [
+        haider_protocol::item::USER_COMMAND_ORIGIN_EXTENSION_KIND,
+        haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND,
+        haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND,
+    ] {
+        let mut envelope = pressure_envelope(&session, 0);
+        envelope.payload = serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+            item_id: ItemId::new("control-item"),
+            item: TurnItem::Extension {
+                kind: kind.into(),
+                data: serde_json::json!({}),
+            },
+        }))
+        .expect("prepass item")
+        .into();
+        assert!(!omitted_prompt_metadata(&envelope), "prepass fact {kind}");
+    }
+    for item in [
+        TurnItem::AgentMessage {
+            text: "visible answer".into(),
+        },
+        TurnItem::Extension {
+            kind: haider_protocol::request_budget::PROVIDER_REQUEST_BUDGET_EXTENSION_KIND.into(),
+            data: serde_json::json!({}),
+        },
+    ] {
+        let mut envelope = pressure_envelope(&session, 0);
+        envelope.render.prompt = PromptRender::Verbatim;
+        envelope.payload = serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+            item_id: ItemId::new("visible-control"),
+            item,
+        }))
+        .expect("visible item")
+        .into();
+        assert!(!omitted_prompt_metadata(&envelope));
+    }
+}
+
 #[async_trait]
 impl ArtifactReader for NoArtifacts {
     async fn read_artifact(&self, artifact: &ArtifactRef) -> Result<Vec<u8>, HaiderError> {

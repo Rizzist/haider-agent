@@ -525,13 +525,19 @@ pub(super) async fn run_session_actor(
                         inherited_route,
                     )
                     .await;
-                if let Ok(SessionCreateOutcome::Committed { envelope, .. }) = &result {
+                if let Ok(SessionCreateOutcome::Committed { envelope, created }) = &result {
                     head = envelope.seq;
                     authority_epoch = envelope.authority_epoch;
                     observer.observe(HubObservation::Persisted {
                         session_id: session_id.clone(),
                         through_seq: head,
                     });
+                    // Install the creation-time model before applying the first
+                    // fact. Delayed roster readers must not admit a cold fold
+                    // several turns into a newly created session.
+                    hooks
+                        .observe_digests
+                        .admit_new_session(&session_id, &created.metadata.model);
                     publish(
                         &mut attachments,
                         std::slice::from_ref(envelope.as_ref()),
