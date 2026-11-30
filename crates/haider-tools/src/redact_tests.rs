@@ -1000,13 +1000,27 @@ fn known_format_pass_keeps_assignment_prose_and_generic_diagnostic_ids() {
 
 #[test]
 fn public_and_source_exceptions_require_the_whole_atom() {
+    let unicode_identifiers = [
+        "CaféRuntime.NetworkAuthenticationException",
+        "CaféRuntimeNetworkAuthenticationException",
+        "ÜbersetzungRuntime.NetworkAuthenticationException",
+        "ΔοκιμήRuntime.NetworkAuthenticationException",
+        "模块Runtime.NetworkAuthenticationException",
+        "CaféRuntime.NetworkAuthenticationException१२३४",
+    ];
     for prefix in [
         "MyAppConvertToDictionaryValue",
         "01234567-89ab-cdef-0123-456789abcdef",
         "/app/node_modules/@quill-public/client/core.js:123:45",
         "/workspace/packages/@quill-public/client/src/index.ts:12:3",
         "C:\\code\\@quill-public\\client\\src\\index.ts:12:3",
-    ] {
+    ]
+    .into_iter()
+    .chain(unicode_identifiers)
+    {
+        if !prefix.is_ascii() {
+            assert!(super::is_code_identifier(prefix), "{prefix}");
+        }
         assert_eq!(super::redact_output_text(prefix), prefix);
         for tail in [
             "\u{301}QvBlue7x",
@@ -1014,12 +1028,19 @@ fn public_and_source_exceptions_require_the_whole_atom() {
             "!QvBlue7x",
             "=QvBlue7x",
             "\u{e000}0\u{e001}",
+            "\u{200d}QvBlue7x",
+            "\u{1f7e6}QvBlue7x",
+            "१२३४५",
+            "RχTåRχTåRχTå",
         ] {
             let value = format!("{prefix}{tail}");
             let output = super::redact_output_text(&value);
             assert!(!output.contains(prefix), "{value}: {output}");
         }
     }
+    let overlong = format!("MyAppConvertToDictionaryValue{}", "模块".repeat(24));
+    assert!(!super::is_code_identifier(&overlong));
+    assert!(!super::redact_output_text(&overlong).contains("MyAppConvertToDictionaryValue"));
     for value in [
         "/workspace/packages/username@quill-public/client/index.ts",
         "/workspace/packages/@Qr8OpaqueScope9/client/index.ts",

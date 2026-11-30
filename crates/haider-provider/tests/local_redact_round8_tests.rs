@@ -57,6 +57,10 @@ fn round8_scheme_whitespace_and_shape() {
             for value in [
                 "Qr6Nonce9",
                 "MyAppConvertToDictionaryValue",
+                "CaféRuntime.NetworkAuthenticationException",
+                "CaféRuntimeNetworkAuthenticationException",
+                "ΔοκιμήRuntime.NetworkAuthenticationException",
+                "ΔοκιμήRuntimeNetworkAuthenticationException",
                 "dXNlcjpwYXNz",
                 "https://docs.synthetic.example/public",
             ] {
@@ -83,14 +87,32 @@ fn round8_exceptions_own_whole_atoms() {
         "at Object.<anonymous> (/app/node_modules/@anthropic-ai/sdk/core.js:123:45)",
         "at Dispatch (/workspace/packages/@quill-public/client/src/index.ts:12:3)",
         "Request req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8... failed.",
+        "Contact CaféRuntime.NetworkAuthenticationException at api.example.com",
+        "Contact Cafe\u{301}Runtime.NetworkAuthenticationException at api.example.com",
+        "Source CaféRuntimeNetworkAuthenticationException failed.",
+        "Source ÜbersetzungRuntime.NetworkAuthenticationException failed.",
+        "Source ΔοκιμήRuntime.NetworkAuthenticationException failed.",
+        "Source 模块Runtime.NetworkAuthenticationException failed.",
+        "Source CaféRuntime.NetworkAuthenticationException१२३४ failed.",
     ] {
-        for classify in CLASSIFIERS {
-            assert_eq!(local(classify, input), input);
+        for spelling in [
+            input.to_owned(),
+            input
+                .chars()
+                .map(|ch| format!("\\u{:04x}", u32::from(ch)))
+                .collect(),
+            input.bytes().map(|byte| format!("%{byte:02X}")).collect(),
+        ] {
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &spelling), spelling);
+            }
         }
     }
     for prefix in [
         "req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8",
         "MyAppConvertToDictionaryValue",
+        "CaféRuntime.NetworkAuthenticationException",
+        "ΔοκιμήRuntime.NetworkAuthenticationException",
     ] {
         for suffix in [
             "\u{301}QvBlue7x",
@@ -102,6 +124,10 @@ fn round8_exceptions_own_whole_atoms() {
             "..QvBlue7x",
             ".:QvBlue7x",
             "::QvBlue7x",
+            "\u{200d}QvBlue7x",
+            "\u{1f7e6}QvBlue7x",
+            "१२३४५",
+            "RχTåRχTåRχTå",
         ] {
             let value = format!("{prefix}{suffix}");
             for classify in CLASSIFIERS {

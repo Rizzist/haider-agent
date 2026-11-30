@@ -6,6 +6,7 @@
 
 use base64::Engine as _;
 use regex::Regex;
+use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -1236,6 +1237,10 @@ fn is_identifier(value: &str) -> bool {
 /// and credential context, known secret patterns, PEM state, and the lockdown
 /// classifier all still win before this exemption is consulted.
 fn is_code_identifier(value: &str) -> bool {
+    let Some(shape) = code_identifier_shape(value) else {
+        return false;
+    };
+    let value = shape.as_ref();
     if value.len() > 128
         || !value
             .as_bytes()
@@ -1265,6 +1270,42 @@ fn is_code_identifier(value: &str) -> bool {
         }
     }
     words >= 2
+}
+
+/// Judge Unicode letters and decimal digits with the same case/run rules as
+/// ASCII source words. Validate the complete original atom first: remaining
+/// combining marks, format characters and opaque punctuation are not words.
+/// This view is only for judgment; callers retain the original spelling.
+fn code_identifier_shape(value: &str) -> Option<Cow<'_, str>> {
+    if value.is_ascii() {
+        return Some(Cow::Borrowed(value));
+    }
+    static UNICODE_IDENTIFIER: OnceLock<Option<Regex>> = OnceLock::new();
+    let valid = value.len() <= 128
+        && UNICODE_IDENTIFIER
+            .get_or_init(|| Regex::new(r"\A[\p{L}_][\p{L}\p{Nd}_.:-]*\z").ok())
+            .as_ref()
+            .is_some_and(|regex| regex.is_match(value));
+    valid.then(|| {
+        Cow::Owned(
+            value
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii() {
+                        ch
+                    } else if ch.is_uppercase() {
+                        // Z/a cannot manufacture any of the familiar
+                        // two-letter ASCII source words below.
+                        'Z'
+                    } else if ch.is_alphabetic() {
+                        'a'
+                    } else {
+                        '0'
+                    }
+                })
+                .collect(),
+        )
+    })
 }
 
 /// One separator-free identifier segment. Camel humps need a real lowercase
