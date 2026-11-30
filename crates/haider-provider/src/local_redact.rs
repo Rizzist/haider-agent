@@ -228,10 +228,16 @@ fn dictionary_word(word: &str) -> bool {
         })
 }
 
+// NFKC preserves several typographic hyphens as non-ASCII dash punctuation.
+#[allow(clippy::expect_used)]
+static DASH_PUNCTUATION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\p{Pd}").expect("Unicode dash punctuation"));
+
 fn dictionary_compound(value: &str) -> bool {
-    dictionary_word(value)
-        || value.contains('-')
-            && value
+    let normalized = DASH_PUNCTUATION.replace_all(value, "-");
+    dictionary_word(&normalized)
+        || normalized.contains('-')
+            && normalized
                 .split('-')
                 .all(|word| !word.is_empty() && dictionary_word(word))
 }
@@ -673,12 +679,13 @@ pub(crate) fn redact_diagnostic_atoms(text: &str) -> String {
 }
 
 #[allow(clippy::expect_used)]
-static PROSE_DIGITS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\p{Nd}+(?:[\s.,:/_+~-]+\p{Nd}+)*").expect("prose numeric run"));
+static PROSE_DIGITS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\p{Nd}+(?:[\s.,:/_+~\p{Pd}]+\p{Nd}+)*").expect("prose numeric run")
+});
 
 #[allow(clippy::expect_used)]
 static FORMATTED_PHONE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?P<prefix>\+\s*)(?P<number>\p{Nd}[\p{Nd}\s.()/:~-]*\p{Nd})")
+    Regex::new(r"(?P<prefix>\+\s*)(?P<number>\p{Nd}[\p{Nd}\s.()/:~\p{Pd}]*\p{Nd})")
         .expect("explicitly formatted phone number")
 });
 
@@ -749,8 +756,9 @@ fn mask_numeric_atoms(value: &str) -> String {
 
 fn mask_numeric_group(value: &str) -> String {
     #[allow(clippy::expect_used)]
-    static NUMBER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\p{Nd}+(?:\s*[.:_+~-]+\s*\p{Nd}+)*").expect("numeric atom"));
+    static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\p{Nd}+(?:\s*[.:_+~\p{Pd}]+\s*\p{Nd}+)*").expect("numeric atom")
+    });
     let number = value.trim_start_matches(['+', '-']);
     let sign = &value[..value.len() - number.len()];
     let groups: Vec<_> = number
@@ -765,7 +773,9 @@ fn mask_numeric_group(value: &str) -> String {
         && groups.iter().all(|width| (3..=6).contains(width));
     // Recognized identifier group shapes share separator spellings. Other
     // whitespace/slash-separated numbers remain separate atoms below.
-    let formatted = number
+    // Normalize only the grouping judgment; projection still owns the original span.
+    let normalized = DASH_PUNCTUATION.replace_all(number, "-");
+    let formatted = normalized
         .chars()
         .all(|ch| ch.is_numeric() || ch.is_whitespace() || matches!(ch, '.' | '-' | '/'))
         && (matches!(groups.as_slice(), [3, 2, 4] | [3, 3, 4] | [1..=3, 3, 3, 4]) || card);

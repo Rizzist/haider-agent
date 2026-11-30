@@ -134,9 +134,31 @@ fn round8_dictionary_compounds_are_prose() {
             "refresh-required",
             "absent-mindedness",
         ] {
+            for dash in [
+                "-", "\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}",
+                "\u{fe58}", "\u{fe63}", "\u{ff0d}",
+            ] {
+                let value = value.replace('-', dash);
+                for spelling in [
+                    value.clone(),
+                    value
+                        .chars()
+                        .map(|ch| format!("\\u{:04x}", u32::from(ch)))
+                        .collect(),
+                    value.bytes().map(|byte| format!("%{byte:02X}")).collect(),
+                ] {
+                    let input = format!("{label} is {spelling}; retry.");
+                    for classify in CLASSIFIERS {
+                        assert_eq!(local(classify, &input), input);
+                    }
+                }
+            }
+        }
+        for dash in ["-", "\u{2010}", "\u{2011}", "\u{2013}", "\u{2014}"] {
+            let value = format!("Qr8Nonce9{dash}Zp7Mixed4");
             let input = format!("{label} is {value}; retry.");
             for classify in CLASSIFIERS {
-                assert_eq!(local(classify, &input), input);
+                assert!(!local(classify, &input).contains(&value), "{input}");
             }
         }
     }
@@ -152,6 +174,7 @@ fn round8_numeric_atoms() {
         "Counts: 10 / 200 / 3000",
         "Codes: 1234 / 5678 / 9012",
         "Elapsed: +123456.789s",
+        "Backoff steps: 100 \u{2212} 200 \u{2212} 300 ms",
     ] {
         for classify in CLASSIFIERS {
             assert_eq!(local(classify, input), input);
@@ -163,12 +186,18 @@ fn round8_numeric_atoms() {
         "123 45 6789",
         "123/45/6789",
         "123 456 7890",
+        "123\t456\t7890",
+        "123\n456\n7890",
+        "123\u{a0}456\u{a0}7890",
+        "123\u{2003}456\u{2003}7890",
         "123/456/7890",
         "123 / 456 / 7890",
         "123 - 456 - 7890",
         "123-456 7890",
         "999 123-456 7890",
         "1234 5678 9012 3456",
+        "1234\t5678\t9012\t3456",
+        "1234\n5678\n9012\n3456",
         "1234/5678/9012/3456",
         "1234 - 5678 - 9012 - 3456",
         "1234-5678 9012 3456",
@@ -204,6 +233,42 @@ fn round8_numeric_atoms() {
             local(classify, "Codes: 200, 201, 202, 1234 567890 1234 denied"),
             "Codes: 200, 201, 202, [REDACTED:high_entropy] denied"
         );
+    }
+    for dash in [
+        "-", "\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}", "\u{fe58}",
+        "\u{fe63}", "\u{ff0d}",
+    ] {
+        for value in [
+            "123-45-6789",
+            "123-456-789",
+            "123-456-7890",
+            "1234-5678-9012-3456",
+        ] {
+            let value = value.replace('-', dash);
+            for spelling in [
+                value.clone(),
+                value
+                    .chars()
+                    .map(|ch| format!("\\u{:04x}", u32::from(ch)))
+                    .collect(),
+                value.bytes().map(|byte| format!("%{byte:02X}")).collect(),
+            ] {
+                let input = format!("Identifier {spelling} denied");
+                for classify in CLASSIFIERS {
+                    assert_eq!(
+                        local(classify, &input),
+                        "Identifier [REDACTED:high_entropy] denied"
+                    );
+                }
+            }
+        }
+        let value = "+999 (12) 3456-7890".replace('-', dash);
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(classify, &format!("Identifier {value} denied")),
+                "Identifier +[REDACTED:high_entropy] denied"
+            );
+        }
     }
 }
 #[test]
