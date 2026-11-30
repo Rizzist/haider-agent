@@ -9660,6 +9660,15 @@ impl Store {
         run_output_history::automatic_run_switches(&connection, session_id)
     }
 
+    pub fn automatic_run_switches_after(
+        &self,
+        session_id: &SessionId,
+        after_seq: u64,
+    ) -> StoreResult<std::collections::BTreeMap<u64, RunId>> {
+        let connection = self.connection()?;
+        run_output_history::automatic_run_switches_after(&connection, session_id, after_seq)
+    }
+
     /// Committed session pair and budget through a journal boundary. New
     /// runs use their durable pin; this view reconstructs pre-pin journals.
     pub fn session_output_pair_at(

@@ -685,11 +685,17 @@ impl SessionHub {
         through_seq: u64,
     ) -> Result<(), HaiderError> {
         use haider_protocol::session::RunOutputPairPinnedV1;
-        let automatic_runs = self
-            .inner
-            .store
-            .automatic_run_switches(session_id.clone())
-            .await?;
+        let automatic_runs = if fold.head_seq == 0 {
+            self.inner
+                .store
+                .automatic_run_switches(session_id.clone())
+                .await?
+        } else {
+            self.inner
+                .store
+                .automatic_run_switches_after(session_id.clone(), fold.head_seq)
+                .await?
+        };
         let mut cursor = fold.head_seq;
         let mut rows_read = 0;
         let ProviderSelectionFold {

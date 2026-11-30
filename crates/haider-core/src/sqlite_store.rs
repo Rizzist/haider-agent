@@ -1067,6 +1067,18 @@ impl SqliteStoreHandle {
             .await
     }
 
+    pub async fn automatic_run_switches_after(
+        &self,
+        session_id: SessionId,
+        after_seq: u64,
+    ) -> Result<std::collections::BTreeMap<u64, RunId>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.automatic_run_switches_after(&session_id, after_seq))
+        })
+        .await
+    }
+
     pub async fn session_output_pair_at(
         &self,
         session_id: SessionId,
