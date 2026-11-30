@@ -14640,6 +14640,9 @@ impl Store {
         limit: usize,
         byte_budget: usize,
     ) -> StoreResult<Vec<PendingHookDispatchMetadata>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -14698,6 +14701,9 @@ impl Store {
     /// Lists sessions that currently own at least one durable hook outbox
     /// row without loading event-envelope bytes.
     pub fn pending_hook_dispatch_session_ids(&self) -> StoreResult<Vec<SessionId>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         let mut statement = connection
             .prepare_cached(
@@ -14723,6 +14729,9 @@ impl Store {
         session_id: &SessionId,
         seq: u64,
     ) -> StoreResult<Option<RawEnvelope>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         let stored_seq = i64::try_from(seq).map_err(|_| {
             store_error(
@@ -14764,6 +14773,9 @@ impl Store {
     /// coalesced wake can never be erased together with the authoritative
     /// outbox row it names.
     pub fn has_pending_hook_dispatches(&self, session_id: &SessionId) -> StoreResult<bool> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         connection
             .query_row(
@@ -14781,6 +14793,9 @@ impl Store {
     /// Reports whether any durable hook-dispatch row remains, without
     /// reading or decoding an event envelope.
     pub fn has_any_pending_hook_dispatches(&self) -> StoreResult<bool> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         connection
             .query_row(
@@ -14794,6 +14809,9 @@ impl Store {
     /// Idempotently acknowledges one recovered/live hook-dispatch row after
     /// all matching hooks have handled the committed envelope.
     pub fn complete_hook_dispatch(&self, session_id: &SessionId, seq: u64) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         connection
             .execute(
@@ -14811,6 +14829,9 @@ impl Store {
     /// crash between the event commit and this acknowledgement leaves exactly
     /// the unacknowledged completions in the outbox for at-least-once replay.
     pub fn complete_hook_dispatches(&self, acks: &[(SessionId, u64)]) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         if acks.is_empty() {
             return Ok(());
         }
@@ -24684,6 +24705,9 @@ fn complete_hook_dispatches_in_transaction(
     transaction: &Connection,
     acks: &[(SessionId, u64)],
 ) -> StoreResult<()> {
+    let _phase = haider_platform::phase_trace::store_scope(
+        haider_platform::phase_trace::Phase::StoreHookDispatch,
+    );
     let mut statement = transaction
         .prepare_cached("DELETE FROM hook_dispatch_outbox WHERE session_id = ?1 AND seq = ?2")
         .map_err(map_sqlite_error)?;
@@ -28605,6 +28629,9 @@ fn decode_envelope_column(
 /// arena per item within a replay page. The stored bytes remain authoritative;
 /// equality is checked before a repeated completed/node scalar is released.
 fn canonicalize_reply_page(envelopes: &mut [RawEnvelope]) {
+    let _phase = haider_platform::phase_trace::store_scope(
+        haider_platform::phase_trace::Phase::StoreReplyProjection,
+    );
     type Scope = (Option<RunId>, Option<BranchId>, Option<AgentId>);
     type ActiveKey = (Scope, ItemId);
     type CompletedKey = (Scope, u8, usize, blake3::Hash);

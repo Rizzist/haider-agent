@@ -123,6 +123,14 @@ pub enum Phase {
     StoreIdleSettlement,
     StoreMemoryRelease,
     RunStatus,
+    ToolCatalog,
+    LockdownSnapshot,
+    ObserveAdmission,
+    AllocatorRelief,
+    EventEncode,
+    EventDecode,
+    StoreHookDispatch,
+    StoreReplyProjection,
     StoreOwnerLockWait,
     StoreConnectionLockWait,
     StoreQueryReplay,
@@ -173,6 +181,14 @@ impl Phase {
             Self::StoreIdleSettlement => "store_idle_settlement",
             Self::StoreMemoryRelease => "store_memory_release",
             Self::RunStatus => "run_status",
+            Self::ToolCatalog => "tool_catalog",
+            Self::LockdownSnapshot => "lockdown_snapshot",
+            Self::ObserveAdmission => "observe_admission",
+            Self::AllocatorRelief => "allocator_relief",
+            Self::EventEncode => "event_encode",
+            Self::EventDecode => "event_decode",
+            Self::StoreHookDispatch => "store_hook_dispatch",
+            Self::StoreReplyProjection => "store_reply_projection",
             Self::StoreOwnerLockWait => "store_owner_lock_wait",
             Self::StoreConnectionLockWait => "store_connection_lock_wait",
             Self::StoreQueryReplay => "store_query_replay",
@@ -318,6 +334,8 @@ pub fn store_scope_for(phase: Phase, caller: StoreReadCaller) -> StoreScope {
             | Phase::StoreProjectionCheckpoint
             | Phase::StoreIdleSettlement
             | Phase::StoreMemoryRelease
+            | Phase::StoreHookDispatch
+            | Phase::StoreReplyProjection
             | Phase::StoreOwnerLockWait
             | Phase::StoreConnectionLockWait
             | Phase::StoreQueryReplay

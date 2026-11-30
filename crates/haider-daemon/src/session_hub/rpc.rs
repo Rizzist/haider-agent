@@ -1901,6 +1901,9 @@ impl ObserveFold {
     }
 
     fn deep_owned_bytes(&self) -> usize {
+        let _phase = haider_platform::phase_trace::scope(
+            haider_platform::phase_trace::Phase::ObserveAdmission,
+        );
         // Serialized bytes conservatively charge every recursively owned
         // string/value (including opaque graph internals) twice: once for its
         // used bytes and once for decoded-buffer headroom. Every collection's

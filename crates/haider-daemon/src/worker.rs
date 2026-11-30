@@ -8902,6 +8902,9 @@ fn strip_foreign_provider_opaque_projection(
     projection: &mut CompiledPromptProjection,
     provider_name: &str,
 ) {
+    let _phase = haider_platform::phase_trace::scope(
+        haider_platform::phase_trace::Phase::ProviderViewCompile,
+    );
     let stable_before = projection.stable_history_end;
     let current_before = projection.current_user_start;
     let summary_before = projection.latest_compaction_summary_end;
@@ -11960,153 +11963,159 @@ async fn resolve_prompt_attachments(
     vision: FeatureResolve,
     pdf_documents: FeatureResolve,
 ) -> Result<(Vec<ResolvedAttachment>, ToolResultImageProjection), HaiderError> {
-    validate_durable_tool_images(store, messages).await?;
-    let projection = apply_tool_result_image_budget(messages);
-    let mut resolved = Vec::<ResolvedAttachment>::new();
-    for message in &mut *messages {
-        for block in &mut message.blocks {
-            match block {
-                haider_protocol::provider::Block::ToolResult { images, .. } => {
-                    for image in images {
-                        if vision == FeatureResolve::Unsupported {
-                            continue;
-                        }
-                        if resolved
-                            .iter()
-                            .any(|attachment| attachment.artifact == image.artifact)
-                        {
-                            continue;
-                        }
-                        let bytes = store.read_artifact(&image.artifact).await.map_err(|_| {
-                            HaiderError::new(
-                                ErrorCode::StoreCorrupt,
-                                format!("tool image {} is missing from the CAS", image.artifact),
-                                false,
-                            )
-                        })?;
-                        resolved.push(ResolvedAttachment {
-                            artifact: image.artifact.clone(),
-                            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-                        });
-                    }
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Image { artifact, .. },
-                ) => {
-                    if resolved
-                        .iter()
-                        .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
-                    {
-                        continue;
-                    }
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    resolved.push(ResolvedAttachment {
-                        artifact,
-                        data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-                    });
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::PastedText { artifact, .. },
-                ) => {
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::InvalidArgument,
-                            format!("pasted-text attachment {artifact} is not UTF-8"),
-                            false,
-                        )
-                    })?;
-                    *block = haider_protocol::provider::Block::Text { text: text.into() };
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::File {
-                        artifact,
-                        name,
-                        lines,
-                    },
-                ) => {
-                    // G2: a text-file attachment is inlined IN PLACE like
-                    // PastedText, with a header naming the file — providers
-                    // must never see a File block.
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::InvalidArgument,
-                            format!("file attachment {artifact} is not UTF-8"),
-                            false,
-                        )
-                    })?;
-                    *block = haider_protocol::provider::Block::Text {
-                        text: file_attachment_text(name, *lines, &text).into(),
-                    };
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Pdf {
-                        artifact,
-                        name,
-                        pages,
-                        delivery,
-                    },
-                ) => {
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    match delivery {
-                        haider_protocol::tool::PdfDeliveryMode::NativeDocument => {
-                            if pdf_documents != FeatureResolve::Native {
-                                return Err(HaiderError::new(
-                                    ErrorCode::InvalidArgument,
-                                    "the durable PDF payload requires native document support from the selected provider",
-                                    false,
-                                )
-                                .with_presentation(
-                                    haider_protocol::error::ErrorPresentation::new(
-                                        "pdf-native-document-unsupported",
-                                        "Provider cannot receive this PDF",
-                                        "This turn was admitted for native PDF delivery, but the selected provider no longer supports native document blocks. Switch back to the original provider or attach the PDF again.",
-                                        haider_protocol::error::ErrorScope::Turn,
-                                        [haider_protocol::error::ErrorAction::None],
-                                    ),
-                                ));
-                            }
-                            if !resolved
-                                .iter()
-                                .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
-                            {
+    haider_platform::phase_trace::measure_active(
+        haider_platform::phase_trace::Phase::ProviderViewCompile,
+        async {
+            validate_durable_tool_images(store, messages).await?;
+            let projection = apply_tool_result_image_budget(messages);
+            let mut resolved = Vec::<ResolvedAttachment>::new();
+            for message in &mut *messages {
+                for block in &mut message.blocks {
+                    match block {
+                        haider_protocol::provider::Block::ToolResult { images, .. } => {
+                            for image in images {
+                                if vision == FeatureResolve::Unsupported {
+                                    continue;
+                                }
+                                if resolved
+                                    .iter()
+                                    .any(|attachment| attachment.artifact == image.artifact)
+                                {
+                                    continue;
+                                }
+                                let bytes = store.read_artifact(&image.artifact).await.map_err(|_| {
+                                    HaiderError::new(
+                                        ErrorCode::StoreCorrupt,
+                                        format!("tool image {} is missing from the CAS", image.artifact),
+                                        false,
+                                    )
+                                })?;
                                 resolved.push(ResolvedAttachment {
-                                    artifact,
-                                    data_base64: base64::engine::general_purpose::STANDARD
-                                        .encode(bytes),
+                                    artifact: image.artifact.clone(),
+                                    data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
                                 });
                             }
                         }
-                        haider_protocol::tool::PdfDeliveryMode::ExtractedText => {
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Image { artifact, .. },
+                        ) => {
+                            if resolved
+                                .iter()
+                                .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
+                            {
+                                continue;
+                            }
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            resolved.push(ResolvedAttachment {
+                                artifact,
+                                data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+                            });
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::PastedText { artifact, .. },
+                        ) => {
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            let text = String::from_utf8(bytes).map_err(|_| {
+                                HaiderError::new(
+                                    ErrorCode::InvalidArgument,
+                                    format!("pasted-text attachment {artifact} is not UTF-8"),
+                                    false,
+                                )
+                            })?;
+                            *block = haider_protocol::provider::Block::Text { text: text.into() };
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::File {
+                                artifact,
+                                name,
+                                lines,
+                            },
+                        ) => {
+                            // G2: a text-file attachment is inlined IN PLACE like
+                            // PastedText, with a header naming the file — providers
+                            // must never see a File block.
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            let text = String::from_utf8(bytes).map_err(|_| {
+                                HaiderError::new(
+                                    ErrorCode::InvalidArgument,
+                                    format!("file attachment {artifact} is not UTF-8"),
+                                    false,
+                                )
+                            })?;
                             *block = haider_protocol::provider::Block::Text {
-                                text: extract_pdf_attachment(bytes, name, *pages).await?.into(),
+                                text: file_attachment_text(name, *lines, &text).into(),
                             };
                         }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Pdf {
+                                artifact,
+                                name,
+                                pages,
+                                delivery,
+                            },
+                        ) => {
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            match delivery {
+                                haider_protocol::tool::PdfDeliveryMode::NativeDocument => {
+                                    if pdf_documents != FeatureResolve::Native {
+                                        return Err(HaiderError::new(
+                                            ErrorCode::InvalidArgument,
+                                            "the durable PDF payload requires native document support from the selected provider",
+                                            false,
+                                        )
+                                        .with_presentation(
+                                            haider_protocol::error::ErrorPresentation::new(
+                                                "pdf-native-document-unsupported",
+                                                "Provider cannot receive this PDF",
+                                                "This turn was admitted for native PDF delivery, but the selected provider no longer supports native document blocks. Switch back to the original provider or attach the PDF again.",
+                                                haider_protocol::error::ErrorScope::Turn,
+                                                [haider_protocol::error::ErrorAction::None],
+                                            ),
+                                        ));
+                                    }
+                                    if !resolved
+                                        .iter()
+                                        .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
+                                    {
+                                        resolved.push(ResolvedAttachment {
+                                            artifact,
+                                            data_base64: base64::engine::general_purpose::STANDARD
+                                                .encode(bytes),
+                                        });
+                                    }
+                                }
+                                haider_protocol::tool::PdfDeliveryMode::ExtractedText => {
+                                    *block = haider_protocol::provider::Block::Text {
+                                        text: extract_pdf_attachment(bytes, name, *pages).await?.into(),
+                                    };
+                                }
+                            }
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Skill { name, .. },
+                        ) => {
+                            let name = name.clone();
+                            return Err(HaiderError::new(
+                                ErrorCode::InvalidArgument,
+                                format!("skill attachment `{name}` is reserved but not yet supported"),
+                                false,
+                            ));
+                        }
+                        _ => {}
                     }
                 }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Skill { name, .. },
-                ) => {
-                    let name = name.clone();
-                    return Err(HaiderError::new(
-                        ErrorCode::InvalidArgument,
-                        format!("skill attachment `{name}` is reserved but not yet supported"),
-                        false,
-                    ));
-                }
-                _ => {}
             }
-        }
-    }
-    if vision == FeatureResolve::Unsupported {
-        degrade_tool_result_images_to_placeholders(messages);
-    }
-    Ok((resolved, projection))
+            if vision == FeatureResolve::Unsupported {
+                degrade_tool_result_images_to_placeholders(messages);
+            }
+            Ok((resolved, projection))
+        },
+    )
+    .await
 }
 
 async fn validate_durable_tool_images<R>(store: &R, messages: &[Message]) -> Result<(), HaiderError>
@@ -15621,6 +15630,8 @@ fn orchestration_effectless_actor(route: RegisteredToolRoute) -> bool {
 }
 
 fn orchestration_wrapper_digest(entry: &RegisteredTool) -> String {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let bytes = haider_protocol::orchestration::canonical_json(&serde_json::json!({
         "version": 1,
         "name": entry.manifest.name,
@@ -15642,6 +15653,8 @@ fn orchestration_catalog_digest_for_names(
     entries: &[RegisteredTool],
     child_tools: Option<&[String]>,
 ) -> String {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"haider/orchestration/catalog/v1\0");
     for entry in entries
@@ -15846,6 +15859,8 @@ fn scoped_orchestration_tool_packs(
     packs: &SharedToolPacks,
     child_tools: &[String],
 ) -> SharedToolPacks {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let definition = tool_script_definition_for_names(registered_tools(), Some(child_tools));
     let replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
         definitions
@@ -17191,6 +17206,8 @@ fn active_lockdown_turn_snapshot(
     policy: crate::auto_hermetic::ProviderLockdownPolicy,
     save: &crate::session_hub::lockdown_save::SavePermit,
 ) -> Result<Option<crate::lockdown::LockdownTurn>, HaiderError> {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::LockdownSnapshot);
     let bound_policy = hub
         .bind_activate_lockdown_turn_owned(session_id, run_id, provider, policy, save)
         .map_err(hub_error)?;
