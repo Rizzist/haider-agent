@@ -5,6 +5,168 @@ use haider_protocol::envelope::{EventEnvelope, PromptRender, RenderTargets, SCHE
 use haider_protocol::ids::ItemId;
 use haider_protocol::session::{RunOutputPairPinnedV1, RunOutputRouteSnapshotV1};
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn provider_selection_legacy_witness_is_read_once_across_readers_and_restart() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("legacy-selection-cache");
+    let run = RunId::new("legacy-selection-run");
+    hub.create_internal_session(haider_core::SessionCreateCommand {
+        resolved_model: None,
+        command_id: "legacy-create".into(),
+        request_digest: "legacy-create".into(),
+        request_json: "{}".into(),
+        session_id: session.clone(),
+        cwd: "/tmp".into(),
+        provider: "fake".into(),
+        model_catalog_key: None,
+        model: "legacy-model".into(),
+        max_tokens: 4096,
+        max_tokens_source: None,
+        permission_overrides: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        system_prompt_version: "test".into(),
+        event_id: EventId::new("legacy-created"),
+        device_id: DeviceId::new("selection-test"),
+    })
+    .await
+    .expect("create");
+    let mut states = [
+        event(
+            &session,
+            &run,
+            1,
+            serde_json::to_value(EventPayload::RunState(RunState::Queued)).expect("queued"),
+        ),
+        event(
+            &session,
+            &run,
+            2,
+            serde_json::to_value(EventPayload::RunState(RunState::Thinking)).expect("thinking"),
+        ),
+    ];
+    store
+        .append(&mut states)
+        .await
+        .expect("legacy unpinned start");
+    let head = store.latest_seq(&session).await.expect("head");
+    let mut full = ProviderSelectionFold::default();
+    hub.advance_provider_selection(&session, &mut full, head)
+        .await
+        .expect("full replay");
+    let expected = serde_json::to_value(
+        hub.reduce_run_output_pair(&session, Some(&run), &mut full)
+            .await
+            .expect("legacy full result"),
+    )
+    .expect("expected");
+    let before = hub
+        .inner
+        .selection_readers
+        .history_reads
+        .load(Ordering::Relaxed);
+    let barrier = Arc::new(tokio::sync::Barrier::new(16));
+    let mut readers = Vec::new();
+    for _ in 0..16 {
+        let (hub, session, run, barrier) =
+            (hub.clone(), session.clone(), run.clone(), barrier.clone());
+        readers.push(tokio::spawn(async move {
+            barrier.wait().await;
+            hub.run_output_pair(&session, &run).await
+        }));
+    }
+    for reader in readers {
+        assert_eq!(
+            serde_json::to_value(reader.await.expect("reader joins").expect("reader"))
+                .expect("value"),
+            expected
+        );
+    }
+    for _ in 0..120 {
+        assert_eq!(
+            serde_json::to_value(
+                hub.run_output_pair(&session, &run)
+                    .await
+                    .expect("warm legacy selection")
+            )
+            .expect("value"),
+            expected
+        );
+    }
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .history_reads
+            .load(Ordering::Relaxed)
+            - before,
+        1,
+        "cold historical boundary must be reconstructed only once"
+    );
+    let mut invalid = hub
+        .provider_selection_fold(&session)
+        .await
+        .expect("retained fold");
+    assert_eq!(invalid.historical.snapshots.len(), 1);
+    invalid.generation = Some(u64::MAX);
+    store
+        .put_projection_checkpoint(SessionProjectionCheckpoint {
+            session_id: session.clone(),
+            projection: "provider-selection-v1".into(),
+            timeline_key: "session".into(),
+            through_seq: head,
+            boundary_event_id: invalid.boundary.clone().expect("boundary"),
+            payload: rmp_serde::to_vec_named(&invalid).expect("invalid fold"),
+        })
+        .await
+        .expect("invalidate seal");
+    assert_eq!(
+        serde_json::to_value(
+            hub.run_output_pair(&session, &run)
+                .await
+                .expect("rebuilt legacy selection")
+        )
+        .expect("value"),
+        expected
+    );
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .history_reads
+            .load(Ordering::Relaxed)
+            - before,
+        2,
+        "invalid historical witnesses rebuild exactly once"
+    );
+    hub.shutdown().await.expect("shutdown");
+    store.close().await.expect("close");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("reopened hub");
+    for _ in 0..120 {
+        assert_eq!(
+            serde_json::to_value(
+                hub.run_output_pair(&session, &run)
+                    .await
+                    .expect("reopened selection")
+            )
+            .expect("value"),
+            expected
+        );
+    }
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .history_reads
+            .load(Ordering::Relaxed),
+        0,
+        "restart must retain historical selection witnesses"
+    );
+    hub.shutdown().await.expect("shutdown reopened");
+    store.close().await.expect("close reopened");
+}
+
 fn event(
     session: &SessionId,
     run: &RunId,
@@ -138,7 +300,7 @@ async fn provider_selection_generated_journals_match_full_replay_and_read_only_s
                 .append(&mut envelopes)
                 .await
                 .expect("append generated turn");
-            let incremental = hub
+            let mut incremental = hub
                 .provider_selection_fold(&session)
                 .await
                 .expect("incremental");
@@ -163,7 +325,7 @@ async fn provider_selection_generated_journals_match_full_replay_and_read_only_s
                 serde_json::to_value(&full).expect("full value")
             );
             let actual = hub
-                .reduce_run_output_pair(&session, Some(&run), incremental)
+                .reduce_run_output_pair(&session, Some(&run), &mut incremental)
                 .await
                 .expect("incremental result");
             assert_eq!(
@@ -176,7 +338,7 @@ async fn provider_selection_generated_journals_match_full_replay_and_read_only_s
                 "automatic switches apply, ordinary next-turn selections do not"
             );
             let expected = hub
-                .reduce_run_output_pair(&session, Some(&run), full)
+                .reduce_run_output_pair(&session, Some(&run), &mut full)
                 .await
                 .expect("full result");
             assert_eq!(

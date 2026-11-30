@@ -1474,7 +1474,7 @@ pub struct SessionProviderRebindCommand {
 }
 
 /// Committed session selection at a journal boundary.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionOutputPairSnapshot {
     pub resolved_model: Option<String>,
     pub model_catalog_key: Option<String>,

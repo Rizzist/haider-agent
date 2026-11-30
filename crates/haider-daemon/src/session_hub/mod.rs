@@ -1232,6 +1232,7 @@ struct HubInner {
     /// roster channel is only a coalescing wake carrying the dirty session.
     commit_projection: Arc<CommitProjection>,
     observe_digests: Arc<rpc::ObserveDigestCache>,
+    selection_readers: provider_selection::SelectionReaders,
     roster_publications: broadcast::Sender<SessionId>,
     completion_publications: broadcast::Sender<SessionId>,
     /// Coalescing wake after a committed Loom registry event. Watchers always
@@ -2800,6 +2801,7 @@ impl SessionHub {
             hooks,
             commit_projection,
             observe_digests,
+            selection_readers: provider_selection::SelectionReaders::default(),
             roster_publications,
             completion_publications,
             loom_registry_publications,
