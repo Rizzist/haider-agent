@@ -1,12 +1,32 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
+use crate::subset_wave;
 
 mod focused_mutation_checks {
     use super::subset_wave;
 
+    fn large_control(kind: &str) {
+        for newline in ["\n", "\r\n"] {
+            let value = if kind.contains("non_string") {
+                "  left: Some('\"')\n right: None\n"
+            } else {
+                "  left: r###\"opening\n---- printed stdout ----\nfailures:\n    printed\nclosing\"###\n right: r###\"expected\"###\n"
+            };
+            let raw = format!("running 1 test\ntest actual ... FAILED\nfailures:\n---- actual stdout ----\n{value}{}thread 'actual' panicked at actual.rs:7:5:\nREPAIR_LARGE_CONTROL\nfailures:\n    actual\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", "padding without another boundary\n".repeat(4000)).replace('\n', newline);
+            subset_wave::assert_presentation_bounds(&raw);
+        }
+    }
+
     #[test]
     fn focused_raw_assertion_quotes_keep_locations_and_delimiters_owned() {
+        focused_raw_assertion_quotes_keep_locations_and_delimiters_owned_proof(false);
+        large_control("focused_raw_assertion_quotes_keep_locations_and_delimiters_owned");
+    }
+    #[test]
+    #[ignore = "heavy: focused padded framing combinations"]
+    fn focused_raw_assertion_quotes_keep_locations_and_delimiters_owned_heavy() {
+        focused_raw_assertion_quotes_keep_locations_and_delimiters_owned_proof(true);
+    }
+    fn focused_raw_assertion_quotes_keep_locations_and_delimiters_owned_proof(exhaustive: bool) {
         let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
         let printed = "thread 'actual' panicked at src/printed.rs:99:5:\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;\n     Running tests/invented.rs\nrunning 99 tests\ntest invented ... FAILED\nfailures:\n\n---- invented stdout ----\nprinted nested output\n";
@@ -48,7 +68,8 @@ mod focused_mutation_checks {
                                 "  left:{separator}{opening}{prefix}\"opening\n{interior_quote}{printed}{tail}\"{hashes}{closing}\n right:{separator}{opening}{prefix}\"expected\"{hashes}{closing}\n"
                             );
                             let padding = if large {
-                                "padding output without another owner or location\n".repeat(3000)
+                                "padding output without another owner or location\n"
+                                    .repeat(if exhaustive { 3000 } else { 2 })
                             } else {
                                 String::new()
                             };
@@ -63,6 +84,17 @@ mod focused_mutation_checks {
 
     #[test]
     fn focused_non_string_assertion_values_preserve_failure_ownership_and_context() {
+        focused_non_string_assertion_values_preserve_failure_ownership_and_context_proof(false);
+        large_control("focused_non_string_assertion_values_preserve_failure_ownership_and_context");
+    }
+    #[test]
+    #[ignore = "heavy: focused padded framing combinations"]
+    fn focused_non_string_assertion_values_preserve_failure_ownership_and_context_heavy() {
+        focused_non_string_assertion_values_preserve_failure_ownership_and_context_proof(true);
+    }
+    fn focused_non_string_assertion_values_preserve_failure_ownership_and_context_proof(
+        exhaustive: bool,
+    ) {
         let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
         let native_quote = format!("{:?}", '"');
@@ -94,7 +126,8 @@ mod focused_mutation_checks {
                     {
                         let large = true;
                         let padding = if large {
-                            "padding output without another owner or location\n".repeat(3000)
+                            "padding output without another owner or location\n"
+                                .repeat(if exhaustive { 3000 } else { 2 })
                         } else {
                             String::new()
                         };
@@ -113,7 +146,7 @@ mod focused_mutation_checks {
         for newline in ["\n", "\r\n"] {
             {
                 let separator = "\n    ";
-                let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted_name} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{}  left:{separator}\n right:{separator}\n\n---- {quoted_name} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted_name}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n", "padding output without another owner or location\n".repeat(3000)).replace('\n', newline);
+                let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted_name} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{}  left:{separator}\n right:{separator}\n\n---- {quoted_name} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted_name}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n", "padding output without another owner or location\n".repeat(if exhaustive { 3000 } else { 2 })).replace('\n', newline);
                 subset_wave::assert_presentation_bounds(&raw);
             }
         }
@@ -121,6 +154,15 @@ mod focused_mutation_checks {
 
     #[test]
     fn focused_quoted_delimiters_never_change_libtest_owners_or_totals() {
+        focused_quoted_delimiters_never_change_libtest_owners_or_totals_proof(false);
+        large_control("focused_quoted_delimiters_never_change_libtest_owners_or_totals");
+    }
+    #[test]
+    #[ignore = "heavy: focused padded framing combinations"]
+    fn focused_quoted_delimiters_never_change_libtest_owners_or_totals_heavy() {
+        focused_quoted_delimiters_never_change_libtest_owners_or_totals_proof(true);
+    }
+    fn focused_quoted_delimiters_never_change_libtest_owners_or_totals_proof(exhaustive: bool) {
         let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
         for native_owners in [
@@ -146,7 +188,11 @@ mod focused_mutation_checks {
                             format!(
                                 "---- {} stdout ----\n{}\n",
                                 native_owners[n],
-                                panic.repeat(if n == 0 && large { 2000 } else { 1 })
+                                panic.repeat(if n == 0 && large {
+                                    if exhaustive { 2000 } else { 2 }
+                                } else {
+                                    1
+                                })
                             )
                         };
                         let raw = if separate {
@@ -179,7 +225,13 @@ mod focused_mutation_checks {
                 } else {
                     "b"
                 };
-                let first = "thread 'a' panicked at src/first.rs:7:5:\nrepair first\n".repeat(2000);
+                let first = "thread 'a' panicked at src/first.rs:7:5:\nrepair first\n".repeat(
+                    if exhaustive {
+                        if exhaustive { 2000 } else { 2 }
+                    } else {
+                        2
+                    },
+                );
                 let raw = format!(
                 "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
             ).replace('\n', newline);
@@ -214,7 +266,11 @@ mod focused_mutation_checks {
                         let extra = format!(
                             "thread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n"
                         )
-                        .repeat(if large { 2000 } else { 0 });
+                        .repeat(if large {
+                            if exhaustive { 2000 } else { 2 }
+                        } else {
+                            0
+                        });
                         let raw = format!(
                     "     Running tests/outer.rs\nrunning 2 tests\ntest {owner} ... FAILED\ntest sibling ... FAILED\nfailures:\n\n---- {owner} stdout ----\n\n---- sibling stdout ----\nthread 'sibling' panicked at printed.rs:1:1:\nprinted sibling panic\nthread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n{extra}\n---- sibling stderr ----\nthread 'sibling'{pid} panicked at src/sibling.rs:9:3:\nrepair sibling\n\nfailures:\n    {owner}\n    sibling\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n"
                 ).replace('\n', newline);
@@ -240,7 +296,7 @@ mod focused_mutation_checks {
                             "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n";
                         let raw = format!(
                         "     Running tests/outer.rs\nrunning 1 test\ntest actual ... FAILED\nfailures:\n\n---- actual stdout ----\n{}{message}\nafter printed message\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test outer`\n",
-                        panic.repeat(if large { 2000 } else { 1 })
+                        panic.repeat(if large { if exhaustive { 2000 } else { 2 } } else { 1 })
                     ).replace('\n', newline);
                         subset_wave::assert_presentation_bounds(&raw);
                     }
@@ -315,7 +371,7 @@ mod focused_mutation_checks {
                                 };
                                 let extra = if large {
                                     "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n"
-                                    .repeat(2000)
+                                    .repeat(if exhaustive { if exhaustive { 2000 } else { 2 } } else { 2 })
                                 } else {
                                     String::new()
                                 };

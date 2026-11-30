@@ -1,40 +1,133 @@
 #![allow(clippy::expect_used)]
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
+use crate::subset_wave;
+struct Capture {
+    row: serde_json::Value,
+    raw: String,
+}
+static CAPTURES: std::sync::LazyLock<Vec<Capture>> = std::sync::LazyLock::new(|| {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../fixtures/subset_wave_captures/manifest.json"
+    ))
+    .expect("manifest");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    manifest["captures"]
+        .as_array()
+        .expect("captures")
+        .iter()
+        .map(|row| {
+            let data =
+                std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("capture");
+            assert_eq!(
+                format!("{:x}", sha2::Sha256::digest(&data)),
+                row["sha256"].as_str().expect("hash")
+            );
+            Capture {
+                row: row.clone(),
+                raw: String::from_utf8(data).expect("UTF-8 capture"),
+            }
+        })
+        .collect()
+});
+// Keep the smallest and largest LF/CRLF capture from each source family.
+// The exhaustive proof visits every byte-preserved capture in the manifest.
+fn captures(exhaustive: bool) -> Vec<&'static Capture> {
+    if exhaustive {
+        return CAPTURES.iter().collect();
+    }
+    let mut families = std::collections::BTreeMap::<_, (usize, usize)>::new();
+    for (index, capture) in CAPTURES.iter().enumerate() {
+        let key = (
+            std::path::Path::new(capture.row["source"].as_str().expect("source"))
+                .parent()
+                .expect("source family"),
+            capture.raw.contains("\r\n"),
+        );
+        let (small, large) = families.entry(key).or_insert((index, index));
+        if capture.raw.len() < CAPTURES[*small].raw.len() {
+            *small = index;
+        }
+        if capture.raw.len() > CAPTURES[*large].raw.len() {
+            *large = index;
+        }
+    }
+    let selected: std::collections::BTreeSet<_> = families
+        .values()
+        .flat_map(|&(small, large)| [small, large])
+        .collect();
+    selected.into_iter().map(|index| &CAPTURES[index]).collect()
+}
+
 #[test]
 fn every_lane_and_astra_capture_has_wave_identical_attribution() {
+    attribution_proof(false);
+}
+#[test]
+#[ignore = "heavy: attribution over every committed capture"]
+fn every_lane_and_astra_capture_has_wave_identical_attribution_heavy() {
+    attribution_proof(true);
+}
+fn attribution_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
-
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/subset_wave_captures/manifest.json"))
-            .expect("manifest");
-    let rows = manifest["captures"].as_array().expect("captures");
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let mut compared = 0;
-    for row in rows {
-        let data =
-            std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("capture bytes");
-        assert_eq!(
-            format!("{:x}", sha2::Sha256::digest(&data)),
-            row["sha256"].as_str().expect("hash")
-        );
-        subset_wave::assert_wave(std::str::from_utf8(&data).expect("UTF-8 capture"));
-        compared += 1;
+    let rows = captures(exhaustive);
+    for capture in &rows {
+        subset_wave::assert_wave(&capture.raw);
     }
-    assert_eq!(compared, rows.len());
-    assert!(compared >= 1000);
-    println!("wave attribution: {compared} captures, 0 differences");
+    assert!(!rows.is_empty());
+    if exhaustive {
+        assert!(rows.len() >= 1000);
+    }
+    println!("wave attribution: {} captures, 0 differences", rows.len());
 }
 use sha2::Digest as _;
 
 #[test]
 fn astra_r12_test_output_retains_wave_compiler_text() {
+    astra_r12_test_output_retains_wave_compiler_text_proof(false);
+}
+#[test]
+#[ignore = "heavy: every native corpus capture through every view"]
+fn astra_r12_test_output_retains_wave_compiler_text_heavy() {
+    astra_r12_test_output_retains_wave_compiler_text_proof(true);
+}
+fn astra_r12_test_output_retains_wave_compiler_text_proof(exhaustive: bool) {
     let rows: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/subset_r12/retention.json"))
+        serde_json::from_str(include_str!("../fixtures/subset_r12/retention.json"))
             .expect("retention ledger");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subset_r12");
+    let all = rows.as_array().expect("rows");
+    let mut selected: Vec<_> = all
+        .iter()
+        .filter(|row| {
+            row["raw"]
+                .as_str()
+                .expect("path")
+                .starts_with("header-class/")
+                && (exhaustive || row["raw"].as_str().expect("path").contains("-small-"))
+        })
+        .cloned()
+        .collect();
+    let other = all
+        .iter()
+        .filter(|row| {
+            !row["raw"]
+                .as_str()
+                .expect("path")
+                .starts_with("header-class/")
+        })
+        .cloned()
+        .collect();
+    selected.extend(subset_wave::sample_rows(other, &root, exhaustive));
+    let expected: usize = selected
+        .iter()
+        .map(|row| {
+            ["foreground", "digest", "test-run"]
+                .iter()
+                .filter(|view| row["required"][**view].is_array())
+                .count()
+        })
+        .sum();
     let mut checked = 0;
-    for row in rows.as_array().expect("rows") {
+    for row in selected {
         let command = row["command"].as_str().expect("command");
         let bytes = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("raw");
         let raw = std::str::from_utf8(&bytes).expect("UTF-8");
@@ -119,30 +212,37 @@ fn astra_r12_test_output_retains_wave_compiler_text() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 700);
+    assert_eq!(checked, expected);
+    assert!(checked > 0);
+    if exhaustive {
+        assert_eq!(checked, 700);
+    }
 }
 
 #[test]
 fn every_test_command_view_has_no_parsed_compiler_summary() {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/subset_wave_captures/manifest.json"))
-            .expect("manifest");
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    command_view_proof(false);
+}
+#[test]
+#[ignore = "heavy: every committed capture through every presentation"]
+fn every_test_command_view_has_no_parsed_compiler_summary_heavy() {
+    command_view_proof(true);
+}
+fn command_view_proof(exhaustive: bool) {
+    let rows = captures(exhaustive);
     let mut checked = 0;
-    let expected = manifest["captures"].as_array().expect("captures").len() * 3;
-    for row in manifest["captures"].as_array().expect("captures") {
-        let data = std::fs::read(root.join(row["raw"].as_str().expect("path"))).expect("bytes");
-        let raw = std::str::from_utf8(&data).expect("UTF-8");
-        let views = subset_wave::assert_test_command_regions(
-            row["command"].as_str().expect("command"),
-            raw,
-            row["source"].as_str().expect("source"),
+    for capture in &rows {
+        checked += subset_wave::assert_test_command_regions(
+            capture.row["command"].as_str().expect("command"),
+            &capture.raw,
+            capture.row["source"].as_str().expect("source"),
         );
-        checked += views;
     }
-    assert_eq!(checked, expected, "unchecked manifest views");
-    assert!(checked >= 6801);
-    println!("test output: {checked}/{expected} views checked");
+    assert_eq!(checked, rows.len() * 3, "unchecked manifest views");
+    if exhaustive {
+        assert!(checked >= 6801);
+    }
+    println!("test output: {checked}/{} views checked", rows.len() * 3);
 }
 
 #[test]
@@ -492,9 +592,10 @@ fn unfinished_test_output_retains_printed_text_without_compiler_summaries() {
 
 #[test]
 fn astra_escaped_public_test_output_fits_the_total_cap_with_exact_omissions() {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/subset_wave_captures/manifest.json"))
-            .expect("manifest");
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../fixtures/subset_wave_captures/manifest.json"
+    ))
+    .expect("manifest");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut checked = 0;
     for row in manifest["captures"].as_array().expect("captures") {
@@ -580,8 +681,8 @@ fn escaped_small_and_failed_test_output_keep_the_public_cap_and_repair_text() {
 fn small_test_output_with_absent_reports_checks_the_complete_view_cap() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
     for raw in [
-        include_str!("fixtures/subset_wave_captures/sol-r28-inline/absent-reports-lf.raw"),
-        include_str!("fixtures/subset_wave_captures/sol-r28-inline/absent-reports-crlf.raw"),
+        include_str!("../fixtures/subset_wave_captures/sol-r28-inline/absent-reports-lf.raw"),
+        include_str!("../fixtures/subset_wave_captures/sol-r28-inline/absent-reports-crlf.raw"),
     ] {
         assert!(raw.len() <= haider_tools::PROCESS_INLINE_RETENTION_BYTES);
         let summary = subset_wave::assert_wave(raw);

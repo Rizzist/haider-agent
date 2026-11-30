@@ -1,10 +1,9 @@
 #![allow(clippy::expect_used)]
+use crate::subset_wave;
 use haider_tools::{
     TestRunRenderContext, reduce_command_output, render_test_run_output, summarize_test_output,
     task_completion_digest_for_command,
 };
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
 use std::path::Path;
 
 const VIEWS: [&str; 3] = ["foreground", "digest", "test-run"];
@@ -59,22 +58,60 @@ fn compare_wave(actual: &[String; 3], expected: &serde_json::Value, name: &str) 
 
 #[test]
 fn stored_wave_compiler_differential_covers_all_captures_and_views() {
+    stored_wave_compiler_differential_covers_all_captures_and_views_proof(false);
+}
+#[test]
+#[ignore = "heavy: every native corpus capture through every view"]
+fn stored_wave_compiler_differential_covers_all_captures_and_views_heavy() {
+    stored_wave_compiler_differential_covers_all_captures_and_views_proof(true);
+}
+fn stored_wave_compiler_differential_covers_all_captures_and_views_proof(exhaustive: bool) {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let rows: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/test_output_compiler_ambiguity/wave-compiler-identities.json"
+        "../fixtures/test_output_compiler_ambiguity/wave-compiler-identities.json"
     ))
     .expect("wave compiler expectations");
+    let all = rows.as_array().expect("captures");
+    let mut selected = subset_wave::sample_rows(all.clone(), &fixtures, exhaustive);
+    if !exhaustive
+        && let Some(positive) = all.iter().find(|row| {
+            VIEWS.iter().any(|view| {
+                row["views"][view]
+                    .as_array()
+                    .is_some_and(|markers| !markers.is_empty())
+            })
+        })
+        && !selected.iter().any(|row| row["raw"] == positive["raw"])
+    {
+        selected.push(positive.clone());
+    }
+    let expected: usize = selected
+        .iter()
+        .map(|row| {
+            VIEWS
+                .iter()
+                .map(|view| row["views"][view].as_array().expect("markers").len())
+                .sum::<usize>()
+        })
+        .sum();
     let mut compared = 0;
-    for row in rows.as_array().expect("captures") {
+    for row in &selected {
         let name = row["raw"].as_str().expect("capture path");
         let raw = std::fs::read_to_string(fixtures.join(name)).expect("capture");
         compared += compare_wave(&views(&raw), &row["views"], name);
     }
     assert_eq!(rows.as_array().expect("captures").len(), 307);
     assert_eq!(
-        compared, 278,
-        "every stored compiler identity must be compared"
+        compared, expected,
+        "every selected compiler identity must be compared"
     );
+    assert!(compared > 0);
+    if exhaustive {
+        assert_eq!(
+            compared, 278,
+            "every stored compiler identity must be compared"
+        );
+    }
 }
 
 #[test]
@@ -243,10 +280,10 @@ fn ambiguous_compiler_region_is_possible_and_never_in_definite_counts() {
     }
     for raw in [
         include_str!(
-            "fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.raw"
+            "../fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.raw"
         ),
         include_str!(
-            "fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.crlf.raw"
+            "../fixtures/test_output_ownership_extensions/extension-early-error-compiler-large.crlf.raw"
         ),
     ] {
         subset_wave::assert_presentation_bounds(raw);
@@ -283,7 +320,7 @@ fn astra_compiler_and_test_only_controls_keep_their_views() {
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_compiler_ambiguity");
     let rows: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/test_output_compiler_ambiguity/controls.json"
+        "../fixtures/test_output_compiler_ambiguity/controls.json"
     ))
     .expect("Astra control views");
     for row in rows.as_array().expect("controls") {
@@ -340,8 +377,8 @@ fn definite_and_possible_compiler_failures_keep_separate_counts() {
     }
     let raw = format!(
         "{}{}",
-        include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw"),
-        include_str!("fixtures/test_output_compiler_ambiguity/control-build.raw"),
+        include_str!("../fixtures/test_output_ambiguity/300-possible-failures.raw"),
+        include_str!("../fixtures/test_output_compiler_ambiguity/control-build.raw"),
     );
     subset_wave::assert_presentation_bounds(&raw);
 }
@@ -351,8 +388,8 @@ fn possible_compiler_warnings_are_not_labelled_failures() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     for raw in [
-        include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning.raw"),
-        include_str!("fixtures/test_output_cargo_runs/sibling-cached-warning-crlf.raw"),
+        include_str!("../fixtures/test_output_cargo_runs/sibling-cached-warning.raw"),
+        include_str!("../fixtures/test_output_cargo_runs/sibling-cached-warning-crlf.raw"),
     ] {
         subset_wave::assert_presentation_bounds(raw);
     }

@@ -459,18 +459,65 @@ fn wave_summary(output: &str) -> TestRunSummary {
     TestRunSummary::unknown()
 }
 
+// A proof is deterministic for one input in one executable. Keep bounded,
+// exact-byte caches so overlapping fixture families do not parse and render the
+// same capture again. A fresh executable is used for every mutation.
+#[derive(Default)]
+struct ProofCache {
+    entries: std::collections::HashMap<String, std::sync::Arc<std::sync::OnceLock<TestRunSummary>>>,
+    bytes: usize,
+}
+fn cached(
+    cache: &std::sync::Mutex<ProofCache>,
+    raw: &str,
+    compute: impl FnOnce() -> TestRunSummary,
+) -> TestRunSummary {
+    // Only the lookup holds the map lock. Different fixtures still run in
+    // parallel; OnceLock shares the result for concurrent identical fixtures.
+    const MAX_BYTES: usize = 16 * 1024 * 1024;
+    let bytes = raw.len().saturating_mul(3);
+    if bytes > MAX_BYTES {
+        return compute();
+    }
+    let slot = {
+        let mut cache = cache.lock().expect("proof cache");
+        if let Some(slot) = cache.entries.get(raw) {
+            slot.clone()
+        } else {
+            if cache.bytes + bytes > MAX_BYTES {
+                cache.entries.clear();
+                cache.bytes = 0;
+            }
+            cache.bytes += bytes;
+            let slot = std::sync::Arc::new(std::sync::OnceLock::new());
+            cache.entries.insert(raw.to_owned(), slot.clone());
+            slot
+        }
+    };
+    slot.get_or_init(compute).clone()
+}
+static ATTRIBUTION: std::sync::LazyLock<std::sync::Mutex<ProofCache>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(ProofCache::default()));
+static PRESENTATION: std::sync::LazyLock<std::sync::Mutex<ProofCache>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(ProofCache::default()));
+
 pub fn assert_wave(raw: &str) -> TestRunSummary {
     COMPARISONS.with(|count| count.set(count.get() + 1));
     assert!(!raw.is_empty(), "the fixture must be exercised");
-    let expected = wave_summary(raw);
-    let actual = haider_tools::summarize_test_output(raw);
-    assert_eq!(
-        actual,
-        expected,
-        "wave attribution differs for {} bytes",
-        raw.len()
-    );
-    actual
+    wave(raw)
+}
+fn wave(raw: &str) -> TestRunSummary {
+    cached(&ATTRIBUTION, raw, || {
+        let expected = wave_summary(raw);
+        let actual = haider_tools::summarize_test_output(raw);
+        assert_eq!(
+            actual,
+            expected,
+            "wave attribution differs for {} bytes",
+            raw.len()
+        );
+        actual
+    })
 }
 
 #[allow(dead_code)] // Used by the cap tests sharing this independent oracle.
@@ -581,61 +628,70 @@ pub fn public_view(raw: &str, summary: &TestRunSummary) -> String {
 
 #[allow(dead_code)]
 pub fn assert_presentation_bounds(raw: &str) -> TestRunSummary {
-    let summary = assert_wave(raw);
-    for (text, cap, public) in [
-        (public_view(raw, &summary), 64 * 1024, true),
-        (
-            haider_tools::reduce_command_output(
-                "process_exec",
-                "cargo test",
-                raw,
-                true,
-                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
-            )
-            .text,
-            65536,
-            false,
-        ),
-        (
-            haider_tools::task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
+    // Count even a reused proof as a fixture exercised by this test.
+    COMPARISONS.with(|count| count.set(count.get() + 1));
+    cached(&PRESENTATION, raw, || {
+        assert!(!raw.is_empty(), "the fixture must be exercised");
+        let summary = wave(raw);
+        for (text, cap, public) in [
+            (public_view(raw, &summary), 64 * 1024, true),
+            (
+                haider_tools::reduce_command_output(
+                    "process_exec",
+                    "cargo test",
+                    raw,
+                    true,
+                    haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+                )
+                .text,
+                65536,
+                false,
+            ),
+            (
+                haider_tools::task_completion_digest_for_command(
+                    "cargo test",
+                    raw.as_bytes(),
+                    true,
+                )
                 .expect("digest")
                 .0,
-            4096,
-            false,
-        ),
-    ] {
-        assert!(
-            haider_tools::provider_request_text_projection_bytes(&text) <= cap,
-            "output cap: {} > {cap}; public={public}; input bytes={}",
-            haider_tools::provider_request_text_projection_bytes(&text),
-            raw.len()
-        );
-        if public && raw.len() > 64 * 1024 {
-            assert!(text.contains("task_output"));
-        }
-        // Small captures fit every view in full, including each owner's report.
-        if haider_tools::provider_request_text_projection_bytes(raw) <= 2048 {
-            for failure in &summary.failures {
-                assert!(
-                    text.contains(&failure.name),
-                    "wave failure name lost: {}",
-                    failure.name
-                );
-                for line in failure
-                    .detail
-                    .lines()
-                    .filter(|line| !line.trim().is_empty())
-                {
+                4096,
+                false,
+            ),
+        ] {
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(&text) <= cap,
+                "output cap: {} > {cap}; public={public}; input bytes={}",
+                haider_tools::provider_request_text_projection_bytes(&text),
+                raw.len()
+            );
+            if public && raw.len() > 64 * 1024 {
+                assert!(text.contains("task_output"));
+            }
+            // Small captures fit every view in full, including each owner's report.
+            if haider_tools::provider_request_text_projection_bytes(raw) <= 2048 {
+                for failure in &summary.failures {
                     assert!(
-                        text.contains(line),
-                        "wave report line lost for {}: {line}",
+                        text.contains(&failure.name),
+                        "wave failure name lost: {}",
                         failure.name
                     );
+                    for line in failure
+                        .detail
+                        .lines()
+                        .filter(|line| !line.trim().is_empty())
+                    {
+                        assert!(
+                            text.contains(line),
+                            "wave report line lost for {}: {line}",
+                            failure.name
+                        );
+                    }
                 }
             }
         }
-    }
-    summary
+        summary
+    })
 }
 
 fn wave_strip_ansi(input: &str) -> String {
@@ -722,7 +778,7 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
         TestRunRenderContext, reduce_command_output, render_test_run_output,
         task_completion_digest_for_command,
     };
-    let summary = haider_tools::summarize_test_output(raw);
+    let summary = assert_wave(raw);
     let view = reduce_command_output(
         "process_exec",
         command,
@@ -765,4 +821,46 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
         "{label}: typed test presentation"
     );
     3
+}
+
+#[allow(dead_code)]
+pub fn sample_rows(
+    rows: Vec<serde_json::Value>,
+    root: &std::path::Path,
+    exhaustive: bool,
+) -> Vec<serde_json::Value> {
+    if exhaustive {
+        return rows;
+    }
+    let mut groups = std::collections::BTreeMap::<_, (usize, usize, usize, usize)>::new();
+    for (index, row) in rows.iter().enumerate() {
+        let path = std::path::Path::new(row["raw"].as_str().expect("capture path"));
+        let data = std::fs::read(root.join(path)).expect("capture bytes");
+        let key = (
+            path.parent()
+                .unwrap_or(std::path::Path::new(""))
+                .to_path_buf(),
+            data.windows(2).any(|pair| pair == b"\r\n"),
+        );
+        let group = groups
+            .entry(key)
+            .or_insert((index, data.len(), index, data.len()));
+        if data.len() < group.1 {
+            group.0 = index;
+            group.1 = data.len();
+        }
+        if data.len() > group.3 {
+            group.2 = index;
+            group.3 = data.len();
+        }
+    }
+    let selected: std::collections::BTreeSet<_> = groups
+        .values()
+        .flat_map(|&(small, _, large, _)| [small, large])
+        .collect();
+    rows.into_iter()
+        .enumerate()
+        .filter(|(index, _)| selected.contains(index))
+        .map(|(_, row)| row)
+        .collect()
 }

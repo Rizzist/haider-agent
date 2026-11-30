@@ -1,9 +1,18 @@
 #![allow(clippy::expect_used)]
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
+use crate::subset_wave;
 
 #[test]
 fn interrupted_binary_details_keep_later_failures_separate() {
+    interrupted_binary_details_keep_later_failures_separate_proof(false);
+}
+
+#[test]
+#[ignore = "heavy: exhaustive generated values and padded output"]
+fn interrupted_binary_details_keep_later_failures_separate_heavy() {
+    interrupted_binary_details_keep_later_failures_separate_proof(true);
+}
+
+fn interrupted_binary_details_keep_later_failures_separate_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     for newline in ["\n", "\r\n"] {
@@ -36,7 +45,7 @@ fn interrupted_binary_details_keep_later_failures_separate() {
                             let mut raw = format!(
                                 "{first_binary}\nrunning 1 test\ntest first ... FAILED\nfailures:\n\n---- first stdout ----\n{}\n",
                                 "thread 'first' panicked at src/first.rs:7:5:\nrepair first\n"
-                                    .repeat(2000)
+                                    .repeat(if exhaustive { 2000 } else { 2 })
                             );
                             if closed_first {
                                 raw.push_str("failures:\n    first\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n");
@@ -54,10 +63,6 @@ fn interrupted_binary_details_keep_later_failures_separate() {
                             ));
                             let raw = raw.replace('\n', newline);
                             subset_wave::assert_presentation_bounds(&raw);
-                            if failure_kind == "test" {
-                                subset_wave::assert_presentation_bounds(&raw);
-                                continue;
-                            }
                         }
                     }
                 }
@@ -187,10 +192,10 @@ fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
         }
     }
     for raw in [
-        include_str!("fixtures/testsummary/pytest_mixed.txt"),
-        include_str!("fixtures/testsummary/pytest_quiet_mixed.txt"),
-        include_str!("fixtures/testsummary/unittest_mixed.txt"),
-        include_str!("fixtures/testsummary/gradle_junit.txt"),
+        include_str!("../fixtures/testsummary/pytest_mixed.txt"),
+        include_str!("../fixtures/testsummary/pytest_quiet_mixed.txt"),
+        include_str!("../fixtures/testsummary/unittest_mixed.txt"),
+        include_str!("../fixtures/testsummary/gradle_junit.txt"),
     ] {
         subset_wave::assert_presentation_bounds(raw);
         subset_wave::assert_presentation_bounds(&format!("{raw}\nfailures:\n    invented\n"));
@@ -224,6 +229,16 @@ fn final_list_partial_statuses_deduplicate_only_within_their_binary() {
 
 #[test]
 fn non_string_assertion_values_preserve_failure_ownership_and_context() {
+    non_string_assertion_values_preserve_failure_ownership_and_context_proof(false);
+}
+
+#[test]
+#[ignore = "heavy: exhaustive generated values and padded output"]
+fn non_string_assertion_values_preserve_failure_ownership_and_context_heavy() {
+    non_string_assertion_values_preserve_failure_ownership_and_context_proof(true);
+}
+
+fn non_string_assertion_values_preserve_failure_ownership_and_context_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let native_quote = format!("{:?}", '"');
@@ -250,8 +265,16 @@ fn non_string_assertion_values_preserve_failure_ownership_and_context() {
         "Value {\n    left: None,\n    right: 42,\n    nested: [\n        Some('('),\n    ],\n}",
     ] {
         for newline in ["\n", "\r\n"] {
-            for separator in [" ", "\n", "\n    ", "\n\n"] {
-                for large in [false, true] {
+            for &separator in if exhaustive {
+                &[" ", "\n", "\n    ", "\n\n"][..]
+            } else {
+                &["\n    "][..]
+            } {
+                for &large in if exhaustive {
+                    &[false, true][..]
+                } else {
+                    &[false][..]
+                } {
                     let padding = if large {
                         "padding output without another owner or location\n".repeat(3000)
                     } else {
@@ -270,7 +293,11 @@ fn non_string_assertion_values_preserve_failure_ownership_and_context() {
     }
     let quoted_name = "src/has\"quote.rs - doctest (line 7)";
     for newline in ["\n", "\r\n"] {
-        for separator in [" ", "\n", "\n    ", "\n\n"] {
+        for &separator in if exhaustive {
+            &[" ", "\n", "\n    ", "\n\n"][..]
+        } else {
+            &["\n    "][..]
+        } {
             let raw = format!("     Running tests/empty.rs\nrunning 2 tests\ntest actual ... FAILED\ntest {quoted_name} ... FAILED\nfailures:\n\n---- actual stdout ----\nthread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n{}  left:{separator}\n right:{separator}\n\n---- {quoted_name} stdout ----\nthread 'main' panicked at src/quoted.rs:9:3:\nrepair quoted name\n\nfailures:\n    actual\n    {quoted_name}\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n", "padding output without another owner or location\n".repeat(3000)).replace('\n', newline);
             subset_wave::assert_presentation_bounds(&raw);
         }
@@ -279,6 +306,16 @@ fn non_string_assertion_values_preserve_failure_ownership_and_context() {
 
 #[test]
 fn raw_assertion_quotes_keep_locations_and_delimiters_owned() {
+    raw_assertion_quotes_keep_locations_and_delimiters_owned_proof(false);
+}
+
+#[test]
+#[ignore = "heavy: exhaustive generated values and padded output"]
+fn raw_assertion_quotes_keep_locations_and_delimiters_owned_heavy() {
+    raw_assertion_quotes_keep_locations_and_delimiters_owned_proof(true);
+}
+
+fn raw_assertion_quotes_keep_locations_and_delimiters_owned_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let printed = "thread 'actual' panicked at src/printed.rs:99:5:\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;\n     Running tests/invented.rs\nrunning 99 tests\ntest invented ... FAILED\nfailures:\n\n---- invented stdout ----\nprinted nested output\n";
@@ -313,8 +350,16 @@ fn raw_assertion_quotes_keep_locations_and_delimiters_owned() {
                     "\\\" escaped quote\n"
                 };
                 let tail = if raw_value { "closing\\" } else { "closing" };
-                for separator in [" ", "\n", "\n    ", "\n\n"] {
-                    for large in [false, true] {
+                for &separator in if exhaustive {
+                    &[" ", "\n", "\n    ", "\n\n"][..]
+                } else {
+                    &["\n    "][..]
+                } {
+                    for &large in if exhaustive {
+                        &[false, true][..]
+                    } else {
+                        &[false][..]
+                    } {
                         let value = format!(
                             "  left:{separator}{opening}{prefix}\"opening\n{interior_quote}{printed}{tail}\"{hashes}{closing}\n right:{separator}{opening}{prefix}\"expected\"{hashes}{closing}\n"
                         );
@@ -334,6 +379,16 @@ fn raw_assertion_quotes_keep_locations_and_delimiters_owned() {
 
 #[test]
 fn quoted_delimiters_never_change_libtest_owners_or_totals() {
+    quoted_delimiters_never_change_libtest_owners_or_totals_proof(false);
+}
+
+#[test]
+#[ignore = "heavy: exhaustive generated values and padded output"]
+fn quoted_delimiters_never_change_libtest_owners_or_totals_heavy() {
+    quoted_delimiters_never_change_libtest_owners_or_totals_proof(true);
+}
+
+fn quoted_delimiters_never_change_libtest_owners_or_totals_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     for native_owners in [
@@ -348,7 +403,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
     ] {
         for newline in ["\n", "\r\n"] {
             for separate in [false, true] {
-                for large in [false, true] {
+                for &large in if exhaustive {
+                    &[false, true][..]
+                } else {
+                    &[false][..]
+                } {
                     let status = |n: usize| format!("test {} ... FAILED\n", native_owners[n]);
                     let detail = |n: usize| {
                         let panic = format!(
@@ -391,7 +450,8 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
             } else {
                 "b"
             };
-            let first = "thread 'a' panicked at src/first.rs:7:5:\nrepair first\n".repeat(2000);
+            let first = "thread 'a' panicked at src/first.rs:7:5:\nrepair first\n"
+                .repeat(if exhaustive { 2000 } else { 2 });
             let raw = format!(
                 "     Running tests/mixed.rs\nrunning 3 tests\ntest a ... FAILED\ntest {middle} ... FAILED\ntest c ... FAILED\nfailures:\n\n---- a stdout ----\n{first}\n---- b stdout ----\n{reason}\n\n---- c stdout ----\nthread 'c' panicked at src/last.rs:11:5:\nrepair last\n\nfailures:\n    a\n    b\n    c\n\ntest result: FAILED. 0 passed; 3 failed; 0 ignored;\n"
             ).replace('\n', newline);
@@ -421,7 +481,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
     ] {
         for pid in ["", " (31415)"] {
             for newline in ["\n", "\r\n"] {
-                for large in [false, true] {
+                for &large in if exhaustive {
+                    &[false, true][..]
+                } else {
+                    &[false][..]
+                } {
                     let extra = format!(
                         "thread '{owner}'{pid} panicked at src/actual.rs:7:5:\nrepair actual\n"
                     )
@@ -439,7 +503,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
         "failures:\n    actual\n\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;",
     ] {
         for newline in ["\n", "\r\n"] {
-            for large in [false, true] {
+            for &large in if exhaustive {
+                &[false, true][..]
+            } else {
+                &[false][..]
+            } {
                 for quoted in [false, true] {
                     let message = if quoted {
                         format!("  left: \"opening\n{printed}\nclosing\"\n right: \"expected\"")
@@ -510,7 +578,11 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                     continue;
                 }
                 for newline in ["\n", "\r\n"] {
-                    for large in [false, true] {
+                    for &large in if exhaustive {
+                        &[false, true][..]
+                    } else {
+                        &[false][..]
+                    } {
                         for statuses in [false, true] {
                             let printed = if quoted {
                                 format!(
@@ -521,7 +593,7 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
                             };
                             let extra = if large {
                                 "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n"
-                                    .repeat(2000)
+                                    .repeat(if exhaustive { 2000 } else { 2 })
                             } else {
                                 String::new()
                             };
@@ -539,12 +611,20 @@ fn quoted_delimiters_never_change_libtest_owners_or_totals() {
 
 #[test]
 fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
+    compact_duplicate_names_keep_their_adjacent_binary_and_location_proof(false);
+}
+#[test]
+#[ignore = "heavy: exhaustive nested transcripts and padded output"]
+fn compact_duplicate_names_keep_their_adjacent_binary_and_location_heavy() {
+    compact_duplicate_names_keep_their_adjacent_binary_and_location_proof(true);
+}
+fn compact_duplicate_names_keep_their_adjacent_binary_and_location_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let suite = |binary: &str, location: usize, name: &str| {
         let body =
             format!("thread '{name}' panicked at src/{binary}.rs:{location}:5:\nrepair {binary}\n")
-                .repeat(if binary == "a" { 2000 } else { 1 });
+                .repeat(if binary == "a" && exhaustive { 2000 } else { 1 });
         format!(
             "     Running tests/{binary}.rs (target/debug/deps/{binary})\nrunning 1 test\ntest {name} ... FAILED\nfailures:\n\n---- {name} stdout ----\n{body}\nfailures:\n    {name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
         )
@@ -597,7 +677,7 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
         raw.push_str("\nfailures:\n\n");
         for name in names {
             raw.push_str(&format!("---- {name} stdout ----\n"));
-            for row in 0..2000 {
+            for row in 0..if exhaustive { 2000 } else { 2 } {
                 raw.push_str(&format!("ordinary captured line {row} in {binary}\n"));
             }
             raw.push_str(&format!(
@@ -640,11 +720,19 @@ fn compact_duplicate_names_keep_their_adjacent_binary_and_location() {
 
 #[test]
 fn nested_transcripts_return_to_the_outer_failure_footer() {
+    nested_transcripts_return_to_the_outer_failure_footer_proof(false);
+}
+#[test]
+#[ignore = "heavy: exhaustive nested transcripts and padded output"]
+fn nested_transcripts_return_to_the_outer_failure_footer_heavy() {
+    nested_transcripts_return_to_the_outer_failure_footer_proof(true);
+}
+fn nested_transcripts_return_to_the_outer_failure_footer_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     for newline in ["\n", "\r\n"] {
         for quoted in [false, true] {
-            for repeats in [1, 2000] {
+            for &repeats in if exhaustive { &[1, 2000][..] } else { &[1][..] } {
                 for statuses in [false, true] {
                     let nested_names: &[&str] = if quoted {
                         &["actual", "invented"]
@@ -689,10 +777,6 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
                                 raw.push_str(&format!("failures:\n\n---- actual stdout ----\n{}{value}after printed transcript\n\nfailures:\n    actual\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored;\n", "thread 'actual' panicked at src/actual.rs:7:5:\nrepair actual\n".repeat(repeats)));
                                 let raw = raw.replace('\n', newline);
                                 subset_wave::assert_presentation_bounds(&raw);
-                                if repeats > 1 {
-                                    subset_wave::assert_presentation_bounds(&raw);
-                                    continue;
-                                }
                             }
                         }
                     }
@@ -704,6 +788,14 @@ fn nested_transcripts_return_to_the_outer_failure_footer() {
 
 #[test]
 fn returning_footer_detection_keeps_independent_binary_inventories() {
+    returning_footer_detection_keeps_independent_binary_inventories_proof(false);
+}
+#[test]
+#[ignore = "heavy: exhaustive nested transcripts and padded output"]
+fn returning_footer_detection_keeps_independent_binary_inventories_heavy() {
+    returning_footer_detection_keeps_independent_binary_inventories_proof(true);
+}
+fn returning_footer_detection_keeps_independent_binary_inventories_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     for newline in ["\n", "\r\n"] {
@@ -740,10 +832,6 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 second.push_str(&format!("failures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = (first.to_owned() + &second).replace('\n', newline);
                 subset_wave::assert_presentation_bounds(&raw);
-                if second_name == "shared" {
-                    subset_wave::assert_presentation_bounds(&raw);
-                    continue;
-                }
             }
         }
     }
@@ -788,10 +876,6 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
                 raw.push_str(&format!("\nfailures:\n    {second_name}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"));
                 let raw = raw.replace('\n', newline);
                 subset_wave::assert_presentation_bounds(&raw);
-                if second_name == "shared" {
-                    subset_wave::assert_presentation_bounds(&raw);
-                    continue;
-                }
             }
         }
     }
@@ -811,7 +895,7 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
             let key = first_name
                 .strip_suffix(" - should panic")
                 .unwrap_or(first_name);
-            for repeats in [1, 2000] {
+            for &repeats in if exhaustive { &[1, 2000][..] } else { &[1][..] } {
                 let raw = format!("     Running tests/first.rs\nrunning 1 test\ntest {first_name} ... FAILED\nfailures:\n\n---- {key} stdout ----\n{}\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n---- {key} stdout ----\nthread '{key}' panicked at src/second.rs:9:3:\nrepair second\n\nfailures:\n    {key}\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", format!("{diagnostic}\nrepair first\n").repeat(repeats)).replace('\n', newline);
                 subset_wave::assert_presentation_bounds(&raw);
             }
@@ -821,11 +905,19 @@ fn returning_footer_detection_keeps_independent_binary_inventories() {
 
 #[test]
 fn incomplete_printed_suites_cannot_detach_the_owning_panic() {
+    incomplete_printed_suites_cannot_detach_the_owning_panic_proof(false);
+}
+#[test]
+#[ignore = "heavy: exhaustive nested transcripts and padded output"]
+fn incomplete_printed_suites_cannot_detach_the_owning_panic_heavy() {
+    incomplete_printed_suites_cannot_detach_the_owning_panic_proof(true);
+}
+fn incomplete_printed_suites_cannot_detach_the_owning_panic_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     for newline in ["\n", "\r\n"] {
         for quoted in [false, true] {
-            for repeats in [1, 2000] {
+            for &repeats in if exhaustive { &[1, 2000][..] } else { &[1][..] } {
                 for statuses in [false, true] {
                     for banner in [
                         "     Running tests/invented.rs",

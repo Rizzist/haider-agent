@@ -1,6 +1,5 @@
 #![allow(clippy::expect_used)]
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
+use crate::subset_wave;
 use serde_json::Value;
 use std::path::Path;
 
@@ -22,11 +21,14 @@ fn fixtures() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_unclosed_values")
 }
 
-fn expectations() -> Vec<Value> {
-    serde_json::from_str(include_str!(
-        "fixtures/test_output_unclosed_values/expectations.json"
-    ))
-    .expect("recorded wave identities")
+fn expectations() -> &'static [Value] {
+    static ROWS: std::sync::LazyLock<Vec<Value>> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../fixtures/test_output_unclosed_values/expectations.json"
+        ))
+        .expect("recorded wave identities")
+    });
+    &ROWS
 }
 
 fn compare_views(actual: &[String; 3], expected: &Value, case: &str) -> usize {
@@ -62,7 +64,7 @@ fn astra_unclosed_values_keep_compiler_and_failure_identities() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let rows = expectations();
-    for row in &rows {
+    for row in rows {
         let name = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(fixtures().join(name)).expect("real capture");
         compare_owners(&raw, row, name);
@@ -85,19 +87,49 @@ fn unclosed_values_keep_the_first_owners_location_and_repair() {
 
 #[test]
 fn generated_unclosed_values_never_lose_wave_identities_in_any_view() {
+    generated_unclosed_values_never_lose_wave_identities_in_any_view_proof(false);
+}
+
+#[test]
+#[ignore = "heavy: exhaustive generated values and padded output"]
+fn generated_unclosed_values_never_lose_wave_identities_in_any_view_heavy() {
+    generated_unclosed_values_never_lose_wave_identities_in_any_view_proof(true);
+}
+
+fn generated_unclosed_values_never_lose_wave_identities_in_any_view_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
-    for row in expectations() {
+    for row in expectations()
+        .iter()
+        .filter(|row| {
+            row["raw"].as_str().is_some_and(|name| {
+                name.starts_with("class-ordinary-") || name.starts_with("class-closed-string-")
+            })
+        })
+        .filter(|row| {
+            exhaustive
+                || matches!(
+                    row["raw"].as_str().expect("capture"),
+                    "class-ordinary-tests.raw"
+                        | "class-ordinary-tests-crlf.raw"
+                        | "class-closed-string-tests.raw"
+                        | "class-closed-string-tests-crlf.raw"
+                )
+        })
+    {
         let name = row["raw"].as_str().expect("capture");
         if !(name.starts_with("class-ordinary-") || name.starts_with("class-closed-string-")) {
             continue;
         }
         let raw = std::fs::read_to_string(fixtures().join(name)).expect("real capture");
         let newline = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-        for (owner, repair) in [
+        for (owner_index, (owner, repair)) in [
             ("actual", "R6_REAL_REPAIR"),
             ("second_failure", "R6_SECOND_REPAIR"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let header = raw
                 .find(&format!("---- {owner} stdout ----"))
                 .expect("test section");
@@ -110,14 +142,20 @@ fn generated_unclosed_values_never_lose_wave_identities_in_any_view() {
             let after_message =
                 after_message + raw[after_message..].find('\n').expect("message newline") + 1;
             for (form, value) in FORMS.into_iter().enumerate() {
+                if !exhaustive && owner_index != form % 2 {
+                    continue;
+                }
                 for (position, offset) in
                     [after_header, panic, after_message].into_iter().enumerate()
                 {
+                    if !exhaustive && position != form % 3 {
+                        continue;
+                    }
                     let insertion = format!("{}{newline}{newline}", value.replace('\n', newline));
                     let mut generated = raw.clone();
                     generated.insert_str(offset, &insertion);
                     let case = format!("{name} owner={owner} form={form} position={position}");
-                    compare_owners(&generated, &row, &case);
+                    compare_owners(&generated, row, &case);
                 }
             }
         }
@@ -151,7 +189,7 @@ fn unclosed_values_leave_quoted_inventories_available_for_ambiguity() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let original =
-        include_str!("fixtures/test_output_compiler_ambiguity/sibling-possible-compiler.raw");
+        include_str!("../fixtures/test_output_compiler_ambiguity/sibling-possible-compiler.raw");
     for value in FORMS {
         for newline in ["\n", "\r\n"] {
             let raw = original

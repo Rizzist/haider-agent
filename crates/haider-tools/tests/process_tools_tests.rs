@@ -737,7 +737,9 @@ async fn hard_output_cap_terminates_the_process_group_and_reports_the_ledgered_l
     broker.close().await.expect("broker closes");
 }
 
-#[tokio::test(start_paused = true)]
+// Process-group teardown runs on the real kernel clock. Paused Tokio time can
+// exhaust cleanup confirmation before the kernel has processed SIGKILL.
+#[tokio::test]
 async fn wall_timeout_terminates_the_process_group_and_reports_the_ledgered_limit() {
     let workspace = tempfile::tempdir().expect("tempdir");
     let descendant_started = workspace.path().join("timeout-descendant-started.log");
@@ -783,10 +785,13 @@ async fn wall_timeout_terminates_the_process_group_and_reports_the_ledgered_limi
         descendant_started.exists(),
         "owned descendant starts before the timeout"
     );
-    tokio::time::advance(wall_timeout).await;
+    tokio::time::sleep(wall_timeout).await;
     settle().await;
-    tokio::time::advance(kill_grace).await;
-    let result = execution.wait().await.expect("bounded process result");
+    tokio::time::sleep(kill_grace).await;
+    let result = tokio::time::timeout(haider_platform::TEST_WAIT_TIMEOUT, execution.wait())
+        .await
+        .expect("bounded process completion")
+        .expect("bounded process result");
     assert_eq!(result.status, ToolStatus::Failed);
     assert_eq!(
         result.limit_reached,

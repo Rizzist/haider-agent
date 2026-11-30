@@ -89,6 +89,16 @@ fn assert_caps(command: &str, raw: &str) -> String {
 
 #[test]
 fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values() {
+    hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_proof(false);
+}
+#[test]
+#[ignore = "heavy: full five-thousand-failure budget fixture"]
+fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_heavy() {
+    hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_proof(true);
+}
+fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_proof(
+    exhaustive: bool,
+) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     for name in [
@@ -96,6 +106,9 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
         "n2-many-fail-two-binaries.log",
         "n11-many-snapshot-asserts.log",
     ] {
+        if !exhaustive && name == "n2-many-fail-two-binaries.log" {
+            continue;
+        }
         let raw = fixture(name);
         let command = if name == "n3-many-errors-8000.log" {
             "cargo check"
@@ -184,9 +197,32 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
 
 #[test]
 fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached() {
+    failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_proof(false);
+}
+#[test]
+#[ignore = "heavy: full five-thousand-failure budget fixture"]
+fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_heavy() {
+    failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_proof(true);
+}
+fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_proof(
+    exhaustive: bool,
+) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
-    let raw = fixture("n2-many-fail-two-binaries.log");
+    let raw = if exhaustive {
+        fixture("n2-many-fail-two-binaries.log")
+    } else {
+        let suite = |location| {
+            format!(
+                "running 1 test\ntest same ... FAILED\nfailures:\n---- same stdout ----\nthread 'same' panicked at src/{location}.rs:7:5:\nrepair {location}\nfailures:\n    same\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+            )
+        };
+        format!(
+            "     Running tests/first.rs\n{}     Running tests/second.rs\n{}",
+            suite("first"),
+            suite("second")
+        )
+    };
     subset_wave::assert_presentation_bounds(&raw);
 }
 

@@ -1,6 +1,5 @@
 #![allow(clippy::expect_used)]
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
+use crate::subset_wave;
 use std::path::Path;
 
 fn wave_preserved(identities: &[&str], wave: &[&str]) -> bool {
@@ -15,14 +14,28 @@ fn differential_comparison_rejects_a_missing_wave_identity() {
 
 #[test]
 fn stored_wave_differential_preserves_failure_identities_and_repair_choices() {
+    stored_wave_differential_preserves_failure_identities_and_repair_choices_proof(false);
+}
+#[test]
+#[ignore = "heavy: every native corpus capture through every view"]
+fn stored_wave_differential_preserves_failure_identities_and_repair_choices_heavy() {
+    stored_wave_differential_preserves_failure_identities_and_repair_choices_proof(true);
+}
+fn stored_wave_differential_preserves_failure_identities_and_repair_choices_proof(
+    exhaustive: bool,
+) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let rows: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/test_output_ambiguity/wave-expectations.json"
+        "../fixtures/test_output_ambiguity/wave-expectations.json"
     ))
     .expect("stored wave expectations");
-    for row in rows.as_array().expect("fixtures") {
+    for row in subset_wave::sample_rows(
+        rows.as_array().expect("fixtures").clone(),
+        &fixtures,
+        exhaustive,
+    ) {
         let raw = std::fs::read_to_string(fixtures.join(row["raw"].as_str().expect("raw")))
             .expect("capture");
         subset_wave::assert_presentation_bounds(&raw);
@@ -33,7 +46,7 @@ fn stored_wave_differential_preserves_failure_identities_and_repair_choices() {
 fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
-    let raw = include_str!("fixtures/test_output_ambiguity/class-different-binary.raw");
+    let raw = include_str!("../fixtures/test_output_ambiguity/class-different-binary.raw");
     subset_wave::assert_presentation_bounds(raw);
     let suite = |binary: &str, owners: &[&str]| {
         let statuses = owners
@@ -122,8 +135,8 @@ fn possible_owners_are_never_promoted_or_dropped_in_any_view() {
         subset_wave::assert_presentation_bounds(&raw);
     }
     for raw in [
-        include_str!("fixtures/test_output_ambiguity/own-overlap-cargo.raw"),
-        include_str!("fixtures/test_output_ambiguity/own-overlap-cargo-crlf.raw"),
+        include_str!("../fixtures/test_output_ambiguity/own-overlap-cargo.raw"),
+        include_str!("../fixtures/test_output_ambiguity/own-overlap-cargo-crlf.raw"),
     ] {
         subset_wave::assert_presentation_bounds(raw);
     }
@@ -197,7 +210,7 @@ fn identical_collision_pairs_have_identical_tiers() {
 fn real_300_possible_failures_respect_every_output_cap() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
-    let raw = include_str!("fixtures/test_output_ambiguity/300-possible-failures.raw");
+    let raw = include_str!("../fixtures/test_output_ambiguity/300-possible-failures.raw");
     subset_wave::assert_presentation_bounds(raw);
     subset_wave::assert_caps(raw);
 }

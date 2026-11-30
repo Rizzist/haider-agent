@@ -1,6 +1,5 @@
 #![allow(clippy::expect_used)]
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
+use crate::subset_wave;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
@@ -24,21 +23,33 @@ const FORMS: [&str; 16] = [
     "left: r###\"R22_CLOSE_IN_LATER_TEST",
 ];
 
-fn rows() -> Vec<Value> {
-    serde_json::from_str(include_str!(
-        "fixtures/test_output_sibling_values/expectations.json"
-    ))
-    .expect("recorded wave owner identities")
+fn rows() -> &'static [Value] {
+    static ROWS: std::sync::LazyLock<Vec<Value>> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../fixtures/test_output_sibling_values/expectations.json"
+        ))
+        .expect("recorded wave owner identities")
+    });
+    &ROWS
 }
-
 fn raw(row: &Value) -> String {
-    // read_to_string preserves CRLF; fixture hashes separately prove the bytes.
-    std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/test_output_sibling_values")
-            .join(row["raw"].as_str().expect("capture")),
-    )
-    .expect("real Cargo capture")
+    static CAPTURES: std::sync::LazyLock<HashMap<String, String>> =
+        std::sync::LazyLock::new(|| {
+            rows()
+                .iter()
+                .map(|row| {
+                    let name = row["raw"].as_str().expect("capture");
+                    let raw = std::fs::read_to_string(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("tests/fixtures/test_output_sibling_values")
+                            .join(name),
+                    )
+                    .expect("real Cargo capture");
+                    (name.to_owned(), raw)
+                })
+                .collect()
+        });
+    CAPTURES[row["raw"].as_str().expect("capture")].clone()
 }
 
 // Read the product's failure sections, excluding the public raw-output fallback.
@@ -79,7 +90,7 @@ fn astra_sibling_reports_stay_with_their_own_failure_in_every_view() {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let rows = rows();
-    for row in &rows {
+    for row in rows {
         check(&raw(row), row, row["raw"].as_str().expect("case"));
     }
 }
@@ -102,21 +113,47 @@ fn a_later_closing_quote_cannot_suppress_the_disclosure() {
 
 #[test]
 fn generated_owner_specific_differential_preserves_locations_and_messages() {
+    generated_owner_specific_differential_preserves_locations_and_messages_proof(false);
+}
+
+#[test]
+#[ignore = "heavy: exhaustive generated values and padded output"]
+fn generated_owner_specific_differential_preserves_locations_and_messages_heavy() {
+    generated_owner_specific_differential_preserves_locations_and_messages_proof(true);
+}
+
+fn generated_owner_specific_differential_preserves_locations_and_messages_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
-    for row in rows().iter().filter(|r| {
-        let case = r["case"].as_str().expect("case");
-        case.starts_with("ordinary")
-            || case.starts_with("string-stderr")
-            || case.starts_with("string-split")
-    }) {
+    for row in rows()
+        .iter()
+        .filter(|r| {
+            let case = r["case"].as_str().expect("case");
+            case.starts_with("ordinary")
+                || case.starts_with("string-stderr")
+                || case.starts_with("string-split")
+        })
+        .filter(|row| {
+            exhaustive
+                || matches!(
+                    row["case"].as_str().expect("case"),
+                    "ordinary"
+                        | "ordinary-crlf"
+                        | "string-stderr"
+                        | "string-stderr-crlf"
+                        | "string-split"
+                        | "string-split-crlf"
+                )
+        })
+    {
         let original = raw(row).replacen("left: \"R7_UNCLOSED", "R22 ordinary value", 1);
         let newline = if original.contains("\r\n") {
             "\r\n"
         } else {
             "\n"
         };
-        for name in row["expected"].as_object().expect("owners").keys() {
+        let owners = row["expected"].as_object().expect("owners");
+        for (owner_index, name) in owners.keys().enumerate() {
             let header_text = format!("---- {name} stdout ----");
             let headers: Vec<_> = original
                 .match_indices(&header_text)
@@ -146,10 +183,18 @@ fn generated_owner_specific_differential_preserves_locations_and_messages() {
                         .map(str::len)
                         .sum::<usize>();
                 for (form, value) in FORMS.into_iter().enumerate() {
+                    // Distribute the default forms across owners and insertion
+                    // positions. The heavy proof keeps the full product.
+                    if !exhaustive && owner_index != form % owners.len() {
+                        continue;
+                    }
                     for (position, offset) in [after_header, report, after_message]
                         .into_iter()
                         .enumerate()
                     {
+                        if !exhaustive && position != form % 3 {
+                            continue;
+                        }
                         let mut closing_offsets = vec![None];
                         if form >= 14
                             && let Some(next) = original[after_header..].find("\n---- ")
@@ -187,7 +232,16 @@ fn generated_owner_specific_differential_preserves_locations_and_messages() {
                             offsets.dedup();
                             closing_offsets = offsets.into_iter().map(Some).collect();
                         }
-                        for closing_offset in closing_offsets {
+                        let closing_count = closing_offsets.len();
+                        for (closing_index, closing_offset) in
+                            closing_offsets.into_iter().enumerate()
+                        {
+                            if !exhaustive
+                                && closing_index
+                                    != (form + usize::from(newline == "\r\n")) % closing_count
+                            {
+                                continue;
+                            }
                             let mut generated = original.clone();
                             if let Some(closing_offset) = closing_offset {
                                 generated.insert_str(

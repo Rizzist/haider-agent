@@ -1,7 +1,5 @@
 #![allow(clippy::expect_used)]
 
-#[path = "support/rust_output_budget.rs"]
-mod budget;
 #[path = "support/subset_wave.rs"]
 mod subset_wave;
 

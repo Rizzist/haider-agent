@@ -1,12 +1,11 @@
 #![allow(clippy::expect_used)]
-#[path = "support/subset_wave.rs"]
-mod subset_wave;
+use crate::subset_wave;
 use serde_json::Value;
 use std::path::Path;
 
 fn captures(root: &Path) -> Vec<Value> {
     let mut rows: Vec<Value> = serde_json::from_str(include_str!(
-        "fixtures/test_output_libtest_sections/wave-facts.json"
+        "../fixtures/test_output_libtest_sections/wave-facts.json"
     ))
     .expect("facts");
     rows.sort_by_cached_key(|row| {
@@ -20,11 +19,19 @@ fn captures(root: &Path) -> Vec<Value> {
 
 #[test]
 fn passing_test_output_never_creates_a_failure_owner() {
+    passing_test_output_never_creates_a_failure_owner_proof(false);
+}
+#[test]
+#[ignore = "heavy: every native corpus capture through every view"]
+fn passing_test_output_never_creates_a_failure_owner_heavy() {
+    passing_test_output_never_creates_a_failure_owner_proof(true);
+}
+fn passing_test_output_never_creates_a_failure_owner_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_libtest_sections");
-    let rows = captures(&root);
+    let rows = subset_wave::sample_rows(captures(&root), &root, exhaustive);
     for row in rows {
         let case = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(root.join(case)).expect("byte-preserved capture");
@@ -34,11 +41,19 @@ fn passing_test_output_never_creates_a_failure_owner() {
 
 #[test]
 fn mixed_reports_keep_the_wave_failure_owner_in_every_view() {
+    mixed_reports_keep_the_wave_failure_owner_in_every_view_proof(false);
+}
+#[test]
+#[ignore = "heavy: every native corpus capture through every view"]
+fn mixed_reports_keep_the_wave_failure_owner_in_every_view_heavy() {
+    mixed_reports_keep_the_wave_failure_owner_in_every_view_proof(true);
+}
+fn mixed_reports_keep_the_wave_failure_owner_in_every_view_proof(exhaustive: bool) {
     let _fixture_comparisons = subset_wave::FixtureGuard::new();
 
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_output_libtest_sections");
-    let rows = captures(&root);
+    let rows = subset_wave::sample_rows(captures(&root), &root, exhaustive);
     for row in rows {
         let case = row["raw"].as_str().expect("capture");
         let raw = std::fs::read_to_string(root.join(case)).expect("capture");
