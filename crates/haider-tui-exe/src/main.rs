@@ -1,4 +1,5 @@
 //! On-demand interactive payload. The CLI library owns the command grammar.
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use haider_tui::app::AppModel;
 use haider_tui::demo_store::DemoStore;
 use haider_tui::runtime::{LiveExit, detect_system_theme, run_demo, run_demo_plain, run_live};

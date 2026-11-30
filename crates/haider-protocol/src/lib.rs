@@ -10,6 +10,7 @@
 //! [`envelope::RawEnvelope`]; unknown JSON fields are ignored on read and
 //! existing fields are never removed or re-typed within a schema version.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 pub mod activity;
 pub mod agent;
 pub mod branch;

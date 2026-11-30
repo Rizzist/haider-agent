@@ -1,12 +1,24 @@
 //! Typed account mutation policy and the scopes allowed to implement it.
+//!
+//! Compiler forbids protect production crates outside the defining/lifecycle tree.
+//! The independent raw scan also checks unexpanded macros and included source of
+//! any extension. Only literal, reviewed allowances and explicit test-only code
+//! and non-lowering warnings attributes are omitted; failure to parse never
+//! exempts text. Comments/strings can fail.
+//! External procedural macros that emit allowances are an accepted residual in
+//! defining/lifecycle scopes: their implementation is outside this workspace.
+//! Production Clippy forbids protect the other crates. Identifier-pasting
+//! dependencies require a separate review.
+#![cfg(test)]
 #![allow(clippy::expect_used)]
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
-use syn::{Attribute, ItemImpl, ItemMod, Meta};
+use syn::{Attribute, ItemImpl, ItemMod, Meta, spanned::Spanned};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -105,9 +117,11 @@ fn suppresses_mutation(meta: &Meta) -> bool {
     if !matches!(kind.as_str(), "allow" | "expect" | "warn" | "cfg_attr") {
         return false;
     }
-    let args = list
-        .parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
-        .expect("lint attribute arguments");
+    let Ok(args) =
+        list.parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
+    else {
+        return false;
+    };
     if kind == "cfg_attr" {
         // A nested test-only attribute cannot suppress an ordinary production build.
         args.first()
@@ -303,25 +317,122 @@ impl<'ast> Visit<'ast> for Policy<'_> {
 }
 
 fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("source directory").flatten() {
+    for entry in fs::read_dir(dir).expect("source directory") {
+        let entry = entry.expect("source entry");
         let path = entry.path();
+        assert!(
+            !entry.file_type().expect("source type").is_symlink(),
+            "source symlink requires review: {}",
+            path.display()
+        );
+        if path == root().join("target") {
+            continue;
+        }
         if path.is_dir() {
-            if path != root().join("target") && path.file_name().is_none_or(|n| n != ".git") {
+            if path.file_name().is_none_or(|n| n != ".git") {
                 sources(&path, files);
             }
-        } else if path.extension().is_some_and(|e| e == "rs") {
+        } else {
             files.push(path.strip_prefix(root()).expect("workspace file").into());
         }
     }
+}
+
+// Source text has the same policy on LF and Windows CRLF checkouts.
+fn data_digest(bytes: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    for line in bytes.split_inclusive(|b| *b == b'\n') {
+        if line.ends_with(b"\r\n") {
+            digest.update(&line[..line.len() - 2]);
+            digest.update(b"\n");
+        } else {
+            digest.update(line);
+        }
+    }
+    format!("{:x}", digest.finalize())
+}
+
+// This is data, never an allowance scope. Validate its grammar before omitting
+// it from the raw walk: rows cannot contain Rust attributes or macro bodies.
+fn reviewed_data_inputs() -> BTreeSet<&'static str> {
+    let mut rows = BTreeSet::new();
+    for line in include_str!("fixtures/account_mutation_benign_data.txt").lines() {
+        let (path, hash) = line.split_once('|').expect("data path and digest");
+        assert!(
+            !path.is_empty()
+                && path
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-+".contains(&b)),
+            "invalid data path: {path}"
+        );
+        assert!(
+            Path::new(path)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_))),
+            "data path must stay in the workspace"
+        );
+        assert!(
+            hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid data digest"
+        );
+        assert!(root().join(path).is_file(), "data file missing: {path}");
+        assert!(rows.insert(line), "duplicate data input: {path}");
+    }
+    rows
 }
 
 #[test]
 fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
     let mut files = Vec::new();
     sources(&root(), &mut files);
+    let data_inputs = reviewed_data_inputs();
     let mut actual = BTreeSet::new();
+    let mut unreviewed = Vec::new();
     for path in &files {
-        let source = fs::read_to_string(root().join(path)).expect("Rust source");
+        if path == Path::new("crates/haider-verify/tests/fixtures/account_mutation_benign_data.txt")
+        {
+            continue;
+        }
+        let bytes = fs::read(root().join(path)).expect("workspace source");
+        let source = String::from_utf8_lossy(&bytes);
+        let key = format!(
+            "{}|{}",
+            path.to_string_lossy().replace('\\', "/"),
+            data_digest(&bytes)
+        );
+        // Exact source digests admit existing prose/field names. Any edit revokes
+        // this exemption; all other policy tokens are still checked.
+        let reviewed_data = data_inputs.contains(key.as_str());
+        let tokens = source.parse::<TokenStream>().ok();
+        let non_rust_data = reviewed_data && tokens.is_none();
+        let raw = if reviewed_data {
+            source.replace("warnings", "")
+        } else {
+            source.to_string()
+        };
+        let literal_suppression = source
+            .parse::<TokenStream>()
+            .is_ok_and(contains_suppression);
+        if !literal_suppression
+            && !raw_single_tokens(&raw)
+            && (reviewed_data || !raw_group_alias(&raw))
+            && (non_rust_data || !unreviewed_includes(&raw, path))
+        {
+            continue;
+        }
+        let remaining = production_text(&source, true);
+        let remaining = if reviewed_data {
+            remaining.replace("warnings", "")
+        } else {
+            remaining
+        };
+        if path != Path::new("crates/haider-verify/tests/fixtures/account_mutation_lint_paths.txt")
+            && (raw_single_tokens(&remaining)
+                || (!reviewed_data && raw_group_alias(&remaining))
+                || (!non_rust_data && unreviewed_includes(&remaining, path)))
+        {
+            unreviewed.push(path.display().to_string());
+        }
         // Every built-in lowering attribute has one of these literal heads,
         // including raw identifiers. Lint aliases need not contain "clippy".
         if !["allow", "expect", "warn"]
@@ -330,7 +441,9 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         {
             continue;
         }
-        let ast = syn::parse_file(&source).expect("valid Rust syntax");
+        let Ok(ast) = syn::parse_file(&source) else {
+            continue;
+        };
         // Only explicit cfg(test) can exempt an allowance. Test directories and
         // module reachability do not prevent production include/path imports.
         Policy {
@@ -341,6 +454,10 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         }
         .visit_file(&ast);
     }
+    assert!(
+        unreviewed.is_empty(),
+        "unreviewed lint policy text: {unreviewed:?}"
+    );
     let approved: BTreeSet<_> = include_str!("fixtures/account_mutation_allows.txt")
         .lines()
         .map(str::to_owned)
@@ -519,6 +636,566 @@ fn suppression_parser_recognizes_attribute_forms_and_ignores_comments() {
             })
             .is_err(),
             "a macro cannot hide a production lint suppression"
+        );
+    }
+}
+
+// Parsing here only identifies text that is safe to omit. Detection itself is
+// raw and independent of whether the file or its macro tokens parse as Rust.
+fn production_text(source: &str, reviewed_allowances: bool) -> String {
+    struct Exemptions {
+        spans: Vec<proc_macro2::Span>,
+        reviewed_allowances: bool,
+    }
+    impl Exemptions {
+        fn inactive_cfgs(&mut self, meta: &Meta) {
+            if let Meta::List(list) = meta
+                && path_name(&list.path).as_deref() == Some("cfg_attr")
+                && let Ok(args) = list.parse_args_with(
+                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
+                )
+            {
+                if args.first().is_some_and(implies_test) {
+                    self.spans.push(meta.span());
+                } else {
+                    for nested in args.iter().skip(1) {
+                        self.inactive_cfgs(nested);
+                    }
+                }
+            }
+        }
+    }
+    impl<'ast> Visit<'ast> for Exemptions {
+        fn visit_file(&mut self, file: &'ast syn::File) {
+            if test_only(&file.attrs) {
+                self.spans.push(file.span());
+            } else {
+                visit::visit_file(self, file);
+            }
+        }
+        fn visit_item(&mut self, item: &'ast syn::Item) {
+            let attrs = match item {
+                syn::Item::Fn(i) => &i.attrs,
+                syn::Item::Mod(i) => &i.attrs,
+                syn::Item::Impl(i) => &i.attrs,
+                syn::Item::Const(i) => &i.attrs,
+                syn::Item::Struct(i) => &i.attrs,
+                syn::Item::Enum(i) => &i.attrs,
+                syn::Item::Use(i) => &i.attrs,
+                syn::Item::Macro(i) => &i.attrs,
+                _ => {
+                    visit::visit_item(self, item);
+                    return;
+                }
+            };
+            if test_only(attrs) {
+                self.spans.push(item.span());
+            } else {
+                visit::visit_item(self, item);
+            }
+        }
+        fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
+            if test_only(&item.attrs) {
+                self.spans.push(item.span());
+            } else {
+                visit::visit_impl_item_fn(self, item);
+            }
+        }
+        fn visit_attribute(&mut self, attr: &'ast Attribute) {
+            // These are real built-in attributes, not macro input. Their cfg
+            // predicates cannot lower a lint; unexpanded cfg-shaped tokens
+            // remain subject to the conservative raw scan.
+            if path_name(attr.path()).as_deref() == Some("cfg") {
+                self.spans.push(attr.span());
+                return;
+            }
+            if let Meta::List(list) = &attr.meta
+                && path_name(&list.path).as_deref() == Some("cfg_attr")
+                && let Ok(args) = list.parse_args_with(
+                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
+                )
+                && let Some(predicate) = args.first()
+            {
+                self.spans.push(predicate.span());
+            }
+            // Built-in deny/forbid cannot lower warnings. This exemption only
+            // visits real attributes, never attributes quoted in macro input.
+            if matches!(path_name(attr.path()).as_deref(), Some("deny" | "forbid"))
+                && let Meta::List(list) = &attr.meta
+                && let Ok(args) = list.parse_args_with(
+                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
+                )
+            {
+                for arg in args {
+                    if let Meta::Path(path) = arg
+                        && is_mutation_lint(&path, "warn")
+                    {
+                        self.spans.push(path.span());
+                    }
+                }
+            }
+            self.inactive_cfgs(&attr.meta);
+            let text = attr.meta.to_token_stream().to_string();
+            let test_attribute = match &attr.meta {
+                Meta::List(list) if path_name(&list.path).as_deref() == Some("cfg_attr") => list
+                    .parse_args_with(
+                        syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
+                    )
+                    .is_ok_and(|args| args.first().is_some_and(implies_test)),
+                _ => false,
+            };
+            if (self.reviewed_allowances && suppresses_mutation(&attr.meta))
+                || test_attribute
+                || text == "cfg_attr (not (test) , forbid (clippy :: disallowed_methods))"
+            {
+                self.spans.push(attr.span());
+            }
+        }
+    }
+    let Ok(ast) = syn::parse_file(source) else {
+        return source.to_owned();
+    };
+    // A crate explicitly disabled outside test has no production expansion.
+    if test_only(&ast.attrs) {
+        return String::new();
+    }
+    let mut exemptions = Exemptions {
+        spans: Vec::new(),
+        reviewed_allowances,
+    };
+    exemptions.visit_file(&ast);
+    let mut bytes = source.as_bytes().to_vec();
+    let mut lines = vec![0];
+    for (i, b) in source.bytes().enumerate() {
+        if b == b'\n' {
+            lines.push(i + 1);
+        }
+    }
+    for span in exemptions.spans {
+        let start = span.start();
+        let end = span.end();
+        let a = lines[start.line - 1] + start.column;
+        let b = lines[end.line - 1] + end.column;
+        bytes[a..b].fill(b' ');
+    }
+    String::from_utf8(bytes).expect("ASCII replacement preserves UTF-8")
+}
+
+fn raw_policy_tokens(source: &str) -> bool {
+    raw_single_tokens(source) || raw_group_alias(source)
+}
+
+fn raw_single_tokens(source: &str) -> bool {
+    let normalized = source.replace("r#", "");
+    let words: Vec<_> = normalized
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|s| !s.is_empty())
+        .collect();
+    words.iter().any(|w| {
+        matches!(
+            *w,
+            "disallowed_methods"
+                | "disallowed_method"
+                | "clippy_all"
+                | "clippy_style"
+                | "warnings"
+                | "concat_idents"
+        )
+    })
+}
+
+// Tokenization, never attribute parsing: macro metavariables, forwarded tokens
+// and comments between path segments cannot hide a lint group. A macro can
+// extract an identifier from call-like or path-like input, so punctuation never
+// excuses a group name inside unexpanded macro tokens.
+fn raw_group_alias(source: &str) -> bool {
+    fn name(token: &TokenTree) -> Option<String> {
+        if let TokenTree::Ident(id) = token {
+            Some(id.to_string().trim_start_matches("r#").to_owned())
+        } else {
+            None
+        }
+    }
+    fn walk(stream: TokenStream, in_macro: bool) -> bool {
+        let tokens: Vec<_> = stream.into_iter().collect();
+        for (i, token) in tokens.iter().enumerate() {
+            if name(token).as_deref() == Some("clippy")
+                && tokens
+                    .get(i + 1)
+                    .is_some_and(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ':'))
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ':'))
+                && tokens
+                    .get(i + 3)
+                    .and_then(name)
+                    .is_some_and(|s| matches!(s.as_str(), "all" | "style"))
+            {
+                return true;
+            }
+            if in_macro && name(token).is_some_and(|s| matches!(s.as_str(), "all" | "style")) {
+                return true;
+            }
+            if let TokenTree::Group(g) = token {
+                let invocation =
+                    i > 0 && matches!(&tokens[i - 1], TokenTree::Punct(p) if p.as_char() == '!');
+                let definition =
+                    i > 1 && matches!(&tokens[i - 2], TokenTree::Punct(p) if p.as_char() == '!');
+                let attribute =
+                    i > 0 && matches!(&tokens[i - 1], TokenTree::Punct(p) if p.as_char() == '#');
+                if walk(
+                    g.stream(),
+                    in_macro || invocation || definition || attribute,
+                ) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    match source.parse::<TokenStream>() {
+        Ok(stream) => {
+            walk(stream, false)
+                || source.contains("clippy::all")
+                || source.contains("clippy::style")
+        }
+        Err(_) => source.contains("clippy") && (source.contains("all") || source.contains("style")),
+    }
+}
+
+// Include paths are checked as raw macro tokens, including unexpanded bodies.
+// The reviewed build scripts produce no included Rust. A new generated include
+// therefore needs an explicit source-generation review before it can be added.
+fn unreviewed_includes(source: &str, file: &Path) -> bool {
+    if !source.contains("include") {
+        return false;
+    }
+    fn walk(tokens: TokenStream, file: &Path) -> bool {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        for (i, token) in tokens.iter().enumerate() {
+            if matches!(token, TokenTree::Ident(id) if id.to_string().trim_start_matches("r#") == "include")
+            {
+                if matches!(tokens.get(i + 1), Some(TokenTree::Ident(id)) if id == "as") {
+                    return true;
+                }
+                if matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!') {
+                    let Some(TokenTree::Group(args)) = tokens.get(i + 2) else {
+                        return true;
+                    };
+                    let Ok(path) = syn::parse2::<syn::LitStr>(args.stream()) else {
+                        return true;
+                    };
+                    let path = PathBuf::from(path.value());
+                    if path.is_absolute() {
+                        return true;
+                    }
+                    let Ok(path) = root()
+                        .join(file)
+                        .parent()
+                        .expect("source parent")
+                        .join(path)
+                        .canonicalize()
+                    else {
+                        return true;
+                    };
+                    if !path.starts_with(root())
+                        || path.starts_with(root().join("target"))
+                        || path.starts_with(root().join(".git"))
+                    {
+                        return true;
+                    }
+                }
+            }
+            if let TokenTree::Group(group) = token
+                && walk(group.stream(), file)
+            {
+                return true;
+            }
+        }
+        false
+    }
+    match source.parse::<TokenStream>() {
+        Ok(tokens) => walk(tokens, file),
+        Err(_) => source.contains("include!"),
+    }
+}
+
+#[test]
+fn raw_scan_covers_generated_and_included_allowances() {
+    let mut rows = 0;
+    for lint in [
+        "clippy::disallowed_methods",
+        "clippy::r#disallowed_methods",
+        "clippy::all",
+        "r#clippy::r#style",
+        "clippy /* trivia */ :: all",
+        "clippy_all",
+        "clippy_style",
+        "clippy::disallowed_method",
+        "warnings",
+    ] {
+        for level in ["allow", "expect", "r#allow", "r#expect", "warn"] {
+            for source in [
+                format!(
+                    "macro_rules! m {{ ($level:ident) => {{ #[$level({lint})] fn f() {{}} }} }} m!({level});"
+                ),
+                format!(
+                    "macro_rules! m {{ ($attr:meta) => {{ #[$attr] fn f() {{}} }} }} m!({level}({lint}));"
+                ),
+                format!(
+                    "macro_rules! m {{ ($(#[$attrs:meta])*) => {{ $(#[$attrs])* fn f() {{}} }} }} m!(#[{level}({lint})]);"
+                ),
+                format!(
+                    "macro_rules! a {{ ($($t:tt)*) => {{ b!($($t)*); }} }} a!({level}({lint}));"
+                ),
+                format!(
+                    "macro_rules! m {{ ($level:ident) => {{ #[cfg_attr(unix, $level({lint}))] fn f() {{}} }} }} m!({level});"
+                ),
+                format!("#[{level}({lint})] fn included() {{}}"),
+            ] {
+                assert!(
+                    raw_policy_tokens(&production_text(&source, false)),
+                    "raw source escaped: {source}"
+                );
+                rows += 1;
+            }
+        }
+    }
+    for group in ["all", "style"] {
+        for level in ["allow", "expect", "r#allow", "r#expect", "warn"] {
+            for source in [
+                format!(
+                    "macro_rules! m {{ ($level:ident, $group:ident()) => {{ #[$level(clippy::$group)] fn f() {{}} }} }} m!({level}, {group}());"
+                ),
+                format!(
+                    "macro_rules! m {{ ($level:ident, .$group:ident) => {{ #[$level(clippy::$group)] fn f() {{}} }} }} m!({level}, .{group});"
+                ),
+                format!(
+                    "macro_rules! m {{ ($level:ident, ::$group:ident) => {{ #[$level(clippy::$group)] fn f() {{}} }} }} m!({level}, ::{group});"
+                ),
+                format!(
+                    "macro_rules! m {{ ($level:ident, $cfg:ident($group:ident($($t:tt)*))) => {{ #[$level(clippy::$group)] fn f() {{}} }} }} m!({level}, cfg({group}(unix)));"
+                ),
+            ] {
+                assert!(
+                    raw_policy_tokens(&production_text(&source, false)),
+                    "constructed lint group escaped: {source}"
+                );
+                rows += 1;
+            }
+        }
+    }
+    for source in [
+        "macro_rules! m { ($attr:meta) => { #[$attr] fn f() {} } } m!(doc = \"forwarded\");",
+        "macro_rules! m { ($(#[$a:meta])*) => { $(#[$a])* struct S; } } m!(#[derive(Clone)] #[cfg(unix)]);",
+        "#[cfg(test)] mod t { #![allow(clippy::disallowed_methods)] }",
+        "#[cfg_attr(test, allow(clippy::disallowed_methods))] fn f() {}",
+        "#[allow(clippy::pedantic)] fn f() {}",
+        "#[warn(unused_variables)] fn f() {}",
+        "#[deny(warnings)] fn f() {}",
+        "#[forbid(warnings)] fn f() {}",
+        "#[cfg_attr(unix, cfg_attr(test, allow(clippy::all)))] fn f() {}",
+        "macro_rules! m { ($attr:meta) => { #[$attr] fn f() {} } } m!(cfg(any(unix, not(test))));",
+        "#[cfg(all(unix, not(test)))] fn f() {}",
+        "#[cfg_attr(all(unix, not(test)), allow(clippy::needless_return))] fn f() {}",
+    ] {
+        assert!(
+            !raw_policy_tokens(&production_text(source, false)),
+            "negative control rejected: {source}"
+        );
+    }
+    for source in [
+        "include!(concat!(env!(\"OUT_DIR\"), \"/helper.rs\"));",
+        "include!(\"/tmp/helper.inc\");",
+        "include!(\"../../../../outside.inc\");",
+        "use std::include as hidden;",
+    ] {
+        assert!(
+            unreviewed_includes(source, Path::new("crates/haider-verify/tests/helper.rs")),
+            "uncheckable include: {source}"
+        );
+    }
+    assert!(!unreviewed_includes(
+        "include!(\"../../../clippy.toml\");",
+        Path::new("crates/haider-verify/tests/helper.rs")
+    ));
+    println!("RAW-POLICY rows={rows} controls=12 wrong=0");
+    println!("RAW-INCLUDE controls=5 wrong=0");
+    assert_eq!(
+        data_digest(b"source\ntext\n"),
+        data_digest(b"source\r\ntext\r\n")
+    );
+    assert_ne!(
+        data_digest(b"source\ntext\n"),
+        data_digest(b"changed\ntext\n")
+    );
+    println!("DATA-LF controls=2 wrong=0");
+}
+
+// Cargo discovers implicit members and custom crate roots; do not guess paths.
+fn workspace_packages() -> Vec<serde_json::Value> {
+    let output = std::process::Command::new("cargo")
+        .args([
+            "metadata",
+            "--locked",
+            "--offline",
+            "--no-deps",
+            "--format-version=1",
+        ])
+        .current_dir(root())
+        .output()
+        .expect("Cargo workspace metadata");
+    assert!(
+        output.status.success(),
+        "Cargo metadata: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("metadata JSON");
+    let members: BTreeSet<_> = metadata["workspace_members"]
+        .as_array()
+        .expect("members")
+        .iter()
+        .map(|v| v.as_str().expect("member ID"))
+        .collect();
+    metadata["packages"]
+        .as_array()
+        .expect("packages")
+        .iter()
+        .filter(|p| members.contains(p["id"].as_str().expect("package ID")))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn compiler_forbids_cover_workspace_roots_and_daemon_modules() {
+    let marker = "cfg_attr (not (test) , forbid (clippy :: disallowed_methods))";
+    // Exempt exact reviewed roots, never their whole Cargo packages: another
+    // binary or example in a defining package still needs compiler protection.
+    let reviewed_roots = [
+        "crates/haider-accounts/src/lib.rs",
+        "crates/haider-core/src/lib.rs",
+        "crates/haider-store/src/lib.rs",
+        "crates/haider-daemon/src/lib.rs",
+        "crates/haider-daemon/examples/limit_wait_accounts.rs",
+    ]
+    .map(|path| root().join(path));
+    let mut targets = BTreeSet::new();
+    for package in workspace_packages() {
+        for target in package["targets"].as_array().expect("targets") {
+            if target["kind"]
+                .as_array()
+                .expect("target kinds")
+                .iter()
+                .any(|kind| {
+                    matches!(
+                        kind.as_str(),
+                        Some(
+                            "bin"
+                                | "lib"
+                                | "rlib"
+                                | "dylib"
+                                | "staticlib"
+                                | "cdylib"
+                                | "proc-macro"
+                                | "example"
+                                | "custom-build"
+                        )
+                    )
+                })
+            {
+                let path = PathBuf::from(target["src_path"].as_str().expect("crate root"));
+                if !reviewed_roots.contains(&path) {
+                    targets.insert(path);
+                }
+            }
+        }
+    }
+    for path in &targets {
+        assert!(
+            path.starts_with(root()),
+            "external workspace source needs review: {}",
+            path.display()
+        );
+        let source = fs::read_to_string(path).expect("crate root");
+        let ast = syn::parse_file(&source).expect("Rust root");
+        assert!(
+            ast.attrs
+                .iter()
+                .any(|a| a.meta.to_token_stream().to_string() == marker),
+            "missing compiler forbid: {}",
+            path.display()
+        );
+    }
+    let roots = targets.len();
+    let source =
+        fs::read_to_string(root().join("crates/haider-daemon/src/lib.rs")).expect("daemon root");
+    let ast = syn::parse_file(&source).expect("daemon Rust");
+    for item in ast.items {
+        if let syn::Item::Mod(module) = item {
+            if module.ident == "account_changes" {
+                continue;
+            }
+            assert!(
+                module
+                    .attrs
+                    .iter()
+                    .any(|a| a.meta.to_token_stream().to_string() == marker),
+                "daemon module lacks forbid: {}",
+                module.ident
+            );
+        }
+    }
+    println!("COMPILER-POLICY roots={roots} wrong=0");
+}
+
+#[test]
+fn source_generators_and_identifier_pasting_require_review() {
+    let mut actual = BTreeSet::new();
+    for package in workspace_packages() {
+        for target in package["targets"].as_array().expect("targets") {
+            if !target["kind"]
+                .as_array()
+                .expect("target kinds")
+                .iter()
+                .any(|v| v == "custom-build")
+            {
+                continue;
+            }
+            let path = PathBuf::from(target["src_path"].as_str().expect("build script"));
+            let key = path
+                .strip_prefix(root())
+                .expect("workspace build script")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let expected = match key.as_str() {
+                "crates/haider-daemon/build.rs" => {
+                    include_str!("../build-script-reviews/daemon.txt")
+                }
+                "crates/haider-android/build.rs" => {
+                    include_str!("../build-script-reviews/android.txt")
+                }
+                _ => panic!("unreviewed source generator: {key}"),
+            };
+            assert_eq!(
+                fs::read_to_string(&path)
+                    .expect("build script")
+                    .replace("\r\n", "\n"),
+                expected.replace("\r\n", "\n"),
+                "build script changed; review included-source generation"
+            );
+            actual.insert(key);
+        }
+    }
+    assert_eq!(actual.len(), 2, "build script inventory changed");
+    let lock: toml_edit::DocumentMut = include_str!("../../../Cargo.lock")
+        .parse()
+        .expect("lockfile");
+    for package in lock["package"].as_array_of_tables().expect("packages") {
+        let name = package["name"].as_str().expect("package name");
+        assert!(
+            !["paste", "pastey", "paste-impl", "concat-idents"].contains(&name),
+            "identifier-pasting dependency needs defining-crate review: {name}"
         );
     }
 }

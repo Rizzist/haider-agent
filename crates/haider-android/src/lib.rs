@@ -1,5 +1,6 @@
 //! Frozen Android JNI v1 lifecycle adapter. RPC stays on filesystem sockets.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 #[cfg(all(
     target_os = "android",
     not(any(target_arch = "aarch64", target_arch = "x86_64"))

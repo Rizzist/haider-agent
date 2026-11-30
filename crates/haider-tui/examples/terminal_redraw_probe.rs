@@ -1,4 +1,5 @@
 //! Real-PTY redraw fixture for scripts/qa-gate/activity-redraw-pty.py.
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use haider_tui::terminal_backend::CellBackend;
 use ratatui::{Terminal, widgets::Paragraph};
 use std::{io, thread, time::Duration};

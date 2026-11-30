@@ -22,6 +22,7 @@
 //! `whisper-cli.exe`/`main.exe`/`whisper.exe` runtimes and can install the
 //! pinned official x64 runtime archive into the shared managed directory.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 pub mod capture;
 pub mod catalog;
 pub mod chunker;

@@ -1,3 +1,4 @@
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 #![deny(unused_imports, unused_must_use)]
 
 //! # Cross-platform Terminal Manipulation Library

@@ -79,12 +79,16 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 use zeroize::Zeroizing;
 
+#[path = "accounts/catalog_accounts.rs"]
 mod catalog_accounts;
+#[path = "accounts/catalog_facts.rs"]
 pub(crate) mod catalog_facts;
+#[path = "accounts/lifecycle.rs"]
 pub(crate) mod lifecycle;
 use lifecycle::{
     AccountWrites, CatalogWrites, CredentialWrites, ModelWrites, ProviderWrites, SourceWrites,
 };
+#[path = "accounts/lifecycle_command.rs"]
 mod lifecycle_command;
 use catalog_accounts::{
     catalog_auth_failure_message, catalog_credential_failure_message,

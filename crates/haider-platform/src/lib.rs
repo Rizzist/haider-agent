@@ -5,6 +5,7 @@
 //! daemon detachment, descriptor hygiene, process signalling, and shutdown
 //! delivery preserve the pre-abstraction implementations exactly.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod native_temp;
 pub use native_temp::native_temp_directory;
 #[cfg(target_os = "android")]

@@ -4,6 +4,7 @@
 //! convention), otherwise `DaemonError::exit_code` (sysexits; 75 = a daemon
 //! for this profile is already running).
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 use haider_daemon::{
     BUILD_UUID, BUILD_VERSION, DaemonConfig, DaemonDependencies, ProviderFactory,
     ProviderFactoryConfig, ResolvedTurnProvider, ShutdownOutcome, process_started_unix_ms,

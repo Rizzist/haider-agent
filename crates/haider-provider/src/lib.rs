@@ -10,6 +10,7 @@
 //! - [`FakeProvider`] is fixture-driven and deterministic — the same script
 //!   yields the same event sequence (`Delay` only adds wall time).
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 #![cfg_attr(
     test,
     allow(

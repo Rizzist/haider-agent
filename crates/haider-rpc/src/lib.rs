@@ -19,6 +19,7 @@
 //! persistence, or daemon lifecycle orchestration. `haider-daemon` builds those
 //! semantics on this crate.
 
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod codec;
 mod command;
 mod frame;

@@ -1339,7 +1339,7 @@ struct ResidentBindingState {
     revision: u64,
 }
 
-pub(super) struct CommitProjection {
+pub(crate) struct CommitProjection {
     lockdown_saves: Arc<lockdown_save::SaveOwners>,
     hooks: Arc<Mutex<Option<crate::hooks::WeakHookService>>>,
     observe_digests: Arc<rpc::ObserveDigestCache>,
@@ -1350,7 +1350,7 @@ pub(super) struct CommitProjection {
 }
 
 impl CommitProjection {
-    pub(super) fn observe_committed(&self, envelopes: &[RawEnvelope]) {
+    pub(crate) fn observe_committed(&self, envelopes: &[RawEnvelope]) {
         for envelope in envelopes {
             if let Some(run_id) = envelope.run_id.as_ref()
                 && let Ok(EventPayload::RunState(state)) = envelope.payload.decode_event()
@@ -9295,7 +9295,7 @@ impl SessionHub {
     }
 }
 
-pub(super) fn peer_event_allowed(subscribers: &HashSet<String>, connection_id: &str) -> bool {
+pub(crate) fn peer_event_allowed(subscribers: &HashSet<String>, connection_id: &str) -> bool {
     subscribers.contains(connection_id)
 }
 

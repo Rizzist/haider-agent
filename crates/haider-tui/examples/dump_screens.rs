@@ -1,6 +1,7 @@
 //! Dev tool: dump each screen as plain text at a fixed size for visual
 //! review without a live terminal. `cargo run -p haider-tui --example
 //! dump_screens`.
+#![cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 #![allow(clippy::expect_used)]
 
 use haider_tui::app::{AppEvent, AppModel, AuraAgentRow, ChipModel, ChipQuestion, Hit, Screen};
