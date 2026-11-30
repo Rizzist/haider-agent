@@ -189,6 +189,36 @@ fn automatic_run_switches_from(
     Ok(selections)
 }
 
+/// Envelopes use the journal's binary/CAS codec as well as legacy JSON.
+/// The transaction owning this read serializes the target install with rebinds.
+pub(super) fn latest_rebind_seq(
+    connection: &Connection,
+    session_id: &SessionId,
+) -> StoreResult<u64> {
+    let mut statement = connection
+        .prepare("SELECT envelope_json FROM events WHERE session_id = ?1 ORDER BY seq DESC")
+        .map_err(map_sqlite_error)?;
+    let mut rows = statement
+        .query([session_id.as_str()])
+        .map_err(map_sqlite_error)?;
+    while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        let event = decode_envelope_column(connection, row, 0)
+            .map_err(|error| corrupt(format!("invalid rebind generation witness: {error}")))?;
+        if event
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            == Some("session_provider_rebound")
+        {
+            if SessionProviderRebound::from_payload_value(&event.payload).is_none() {
+                return Err(corrupt("invalid rebind generation witness"));
+            }
+            return Ok(event.seq);
+        }
+    }
+    Ok(0)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
@@ -297,34 +327,4 @@ mod tests {
             "full replay must still reject negative sequences"
         );
     }
-}
-
-/// Envelopes use the journal's binary/CAS codec as well as legacy JSON.
-/// The transaction owning this read serializes the target install with rebinds.
-pub(super) fn latest_rebind_seq(
-    connection: &Connection,
-    session_id: &SessionId,
-) -> StoreResult<u64> {
-    let mut statement = connection
-        .prepare("SELECT envelope_json FROM events WHERE session_id = ?1 ORDER BY seq DESC")
-        .map_err(map_sqlite_error)?;
-    let mut rows = statement
-        .query([session_id.as_str()])
-        .map_err(map_sqlite_error)?;
-    while let Some(row) = rows.next().map_err(map_sqlite_error)? {
-        let event = decode_envelope_column(connection, row, 0)
-            .map_err(|error| corrupt(format!("invalid rebind generation witness: {error}")))?;
-        if event
-            .payload
-            .get("type")
-            .and_then(serde_json::Value::as_str)
-            == Some("session_provider_rebound")
-        {
-            if SessionProviderRebound::from_payload_value(&event.payload).is_none() {
-                return Err(corrupt("invalid rebind generation witness"));
-            }
-            return Ok(event.seq);
-        }
-    }
-    Ok(0)
 }
