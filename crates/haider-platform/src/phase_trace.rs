@@ -118,6 +118,11 @@ pub enum Phase {
     LockdownBindActivate,
     StoreAccess,
     StoreOther,
+    StoreRunJournal,
+    StoreProjectionCheckpoint,
+    StoreIdleSettlement,
+    StoreMemoryRelease,
+    RunStatus,
     StoreOwnerLockWait,
     StoreConnectionLockWait,
     StoreQueryReplay,
@@ -163,6 +168,11 @@ impl Phase {
             Self::LockdownBindActivate => "lockdown_bind_activate",
             Self::StoreAccess => "store_access",
             Self::StoreOther => "store_other",
+            Self::StoreRunJournal => "store_run_journal",
+            Self::StoreProjectionCheckpoint => "store_projection_checkpoint",
+            Self::StoreIdleSettlement => "store_idle_settlement",
+            Self::StoreMemoryRelease => "store_memory_release",
+            Self::RunStatus => "run_status",
             Self::StoreOwnerLockWait => "store_owner_lock_wait",
             Self::StoreConnectionLockWait => "store_connection_lock_wait",
             Self::StoreQueryReplay => "store_query_replay",
@@ -304,6 +314,10 @@ pub fn store_scope_for(phase: Phase, caller: StoreReadCaller) -> StoreScope {
     debug_assert!(matches!(
         phase,
         Phase::StoreOther
+            | Phase::StoreRunJournal
+            | Phase::StoreProjectionCheckpoint
+            | Phase::StoreIdleSettlement
+            | Phase::StoreMemoryRelease
             | Phase::StoreOwnerLockWait
             | Phase::StoreConnectionLockWait
             | Phase::StoreQueryReplay

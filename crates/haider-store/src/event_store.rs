@@ -2575,6 +2575,9 @@ impl Store {
     /// its final pre-listener boundary, after boot-only scans have returned;
     /// this applies equally to persistent and launcher-liveness daemons.
     pub fn release_memory(&self) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreMemoryRelease,
+        );
         let connection = self.connection()?;
         connection.release_memory().map_err(map_sqlite_error)
     }
@@ -5016,6 +5019,9 @@ impl Store {
     /// Reads only envelopes for one run, including its configured headless
     /// facts. The transactional scope index avoids decoding unrelated turns.
     pub fn headless_run_events(&self, run_id: &RunId) -> StoreResult<Vec<RawEnvelope>> {
+        let mut phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreRunJournal,
+        );
         let connection = self.connection()?;
         backfill_event_scopes(&connection)?;
         let mut statement = connection
@@ -5040,6 +5046,11 @@ impl Store {
             let committed_at_ms: i64 = row.get(4).map_err(map_sqlite_error)?;
             let envelope = decode_envelope_column(&connection, row, 1).map_err(corrupt)?;
             validate_stored_envelope(&session_id, seq, &event_id, committed_at_ms, &envelope)?;
+            if phase.enabled() {
+                phase.note_rows_read(1);
+                phase.note_payload_bytes(envelope_weight_bytes(&envelope));
+                phase.note_event_decoded();
+            }
             if envelope.run_id.as_ref() != Some(run_id) {
                 return Err(corrupt("indexed run scope disagrees with durable envelope"));
             }
@@ -5237,7 +5248,7 @@ impl Store {
         timeline_key: &str,
     ) -> StoreResult<Option<SessionProjectionCheckpoint>> {
         let _phase = haider_platform::phase_trace::store_scope(
-            haider_platform::phase_trace::Phase::StoreQueryPoint,
+            haider_platform::phase_trace::Phase::StoreProjectionCheckpoint,
         );
         let connection = self.connection()?;
         if projection == RUN_HEADS_PROJECTION && timeline_key == RUN_HEADS_TIMELINE {
@@ -5321,6 +5332,9 @@ impl Store {
         &self,
         checkpoint: &SessionProjectionCheckpoint,
     ) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreProjectionCheckpoint,
+        );
         if checkpoint.projection.is_empty()
             || checkpoint.timeline_key.is_empty()
             || checkpoint.through_seq == 0
@@ -15310,6 +15324,9 @@ impl Store {
     /// the journal inside an IMMEDIATE transaction prevents a later false
     /// `Idle` from overwriting that submit's `ActiveRun`.
     pub fn settle_session_idle(&self, envelope: &mut RawEnvelope) -> StoreResult<bool> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreIdleSettlement,
+        );
         if envelope.worker_generation != self.worker_generation {
             return Err(stale_generation(
                 envelope.worker_generation,

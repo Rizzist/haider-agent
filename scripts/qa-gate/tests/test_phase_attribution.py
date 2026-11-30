@@ -152,6 +152,22 @@ class PhaseAttributionTests(unittest.TestCase):
         self.assertEqual(result["detail"]["store_event_decode"]["wall_ns"], 40)
         self.assertEqual(result["residual"]["wall_ns"], 20)
 
+    def test_run_status_and_checkpoint_scopes_keep_store_residual_exclusive(self):
+        records = [record("turn_control", 100, 200, 1),
+                   record("run_status", 110, 190, 2),
+                   record("store_other", 120, 180, 3),
+                   record("store_run_journal", 130, 160, 4),
+                   record("store_projection_checkpoint", 170, 180, 5)]
+        result = partition(records, start_ns=100, end_ns=200, cpu_ns=20,
+                           expected_pids=[1], available_pids=[1])
+        detail = result["detail"]
+        self.assertEqual(detail["store_run_journal"]["wall_ns"], 30)
+        self.assertEqual(detail["store_projection_checkpoint"]["wall_ns"], 10)
+        self.assertEqual(detail["store_other"]["wall_ns"], 20)
+        self.assertEqual(detail["run_status"]["wall_ns"], 20)
+        self.assertEqual(detail["turn_control"]["wall_ns"], 20)
+        self.assertEqual(result["residual"]["wall_ns"], 0)
+
     def test_provider_view_phases_name_view_work_inside_turn_scopes(self):
         # 973 r6: prompt-history compile and request shaping inside the broad
         # turn scopes are provider-view work; nested store scopes stay exact.
