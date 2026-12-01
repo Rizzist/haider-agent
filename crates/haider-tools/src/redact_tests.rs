@@ -1010,6 +1010,20 @@ fn public_and_source_exceptions_require_the_whole_atom() {
     ];
     for path in versioned_paths {
         assert!(super::is_file_path(path), "{path}");
+        assert!(super::is_public_versioned_path(path), "{path}");
+        for suffix in ["\u{301}QvBlue7x", "!QvBlue7x", ".QvBlue7x", "/extra"] {
+            let value = format!("{path}{suffix}");
+            assert!(!super::is_public_versioned_path(&value), "{value}");
+        }
+    }
+    for value in [
+        "client-runtime-network@next.canary",
+        "packages/@quill-public/client-runtime-network@synthetic.example",
+        "packages/@quill-public/client-runtime-network@next.canary@extra",
+        "packages/@quill-public/client-runtime-network@123456789",
+        "https://docs.synthetic.example/package@next.canary",
+    ] {
+        assert!(!super::is_public_versioned_path(value), "{value}");
     }
     let unicode_identifiers = [
         "CaféRuntime.NetworkAuthenticationException",

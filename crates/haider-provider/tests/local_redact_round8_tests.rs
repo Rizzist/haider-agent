@@ -97,6 +97,10 @@ fn round8_exceptions_own_whole_atoms() {
         "Source CaféRuntime.NetworkAuthenticationException१२३४ failed.",
         "Model publishers/anthropic/models/claude-opus-4@20250514 failed.",
         "Package packages/@quill-public/client-runtime-network@next.canary failed.",
+        "Package (packages/@quill-public/client-runtime-network@next.canary) failed.",
+        "Package packages/client-runtime-network@1.2.3-alpha.beta failed.",
+        "source=packages/@quill-public/client-runtime-network@next.canary",
+        r"Package C:\workspace\packages\@quill-public\client-runtime-network@next.canary failed.",
         "Package releases/public-runtime-network-package@v1.2.3-beta.2 failed.",
         "Package registry.io/docs/app@latest failed.",
     ] {
@@ -110,6 +114,33 @@ fn round8_exceptions_own_whole_atoms() {
         ] {
             for classify in CLASSIFIERS {
                 assert_eq!(local(classify, &spelling), spelling);
+            }
+        }
+    }
+    for input in [
+        "email=packages/@quill-public/client-runtime-network@next.canary",
+        "email:packages/@quill-public/client-runtime-network@next.canary",
+        "contact_email = packages/@quill-public/client-runtime-network@next.canary",
+        "Contact packages/@quill-public/robin.quill@next.canary",
+        "Contact packages/@quill-public/client-runtime-network@synthetic.example",
+        "Contact packages/@quill-public/client-runtime-network@next.canary/extra",
+        "Contact packages/@quill-public/client-runtime-network@next.canary\u{301}QvBlue7x",
+        "Contact packages/@quill-public/client-runtime-network@next.canary!QvBlue7x",
+        "Contact packages/@quill-public/client-runtime-network@next.canary.QvBlue7x",
+    ] {
+        for spelling in [
+            input.to_owned(),
+            input
+                .chars()
+                .map(|ch| format!("\\u{:04x}", u32::from(ch)))
+                .collect(),
+            input.bytes().map(|byte| format!("%{byte:02X}")).collect(),
+        ] {
+            for classify in CLASSIFIERS {
+                let output = local(classify, &spelling);
+                assert_ne!(output, spelling, "{input}");
+                assert!(output.contains("[email redacted]"), "{input}: {output}");
+                assert!(!output.contains("@next.canary"), "{input}: {output}");
             }
         }
     }

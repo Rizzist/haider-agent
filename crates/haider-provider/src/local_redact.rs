@@ -1589,12 +1589,40 @@ fn version_or_model_id(found: &str) -> bool {
     numeric_release || (model_version && domain.ends_with(".openai"))
 }
 
+fn diagnostic_atom_span(text: &str, start: usize, end: usize) -> std::ops::Range<usize> {
+    let atom_start = text[..start]
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| atom_separator(*ch) || *ch == '=')
+        .map_or(0, |(offset, ch)| offset + ch.len_utf8());
+    let atom_end = end + text[end..].find(atom_separator).unwrap_or(text.len() - end);
+    atom_start..atom_end
+}
+
+fn versioned_path_target(text: &str, start: usize, end: usize) -> bool {
+    let span = diagnostic_atom_span(text, start, end);
+    let atom = &text[span.clone()];
+    // Field context still identifies a mailbox when its value resembles a
+    // package path. A path prefix cannot hide the field from that decision.
+    !explicit_mailbox_field(&text[..span.start])
+        && !atom
+            .split_once(':')
+            .is_some_and(|(field, _)| mailbox_field(field))
+        && haider_tools::is_public_versioned_path(atom)
+}
+
 /// Whether a matched token is a version/model identifier or a nonpersonal
 /// URL/remote target rather than a mailbox.
 fn remote_target(text: &str, start: usize, end: usize) -> bool {
     let before = &text[..start];
     let found = &text[start..end];
-    if version_or_model_id(found) {
+    if version_or_model_id(found)
+        && context_atom_starts(before)
+        && !context_atom_continues(&text[end..])
+    {
+        return true;
+    }
+    if !personal_remote_address(found) && versioned_path_target(text, start, end) {
         return true;
     }
     // A domain ending at `_` is a prefix of an identifier such as a Python
@@ -1606,14 +1634,6 @@ fn remote_target(text: &str, start: usize, end: usize) -> bool {
         // Bare service userinfo is kept; personal-looking or encoded email
         // userinfo is still a mailbox even in a URL.
         return !personal_remote_address(found) && !text[end..].starts_with('@');
-    }
-    if before
-        .strip_suffix('/')
-        .and_then(|s| s.split_whitespace().next_back())
-        .is_some_and(|token| token.starts_with('@') && !token[1..].contains('/'))
-    {
-        // Scoped package paths (@scope/name@version) are identifiers.
-        return true;
     }
     if let Some(rest) = text[end..].strip_prefix(':') {
         // scp syntax needs either the conventional git user or a path after
@@ -1736,7 +1756,17 @@ fn literal_mailbox_span(text: &str, caps: &regex::Captures<'_>) -> Option<std::o
     if !explicit_mailbox_field(&text[..start]) && remote_target(text, start, found.end()) {
         return None;
     }
-    Some(start..found.end())
+    let mut end = found.end();
+    let atom = diagnostic_atom_span(text, start, end);
+    if haider_tools::is_public_versioned_path(&text[atom.start..end])
+        && context_atom_continues(&text[end..])
+    {
+        // An invalid continuation of a versioned path is still one atom.
+        // Removing just the address-shaped prefix would leave a short opaque
+        // tail that the later whole-atom scanner could no longer recognize.
+        end = atom.start + text[atom].trim_end_matches(['.', ':']).len();
+    }
+    Some(start..end)
 }
 
 fn replace_matches(text: &str, regex: &Regex) -> String {

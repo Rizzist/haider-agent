@@ -550,6 +550,36 @@ fn identifiers_urls_and_remote_targets_are_not_email() {
         let input = format!("@{scope}/node@next.canary");
         assert_eq!(redact_email_addresses(&input), input);
     }
+    for path in [
+        "packages/@quill-public/client-runtime-network@next.canary",
+        "packages/client-runtime-network@next.canary",
+        "packages/client-runtime-network@1.2.3-alpha.beta",
+        r"C:\workspace\packages\@quill-public\client-runtime-network@next.canary",
+    ] {
+        for input in [
+            path.to_owned(),
+            format!("Package ({path}) failed."),
+            format!("source={path}"),
+        ] {
+            assert_eq!(redact_email_addresses(&input), input);
+        }
+    }
+    for input in [
+        "client-runtime-network@next.canary",
+        "email=packages/@quill-public/client-runtime-network@next.canary",
+        "email:packages/@quill-public/client-runtime-network@next.canary",
+        "contact_email = packages/@quill-public/client-runtime-network@next.canary",
+        "packages/@quill-public/robin.quill@next.canary",
+        "packages/@quill-public/client-runtime-network@synthetic.example",
+        "packages/@quill-public/client-runtime-network@next.canary/extra",
+        "packages/@quill-public/client-runtime-network@next.canary\u{301}QvBlue7x",
+        "packages/@quill-public/client-runtime-network@next.canary!QvBlue7x",
+        "packages/@quill-public/client-runtime-network@next.canary.QvBlue7x",
+    ] {
+        let output = redact_email_addresses(input);
+        assert!(output.contains(EMAIL_REDACTED), "{input}: {output}");
+        assert!(!output.contains("@next.canary"), "{input}: {output}");
+    }
     for kept in [
         "The model `claude-fixture@20250514` is unavailable.",
         "Model gemini-pro@001 was retired.",

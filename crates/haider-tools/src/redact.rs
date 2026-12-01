@@ -1518,6 +1518,18 @@ fn public_path_version(value: &str) -> bool {
         })
 }
 
+/// A complete path ending in public package/model release metadata. Callers
+/// must pass the whole canonical atom, including any opaque continuation.
+pub fn is_public_versioned_path(value: &str) -> bool {
+    let value = value.trim_end_matches(['.', ':']);
+    value.contains(['/', '\\'])
+        && value
+            .rsplit(['/', '\\'])
+            .next()
+            .is_some_and(|component| component.contains('@') && !component.starts_with('@'))
+        && is_file_path(value)
+}
+
 fn is_file_path(value: &str) -> bool {
     let value = value.trim_end_matches(['.', ':']);
     if value.contains('=')

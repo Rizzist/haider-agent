@@ -144,8 +144,8 @@ pub use process::{
     task_paging_hint,
 };
 pub use redact::{
-    content_redaction_affected, has_basic_credential_shape, is_redaction_marker,
-    redact_known_credentials, redact_lockdown_text, redact_output_text,
+    content_redaction_affected, has_basic_credential_shape, is_public_versioned_path,
+    is_redaction_marker, redact_known_credentials, redact_lockdown_text, redact_output_text,
     workspace_receipt_path_sensitive,
 };
 pub use request_input::{RequestInput, RequestInputAnswer, RequestInputKind, RequestInputOption};
