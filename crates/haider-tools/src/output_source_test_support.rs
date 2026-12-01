@@ -252,9 +252,9 @@ pub fn generated_label_collision_source(ending: &str) -> String {
     format!("{}{}{}", padding(0), labels, padding(1400))
 }
 
-/// The fixture's middle rows are deliberately outside every retained window.
-/// Reject assigning any of those rows to equal generated labels, independently
-/// of the range arithmetic used by the renderer itself.
+/// Head/tail selectors omit the fixture's middle region. Reject assigning
+/// those rows to equal generated labels, independently of the renderer's range
+/// arithmetic. Typed context may legitimately select indented middle rows.
 pub fn assert_generated_label_rows_omitted(raw: &str, source: &super::OutputSource) {
     let rows = raw.split_inclusive('\n').collect::<Vec<_>>();
     assert!(rows.len() > 2800);

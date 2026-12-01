@@ -203,9 +203,14 @@ fn typed_summary_labels_stay_generated() {
 fn every_generated_row_keeps_source_arithmetic_across_carriers() {
     for ending in ["\n", "\r\n"] {
         let raw = source_counts::generated_label_collision_source(ending);
-        for view in views(&raw, true) {
+        for (index, view) in views(&raw, true).into_iter().enumerate() {
             source_counts::assert_source_segments(&raw, &view.text, &view.source);
-            source_counts::assert_generated_label_rows_omitted(&raw, &view.source);
+            // Typed context deliberately selects indented source rows. Its
+            // per-label controls below check generated identity while allowing
+            // those legitimate selections. Head/tail selectors omit this region.
+            if index < 2 {
+                source_counts::assert_generated_label_rows_omitted(&raw, &view.source);
+            }
         }
     }
 }
