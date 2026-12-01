@@ -63,6 +63,7 @@ fn round8_scheme_whitespace_and_shape() {
                 "ΔοκιμήRuntimeNetworkAuthenticationException",
                 "dXNlcjpwYXNz",
                 "https://docs.synthetic.example/public",
+                "publishers/anthropic/models/claude-opus-4@20250514",
             ] {
                 let input = format!("Denied {scheme}{separator}{value}; retry.");
                 for classify in CLASSIFIERS {
@@ -94,6 +95,10 @@ fn round8_exceptions_own_whole_atoms() {
         "Source ΔοκιμήRuntime.NetworkAuthenticationException failed.",
         "Source 模块Runtime.NetworkAuthenticationException failed.",
         "Source CaféRuntime.NetworkAuthenticationException१२३४ failed.",
+        "Model publishers/anthropic/models/claude-opus-4@20250514 failed.",
+        "Package packages/@quill-public/client-runtime-network@next.canary failed.",
+        "Package releases/public-runtime-network-package@v1.2.3-beta.2 failed.",
+        "Package registry.io/docs/app@latest failed.",
     ] {
         for spelling in [
             input.to_owned(),
@@ -124,7 +129,6 @@ fn round8_exceptions_own_whole_atoms() {
             "..QvBlue7x",
             ".:QvBlue7x",
             "::QvBlue7x",
-            "\u{200d}QvBlue7x",
             "\u{1f7e6}QvBlue7x",
             "१२३४५",
             "RχTåRχTåRχTå",
@@ -144,6 +148,40 @@ fn round8_exceptions_own_whole_atoms() {
             let output = local(classify, &input);
             assert!(!output.contains(prefix), "{input} -> {output}");
             assert!(output.contains(route), "{input} -> {output}");
+        }
+    }
+    // Formatting controls are removed before matching. A complete resulting
+    // public ID is a valid control; a source word with an opaque tail is not.
+    let request = "req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8";
+    for resource in [
+        "publishers/anthropic/models/claude-opus-4@20250514",
+        "packages/@quill-public/client-runtime-network@next.canary",
+    ] {
+        for suffix in ["\u{301}QvBlue7x", "!QvBlue7x", ".:QvBlue7x", "QvBlue7x"] {
+            for classify in CLASSIFIERS {
+                let input = format!("Request {resource}{suffix} failed.");
+                let output = local(classify, &input);
+                assert!(!output.contains(resource), "{input}: {output}");
+                assert!(!output.contains("QvBlue7x"), "{input}: {output}");
+            }
+        }
+    }
+    for control in ['\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}'] {
+        for classify in CLASSIFIERS {
+            assert_eq!(
+                local(
+                    classify,
+                    &format!("Request {request}{control}QvBlue7x failed.")
+                ),
+                format!("Request {request}QvBlue7x failed.")
+            );
+            assert_eq!(
+                local(
+                    classify,
+                    &format!("Request MyAppConvertToDictionaryValue{control}QvBlue7x failed.")
+                ),
+                "Request [REDACTED:high_entropy] failed."
+            );
         }
     }
 }

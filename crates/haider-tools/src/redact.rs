@@ -1460,15 +1460,62 @@ fn path_scopes_are_valid(value: &str) -> bool {
     let mut components = value.split(['/', '\\']).peekable();
     while let Some(component) = components.next() {
         if component.contains('@') {
-            let Some(scope) = component.strip_prefix('@') else {
-                return false;
-            };
-            if !package_name(scope) || !components.peek().is_some_and(|name| package_name(name)) {
-                return false;
+            if let Some(scope) = component.strip_prefix('@') {
+                if !package_name(scope)
+                    || !components.peek().is_some_and(|name| {
+                        package_name(name.split('@').next().unwrap_or_default())
+                    })
+                {
+                    return false;
+                }
+            } else {
+                let Some((name, version)) = component.split_once('@') else {
+                    return false;
+                };
+                if components.peek().is_some()
+                    || !package_name(name)
+                    || !public_path_version(version)
+                {
+                    return false;
+                }
             }
         }
     }
     true
+}
+
+/// Complete release metadata on the final path component, not an arbitrary
+/// account or opaque suffix. Numeric releases share the prose digit bound.
+fn public_path_version(value: &str) -> bool {
+    if value.is_empty() || value.len() > 32 {
+        return false;
+    }
+    let tag = |part| {
+        matches!(
+            part,
+            "latest" | "next" | "canary" | "stable" | "dev" | "alpha" | "beta" | "rc" | "preview"
+        )
+    };
+    if value.split('.').all(tag) {
+        return true;
+    }
+    let value = value.strip_prefix('v').unwrap_or(value);
+    let (numeric, release) = value
+        .split_once('-')
+        .map_or((value, None), |(n, r)| (n, Some(r)));
+    let digits = value.bytes().filter(u8::is_ascii_digit).count();
+    (1..=8).contains(&digits)
+        && numeric
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        && release.is_none_or(|release| {
+            release.split('.').all(|part| {
+                tag(part)
+                    || !part.is_empty()
+                        && part.len() <= 4
+                        && part.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        })
 }
 
 fn is_file_path(value: &str) -> bool {
@@ -1508,6 +1555,12 @@ fn is_file_path(value: &str) -> bool {
     let first = components.next().unwrap_or_default();
     let has_directory = components.next().is_some();
     let has_extension = Path::new(value).extension().is_some();
+    // The complete version was validated above; it supplies the same path
+    // evidence as a conventional filename extension, including dotted roots.
+    let has_version = value
+        .rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|component| component.contains('@') && !component.starts_with('@'));
     // A slash alone is also legal in random base64. Require a filename
     // extension or a conventional directory root (workspace, Users, etc.).
     // Digest/UUID directory roots are already recognized non-secret carriers.
@@ -1516,7 +1569,7 @@ fn is_file_path(value: &str) -> bool {
         && first.as_bytes()[1..]
             .iter()
             .all(|byte| byte.is_ascii_lowercase() || matches!(*byte, b'_' | b'-'));
-    (has_extension && (has_directory || value.starts_with('/')))
+    ((has_extension || has_version) && (has_directory || value.starts_with('/')))
         || (has_directory && (named_directory || is_identifier(first)))
 }
 

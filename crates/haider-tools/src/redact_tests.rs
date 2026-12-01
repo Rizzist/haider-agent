@@ -1000,6 +1000,17 @@ fn known_format_pass_keeps_assignment_prose_and_generic_diagnostic_ids() {
 
 #[test]
 fn public_and_source_exceptions_require_the_whole_atom() {
+    let versioned_paths = [
+        "publishers/anthropic/models/claude-opus-4@20250514",
+        "packages/@quill-public/client-runtime-network@1.2.3",
+        "packages/@quill-public/client-runtime-network@next.canary",
+        "releases/public-runtime-network-package@v1.2.3-beta.2",
+        "registry.io/docs/app@latest",
+        "github.com/org/mod@v1.2.3",
+    ];
+    for path in versioned_paths {
+        assert!(super::is_file_path(path), "{path}");
+    }
     let unicode_identifiers = [
         "CaféRuntime.NetworkAuthenticationException",
         "CaféRuntimeNetworkAuthenticationException",
@@ -1014,6 +1025,9 @@ fn public_and_source_exceptions_require_the_whole_atom() {
         "/app/node_modules/@quill-public/client/core.js:123:45",
         "/workspace/packages/@quill-public/client/src/index.ts:12:3",
         "C:\\code\\@quill-public\\client\\src\\index.ts:12:3",
+        "publishers/anthropic/models/claude-opus-4@20250514",
+        "packages/@quill-public/client-runtime-network@next.canary",
+        "releases/public-runtime-network-package@v1.2.3-beta.2",
     ]
     .into_iter()
     .chain(unicode_identifiers)
@@ -1045,6 +1059,13 @@ fn public_and_source_exceptions_require_the_whole_atom() {
         "/workspace/packages/username@quill-public/client/index.ts",
         "/workspace/packages/@Qr8OpaqueScope9/client/index.ts",
         "/workspace/packages/@quill-public",
+        "publishers/anthropic/models/claude-opus-4@",
+        "publishers/anthropic/models/claude-opus-4@Qr8Opaque9",
+        "publishers/anthropic/models/claude-opus-4@123456789",
+        "publishers/anthropic/models/claude-opus-4@latest.QvBlue7x",
+        "publishers/anthropic/models/claude-opus-4@20250514/more",
+        "packages/@quill-public/client@1.2.3@latest",
+        "user@synthetic.example/source@latest",
     ] {
         assert!(!super::is_file_path(value), "{value}");
     }

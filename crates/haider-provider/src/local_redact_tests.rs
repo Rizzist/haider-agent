@@ -988,9 +988,16 @@ fn labelled_credentials_cover_labels_separators_case_and_phrasing() {
     let url = local_raw_detail("https://token:abc@api.deepseek.com/v1/responses");
     assert!(url.contains("@api.deepseek.com/v1/responses"), "{url}");
     assert!(!url.contains("abc"), "{url}");
-    for keep in [
+    // F1: scheme context is judged before the public-URI exception.
+    for masked in [
         "Token https://api.x.ai/v1/responses",
         "Token \"https://api.x.ai/v1/responses\"",
+    ] {
+        let local = local_raw_detail(masked);
+        assert!(!local.contains("https://api.x.ai/v1/responses"), "{local}");
+        assert!(local.contains("[REDACTED:high_entropy]"), "{local}");
+    }
+    for keep in [
         "credential='abc'",
         "Token abc",
         "API key abc",
