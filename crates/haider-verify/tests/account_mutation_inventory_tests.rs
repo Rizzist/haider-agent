@@ -11,7 +11,7 @@
 //! dependencies require a separate review.
 //! The source set is git-tracked workspace files, excluding target and .git.
 //! Literal module/include inputs must resolve into that set; indirect module
-//! paths and local procedural macros/dependencies outside the workspace fail.
+//! paths, all local procedural macros, and nonmember local dependencies fail.
 //! This guard stops ordinary account changes outside the lifecycle wrapper. It
 //! is not a sandbox against deliberately constructed evasion beyond these
 //! tripwires, such as source generated outside reviewed build scripts or by
@@ -1372,7 +1372,9 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
     }
 
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
-        if item.mac.path.is_ident("macro_rules") && indirect_module_input(item.mac.tokens.clone()) {
+        if path_name(&item.mac.path).as_deref() == Some("macro_rules")
+            && indirect_module_input(item.mac.tokens.clone())
+        {
             // Exact reviewed list is empty. No cfg/test exemption applies.
             self.errors
                 .push("macro module path or code include requires review".into());
@@ -1462,6 +1464,7 @@ fn source_input_tripwires_reject_indirect_and_untracked_paths() {
         "macro_rules! m { () => { #[path = \"pin_reachability_tests.rs\"] mod hidden; }; } m!();"
             .into(),
         "macro_rules! m { () => { include!(\"pin_reachability_tests.rs\"); }; }".into(),
+        "r#macro_rules! m { () => { #[r#path = \"pin_reachability_tests.rs\"] mod hidden; }; } m!();".into(),
         "mod inline { #[path = \"pin_reachability_tests.rs\"] mod hidden; }".into(),
         "include!(concat!(env!(\"OUT_DIR\"), \"/hidden.rs\"));".into(),
         "include_str!(\"../../../target/helper.inc\");".into(),
