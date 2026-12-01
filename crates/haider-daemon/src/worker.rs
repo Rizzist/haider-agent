@@ -10195,11 +10195,10 @@ async fn start_turn(
             lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
             registry_revision: tool_registry_revision,
             mobile_use_active,
+            orchestration_child_tools: Some(&orchestration_child_tools),
         },
     );
-    let shared_tool_packs =
-        scoped_orchestration_tool_packs(shared_tool_packs.as_ref(), &orchestration_child_tools);
-    config.install_shared_tool_packs(shared_tool_packs, &provider_request_state);
+    config.install_shared_tool_packs((*shared_tool_packs).clone(), &provider_request_state);
     if let Some(configured) = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
         provider_grant,
@@ -15149,6 +15148,7 @@ struct TurnToolPackCacheKey {
     lockdown_tools: Option<Vec<String>>,
     registry: ToolRegistryRevision,
     mode: ToolPackModeRevision,
+    orchestration_child_tools: Option<Vec<String>>,
 }
 
 const TURN_TOOL_PACK_CACHE_CAPACITY: usize = 128;
@@ -16996,6 +16996,7 @@ struct TurnToolPackInputs<'a> {
     lockdown_tools: Option<&'a [String]>,
     registry_revision: Arc<[ToolDefinition]>,
     mobile_use_active: bool,
+    orchestration_child_tools: Option<&'a [String]>,
 }
 
 impl TurnToolPackInputs<'_> {
@@ -17015,6 +17016,7 @@ impl TurnToolPackInputs<'_> {
             mode: ToolPackModeRevision {
                 mobile_use_active: self.mobile_use_active,
             },
+            orchestration_child_tools: self.orchestration_child_tools.map(<[String]>::to_vec),
         }
     }
 }
@@ -17033,7 +17035,14 @@ fn cached_turn_tool_packs(
         }
     }
 
-    let packs = Arc::new(build_turn_tool_packs(&inputs));
+    let packs = build_turn_tool_packs(&inputs);
+    // The scoped wrapper schema and all its digests are immutable for these
+    // inputs too. Retain them in the existing bounded cache instead of
+    // reconstructing every variant on each turn or child start.
+    let packs = Arc::new(match inputs.orchestration_child_tools {
+        Some(names) => scoped_orchestration_tool_packs(&packs, names),
+        None => packs,
+    });
     cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
