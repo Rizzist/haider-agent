@@ -12,10 +12,22 @@ const CLASSIFIERS: [Classifier; 3] = [
 ];
 fn local(classify: Classifier, input: &str) -> String {
     let body = serde_json::json!({"error":{"type":"permission_error","message":input}}).to_string();
-    let error = classify(403, None, body.as_bytes());
+    let result = std::panic::catch_unwind(|| classify(403, None, body.as_bytes()));
+    assert!(result.is_ok(), "classification must complete: {input}");
+    let error = result.expect("classification completed");
     error
         .provider_raw_detail
         .unwrap_or(error.presentation.detail)
+}
+fn spellings(input: &str) -> [String; 3] {
+    [
+        input.to_owned(),
+        input
+            .chars()
+            .map(|ch| format!("\\u{:04x}", u32::from(ch)))
+            .collect(),
+        input.bytes().map(|byte| format!("%{byte:02X}")).collect(),
+    ]
 }
 #[test]
 fn astra_round8_corpus() {
@@ -64,6 +76,8 @@ fn round8_scheme_whitespace_and_shape() {
                 "dXNlcjpwYXNz",
                 "https://docs.synthetic.example/public",
                 "publishers/anthropic/models/claude-opus-4@20250514",
+                "packages/client-runtime-network@next.canary",
+                "source=packages/client-runtime-network@next.canary",
             ] {
                 let input = format!("Denied {scheme}{separator}{value}; retry.");
                 for classify in CLASSIFIERS {
@@ -100,6 +114,12 @@ fn round8_exceptions_own_whole_atoms() {
         "Package (packages/@quill-public/client-runtime-network@next.canary) failed.",
         "Package packages/client-runtime-network@1.2.3-alpha.beta failed.",
         "source=packages/@quill-public/client-runtime-network@next.canary",
+        "source=packages/client-runtime-network@next.canary",
+        "build.source=packages/client-runtime-network@next.canary",
+        "πηγή=packages/client-runtime-network@next.canary",
+        "Request pkg@1.0.0-alpha.beta failed.",
+        "Request gpt-4o@azure.openai failed.",
+        "Request @quill/node@next.canary failed.",
         r"Package C:\workspace\packages\@quill-public\client-runtime-network@next.canary failed.",
         "Package releases/public-runtime-network-package@v1.2.3-beta.2 failed.",
         "Package registry.io/docs/app@latest failed.",
@@ -117,10 +137,84 @@ fn round8_exceptions_own_whole_atoms() {
             }
         }
     }
+    for prefix in [
+        "pkg@1.0.0-alpha.beta",
+        "gpt-4o@azure.openai",
+        "packages/@quill-public/client-runtime-network@next.canary",
+        "@quill/node@next.canary",
+    ] {
+        for suffix in [
+            "!QvBlue7x",
+            ".:QvBlue7x",
+            "\u{301}QvBlue7x",
+            "\u{338}QvBlue7x",
+            "\u{20e3}QvBlue7x",
+            "\u{3099}QvBlue7x",
+            "!QvBlue7x!reader@synthetic.example",
+        ] {
+            let input = format!("Request {prefix}{suffix} failed.");
+            for (encoding, spelling) in spellings(&input).into_iter().enumerate() {
+                for classify in CLASSIFIERS {
+                    let output = local(classify, &spelling);
+                    for value in [prefix, "QvBlue7x", "reader@synthetic.example"] {
+                        assert!(!output.contains(value), "{input}: {output}");
+                        assert!(
+                            !output.contains(&spellings(value)[encoding]),
+                            "{input}: {output}"
+                        );
+                    }
+                }
+            }
+        }
+        let route = haider_provider::OPENAI_OAUTH_USAGE_URL;
+        for join in ["", ".."] {
+            let input = format!("Request {prefix}!QvBlue7x{join}{route} failed.");
+            for (encoding, spelling) in spellings(&input).into_iter().enumerate() {
+                for classify in CLASSIFIERS {
+                    let output = local(classify, &spelling);
+                    assert!(!output.contains("QvBlue7x"), "{input}: {output}");
+                    assert!(
+                        !output.contains(&spellings("QvBlue7x")[encoding]),
+                        "{input}: {output}"
+                    );
+                    assert!(
+                        output.contains(&spellings(route)[encoding]),
+                        "{input}: {output}"
+                    );
+                }
+            }
+        }
+    }
+    // The second address can extend past the first atom through its at/dot
+    // separators. Both grammars must see the original text before replacement.
+    for address in [
+        "r(at)synthetic(dot)example",
+        "r (at) synthetic (dot) example",
+        "r at synthetic dot example",
+        "r-at-synthetic-dot-example",
+    ] {
+        let input = format!("Request @s/n@next.canary!QvBlue7x!{address} failed.");
+        for (encoding, spelling) in spellings(&input).into_iter().enumerate() {
+            for classify in CLASSIFIERS {
+                let output = local(classify, &spelling);
+                for value in ["QvBlue7x", "synthetic", "example"] {
+                    assert!(!output.contains(value), "{input}: {output}");
+                    assert!(
+                        !output.contains(&spellings(value)[encoding]),
+                        "{input}: {output}"
+                    );
+                }
+            }
+        }
+    }
     for input in [
         "email=packages/@quill-public/client-runtime-network@next.canary",
         "email:packages/@quill-public/client-runtime-network@next.canary",
         "contact_email = packages/@quill-public/client-runtime-network@next.canary",
+        "contact.email=packages/client-runtime-network@next.canary",
+        "contact:email=packages/client-runtime-network@next.canary",
+        "contact.email=packages/@quill-public/client-runtime-network@next.canary",
+        "contact:email=packages/@quill-public/client-runtime-network@next.canary",
         "Contact packages/@quill-public/robin.quill@next.canary",
         "Contact packages/@quill-public/client-runtime-network@synthetic.example",
         "Contact packages/@quill-public/client-runtime-network@next.canary/extra",

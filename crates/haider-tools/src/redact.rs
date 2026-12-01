@@ -1518,8 +1518,8 @@ fn public_path_version(value: &str) -> bool {
         })
 }
 
-/// A complete path ending in public package/model release metadata. Callers
-/// must pass the whole canonical atom, including any opaque continuation.
+/// A complete path ending in public package/model release metadata. For an
+/// exception, pass the whole canonical atom, including opaque continuations.
 pub fn is_public_versioned_path(value: &str) -> bool {
     let value = value.trim_end_matches(['.', ':']);
     value.contains(['/', '\\'])

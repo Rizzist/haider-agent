@@ -167,6 +167,10 @@ static URL_WORDS: LazyLock<HashSet<&'static str>> =
 
 const MASKED_URL_ATOM: &str = "[REDACTED:high_entropy]";
 
+#[allow(clippy::expect_used)]
+static PROTECTED_URI_MARKER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new("\u{e000}[0-9]+\u{e001}").expect("protected URI marker"));
+
 // Both local assignment recognition and scanner-context preservation use this
 // grammar. Include the shared scanner's field aliases and namespaces, with the
 // local policy's plurals and spaced forms; the value still needs secret shape.
@@ -351,14 +355,11 @@ const VALUE_WORD_EDGES: &[char] = &[
 /// Returns `None` when nothing needs masking.
 fn mask_beside_protected_uris(value: &str) -> Option<String> {
     #[allow(clippy::expect_used)]
-    static MARKER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("\u{e000}[0-9]+\u{e001}").expect("protected URI marker"));
-    #[allow(clippy::expect_used)]
     static WORD: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("[^\\s\u{e000}\u{e001}]+").expect("labelled value word"));
     let mut words = Vec::new();
     let mut gap_start = 0;
-    let gaps = MARKER
+    let gaps = PROTECTED_URI_MARKER
         .find_iter(value)
         .map(|marker| (marker.start(), marker.end()))
         .chain(std::iter::once((value.len(), value.len())));
@@ -1430,15 +1431,7 @@ pub(crate) fn shield_benign_uris(
     // Keep complete mailbox spans visible to the first personal-data pass.
     // Otherwise a protected domain can hide an address from that pass while
     // a credential-shaped local part consumes adjacent diagnostic punctuation.
-    let mailboxes: Vec<_> = EMAIL
-        .captures_iter(text)
-        .filter_map(|caps| literal_mailbox_span(text, &caps))
-        .chain(
-            SPOKEN_EMAIL
-                .captures_iter(text)
-                .filter_map(|caps| Some(spoken_mailbox_start(text, &caps)?..caps.get(0)?.end())),
-        )
-        .collect();
+    let mailboxes = mailbox_spans(text);
     let scheme_values: Vec<_> = AUTH_SCHEME
         .find_iter(text)
         .map(|prefix| {
@@ -1568,9 +1561,10 @@ fn version_or_model_id(found: &str) -> bool {
         return false;
     }
     let mut labels = domain.split('.');
-    let numeric_release = labels
-        .next()
-        .is_some_and(|s| s.chars().all(|c| c.is_ascii_digit()))
+    let numeric_release = domain.is_ascii()
+        && labels
+            .next()
+            .is_some_and(|s| s.chars().all(|c| c.is_ascii_digit()))
         && labels
             .next()
             .is_some_and(|s| s.chars().all(|c| c.is_ascii_digit()))
@@ -1599,12 +1593,29 @@ fn diagnostic_atom_span(text: &str, start: usize, end: usize) -> std::ops::Range
     atom_start..atom_end
 }
 
+fn diagnostic_value_start(text: &str, atom: &std::ops::Range<usize>) -> usize {
+    let value = &text[atom.clone()];
+    value
+        .find('=')
+        .filter(|&offset| {
+            let field = &value[..offset];
+            !field.is_empty()
+                && field
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | ':'))
+        })
+        .map_or(atom.start, |offset| atom.start + offset + 1)
+}
+
 fn versioned_path_target(text: &str, start: usize, end: usize) -> bool {
     let span = diagnostic_atom_span(text, start, end);
-    let atom = &text[span.clone()];
+    let value_start = diagnostic_value_start(text, &span);
+    let atom = &text[value_start..span.end];
+    let component = atom.rsplit(['/', '\\']).next().unwrap_or(atom);
     // Field context still identifies a mailbox when its value resembles a
     // package path. A path prefix cannot hide the field from that decision.
-    !explicit_mailbox_field(&text[..span.start])
+    !personal_remote_address(component)
+        && !explicit_mailbox_field(&text[..value_start])
         && !atom
             .split_once(':')
             .is_some_and(|(field, _)| mailbox_field(field))
@@ -1622,7 +1633,7 @@ fn remote_target(text: &str, start: usize, end: usize) -> bool {
     {
         return true;
     }
-    if !personal_remote_address(found) && versioned_path_target(text, start, end) {
+    if versioned_path_target(text, start, end) {
         return true;
     }
     // A domain ending at `_` is a prefix of an identifier such as a Python
@@ -1704,7 +1715,8 @@ fn assignment_field(before: &str) -> Option<&str> {
 }
 
 fn explicit_mailbox_field(before: &str) -> bool {
-    assignment_field(before).is_some_and(mailbox_field)
+    assignment_field(before)
+        .is_some_and(|field| field.rsplit(['.', ':']).next().is_some_and(mailbox_field))
 }
 
 /// RFC atext also contains field and locator punctuation. Preserve those
@@ -1752,36 +1764,64 @@ fn mailbox_value_start(text: &str, local: regex::Match<'_>) -> usize {
 fn literal_mailbox_span(text: &str, caps: &regex::Captures<'_>) -> Option<std::ops::Range<usize>> {
     let found = caps.get(0)?;
     let local = caps.name("local")?;
-    let start = mailbox_value_start(text, local);
+    let mut start = mailbox_value_start(text, local);
     if !explicit_mailbox_field(&text[..start]) && remote_target(text, start, found.end()) {
         return None;
     }
     let mut end = found.end();
     let atom = diagnostic_atom_span(text, start, end);
-    if haider_tools::is_public_versioned_path(&text[atom.start..end])
-        && context_atom_continues(&text[end..])
-    {
-        // An invalid continuation of a versioned path is still one atom.
+    let value_start = diagnostic_value_start(text, &atom);
+    let prefix_start = start.max(value_start);
+    let version_prefix =
+        version_or_model_id(&text[prefix_start..end]) && context_atom_starts(&text[..prefix_start]);
+    let path_prefix = haider_tools::is_public_versioned_path(&text[value_start..end]);
+    if (version_prefix || path_prefix) && context_atom_continues(&text[end..]) {
+        // An invalid continuation of a release/model prefix is still one atom.
         // Removing just the address-shaped prefix would leave a short opaque
         // tail that the later whole-atom scanner could no longer recognize.
+        start = prefix_start;
         end = atom.start + text[atom].trim_end_matches(['.', ':']).len();
     }
     Some(start..end)
 }
 
-fn replace_matches(text: &str, regex: &Regex) -> String {
+fn replace_mailbox_spans(text: &str, mut spans: Vec<std::ops::Range<usize>>) -> String {
+    spans.sort_unstable_by_key(|span| (span.start, span.end));
+    let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+    for span in spans {
+        if let Some(previous) = merged.last_mut()
+            && span.start <= previous.end
+        {
+            previous.end = previous.end.max(span.end);
+        } else {
+            merged.push(span);
+        }
+    }
     let mut output = String::with_capacity(text.len());
     let mut last = 0;
-    for caps in regex.captures_iter(text) {
-        let Some(span) = literal_mailbox_span(text, &caps) else {
-            continue;
-        };
+    for span in merged {
         output.push_str(&text[last..span.start]);
-        output.push_str(EMAIL_REDACTED);
+        push_masked_mailbox_span(&mut output, &text[span.clone()]);
         last = span.end;
     }
     output.push_str(&text[last..]);
     output
+}
+
+/// Owned markers contain sanitized URIs. Redacting an enclosing atom must
+/// retain those markers so fixed public routes can be restored afterwards.
+fn push_masked_mailbox_span(output: &mut String, value: &str) {
+    let mut cursor = 0;
+    for marker in PROTECTED_URI_MARKER.find_iter(value) {
+        if cursor < marker.start() {
+            output.push_str(EMAIL_REDACTED);
+        }
+        output.push_str(marker.as_str());
+        cursor = marker.end();
+    }
+    if cursor < value.len() {
+        output.push_str(EMAIL_REDACTED);
+    }
 }
 
 /// Grammar words and diagnostic verbs do not establish a spoken mailbox.
@@ -2252,9 +2292,17 @@ fn source_frame(domain: &str, arguments: &str, touching_call: bool) -> bool {
         })
 }
 
-fn replace_spoken_matches(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    let mut last = 0;
+fn mailbox_spans(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut spans = Vec::new();
+    let mut literal_cores = Vec::new();
+    for caps in EMAIL.captures_iter(text) {
+        if let Some(span) = literal_mailbox_span(text, &caps)
+            && let Some(found) = caps.get(0)
+        {
+            literal_cores.push(span.start..found.end());
+            spans.push(span);
+        }
+    }
     for caps in SPOKEN_EMAIL.captures_iter(text) {
         let Some(found) = caps.get(0) else {
             continue;
@@ -2262,20 +2310,26 @@ fn replace_spoken_matches(text: &str) -> String {
         let Some(start) = spoken_mailbox_start(text, &caps) else {
             continue;
         };
-        output.push_str(&text[last..start]);
-        output.push_str(EMAIL_REDACTED);
-        last = found.end();
+        let Some(local) = caps.name("local") else {
+            continue;
+        };
+        // A domain inside an existing literal address cannot become the
+        // local part of a second spoken address. Its opaque continuation can.
+        if !literal_cores.iter().any(|core| {
+            core.contains(&start)
+                && (local.end() <= core.end || !context_atom_continues(&text[core.end..]))
+        }) {
+            spans.push(start..found.end());
+        }
     }
-    output.push_str(&text[last..]);
-    output
+    spans
 }
 
 /// Replaces every email address (including the common obfuscations) with
 /// [`EMAIL_REDACTED`]. Production callers scan the canonical view; NFKC
 /// has already converted fullwidth at-signs to ASCII. See the module docs.
 pub(crate) fn redact_email_addresses(text: &str) -> String {
-    let symbolic = replace_matches(text, &EMAIL);
-    replace_spoken_matches(&symbolic)
+    replace_mailbox_spans(text, mailbox_spans(text))
 }
 
 /// Whether the bracket at `open` starts a JSON-like structure.

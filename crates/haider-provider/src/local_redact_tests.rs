@@ -560,6 +560,8 @@ fn identifiers_urls_and_remote_targets_are_not_email() {
             path.to_owned(),
             format!("Package ({path}) failed."),
             format!("source={path}"),
+            format!("build.source={path}"),
+            format!("πηγή={path}"),
         ] {
             assert_eq!(redact_email_addresses(&input), input);
         }
@@ -569,6 +571,10 @@ fn identifiers_urls_and_remote_targets_are_not_email() {
         "email=packages/@quill-public/client-runtime-network@next.canary",
         "email:packages/@quill-public/client-runtime-network@next.canary",
         "contact_email = packages/@quill-public/client-runtime-network@next.canary",
+        "contact.email=packages/client-runtime-network@next.canary",
+        "contact:email=packages/client-runtime-network@next.canary",
+        "contact.email=packages/@quill-public/client-runtime-network@next.canary",
+        "contact:email=packages/@quill-public/client-runtime-network@next.canary",
         "packages/@quill-public/robin.quill@next.canary",
         "packages/@quill-public/client-runtime-network@synthetic.example",
         "packages/@quill-public/client-runtime-network@next.canary/extra",
@@ -579,6 +585,43 @@ fn identifiers_urls_and_remote_targets_are_not_email() {
         let output = redact_email_addresses(input);
         assert!(output.contains(EMAIL_REDACTED), "{input}: {output}");
         assert!(!output.contains("@next.canary"), "{input}: {output}");
+    }
+    for prefix in [
+        "pkg@1.0.0-alpha.beta",
+        "gpt-4o@azure.openai",
+        "@quill/node@next.canary",
+    ] {
+        for suffix in [
+            "!QvBlue7x",
+            ".:QvBlue7x",
+            "\u{301}QvBlue7x",
+            "\u{338}QvBlue7x",
+        ] {
+            let input = format!("Request {prefix}{suffix} failed.");
+            let output = redact_email_addresses(&input);
+            assert!(!output.contains(prefix), "{input}: {output}");
+            assert!(!output.contains("QvBlue7x"), "{input}: {output}");
+        }
+    }
+    for address in [
+        "r@synthetic.example",
+        "r(at)synthetic(dot)example",
+        "r at synthetic dot example",
+    ] {
+        let input = format!("Request @s/n@next.canary!QvBlue7x!{address} failed.");
+        let output = redact_email_addresses(&input);
+        for value in ["QvBlue7x", "synthetic", "example"] {
+            assert!(!output.contains(value), "{input}: {output}");
+        }
+    }
+    for input in [
+        "Contact robin@synthetic.example at docs.example.com",
+        "Contact robin@synthetic.example at docs.example.com/help",
+    ] {
+        assert_eq!(
+            redact_email_addresses(input),
+            input.replace("robin@synthetic.example", EMAIL_REDACTED)
+        );
     }
     for kept in [
         "The model `claude-fixture@20250514` is unavailable.",
