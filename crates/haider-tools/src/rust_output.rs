@@ -489,7 +489,7 @@ fn cargo_outside_test_reports(
 
 /// Bounded verbatim context has no parsed failure-owner association. This
 /// retains source lines even when the wave parser merges repeated names.
-
+///
 /// Test presentation. Attribution is Cargo/libtest only; unknown output is verbatim.
 pub(crate) fn reduce_libtest(input: &str, budget: usize) -> Option<String> {
     source_render::reduce_libtest(&crate::output_text::OutputText::source(input), budget)

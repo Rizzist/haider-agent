@@ -702,7 +702,7 @@ fn reduce_shell_compiler(input: &OutputText, budget: usize) -> OutputText {
     let mut keep = vec![false; lines.len()];
     let costs: Vec<_> = lines
         .iter()
-        .map(|line| provider_request_text_projection_bytes(&line) + 1)
+        .map(|line| provider_request_text_projection_bytes(line) + 1)
         .collect();
     let footer = format!(
         "{} more compiler output lines omitted; page with task_output\n{}\n",
@@ -722,12 +722,12 @@ fn reduce_shell_compiler(input: &OutputText, budget: usize) -> OutputText {
             || line.starts_with("thread '")
             || line.contains("has been running for over")
     };
-    if !lines.iter().any(|line| anchor(&line)) {
+    if !lines.iter().any(|line| anchor(line)) {
         return input.clone();
     }
     let mut units = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        if !anchor(&line) {
+        if !anchor(line) {
             continue;
         }
         let mut unit = vec![index];
@@ -741,7 +741,7 @@ fn reduce_shell_compiler(input: &OutputText, budget: usize) -> OutputText {
         let mut source_context = false;
         let mut end = lines.len();
         for (next, line) in lines.iter().enumerate().skip(index + 1) {
-            if anchor(&line) {
+            if anchor(line) {
                 end = next;
                 break;
             }
@@ -817,7 +817,7 @@ fn reduce_shell_compiler(input: &OutputText, budget: usize) -> OutputText {
         let mut in_context = false;
         for index in 0..lines.len() {
             let line = lines[index].trim_start();
-            if anchor(&line) {
+            if anchor(line) {
                 let diagnostic = line.starts_with("error") || line.starts_with("warning");
                 in_context = compiler_context == diagnostic;
             } else if line.is_empty() {
@@ -1053,7 +1053,7 @@ fn reduce_stack_trace(input: &OutputText) -> OutputText {
     let frames = lines
         .iter()
         .enumerate()
-        .filter_map(|(index, line)| is_stack_frame(&line).then_some(index))
+        .filter_map(|(index, line)| is_stack_frame(line).then_some(index))
         .collect::<Vec<_>>();
     let mut keep = vec![false; lines.len()];
     let mut cause_continuation = false;
@@ -1062,7 +1062,7 @@ fn reduce_stack_trace(input: &OutputText) -> OutputText {
         if lower.contains("caused by:") {
             cause_continuation = true;
             keep[index] = true;
-        } else if line.trim().is_empty() || is_stack_frame(&line) {
+        } else if line.trim().is_empty() || is_stack_frame(line) {
             cause_continuation = false;
         } else if cause_continuation {
             keep[index] = true;

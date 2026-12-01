@@ -71,7 +71,7 @@ pub(super) fn bound_view(text: OutputText, budget: usize) -> OutputText {
                 && !line.contains(" [... failure body shortened ...] ")
                 && !line.contains(" [... diagnostic line shortened ...] ")
             {
-                let excerpt = failure_line_excerpt(&line, available);
+                let excerpt = failure_line_excerpt(line, available);
                 let cost = provider_request_text_projection_bytes(&excerpt);
                 if cost <= available {
                     selected[n] = Some(excerpt);
@@ -564,10 +564,10 @@ pub(crate) fn verbatim_cargo_context(input: &OutputText, budget: usize) -> Optio
             let source_row = trimmed.split_once('|').is_some_and(|(number, _)| {
                 !number.trim().is_empty() && number.trim().bytes().all(|byte| byte.is_ascii_digit())
             });
-            if progress(&line) {
+            if progress(line) {
                 3
             } else if message
-                || important_test_line(&line)
+                || important_test_line(line)
                 || source_row
                 || [
                     "error:", "error[", "warning:", "warning[", "-->", ":::", "|", "help:", "note:",
@@ -662,7 +662,7 @@ fn raw_test_context(input: &OutputText, rendered: &OutputText, budget: usize) ->
             if *required != priority {
                 continue;
             }
-            let text = failure_line_excerpt(&line, VALUE_BLOCK_BYTES);
+            let text = failure_line_excerpt(line, VALUE_BLOCK_BYTES);
             let cost = joined_cost(&text);
             if cost <= available {
                 available -= cost;
@@ -1281,7 +1281,7 @@ pub(crate) fn reduce_compiler(input: &OutputText, budget: usize) -> Option<Outpu
                     .text
                     .split_lf()
                     .filter(|line| {
-                        !boilerplate(&line) || policies.insert(line.trim_start().to_owned())
+                        !boilerplate(line) || policies.insert(line.trim_start().to_owned())
                     })
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -1345,7 +1345,7 @@ pub(crate) fn reduce_compiler(input: &OutputText, budget: usize) -> Option<Outpu
         warnings
             .iter()
             .take(WARNING_LOCATION_CAP)
-            .map(|text| warning_location(text))
+            .map(warning_location)
             .collect::<Vec<_>>()
     } else {
         warnings
