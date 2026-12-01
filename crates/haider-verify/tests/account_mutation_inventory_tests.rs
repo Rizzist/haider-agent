@@ -1062,10 +1062,16 @@ fn raw_scan_covers_generated_and_included_allowances() {
 }
 
 // Cargo discovers implicit members and custom crate roots; do not guess paths.
-fn workspace_packages() -> Vec<serde_json::Value> {
+fn workspace_metadata(directory: &Path) -> serde_json::Value {
     let output = std::process::Command::new("cargo")
-        .args(["metadata", "--locked", "--offline", "--format-version=1"])
-        .current_dir(root())
+        .args([
+            "metadata",
+            "--locked",
+            "--offline",
+            "--all-features",
+            "--format-version=1",
+        ])
+        .current_dir(directory)
         .output()
         .expect("Cargo workspace metadata");
     assert!(
@@ -1073,8 +1079,11 @@ fn workspace_packages() -> Vec<serde_json::Value> {
         "Cargo metadata: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let metadata: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("metadata JSON");
+    serde_json::from_slice(&output.stdout).expect("metadata JSON")
+}
+
+fn workspace_packages() -> Vec<serde_json::Value> {
+    let metadata = workspace_metadata(&root());
     let members: BTreeSet<_> = metadata["workspace_members"]
         .as_array()
         .expect("members")
@@ -1441,6 +1450,24 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
     );
 }
 
+struct TestSources(PathBuf);
+
+impl TestSources {
+    fn new(label: &str) -> Self {
+        let path = root()
+            .join("target")
+            .join(format!("{label}-{}", std::process::id()));
+        fs::create_dir_all(&path).expect("source fixture");
+        Self(path)
+    }
+}
+
+impl Drop for TestSources {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn source_input_tripwires_reject_indirect_and_untracked_paths() {
     let set = source_set();
@@ -1490,27 +1517,18 @@ fn source_input_tripwires_reject_indirect_and_untracked_paths() {
     }
     // Existing untracked files must fail too, not merely missing paths. This
     // exercises the same git inventory used by the workspace guard.
-    let scratch = root()
-        .join("target")
-        .join(format!("source-set-{}", std::process::id()));
-    fs::create_dir_all(&scratch).expect("source fixture");
-    struct Cleanup(PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let _cleanup = Cleanup(scratch.clone());
+    let scratch_directory = TestSources::new("source-set");
+    let scratch = &scratch_directory.0;
     let status = std::process::Command::new("git")
         .args(["init", "--quiet"])
-        .current_dir(&scratch)
+        .current_dir(scratch)
         .status()
         .expect("fixture git");
     assert!(status.success());
     fs::write(scratch.join("tracked.rs"), "fn ordinary() {}\n").expect("tracked fixture");
     let status = std::process::Command::new("git")
         .args(["add", "tracked.rs"])
-        .current_dir(&scratch)
+        .current_dir(scratch)
         .status()
         .expect("track fixture");
     assert!(status.success());
@@ -1524,7 +1542,7 @@ fn source_input_tripwires_reject_indirect_and_untracked_paths() {
         fs::create_dir_all(file.parent().expect("fixture parent")).expect("fixture directory");
         fs::write(&file, "fn hidden() {}\n").expect("existing omitted input");
     }
-    let fixture = SourceSet::tracked(&scratch);
+    let fixture = SourceSet::tracked(scratch);
     for path in [
         "untracked.inc",
         "target/helper.inc",
@@ -1585,5 +1603,73 @@ fn local_crate_tripwires_use_package_ids_and_reject_procedural_macros() {
         local_package_violations(&json!({"workspace_members":[], "packages":[external]}))
             .is_empty()
     );
+    let fixture = TestSources::new("local-crates");
+    let directory = &fixture.0;
+    fs::create_dir_all(directory.join("app/src")).expect("app fixture");
+    fs::create_dir_all(directory.join("optional/src")).expect("dependency fixture");
+    let workspace = "[workspace]\nmembers=[\"app\"]\nexclude=[\"optional\"]\nresolver=\"2\"\n";
+    let package = "[package]\nname=\"r28-optional\"\nversion=\"0.1.0\"\nedition=\"2024\"\n";
+    fs::write(directory.join("Cargo.toml"), workspace).expect("workspace fixture");
+    fs::write(directory.join("app/Cargo.toml"), "[package]\nname=\"r28-app\"\nversion=\"0.1.0\"\nedition=\"2024\"\n[dependencies]\nrenamed={package=\"r28-optional\",path=\"../optional\",optional=true}\n").expect("optional renamed path");
+    fs::write(directory.join("app/src/lib.rs"), "pub fn ordinary() {}\n").expect("app source");
+    fs::write(
+        directory.join("optional/Cargo.toml"),
+        format!("{package}[workspace]\n"),
+    )
+    .expect("local manifest");
+    fs::write(
+        directory.join("optional/src/lib.rs"),
+        "pub fn ordinary() {}\n",
+    )
+    .expect("local source");
+    let output = std::process::Command::new("cargo")
+        .args([
+            "metadata",
+            "--offline",
+            "--all-features",
+            "--format-version=1",
+        ])
+        .current_dir(directory)
+        .output()
+        .expect("fixture lockfile");
+    assert!(
+        output.status.success(),
+        "fixture metadata: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let violations = local_package_violations(&workspace_metadata(directory));
+    assert_eq!(
+        violations.len(),
+        1,
+        "optional renamed local dependency must be reviewed"
+    );
+    fs::write(
+        directory.join("optional/Cargo.toml"),
+        format!("{package}[lib]\nproc-macro=true\n[workspace]\n"),
+    )
+    .expect("optional macro manifest");
+    fs::write(directory.join("optional/src/lib.rs"), "extern crate proc_macro; #[proc_macro] pub fn ordinary(input: proc_macro::TokenStream) -> proc_macro::TokenStream { input }\n").expect("macro source");
+    assert!(
+        local_package_violations(&workspace_metadata(directory))
+            .iter()
+            .any(|v| v.contains("local procedural macro")),
+        "optional local procedural macro must be reviewed"
+    );
+    fs::write(
+        directory.join("Cargo.toml"),
+        "[workspace]\nmembers=[\"app\",\"optional\"]\nresolver=\"2\"\n",
+    )
+    .expect("member fixture");
+    fs::write(directory.join("optional/Cargo.toml"), package).expect("member manifest");
+    fs::write(
+        directory.join("optional/src/lib.rs"),
+        "pub fn ordinary() {}\n",
+    )
+    .expect("member source");
+    assert!(
+        local_package_violations(&workspace_metadata(directory)).is_empty(),
+        "optional renamed workspace dependency is allowed"
+    );
+    println!("OPTIONAL-LOCAL rejected=2 controls=1 wrong=0");
     println!("LOCAL-CRATES rejected=2 controls=2 wrong=0");
 }

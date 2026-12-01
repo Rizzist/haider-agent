@@ -4000,7 +4000,7 @@ includes must resolve to files in that set. String includes also use that rule,
 including tracked fixtures. Absolute paths require review. Conditional module
 paths, paths inside inline modules, and module paths or code includes emitted by
 `macro_rules!` require an exact reviewed exception; that list is empty today.
-Local procedural macros are rejected. Full Cargo metadata must show every local
+Local procedural macros are rejected. Cargo metadata with all features must show every local
 path dependency as a workspace member, using package IDs even for renamed
 dependencies. The existing reviewed build scripts remain checked by the guard.
 
