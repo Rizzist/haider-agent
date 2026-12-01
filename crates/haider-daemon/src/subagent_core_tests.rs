@@ -8540,33 +8540,43 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
     );
     // Envelope metadata can force another source cut, then the minimal
     // envelope fallback. Both must count from the same original capture.
-    for metadata_bytes in [8_000, 80_000] {
-        let mut input = process_accounting_fixture("metadata-cap", &raw, true);
-        input.exit_code = Some(7);
-        input.escalation_note = Some("m".repeat(metadata_bytes));
-        input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
-            "blake3:metadata-cap",
-        ));
-        let (bounded, source) = crate::worker::process_result_with_segments(
-            "cat source",
-            input,
-            None,
-            Some(raw.clone()),
-        );
-        let envelope: serde_json::Value =
-            serde_json::from_str(bounded.payload_text()).expect("envelope");
-        let view = envelope["output"].as_str().expect("output");
-        assert!(view.contains("process_result_json_byte_cap"));
-        assert_eq!(
-            envelope.get("escalation_note").is_some(),
-            metadata_bytes == 8_000
-        );
-        source_counts::assert_source_segments(&raw, view, &source);
-        assert!(view.contains("task_output"));
-        assert!(
-            haider_tools::provider_request_text_projection_bytes(view)
-                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
-        );
+    for (raw, hidden_labels) in std::iter::once((raw, false)).chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
+        for metadata_bytes in [8_000, 80_000] {
+            let mut input = process_accounting_fixture("metadata-cap", &raw, true);
+            input.exit_code = Some(7);
+            input.escalation_note = Some("m".repeat(metadata_bytes));
+            input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+                "blake3:metadata-cap",
+            ));
+            let (bounded, source) = crate::worker::process_result_with_segments(
+                "cat source",
+                input,
+                None,
+                Some(raw.clone()),
+            );
+            let envelope: serde_json::Value =
+                serde_json::from_str(bounded.payload_text()).expect("envelope");
+            let view = envelope["output"].as_str().expect("output");
+            assert!(view.contains("process_result_json_byte_cap"));
+            assert_eq!(
+                envelope.get("escalation_note").is_some(),
+                metadata_bytes == 8_000
+            );
+            source_counts::assert_source_segments(&raw, view, &source);
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(&raw, &source);
+            }
+            assert!(view.contains("task_output"));
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+        }
     }
 }
 
