@@ -1,5 +1,5 @@
 use haider_tools::{OutputAdapter, reduce_command_output, task_completion_digest_for_command};
-#[path = "../support/source_counts.rs"]
+#[path = "../../src/output_source_test_support.rs"]
 mod source_counts;
 
 use source_counts::samples;

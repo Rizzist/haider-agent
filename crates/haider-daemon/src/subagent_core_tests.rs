@@ -8467,8 +8467,7 @@ async fn committed_child_resolves_before_spawn_fact_for_root_and_nested_parent()
     store.close().await.expect("store close");
 }
 
-#[path = "../../haider-tools/tests/support/source_counts.rs"]
-mod source_counts;
+use haider_tools::output_source_test_support as source_counts;
 
 #[test]
 fn final_process_cap_declares_total_source_omissions_exactly() {

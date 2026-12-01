@@ -24,6 +24,7 @@ unicode-properties.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+haider-tools = { path = "../haider-tools", features = ["test-support"] }
 haider-accounts = { path = "../haider-accounts" }
 tempfile.workspace = true
 

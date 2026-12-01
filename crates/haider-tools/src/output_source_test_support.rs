@@ -1,3 +1,5 @@
+#![allow(clippy::expect_used)]
+
 use serde_json::Value;
 
 /// Independent source arithmetic at the final text boundary. Test captures
@@ -212,7 +214,7 @@ pub fn assert_source_counts(raw: &str, view: &str) {
 }
 
 #[allow(dead_code)]
-pub fn samples() -> Vec<(haider_tools::OutputAdapter, String)> {
+pub fn samples() -> Vec<(super::OutputAdapter, String)> {
     let rows = (0..1800)
         .map(|i| {
             format!(
@@ -222,15 +224,15 @@ pub fn samples() -> Vec<(haider_tools::OutputAdapter, String)> {
         })
         .collect::<String>();
     vec![
-        (haider_tools::OutputAdapter::Generic, rows),
-        (haider_tools::OutputAdapter::Generic, "ordinary source value ".repeat(6000) + "\n"),
-        (haider_tools::OutputAdapter::Generic, (0..20).map(|i| format!("row {i:02} {}\n", "\t".repeat(2200))).collect()),
-        (haider_tools::OutputAdapter::RustCompiler, (0..1800).map(|i| format!("error[E0308]: mismatch {i}\n --> src/value_{i}.rs:1:1\n   | ^^^ source {i}\n\n")).collect()),
-        (haider_tools::OutputAdapter::Test, "running 3000 tests\n".to_owned() + &(0..3000).map(|i| format!("test value_{i} ... ok\n")).collect::<String>() + "test result: ok. 3000 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"),
-        (haider_tools::OutputAdapter::GithubJson, serde_json::to_string(&(0..500).map(|i| serde_json::json!({"title":format!("title {i}"),"url":format!("https://example.invalid/{i}"),"body":"details".repeat(80)})).collect::<Vec<_>>()).expect("json") + "\n"),
-        (haider_tools::OutputAdapter::Git, "diff --git a/file b/file\n".to_owned() + &(0..4000).map(|i| format!("+source addition {i}\n")).collect::<String>()),
-        (haider_tools::OutputAdapter::PackageManager, (0..3000).map(|i| format!("Downloading package-{i} 1.0.0\n")).collect()),
-        (haider_tools::OutputAdapter::StackTrace, "Caused by: original failure\n".to_owned() + &(0..2000).map(|i| format!("    at package.frame_{i}(source.rs:{i})\n")).collect::<String>()),
-        (haider_tools::OutputAdapter::Directory, (0..4000).map(|i| format!("src/generated/value_{i}.rs\n")).collect()),
+        (super::OutputAdapter::Generic, rows),
+        (super::OutputAdapter::Generic, "ordinary source value ".repeat(6000) + "\n"),
+        (super::OutputAdapter::Generic, (0..20).map(|i| format!("row {i:02} {}\n", "\t".repeat(2200))).collect()),
+        (super::OutputAdapter::RustCompiler, (0..1800).map(|i| format!("error[E0308]: mismatch {i}\n --> src/value_{i}.rs:1:1\n   | ^^^ source {i}\n\n")).collect()),
+        (super::OutputAdapter::Test, "running 3000 tests\n".to_owned() + &(0..3000).map(|i| format!("test value_{i} ... ok\n")).collect::<String>() + "test result: ok. 3000 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"),
+        (super::OutputAdapter::GithubJson, serde_json::to_string(&(0..500).map(|i| serde_json::json!({"title":format!("title {i}"),"url":format!("https://example.invalid/{i}"),"body":"details".repeat(80)})).collect::<Vec<_>>()).expect("json") + "\n"),
+        (super::OutputAdapter::Git, "diff --git a/file b/file\n".to_owned() + &(0..4000).map(|i| format!("+source addition {i}\n")).collect::<String>()),
+        (super::OutputAdapter::PackageManager, (0..3000).map(|i| format!("Downloading package-{i} 1.0.0\n")).collect()),
+        (super::OutputAdapter::StackTrace, "Caused by: original failure\n".to_owned() + &(0..2000).map(|i| format!("    at package.frame_{i}(source.rs:{i})\n")).collect::<String>()),
+        (super::OutputAdapter::Directory, (0..4000).map(|i| format!("src/generated/value_{i}.rs\n")).collect()),
     ]
 }

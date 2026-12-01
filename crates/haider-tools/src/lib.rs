@@ -26,6 +26,9 @@ mod mobile;
 mod monitor;
 mod output_redactor;
 mod output_source;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod output_source_test_support;
 pub use output_source::{OutputSource, OutputSourceSpan};
 mod plan;
 pub mod presence;

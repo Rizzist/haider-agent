@@ -960,8 +960,7 @@ fn clipped_legacy_process_ignores_printed_paging_hints() {
     }
 }
 
-#[path = "../../haider-tools/tests/support/source_counts.rs"]
-mod source_counts;
+use haider_tools::output_source_test_support as source_counts;
 
 #[test]
 fn legacy_process_provider_cap_counts_original_source_exactly() {
