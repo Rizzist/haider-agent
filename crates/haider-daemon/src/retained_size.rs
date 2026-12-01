@@ -32,7 +32,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn serialized_ownership_charge_matches_json_and_preserves_failure_bound() {
+    fn serialized_ownership_charge_matches_json_and_preserves_failure_bound()
+    -> Result<(), serde_json::Error> {
         for seed in 0..64 {
             let value = serde_json::json!({
                 "escaped": "\"\\\n\r\t\u{0}".repeat(seed),
@@ -42,7 +43,7 @@ mod tests {
             });
             assert_eq!(
                 serialized_json_bytes(&value),
-                serde_json::to_vec(&value).expect("JSON oracle").len(),
+                serde_json::to_vec(&value)?.len(),
                 "seed {seed}"
             );
         }
@@ -52,5 +53,6 @@ mod tests {
 
         let mut overflow = ByteCount(usize::MAX - 1);
         assert!(overflow.write_all(b"xx").is_err());
+        Ok(())
     }
 }
