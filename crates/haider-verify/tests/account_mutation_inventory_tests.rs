@@ -12,6 +12,8 @@
 //! The source set is git-tracked workspace files, excluding target and .git.
 //! Literal module/include inputs must resolve into that set; indirect module
 //! paths, all local procedural macros, and nonmember local dependencies fail.
+//! Declarative macros that emit modules, forwarded attributes/includes, or whole
+//! item/token fragments require an exact file/name/definition-hash review.
 //! This guard stops ordinary account changes outside the lifecycle wrapper. It
 //! is not a sandbox against deliberately constructed evasion beyond these
 //! tripwires, such as source generated outside reviewed build scripts or by
@@ -1301,6 +1303,133 @@ fn indirect_module_input(tokens: TokenStream) -> bool {
     })
 }
 
+fn punct(token: Option<&TokenTree>, value: char) -> bool {
+    matches!(token, Some(TokenTree::Punct(p)) if p.as_char() == value)
+}
+
+fn has_fragment(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|t| {
+        punct(Some(&t), '$') || matches!(t, TokenTree::Group(g) if has_fragment(g.stream()))
+    })
+}
+
+// Inspect transcribers, never expand them. An item/tt fragment is conservatively
+// reviewed even inside another group: macro arguments and blocks can contain
+// items too. Matcher-only attributes and fragments do not emit anything.
+fn macro_needs_review(definition: TokenStream) -> bool {
+    fn fragments(tokens: TokenStream, whole: &mut BTreeSet<String>) {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        for (i, token) in tokens.iter().enumerate() {
+            if punct(Some(token), '$')
+                && punct(tokens.get(i + 2), ':')
+                && tokens
+                    .get(i + 3)
+                    .and_then(token_name)
+                    .is_some_and(|kind| matches!(kind.as_str(), "item" | "tt"))
+                && let Some(name) = tokens.get(i + 1).and_then(token_name)
+            {
+                whole.insert(name);
+            }
+            if let TokenTree::Group(g) = token {
+                fragments(g.stream(), whole);
+            }
+        }
+    }
+    fn emits(tokens: TokenStream, whole: &BTreeSet<String>) -> bool {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        for (i, token) in tokens.iter().enumerate() {
+            if token_name(token).as_deref() == Some("mod")
+                && (tokens.get(i + 1).and_then(token_name).is_some()
+                    || punct(tokens.get(i + 1), '$'))
+            {
+                return true;
+            }
+            if punct(Some(token), '$')
+                && (tokens
+                    .get(i + 1)
+                    .and_then(token_name)
+                    .is_some_and(|name| whole.contains(&name))
+                    || (tokens.get(i + 1).and_then(token_name).is_some()
+                        && (punct(tokens.get(i + 2), '!')
+                            || (tokens.get(i + 1).and_then(token_name).as_deref()
+                                != Some("crate")
+                                && punct(tokens.get(i + 2), ':')))))
+            {
+                return true;
+            }
+            if punct(Some(token), '#') {
+                let head = i + 1 + usize::from(punct(tokens.get(i + 1), '!'));
+                if let Some(TokenTree::Group(attr)) = tokens.get(head) {
+                    let attribute: Vec<_> = attr.stream().into_iter().collect();
+                    // These fixed attribute names cannot select a module path
+                    // or lower the account lint; their normal forwarding stays.
+                    let parentheses = attribute.len() == 2
+                        && matches!(attribute.get(1), Some(TokenTree::Group(g))
+                            if g.delimiter() == proc_macro2::Delimiter::Parenthesis);
+                    let harmless = match attribute.first().and_then(token_name).as_deref() {
+                        Some("doc") => parentheses || punct(attribute.get(1), '='),
+                        Some("cfg" | "derive") => parentheses,
+                        _ => false,
+                    };
+                    if !harmless && has_fragment(attr.stream()) {
+                        return true;
+                    }
+                }
+            }
+            if token_name(token).is_some_and(|name| {
+                matches!(name.as_str(), "include" | "include_str" | "include_bytes")
+            }) && punct(tokens.get(i + 1), '!')
+            {
+                return true;
+            }
+            if let TokenTree::Group(g) = token
+                && emits(g.stream(), whole)
+            {
+                return true;
+            }
+        }
+        false
+    }
+    let tokens: Vec<_> = definition.into_iter().collect();
+    let mut i = 0;
+    while i < tokens.len() {
+        if punct(tokens.get(i), ';') || punct(tokens.get(i), ',') {
+            i += 1;
+            continue;
+        }
+        let (Some(TokenTree::Group(matcher)), Some(TokenTree::Group(body))) =
+            (tokens.get(i), tokens.get(i + 3))
+        else {
+            return true; // Unrecognized macro syntax requires review.
+        };
+        if !punct(tokens.get(i + 1), '=') || !punct(tokens.get(i + 2), '>') {
+            return true;
+        }
+        let mut whole = BTreeSet::new();
+        fragments(matcher.stream(), &mut whole);
+        if indirect_module_input(body.stream()) || emits(body.stream(), &whole) {
+            return true;
+        }
+        i += 4;
+    }
+    false
+}
+
+fn reviewed_macro(file: &Path, name: &str, definition: &TokenStream) -> bool {
+    let hash = format!("{:x}", Sha256::digest(definition.to_string().as_bytes()));
+    include_str!("fixtures/account_mutation_macro_reviews.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .any(|line| {
+            let fields: Vec<_> = line.split('|').collect();
+            fields.len() == 4
+                && file == Path::new(fields[0])
+                && name == fields[1]
+                && hash == fields[2]
+                && !fields[3].trim().is_empty()
+        })
+}
+
 struct SourceInputs<'a> {
     set: &'a SourceSet,
     file: &'a Path,
@@ -1309,6 +1438,7 @@ struct SourceInputs<'a> {
     errors: Vec<String>,
     paths: usize,
     includes: usize,
+    reviewed: BTreeSet<String>,
 }
 
 impl SourceInputs<'_> {
@@ -1326,9 +1456,46 @@ impl SourceInputs<'_> {
     }
     fn includes(&mut self, stream: TokenStream) {
         let tokens: Vec<_> = stream.into_iter().collect();
-        for (i, token) in tokens.iter().enumerate() {
+        let mut i = 0;
+        while i < tokens.len() {
+            let token = &tokens[i];
+            if token_name(token).as_deref() == Some("macro_rules")
+                && punct(tokens.get(i + 1), '!')
+                && let (Some(name), Some(TokenTree::Group(body))) =
+                    (tokens.get(i + 2).and_then(token_name), tokens.get(i + 3))
+            {
+                if macro_needs_review(body.stream()) {
+                    // Pin attached attributes too: adding macro_export must
+                    // revoke a review based on a helper being private.
+                    let mut start = i;
+                    while start >= 2
+                        && matches!(&tokens[start - 1], TokenTree::Group(g)
+                            if g.delimiter() == proc_macro2::Delimiter::Bracket)
+                        && punct(tokens.get(start - 2), '#')
+                    {
+                        start -= 2;
+                    }
+                    let definition: TokenStream = tokens[start..i + 4].iter().cloned().collect();
+                    let file = self
+                        .file
+                        .strip_prefix(&self.set.root)
+                        .expect("source member");
+                    let hash = format!("{:x}", Sha256::digest(definition.to_string().as_bytes()));
+                    let file_key = file.to_string_lossy().replace('\\', "/");
+                    println!("MACRO-REVIEW {file_key}|{name}|{hash}");
+                    if !reviewed_macro(file, &name, &definition) {
+                        self.errors
+                            .push(format!("macro {name} requires review ({hash})"));
+                    } else {
+                        self.reviewed.insert(format!("{file_key}|{name}|{hash}"));
+                    }
+                }
+                // Includes inside a macro are handled by its definition review.
+                i += 4;
+                continue;
+            }
             if let Some(name) = token_name(token)
-                && matches!(name.as_str(), "include" | "include_str")
+                && matches!(name.as_str(), "include" | "include_str" | "include_bytes")
                 && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!')
             {
                 self.includes += 1;
@@ -1341,6 +1508,7 @@ impl SourceInputs<'_> {
             if let TokenTree::Group(group) = token {
                 self.includes(group.stream());
             }
+            i += 1;
         }
     }
 }
@@ -1379,20 +1547,11 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
         visit::visit_item_mod(self, module);
         self.inline = prior;
     }
-
-    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
-        if path_name(&item.mac.path).as_deref() == Some("macro_rules")
-            && indirect_module_input(item.mac.tokens.clone())
-        {
-            // Exact reviewed list is empty. No cfg/test exemption applies.
-            self.errors
-                .push("macro module path or code include requires review".into());
-        }
-        visit::visit_item_macro(self, item);
-    }
 }
 
 fn inspect_source_inputs<'a>(set: &'a SourceSet, file: &'a Path, source: &str) -> SourceInputs<'a> {
+    let normalized = source.replace("\r\n", "\n");
+    let source = normalized.as_str();
     let mut review = SourceInputs {
         set,
         file,
@@ -1401,6 +1560,7 @@ fn inspect_source_inputs<'a>(set: &'a SourceSet, file: &'a Path, source: &str) -
         errors: Vec::new(),
         paths: 0,
         includes: 0,
+        reviewed: BTreeSet::new(),
     };
     match syn::parse_file(source) {
         Ok(ast) => {
@@ -1425,6 +1585,7 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
         .collect();
     let mut seen = BTreeSet::new();
     let mut errors = Vec::new();
+    let mut reviewed = BTreeSet::new();
     let (mut paths, mut includes) = (0, 0);
     while let Some(file) = pending.pop() {
         if !seen.insert(file.clone()) {
@@ -1434,6 +1595,7 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
         let review = inspect_source_inputs(set, &file, &source);
         paths += review.paths;
         includes += review.includes;
+        reviewed.extend(review.reviewed);
         errors.extend(
             review
                 .errors
@@ -1443,6 +1605,35 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
         // Follow code inputs of every extension; string fixtures remain data.
         pending.extend(review.inputs);
     }
+    // This exact harmless reviewer control is retained as a regression, rather
+    // than granting an exemption to arbitrary doc invocations of a broad macro.
+    let control_file = set.root.join("crates/haider-daemon/src/accounts.rs");
+    for source in [
+        include_str!("fixtures/account_mutation_doc_macro_control.txt"),
+        include_str!("fixtures/account_mutation_forwarding_controls.txt"),
+    ] {
+        let control = inspect_source_inputs(set, &control_file, source);
+        errors.extend(control.errors);
+        reviewed.extend(control.reviewed);
+    }
+    let expected: BTreeSet<_> = include_str!("fixtures/account_mutation_macro_reviews.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(|line| {
+            let fields: Vec<_> = line.split('|').collect();
+            assert_eq!(
+                fields.len(),
+                4,
+                "macro review requires file, name, hash, reason"
+            );
+            assert!(!fields[3].trim().is_empty());
+            fields[..3].join("|")
+        })
+        .collect();
+    assert_eq!(
+        reviewed, expected,
+        "macro reviewed list changed or contains stale entries"
+    );
     assert!(errors.is_empty(), "unreviewed source inputs: {errors:?}");
     println!(
         "SOURCE-SET files={} modules={paths} includes={includes} wrong=0",
@@ -1507,7 +1698,7 @@ fn source_input_tripwires_reject_indirect_and_untracked_paths() {
         "include_str!(\"fixtures/account_mutation_methods.txt\");",
         "include!(\"pin_reachability_tests.rs\");",
         "#[path = \"fixtures/../pin_reachability_tests.rs\"] mod sibling;",
-        "macro_rules! m { ($a:meta) => { #[$a] struct S; }; } m!(derive(Clone));",
+        "macro_rules! m { ($a:path) => { #[derive($a)] struct S; }; } m!(Clone);",
         "#[cfg_attr(test, allow(unused))] fn ordinary() {}",
     ] {
         assert!(
@@ -1672,4 +1863,102 @@ fn local_crate_tripwires_use_package_ids_and_reject_procedural_macros() {
     );
     println!("OPTIONAL-LOCAL rejected=2 controls=1 wrong=0");
     println!("LOCAL-CRATES rejected=2 controls=2 wrong=0");
+}
+
+#[test]
+fn macro_forwarding_tripwires_cover_modules_attributes_and_includes() {
+    let set = source_set();
+    let file = set.root.join("crates/haider-daemon/src/accounts.rs");
+    let rejected = [
+        "macro_rules! m { ($n:ident) => { mod $n; }; }",
+        "macro_rules! m { () => { mod hidden {} }; }",
+        "r#macro_rules! m { ($n:ident) => { mod $n {} }; }",
+        "macro_rules! m { ($a:meta) => { #[$a] struct S; }; }",
+        "macro_rules! m { ($a:meta) => { #![$a] }; }",
+        "macro_rules! m { ($(#[$a:meta])*) => { $(#[$a])* mod hidden; }; }",
+        "macro_rules! m { ($a:meta) => { #[cfg_attr(unix, $a)] struct S; }; }",
+        "macro_rules! m { ($h:ident, $p:literal) => { #[$h = $p] struct S; }; }",
+        "macro_rules! m { ($h:ident) => { #[doc::$h] struct S; }; }",
+        "macro_rules! m { ($h:ident) => { #[cfg::$h] struct S; }; }",
+        "macro_rules! m { ($h:ident) => { #[derive::$h] struct S; }; }",
+        "macro_rules! m { ($h:ident, $p:literal) => { $h!($p); }; }",
+        "macro_rules! m { ($h:path, $p:literal) => { $h!($p); }; }",
+        "macro_rules! m { ($h:ident, $p:literal) => { $h::include!($p); }; }",
+        "macro_rules! m { ($p:literal) => { std::include_str!($p); }; }",
+        "macro_rules! m { ($p:literal) => { r#include_bytes!($p); }; }",
+        "macro_rules! m { ($i:item) => { $i }; }",
+        "macro_rules! m { ($($i:item)*) => { $($i)* }; }",
+        "macro_rules! m { ($($t:tt)*) => { $($t)* }; }",
+        "macro_rules! m { ($($t:tt),+) => { $( $t )+ }; }",
+        "macro_rules! m { ($($t:tt)?) => { $( $t )? }; }",
+        "macro_rules! m { ($($t:tt)*) => { mod nested { $($t)* } }; }",
+        "macro_rules! m { ($a:meta) => { inner!($a); }; } macro_rules! inner { ($a:meta) => { #[$a] mod hidden; }; }",
+        "macro_rules! outer { () => { macro_rules! inner { () => { mod hidden {} }; } }; }",
+        "include!(concat!(\"hidden\", \".rs\"));",
+        "std::include_str!(env!(\"OUT_DIR\"));",
+        "r#include_bytes!(concat!(\"hidden\", \".rs\"));",
+    ];
+    for source in rejected {
+        assert!(
+            !inspect_source_inputs(set, &file, source).errors.is_empty(),
+            "missed: {source}"
+        );
+    }
+    let controls = [
+        "macro_rules! m { ($s:literal) => { #[doc = $s] struct S; }; }",
+        "macro_rules! m { ($s:meta) => { #[cfg($s)] struct S; }; }",
+        "macro_rules! m { ($s:path) => { #[derive($s)] struct S; }; }",
+        "macro_rules! m { ($i:item) => { fn fixed() {} }; }",
+        "macro_rules! m { ($($t:tt)*) => { fn fixed() {} }; }",
+        "macro_rules! m { ($a:expr) => { $a + 1 }; }",
+        "macro_rules! m { ($a:expr) => { $crate::ordinary($a) }; }",
+        "macro_rules! m { () => { \"mod hidden; #[$a] include!($p)\" }; }",
+    ];
+    for source in controls {
+        assert!(
+            inspect_source_inputs(set, &file, source).errors.is_empty(),
+            "control: {source}"
+        );
+    }
+    println!(
+        "MACRO-TRIPWIRES rejected={} controls={} wrong=0",
+        rejected.len(),
+        controls.len()
+    );
+}
+
+#[test]
+fn macro_reviews_require_the_exact_file_name_and_definition() {
+    let set = source_set();
+    for source in [
+        include_str!("fixtures/account_mutation_doc_macro_control.txt"),
+        include_str!("fixtures/account_mutation_forwarding_controls.txt"),
+    ] {
+        let file = set.root.join("crates/haider-daemon/src/accounts.rs");
+        assert!(inspect_source_inputs(set, &file, source).errors.is_empty());
+        assert!(
+            inspect_source_inputs(set, &file, &source.replace('\n', "\r\n"))
+                .errors
+                .is_empty()
+        );
+        for (file, source) in [
+            (
+                set.root.join("crates/haider-daemon/src/lib.rs"),
+                source.to_owned(),
+            ),
+            (
+                file.clone(),
+                source
+                    .replace("review_module", "renamed")
+                    .replace("r27_", "renamed_"),
+            ),
+            (file.clone(), source.replace("{}", "{ hidden(); }")),
+            (file.clone(), format!("#[macro_export]\n{source}")),
+        ] {
+            assert!(
+                !inspect_source_inputs(set, &file, &source).errors.is_empty(),
+                "review drift: {source}"
+            );
+        }
+    }
 }

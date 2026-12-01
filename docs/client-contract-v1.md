@@ -3998,8 +3998,39 @@ lifecycle wrapper. Its source set is the git-tracked files under the workspace
 root, excluding `target` and `.git` directories. Literal module paths and code
 includes must resolve to files in that set. String includes also use that rule,
 including tracked fixtures. Absolute paths require review. Conditional module
-paths, paths inside inline modules, and module paths or code includes emitted by
-`macro_rules!` require an exact reviewed exception; that list is empty today.
+paths and paths inside inline modules require review; their reviewed list remains
+empty. In every tracked Rust file, the guard test checks `macro_rules!`
+definitions without expanding them. A macro requires review if a transcriber
+contains a module declaration, a forwarded attribute name or metadata, a dynamic
+macro name or path, an include, or an emitted whole `item` or `tt` fragment.
+Whole fragments are checked conservatively inside nested groups as well as at
+item position. Fixed `doc`, `cfg` and `derive` attributes can forward their values;
+matcher-only fragments and ordinary expression forwarding remain accepted.
+Outside macro definitions, `include`, `include_str` and `include_bytes` invocations must
+have one string-literal argument resolving to the tracked source set.
+
+The exact macro reviewed list is
+[`account_mutation_macro_reviews.txt`](../crates/haider-verify/tests/fixtures/account_mutation_macro_reviews.txt).
+Every row pins the file, macro name, SHA-256 of the definition's
+`proc_macro2::TokenStream::to_string()` text (including its name and attached
+outer attributes), and a review reason. The guard checks
+that every entry is exercised and that any definition change requires review.
+The six existing matching macros are the two private `string_id` helpers in
+haider-protocol and haider-rpc (fixed string newtypes), crossterm's `Attribute`
+(enum metadata) and `calculated_docs` (documented style methods), and the daemon
+test `print`/`println` helpers (`format_args!` and best-effort stdout writes).
+The compatibility entrypoint's parameterless `embedded_members` macro is also
+reviewed: its two fixed build-selected executable inputs are embedded data.
+Five exact regression controls in the accounts module are also pinned as test
+fixtures, not deployed code: `review_module` emits a fixed inline module with a
+no-op function; `r27_doc`, `r27_cfg` and `r27_unrelated` emit fixed no-op
+functions; `r27_derive` emits a fixed unit struct. They preserve the earlier
+forwarded doc/cfg/derive/unrelated-lint controls. Changing their file, name or
+body fails; the external-helper variant is rejected.
+These exceptions do not exempt their callers or emitted text from the other
+lint and source checks, and no macro that emits an external module path is
+reviewed.
+
 Local procedural macros are rejected. Cargo metadata with all features must show every local
 path dependency as a workspace member, using package IDs even for renamed
 dependencies. The existing reviewed build scripts remain checked by the guard.

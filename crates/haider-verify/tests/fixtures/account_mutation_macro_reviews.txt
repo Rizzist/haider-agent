@@ -1,0 +1,13 @@
+# file|macro name|SHA-256 of proc_macro2 definition token text including outer attributes|review reason
+vendor/crossterm/src/style/types/attribute.rs|Attribute|e161f8ad6fa7084b4352182f9e0c655e080bd6a4bf21453dcab59e5e1862646e|Forwards enum-variant documentation and cfg metadata into a fixed terminal-style enum; no modules or includes.
+vendor/crossterm/src/style/stylize.rs|calculated_docs|55be5855f35fbd03f66b3d465a0c1e2a3e51d68f59ec1c196add0470e3b32c28|Private vendor helper forwards documented style methods; its local callers contain no modules or includes.
+crates/haider-rpc/src/frame.rs|string_id|0e8fdcb77d55ad6c372f14f4c3a738e01756b397c48b894400c5bb8de53f2b27|Private helper forwards ID documentation onto a fixed string newtype; no module or include production.
+crates/haider-protocol/src/ids.rs|string_id|aeb4826afa45e3f691f794c8cc3d9e49ea70d27c27a22efdcb8e31271e92f619|Private helper forwards ID documentation onto a fixed string newtype; no module or include production.
+crates/haider-daemond/tests/support/mod.rs|println|a6658623aabfe08245effab907e0d07f151e9b81c28ff1ba5197c44982c95f97|Test-only helper forwards token arguments exclusively to format_args and best-effort stdout writes.
+crates/haider-daemond/tests/support/mod.rs|print|07c19ab08f3c1385dfb4d40bd1f5b152be37f22c8d10cf508b38b9713c8d6d39|Test-only helper forwards token arguments exclusively to format_args and best-effort stdout writes.
+crates/haider-compat/src/main.rs|embedded_members|4f6623d421e922d61c9d3b072b4c47094b51ea522a66c7f11922595ae149bcf5|Parameterless compatibility helper embeds only the two fixed build-selected executable payloads as data.
+crates/haider-daemon/src/accounts.rs|review_module|b099e30c176b23deedfce7618cebfcca2f037d1c1c00ec8852f37f1b747638fc|Regression-only forwarded-doc control emits a fixed inline module with one no-op function and no external source.
+crates/haider-daemon/src/accounts.rs|r27_doc|10b4f6648e1a672fa24ef3003faa7ad8b0dab63537c667131c5b0b434926c31c|Regression-only metadata forwarding emits one fixed no-op documentation function.
+crates/haider-daemon/src/accounts.rs|r27_cfg|2b9be0910297dcd2117187ce83836e4686c0ff4119b15706f0e068b7420429f4|Regression-only metadata forwarding emits one fixed no-op cfg function.
+crates/haider-daemon/src/accounts.rs|r27_unrelated|7f73c8652916f82050942a06d5dea5ad39c18276c4052c3c1dd60d13827d82c5|Regression-only metadata forwarding emits one fixed no-op function for an unrelated lint.
+crates/haider-daemon/src/accounts.rs|r27_derive|d4fb502d1b9f3be53e98f44c6d716bf65d1d6c10778818c27466e320b2748f69|Regression-only metadata forwarding emits one fixed unit struct for a derive control.
