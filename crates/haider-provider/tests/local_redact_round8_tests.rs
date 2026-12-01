@@ -500,6 +500,27 @@ fn round8_public_routes_keep_original_spelling() {
 }
 #[test]
 fn round8_address_forms_share_one_dot_grammar() {
+    for (input, expected) in [
+        (
+            "Email a@synthetic.example Robin Quill at alternate dot example.",
+            "Email [email redacted] [email redacted].",
+        ),
+        (
+            "Email a@synthetic.example at docs.example.com.",
+            "Email [email redacted] at docs.example.com.",
+        ),
+    ] {
+        for (encoding, spelling) in spellings(input).into_iter().enumerate() {
+            let expected = expected
+                .split("[email redacted]")
+                .map(|part| spellings(part)[encoding].clone())
+                .collect::<Vec<_>>()
+                .join("[email redacted]");
+            for classify in CLASSIFIERS {
+                assert_eq!(local(classify, &spelling), expected, "{input}");
+            }
+        }
+    }
     for line in include_str!("fixtures/astra_round8/address_extensions.jsonl").lines() {
         let row: serde_json::Value = serde_json::from_str(line).expect("fixture");
         let input = row["input"].as_str().expect("input");

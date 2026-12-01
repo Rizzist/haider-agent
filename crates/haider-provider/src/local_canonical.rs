@@ -136,16 +136,17 @@ impl<'a> CanonicalText<'a> {
         // A continuously encoded sentence has its own encoded word spacing.
         // Its decoded spaces delimit prose, rather than URI components. A
         // literal URL containing an encoded space has no such outer layer.
+        // A route can adjoin another diagnostic atom: require the complete
+        // prefix since the last word separator to share that encoded layer.
         if tail.starts_with(['%', '\\', '&'])
             && self.text[..start]
-                .chars()
-                .next_back()
-                .is_some_and(char::is_whitespace)
-            && start
-                .checked_sub(1)
-                .and_then(|offset| self.source.get(offset))
-                .is_some_and(|previous| {
-                    self.original[previous.clone()].starts_with(['%', '\\', '&'])
+                .char_indices()
+                .rev()
+                .find(|(_, ch)| ch.is_whitespace())
+                .is_some_and(|(offset, _)| {
+                    self.source[offset..start].iter().all(|source| {
+                        self.original[source.start..].starts_with(['%', '\\', '&'])
+                    })
                 })
         {
             return end;
@@ -453,6 +454,27 @@ mod tests {
                 ),
                 format!("{}[REDACTED]{}", encode("Denied for "), encode("; retry."))
             );
+            for join in ["", ".."] {
+                let before = format!("Request pkg@1.0.0-alpha.beta!QvBlue7x{join}");
+                let source = encode(&format!("{before}https://host.example/path failed."));
+                let view = CanonicalText::new(&source);
+                let start = before.len();
+                let end = start + "https://host.example/path".len();
+                assert_eq!(view.original_token_end(start, end), end);
+            }
+            // Literal word spacing and a literal intervening value do not
+            // establish an outer encoded sentence. URI continuations remain
+            // owned even when their internal whitespace decodes.
+            for prefix in [
+                "Denied ".to_owned(),
+                format!("{}literal", encode("Denied ")),
+            ] {
+                let source = format!("{prefix}{}", encode("https://host.example/path QvBlue7x"));
+                let view = CanonicalText::new(&source);
+                let start = CanonicalText::new(&prefix).text.len();
+                let end = start + "https://host.example/path".len();
+                assert_eq!(view.original_token_end(start, end), view.text.len());
+            }
         }
         assert_eq!(CanonicalText::new("%FF%40").text, "%FF@");
         assert_eq!(CanonicalText::new(r"\uD800\u0040").text, r"\uD800@");
