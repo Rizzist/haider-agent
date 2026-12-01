@@ -161,10 +161,42 @@ const WAL_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1_024 * 1_024;
 /// ordinary turns below this budget for multiple turns.
 const WAL_AUTO_CHECKPOINT_PAGES: i64 = 1_000;
 const REPLAY_PAGE_SIZE: usize = 1_024;
-/// Keep the complete current `prepare_cached` census without the previous 2x
-/// headroom. This cache is an optimization only; eviction reparses SQL and
+/// Bound the per-connection statement working set. Eviction reparses SQL and
 /// cannot change journal behavior.
 const PREPARED_STATEMENT_CACHE_CAPACITY: usize = 64;
+
+// Reused by the sealed selection and prompt-history readers. SQL and bound
+// values retain the same validation and transaction boundaries.
+const READ_SESSION_PROJECTION_CHECKPOINT_SQL: &str =
+    "SELECT checkpoint.through_seq, checkpoint.boundary_event_id,
+                        checkpoint.payload, checkpoint.payload_digest, event.event_id
+                 FROM session_projection_checkpoints AS checkpoint
+                 LEFT JOIN events AS event
+                   ON event.session_id = checkpoint.session_id
+                  AND event.seq = checkpoint.through_seq
+                 WHERE checkpoint.session_id = ?1
+                   AND checkpoint.projection = ?2
+                   AND checkpoint.timeline_key = ?3";
+const PROJECTION_CHECKPOINT_EVENT_SQL: &str =
+    "SELECT event_id FROM events WHERE session_id = ?1 AND seq = ?2";
+const WRITE_SESSION_PROJECTION_CHECKPOINT_SQL: &str = "INSERT INTO session_projection_checkpoints(
+                     session_id, projection, timeline_key, through_seq,
+                     boundary_event_id, payload, payload_digest
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(session_id, projection, timeline_key) DO UPDATE SET
+                     through_seq = excluded.through_seq,
+                     boundary_event_id = excluded.boundary_event_id,
+                     payload = excluded.payload,
+                     payload_digest = excluded.payload_digest
+                 WHERE excluded.through_seq >= session_projection_checkpoints.through_seq";
+const REQUIRE_SESSION_SQL: &str = "SELECT 1 FROM sessions WHERE id = ?1";
+const JOURNAL_BOUNDARY_SQL: &str = "SELECT seq, event_id FROM events
+             WHERE session_id = ?1 ORDER BY seq DESC LIMIT 1";
+const JOURNAL_MUTATION_GENERATION_SQL: &str =
+    "SELECT journal_mutation_generation FROM sessions WHERE id = ?1";
+const JOURNAL_REVISION_SQL: &str = "SELECT seq, event_id FROM events
+             WHERE session_id = ?1 AND seq = ?2";
+
 /// SQLite interprets a negative cache size as kibibytes. The daemon's access
 /// pattern is indexed and serialized, so a 512 KiB ceiling retains the hot
 /// B-tree path without pinning SQLite's 2 MiB default page cache at idle.
@@ -5254,32 +5286,24 @@ impl Store {
         if projection == RUN_HEADS_PROJECTION && timeline_key == RUN_HEADS_TIMELINE {
             return run_heads_projection_checkpoint(&connection, session_id).map(Some);
         }
-        let row = connection
-            .query_row(
-                "SELECT checkpoint.through_seq, checkpoint.boundary_event_id,
-                        checkpoint.payload, checkpoint.payload_digest, event.event_id
-                 FROM session_projection_checkpoints AS checkpoint
-                 LEFT JOIN events AS event
-                   ON event.session_id = checkpoint.session_id
-                  AND event.seq = checkpoint.through_seq
-                 WHERE checkpoint.session_id = ?1
-                   AND checkpoint.projection = ?2
-                   AND checkpoint.timeline_key = ?3",
-                params![session_id.as_str(), projection, timeline_key],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Vec<u8>>(2)?,
-                        row.get::<_, Vec<u8>>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(|error| {
-                map_projection_checkpoint_row_error(error, session_id, projection, timeline_key)
-            })?;
+        let row = query_cached_row(
+            &connection,
+            READ_SESSION_PROJECTION_CHECKPOINT_SQL,
+            params![session_id.as_str(), projection, timeline_key],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                    row.get::<_, Vec<u8>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| {
+            map_projection_checkpoint_row_error(error, session_id, projection, timeline_key)
+        })?;
         let Some((through_seq, boundary_event_id, payload, digest, event_id)) = row else {
             return Ok(None);
         };
@@ -5351,17 +5375,17 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         require_session(&transaction, &checkpoint.session_id)?;
-        let event_id = transaction
-            .query_row(
-                "SELECT event_id FROM events WHERE session_id = ?1 AND seq = ?2",
-                params![
-                    checkpoint.session_id.as_str(),
-                    to_sqlite_integer(checkpoint.through_seq)?
-                ],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(map_sqlite_error)?;
+        let event_id = query_cached_row(
+            &transaction,
+            PROJECTION_CHECKPOINT_EVENT_SQL,
+            params![
+                checkpoint.session_id.as_str(),
+                to_sqlite_integer(checkpoint.through_seq)?
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(map_sqlite_error)?;
         if event_id.as_deref() != Some(checkpoint.boundary_event_id.as_str()) {
             return Err(store_error(
                 ErrorCode::InvalidArgument,
@@ -5377,29 +5401,20 @@ impl Store {
             checkpoint.boundary_event_id.as_str(),
             &checkpoint.payload,
         );
-        transaction
-            .execute(
-                "INSERT INTO session_projection_checkpoints(
-                     session_id, projection, timeline_key, through_seq,
-                     boundary_event_id, payload, payload_digest
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(session_id, projection, timeline_key) DO UPDATE SET
-                     through_seq = excluded.through_seq,
-                     boundary_event_id = excluded.boundary_event_id,
-                     payload = excluded.payload,
-                     payload_digest = excluded.payload_digest
-                 WHERE excluded.through_seq >= session_projection_checkpoints.through_seq",
-                params![
-                    checkpoint.session_id.as_str(),
-                    checkpoint.projection,
-                    checkpoint.timeline_key,
-                    to_sqlite_integer(checkpoint.through_seq)?,
-                    checkpoint.boundary_event_id.as_str(),
-                    checkpoint.payload,
-                    digest.as_bytes().as_slice(),
-                ],
-            )
-            .map_err(map_sqlite_error)?;
+        execute_cached(
+            &transaction,
+            WRITE_SESSION_PROJECTION_CHECKPOINT_SQL,
+            params![
+                checkpoint.session_id.as_str(),
+                checkpoint.projection,
+                checkpoint.timeline_key,
+                to_sqlite_integer(checkpoint.through_seq)?,
+                checkpoint.boundary_event_id.as_str(),
+                checkpoint.payload,
+                digest.as_bytes().as_slice(),
+            ],
+        )
+        .map_err(map_sqlite_error)?;
         transaction.commit().map_err(map_sqlite_error)
     }
 
@@ -17089,16 +17104,33 @@ where
     }
 }
 
+fn query_cached_row<T>(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+    map: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    connection.prepare_cached(sql)?.query_row(parameters, map)
+}
+
+fn execute_cached(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+) -> rusqlite::Result<usize> {
+    connection.prepare_cached(sql)?.execute(parameters)
+}
+
 fn require_session(connection: &Connection, session_id: &SessionId) -> StoreResult<()> {
-    let exists = connection
-        .query_row(
-            "SELECT 1 FROM sessions WHERE id = ?1",
-            [session_id.as_str()],
-            |_| Ok(()),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .is_some();
+    let exists = query_cached_row(
+        connection,
+        REQUIRE_SESSION_SQL,
+        [session_id.as_str()],
+        |_| Ok(()),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .is_some();
     if exists {
         Ok(())
     } else {
@@ -28492,42 +28524,41 @@ fn journal_boundary_with_connection(
     connection: &Connection,
     session: &SessionId,
 ) -> StoreResult<Option<(u64, EventId)>> {
-    connection
-        .query_row(
-            "SELECT seq, event_id FROM events
-             WHERE session_id = ?1 ORDER BY seq DESC LIMIT 1",
-            [session.as_str()],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .map(|(seq, event_id)| {
-            let seq = u64::try_from(seq)
-                .ok()
-                .filter(|seq| *seq > 0)
-                .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
-            Ok((seq, EventId::new(event_id)))
-        })
-        .transpose()
+    query_cached_row(
+        connection,
+        JOURNAL_BOUNDARY_SQL,
+        [session.as_str()],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .map(|(seq, event_id)| {
+        let seq = u64::try_from(seq)
+            .ok()
+            .filter(|seq| *seq > 0)
+            .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
+        Ok((seq, EventId::new(event_id)))
+    })
+    .transpose()
 }
 
 fn journal_mutation_generation_with_connection(
     connection: &Connection,
     session: &SessionId,
 ) -> StoreResult<Option<u64>> {
-    connection
-        .query_row(
-            "SELECT journal_mutation_generation FROM sessions WHERE id = ?1",
-            [session.as_str()],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .map(|generation| {
-            u64::try_from(generation)
-                .map_err(|_| corrupt("database contains a negative journal mutation generation"))
-        })
-        .transpose()
+    query_cached_row(
+        connection,
+        JOURNAL_MUTATION_GENERATION_SQL,
+        [session.as_str()],
+        |row| row.get::<_, i64>(0),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .map(|generation| {
+        u64::try_from(generation)
+            .map_err(|_| corrupt("database contains a negative journal mutation generation"))
+    })
+    .transpose()
 }
 
 fn journal_revision_with_connection(
@@ -28537,23 +28568,22 @@ fn journal_revision_with_connection(
 ) -> StoreResult<Option<(u64, EventId)>> {
     let seq = i64::try_from(seq)
         .map_err(|_| corrupt("journal revision sequence exceeds SQLite's integer range"))?;
-    connection
-        .query_row(
-            "SELECT seq, event_id FROM events
-             WHERE session_id = ?1 AND seq = ?2",
-            rusqlite::params![session.as_str(), seq],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .map(|(seq, event_id)| {
-            let seq = u64::try_from(seq)
-                .ok()
-                .filter(|seq| *seq > 0)
-                .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
-            Ok((seq, EventId::new(event_id)))
-        })
-        .transpose()
+    query_cached_row(
+        connection,
+        JOURNAL_REVISION_SQL,
+        rusqlite::params![session.as_str(), seq],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .map(|(seq, event_id)| {
+        let seq = u64::try_from(seq)
+            .ok()
+            .filter(|seq| *seq > 0)
+            .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
+        Ok((seq, EventId::new(event_id)))
+    })
+    .transpose()
 }
 
 #[cfg(test)]

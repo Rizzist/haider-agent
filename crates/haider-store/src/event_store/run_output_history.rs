@@ -3,6 +3,15 @@ use super::*;
 use haider_protocol::session::RunOutputRouteSnapshotV1;
 use std::collections::BTreeMap;
 
+pub(super) const AUTOMATIC_SWITCHES_AFTER_SQL: &str =
+    "SELECT accepted_seq, request_json FROM command_receipts
+             WHERE session_id = ?1 AND method = 'session.select_model'
+             AND state = 'committed' AND accepted_seq > ?2 ORDER BY accepted_seq";
+pub(super) const AUTOMATIC_SWITCHES_ALL_SQL: &str =
+    "SELECT accepted_seq, request_json FROM command_receipts
+             WHERE session_id = ?1 AND method = 'session.select_model'
+             AND state = 'committed' AND accepted_seq IS NOT NULL ORDER BY accepted_seq";
+
 use haider_protocol::session::run_route_history_unavailable as unavailable;
 
 pub(super) fn at(
@@ -155,14 +164,10 @@ fn automatic_run_switches_from(
     after_seq: Option<i64>,
 ) -> StoreResult<std::collections::BTreeMap<u64, RunId>> {
     let mut statement = connection
-        .prepare(if after_seq.is_some() {
-            "SELECT accepted_seq, request_json FROM command_receipts
-             WHERE session_id = ?1 AND method = 'session.select_model'
-             AND state = 'committed' AND accepted_seq > ?2 ORDER BY accepted_seq"
+        .prepare_cached(if after_seq.is_some() {
+            AUTOMATIC_SWITCHES_AFTER_SQL
         } else {
-            "SELECT accepted_seq, request_json FROM command_receipts
-             WHERE session_id = ?1 AND method = 'session.select_model'
-             AND state = 'committed' AND accepted_seq IS NOT NULL ORDER BY accepted_seq"
+            AUTOMATIC_SWITCHES_ALL_SQL
         })
         .map_err(map_sqlite_error)?;
     let mut rows = if let Some(after_seq) = after_seq {
