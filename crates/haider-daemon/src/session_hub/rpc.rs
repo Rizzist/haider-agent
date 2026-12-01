@@ -1925,7 +1925,7 @@ impl ObserveFold {
 }
 
 fn serialized_owned_charge<T: serde::Serialize>(value: &T) -> usize {
-    serde_json::to_vec(value).map_or(usize::MAX, |payload| payload.len().saturating_mul(2))
+    crate::retained_size::serialized_json_bytes(value).saturating_mul(2)
 }
 
 fn vec_slab<T>(values: &Vec<T>) -> usize {

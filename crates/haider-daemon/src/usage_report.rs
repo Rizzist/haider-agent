@@ -1870,9 +1870,9 @@ impl SessionFolder {
             std::mem::size_of::<(CredentialAlias, TokenTotals)>().saturating_add(1),
         ));
         for (alias, totals) in &self.stats.tokens {
-            total = total.saturating_add(alias.0.capacity()).saturating_add(
-                serde_json::to_vec(&totals.cache).map_or(usize::MAX, |bytes| bytes.len()),
-            );
+            total = total
+                .saturating_add(alias.0.capacity())
+                .saturating_add(crate::retained_size::serialized_json_bytes(&totals.cache));
         }
         for (key, (payload, model, _)) in &self.chunks {
             let conservative_btree_node = 11_usize
@@ -1895,9 +1895,7 @@ impl SessionFolder {
                 .saturating_add(key.model.capacity())
                 .saturating_add(key.cache_epoch.capacity())
                 .saturating_add(model.capacity())
-                .saturating_add(
-                    serde_json::to_vec(payload).map_or(usize::MAX, |bytes| bytes.len()),
-                );
+                .saturating_add(crate::retained_size::serialized_json_bytes(payload));
         }
         total =
             total.saturating_add(self.tool_attempts.capacity().saturating_mul(
