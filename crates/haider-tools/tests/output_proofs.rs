@@ -1,6 +1,10 @@
 //! Default samples and opt-in heavy proofs share captures and parsed summaries.
 #![allow(clippy::expect_used)]
-use haider_tools::{OutputAdapter, OutputSegment, OutputSource, RenderedOutput};
+use haider_tools::{
+    OutputAdapter, OutputSegment, OutputSource, RenderedOutput, TestRunRenderContext,
+    TestRunSummary, reduce_command_output, render_test_run_output_with_segments,
+    summarize_test_output, task_completion_digest_with_segments,
+};
 #[cfg(test)]
 #[path = "output_proofs/rust_output_framing_tests.rs"]
 mod rust_output_framing_tests;

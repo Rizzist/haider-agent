@@ -8486,6 +8486,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
     ]
     .into_iter()
     .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
+    .chain(["\n", "\r\n"].map(source_counts::generated_label_collision_source))
     {
         for exit in [None, Some(7)] {
             let mut input = process_accounting_fixture("source-counts", &raw, exit.is_some());

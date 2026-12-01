@@ -979,6 +979,7 @@ fn legacy_process_provider_cap_counts_original_source_exactly() {
     ]
     .into_iter()
     .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
+    .chain(["\n", "\r\n"].map(source_counts::generated_label_collision_source))
     {
         for terminal in [None, Some(7)] {
             let mut envelope = process_envelope(&raw, terminal);
@@ -1060,6 +1061,7 @@ fn completion_notice_and_replay_preserve_digest_source_counts() {
     ]
     .into_iter()
     .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
+    .chain(["\n", "\r\n"].map(source_counts::generated_label_collision_source))
     {
         let (digest, complete) =
             haider_tools::task_completion_digest_with_segments("", raw.as_bytes(), false, None)
@@ -1109,12 +1111,23 @@ fn completion_notice_and_replay_preserve_digest_source_counts() {
 #[test]
 fn direct_user_shell_source_counts_cover_every_output_adapter() {
     use haider_protocol::item::OutputStream;
-    for (_, original) in source_counts::samples().into_iter().chain(std::iter::once((
-        haider_tools::OutputAdapter::Generic,
-        (0..70)
-            .map(|n| format!("\x1b[32moriginal source row {n:03} with original details\x1b[0m\n"))
-            .collect(),
-    ))) {
+    for (_, original) in source_counts::samples()
+        .into_iter()
+        .chain(std::iter::once((
+            haider_tools::OutputAdapter::Generic,
+            (0..70)
+                .map(|n| {
+                    format!("\x1b[32moriginal source row {n:03} with original details\x1b[0m\n")
+                })
+                .collect(),
+        )))
+        .chain(["\n", "\r\n"].map(|ending| {
+            (
+                haider_tools::OutputAdapter::Generic,
+                source_counts::generated_label_collision_source(ending),
+            )
+        }))
+    {
         let end = original
             .char_indices()
             .map(|(n, _)| n)

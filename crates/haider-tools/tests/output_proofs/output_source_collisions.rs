@@ -31,26 +31,6 @@ fn views(raw: &str, failed: bool) -> Vec<RenderedOutput> {
     ]
 }
 
-fn generated_rows(view: &RenderedOutput) -> Vec<String> {
-    view.source
-        .segments(view.text.len())
-        .into_iter()
-        .filter_map(|segment| {
-            if let OutputSegment::Generated { range, .. } = segment {
-                Some(view.text[range].to_owned())
-            } else {
-                None
-            }
-        })
-        .flat_map(|text| {
-            text.lines()
-                .filter(|row| !row.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 fn without_disclosure(view: &RenderedOutput) -> String {
     let mut result = String::new();
     for row in view.text.split_inclusive('\n') {
@@ -104,50 +84,7 @@ fn generated_rows_never_acquire_matching_source_rows_heavy() {
 }
 
 fn generated_rows_proof(heavy: bool) {
-    // Enumerate actual generated rows from every adapter and typed renderer.
-    // No test-maintained list of labels, headers or separators can go stale.
-    let mut labels = std::collections::BTreeSet::new();
-    let mut captures = source_counts::samples()
-        .into_iter()
-        .map(|(_, raw)| raw)
-        .collect::<Vec<_>>();
-    captures.extend([
-        "short source control\n".to_owned(),
-        include_str!("../fixtures/testsummary/pytest_mixed.txt").to_owned(),
-        include_str!("../fixtures/testsummary/unittest_mixed.txt").to_owned(),
-        include_str!("../fixtures/testsummary/gradle_junit.txt").to_owned(),
-        include_str!("../fixtures/output_budget/n11-many-snapshot-asserts.log").to_owned(),
-    ]);
-    for raw in captures {
-        for view in views(&raw, true) {
-            labels.extend(generated_rows(&view));
-        }
-    }
-    let partial = "ordinary partial source row\n".repeat(1400);
-    for (call_id, limit, unavailable, budget) in [
-        ("partial".to_owned(), Some("output_cap"), 1, 12288),
-        ("x".repeat(5000), None, 0, 12288),
-        ("tiny".to_owned(), None, 0, 512),
-    ] {
-        let view = haider_tools::render_test_run_output_with_segments(
-            &haider_tools::TestRunSummary::unknown(),
-            &partial,
-            &TestRunRenderContext {
-                call_id: &call_id,
-                exit_code: None,
-                output_bytes: partial.len() as u64,
-                source_unavailable_bytes_at_least: unavailable,
-                capture_retained: true,
-                limit_reached: limit,
-            },
-            budget,
-        );
-        labels.extend(generated_rows(&view));
-    }
-    assert!(
-        labels.len() > 15,
-        "generated renderer vocabulary was exercised"
-    );
+    let labels = source_counts::generated_label_rows();
     for ending in ["\n", "\r\n"] {
         for label in labels
             .iter()
@@ -241,7 +178,7 @@ fn typed_summary_labels_stay_generated() {
     let rows=(0..1400).map(|n|format!("ordinary source row {n:04} with unique original details ABCDEFGHIJKLMNOPQRSTUVWXYZ\n")).collect::<Vec<_>>();
     let control = rows.concat();
     let typed = views(&control, false).pop().expect("typed view");
-    let label = generated_rows(&typed)
+    let label = source_counts::generated_rows(&typed)
         .into_iter()
         .next()
         .expect("generated summary label");
@@ -260,4 +197,14 @@ fn typed_summary_labels_stay_generated() {
         "the generated summary cannot retain the hidden literal source row"
     );
     source_counts::assert_source_segments(&raw, &typed.text, &typed.source);
+}
+
+#[test]
+fn every_generated_row_keeps_source_arithmetic_across_carriers() {
+    for ending in ["\n", "\r\n"] {
+        let raw = source_counts::generated_label_collision_source(ending);
+        for view in views(&raw, true) {
+            source_counts::assert_source_segments(&raw, &view.text, &view.source);
+        }
+    }
 }

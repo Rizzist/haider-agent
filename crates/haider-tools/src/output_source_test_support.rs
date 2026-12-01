@@ -134,3 +134,120 @@ pub fn assert_forwarded_source_counts(raw: &str, view: &str, selected: &super::R
         assert_declared_omissions(view, omitted.0, omitted.1);
     }
 }
+
+fn generated_views(raw: &str, failed: bool) -> Vec<super::RenderedOutput> {
+    let foreground = super::reduce_command_output("process_exec", "", raw, failed, 65536);
+    let digest = super::task_completion_digest_with_segments("", raw.as_bytes(), failed, None)
+        .expect("digest")
+        .0;
+    let summary = super::summarize_test_output(raw);
+    let typed = super::render_test_run_output_with_segments(
+        &summary,
+        raw,
+        &super::TestRunRenderContext {
+            call_id: "source-collision",
+            exit_code: Some(if failed { 101 } else { 0 }),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        },
+        12288,
+    );
+    vec![
+        super::RenderedOutput {
+            text: foreground.text,
+            source: foreground.source,
+        },
+        digest,
+        typed,
+    ]
+}
+pub fn generated_rows(view: &super::RenderedOutput) -> Vec<String> {
+    view.source
+        .segments(view.text.len())
+        .into_iter()
+        .filter_map(|segment| {
+            if let super::OutputSegment::Generated { range, .. } = segment {
+                Some(view.text[range].to_owned())
+            } else {
+                None
+            }
+        })
+        .flat_map(|text| {
+            text.lines()
+                .filter(|row| !row.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+pub fn generated_label_rows() -> std::collections::BTreeSet<String> {
+    static ROWS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+        std::sync::OnceLock::new();
+    ROWS.get_or_init(build_generated_label_rows).clone()
+}
+
+fn build_generated_label_rows() -> std::collections::BTreeSet<String> {
+    // Enumerate actual generated rows from every adapter and typed renderer.
+    // No test-maintained list of labels, headers or separators can go stale.
+    let mut labels = std::collections::BTreeSet::new();
+    let mut captures = samples()
+        .into_iter()
+        .map(|(_, raw)| raw)
+        .collect::<Vec<_>>();
+    captures.extend([
+        "short source control\n".to_owned(),
+        include_str!("../tests/fixtures/testsummary/pytest_mixed.txt").to_owned(),
+        include_str!("../tests/fixtures/testsummary/unittest_mixed.txt").to_owned(),
+        include_str!("../tests/fixtures/testsummary/gradle_junit.txt").to_owned(),
+        include_str!("../tests/fixtures/output_budget/n11-many-snapshot-asserts.log").to_owned(),
+    ]);
+    for raw in captures {
+        for view in generated_views(&raw, true) {
+            labels.extend(generated_rows(&view));
+        }
+    }
+    let partial = "ordinary partial source row\n".repeat(1400);
+    for (call_id, limit, unavailable, budget) in [
+        ("partial".to_owned(), Some("output_cap"), 1, 12288),
+        ("x".repeat(5000), None, 0, 12288),
+        ("tiny".to_owned(), None, 0, 512),
+    ] {
+        let view = super::render_test_run_output_with_segments(
+            &super::TestRunSummary::unknown(),
+            &partial,
+            &super::TestRunRenderContext {
+                call_id: &call_id,
+                exit_code: None,
+                output_bytes: partial.len() as u64,
+                source_unavailable_bytes_at_least: unavailable,
+                capture_retained: true,
+                limit_reached: limit,
+            },
+            budget,
+        );
+        labels.extend(generated_rows(&view));
+    }
+    assert!(
+        labels.len() > 15,
+        "generated renderer vocabulary was exercised"
+    );
+    labels
+}
+
+/// Put every actual generated row inside a source region omitted by the
+/// first/tail selectors. Every carrier must retain its original source map.
+pub fn generated_label_collision_source(ending: &str) -> String {
+    let padding = |start| {
+        (start..start + 400)
+        .map(|n| format!("ordinary collision source padding {n:04} original ABCDEFGHIJKLMNOPQRSTUVWXYZ{ending}"))
+        .collect::<String>()
+    };
+    let labels = generated_label_rows()
+        .into_iter()
+        .map(|row| row + ending)
+        .collect::<String>();
+    format!("{}{}{}", padding(0), labels, padding(400))
+}
