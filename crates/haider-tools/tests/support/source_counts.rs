@@ -32,162 +32,173 @@ pub fn assert_source_counts(raw: &str, view: &str) {
     let tail = marker["retained_tail_bytes"].as_u64().expect("tail") as usize;
     let selected_head = &view[start - head..*start];
     let selected_tail = &view[*end..end + tail];
-    let literal_head = if raw.contains(selected_head) {
-        selected_head
-    } else {
-        selected_head
-            .strip_prefix("[stdout]\n")
-            .or_else(|| selected_head.strip_prefix("[stderr]\n"))
-            .unwrap_or(selected_head)
-    };
+    fn literal_fragment<'a>(raw: &str, part: &'a str) -> std::borrow::Cow<'a, str> {
+        if raw.contains(part) {
+            return std::borrow::Cow::Borrowed(part);
+        }
+        std::borrow::Cow::Owned(
+            part.strip_prefix("[stdout]\n")
+                .or_else(|| part.strip_prefix("[stderr]\n"))
+                .unwrap_or(part)
+                .replace("\n[stdout]\n", "")
+                .replace("\n[stderr]\n", ""),
+        )
+    }
+    let literal_head = literal_fragment(raw, selected_head);
+    let literal_tail = literal_fragment(raw, selected_tail);
     let head = literal_head.len();
-    let (retained_bytes, retained_lines) =
-        if raw.contains(literal_head) && raw.contains(selected_tail) && head + tail <= raw.len() {
-            let source_head = raw.find(literal_head).expect("source head");
-            let source_tail = raw.rfind(selected_tail).expect("source tail");
-            assert!(
-                source_head + head <= source_tail,
-                "distinct source fragments"
-            );
-            let mut offset = 0;
-            let lines = raw
-                .split_inclusive('\n')
-                .filter(|line| {
-                    let retained = offset < source_head + head && offset + line.len() > source_head
-                        || offset < source_tail + tail && offset + line.len() > source_tail;
-                    offset += line.len();
-                    retained
-                })
-                .count();
-            (head + tail, lines)
-        } else {
-            fn without_ansi(text: &str) -> String {
-                let mut result = String::new();
-                let mut characters = text.chars().peekable();
-                while let Some(character) = characters.next() {
-                    if character != '\x1b' {
-                        result.push(character);
-                        continue;
-                    }
-                    match characters.next() {
-                        Some('[') => {
-                            for code in characters.by_ref() {
-                                if ('@'..='~').contains(&code) {
-                                    break;
-                                }
-                            }
-                        }
-                        Some(']') => {
-                            while let Some(code) = characters.next() {
-                                if code == '\x07'
-                                    || code == '\x1b' && characters.next_if_eq(&'\\').is_some()
-                                {
-                                    break;
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
+    let tail = literal_tail.len();
+    let (retained_bytes, retained_lines) = if raw.contains(literal_head.as_ref())
+        && raw.contains(literal_tail.as_ref())
+        && head + tail <= raw.len()
+    {
+        let source_head = raw.find(literal_head.as_ref()).expect("source head");
+        let source_tail = raw.rfind(literal_tail.as_ref()).expect("source tail");
+        assert!(
+            source_head + head <= source_tail,
+            "distinct source fragments"
+        );
+        let mut offset = 0;
+        let lines = raw
+            .split_inclusive('\n')
+            .filter(|line| {
+                let retained = offset < source_head + head && offset + line.len() > source_head
+                    || offset < source_tail + tail && offset + line.len() > source_tail;
+                offset += line.len();
+                retained
+            })
+            .count();
+        (head + tail, lines)
+    } else {
+        fn without_ansi(text: &str) -> String {
+            let mut result = String::new();
+            let mut characters = text.chars().peekable();
+            while let Some(character) = characters.next() {
+                if character != '\x1b' {
+                    result.push(character);
+                    continue;
                 }
-                result
+                match characters.next() {
+                    Some('[') => {
+                        for code in characters.by_ref() {
+                            if ('@'..='~').contains(&code) {
+                                break;
+                            }
+                        }
+                    }
+                    Some(']') => {
+                        while let Some(code) = characters.next() {
+                            if code == '\x07'
+                                || code == '\x1b' && characters.next_if_eq(&'\\').is_some()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
-            let rows = raw.split_inclusive('\n').collect::<Vec<_>>();
-            let normalized = rows.iter().map(|row| without_ansi(row)).collect::<Vec<_>>();
-            let mut starts = Vec::new();
-            let mut offset = 0;
-            for row in &rows {
-                starts.push(offset);
-                offset += row.len();
-            }
-            let mut used = std::collections::HashSet::new();
-            let mut intervals = Vec::new();
-            for (part, prefix) in [(selected_head, true), (selected_tail, false)] {
-                let pieces = part.split_inclusive('\n').collect::<Vec<_>>();
-                for (index, piece) in pieces.iter().enumerate() {
-                    let body = piece
+            result
+        }
+        let rows = raw.split_inclusive('\n').collect::<Vec<_>>();
+        let normalized = rows.iter().map(|row| without_ansi(row)).collect::<Vec<_>>();
+        let mut starts = Vec::new();
+        let mut offset = 0;
+        for row in &rows {
+            starts.push(offset);
+            offset += row.len();
+        }
+        let mut used = std::collections::HashSet::new();
+        let mut intervals = Vec::new();
+        for (part, prefix) in [(selected_head, true), (selected_tail, false)] {
+            let pieces = part.split_inclusive('\n').collect::<Vec<_>>();
+            for (index, piece) in pieces.iter().enumerate() {
+                let body = piece
+                    .strip_suffix('\n')
+                    .unwrap_or(piece)
+                    .trim_end_matches('\r');
+                let repeated = body.split_once(" [repeated ").map(|(body, _)| body);
+                let before_gap = pieces.get(index + 1).is_some_and(|line| {
+                    line.trim() == "[... output omitted; page with task_output ...]"
+                });
+                let after_gap = index > 0
+                    && pieces[index - 1].trim()
+                        == "[... output omitted; page with task_output ...]";
+                let excerpt = [
+                    " [... failure body shortened ...] ",
+                    " [... diagnostic line shortened ...] ",
+                ]
+                .iter()
+                .find_map(|marker| body.split_once(marker));
+                let mut matched = None;
+                for (n, row) in rows.iter().enumerate() {
+                    let original = row.strip_suffix('\n').unwrap_or(row).trim_end_matches('\r');
+                    let canonical = normalized[n]
                         .strip_suffix('\n')
-                        .unwrap_or(piece)
+                        .unwrap_or(&normalized[n])
                         .trim_end_matches('\r');
-                    let repeated = body.split_once(" [repeated ").map(|(body, _)| body);
-                    let before_gap = pieces.get(index + 1).is_some_and(|line| {
-                        line.trim() == "[... output omitted; page with task_output ...]"
-                    });
-                    let after_gap = index > 0
-                        && pieces[index - 1].trim()
-                            == "[... output omitted; page with task_output ...]";
-                    let excerpt = [
-                        " [... failure body shortened ...] ",
-                        " [... diagnostic line shortened ...] ",
-                    ]
-                    .iter()
-                    .find_map(|marker| body.split_once(marker));
-                    let mut matched = None;
-                    for (n, row) in rows.iter().enumerate() {
-                        let original = row.strip_suffix('\n').unwrap_or(row).trim_end_matches('\r');
-                        let canonical = normalized[n]
-                            .strip_suffix('\n')
-                            .unwrap_or(&normalized[n])
-                            .trim_end_matches('\r');
-                        let source = if body == original || repeated == Some(original) {
-                            original
-                        } else {
-                            canonical
-                        };
-                        let fragments = if body == source || repeated == Some(source) {
-                            Some(vec![0..source.len()])
-                        } else if let Some((head, tail)) = excerpt {
-                            (source.len() >= head.len() + tail.len()
-                                && source.starts_with(head)
-                                && source.ends_with(tail))
-                            .then(|| vec![0..head.len(), source.len() - tail.len()..source.len()])
-                        } else if !body.is_empty()
-                            && (before_gap || prefix && index + 1 == pieces.len())
-                            && source.starts_with(body)
-                        {
-                            Some(vec![0..body.len()])
-                        } else if !body.is_empty()
-                            && (after_gap || !prefix && index == 0)
-                            && source.ends_with(body)
-                        {
-                            Some(vec![source.len() - body.len()..source.len()])
-                        } else {
-                            None
-                        };
-                        if let Some(fragments) = fragments {
-                            // Prefer distinct copies when an original row repeats.
-                            if !used.contains(&n) || matched.is_none() {
-                                matched = Some((n, fragments));
-                                if !used.contains(&n) {
-                                    break;
-                                }
+                    let source = if body == original || repeated == Some(original) {
+                        original
+                    } else {
+                        canonical
+                    };
+                    let fragments = if body == source || repeated == Some(source) {
+                        Some(std::iter::once(0..source.len()).collect::<Vec<_>>())
+                    } else if let Some((head, tail)) = excerpt {
+                        (source.len() >= head.len() + tail.len()
+                            && source.starts_with(head)
+                            && source.ends_with(tail))
+                        .then(|| vec![0..head.len(), source.len() - tail.len()..source.len()])
+                    } else if !body.is_empty()
+                        && (before_gap || prefix && index + 1 == pieces.len())
+                        && source.starts_with(body)
+                    {
+                        Some(std::iter::once(0..body.len()).collect::<Vec<_>>())
+                    } else if !body.is_empty()
+                        && (after_gap || !prefix && index == 0)
+                        && source.ends_with(body)
+                    {
+                        Some(
+                            std::iter::once(source.len() - body.len()..source.len())
+                                .collect::<Vec<_>>(),
+                        )
+                    } else {
+                        None
+                    };
+                    if let Some(fragments) = fragments {
+                        // Prefer distinct copies when an original row repeats.
+                        if !used.contains(&n) || matched.is_none() {
+                            matched = Some((n, fragments));
+                            if !used.contains(&n) {
+                                break;
                             }
                         }
                     }
-                    if let Some((n, fragments)) = matched {
-                        used.insert(n);
-                        for fragment in fragments {
-                            intervals.push(starts[n] + fragment.start..starts[n] + fragment.end);
-                        }
-                        if piece.ends_with("\r\n") && rows[n].ends_with("\r\n") {
-                            intervals
-                                .push(starts[n] + rows[n].len() - 2..starts[n] + rows[n].len() - 1);
-                        }
-                        if piece.ends_with('\n') && rows[n].ends_with('\n') && !before_gap {
-                            intervals
-                                .push(starts[n] + rows[n].len() - 1..starts[n] + rows[n].len());
-                        }
+                }
+                if let Some((n, fragments)) = matched {
+                    used.insert(n);
+                    for fragment in fragments {
+                        intervals.push(starts[n] + fragment.start..starts[n] + fragment.end);
+                    }
+                    if piece.ends_with("\r\n") && rows[n].ends_with("\r\n") {
+                        intervals
+                            .push(starts[n] + rows[n].len() - 2..starts[n] + rows[n].len() - 1);
+                    }
+                    if piece.ends_with('\n') && rows[n].ends_with('\n') && !before_gap {
+                        intervals.push(starts[n] + rows[n].len() - 1..starts[n] + rows[n].len());
                     }
                 }
             }
-            intervals.sort_by_key(|range| range.start);
-            let mut bytes = 0;
-            let mut end = 0;
-            for range in intervals {
-                bytes += range.end.saturating_sub(end.max(range.start));
-                end = end.max(range.end);
-            }
-            (bytes, used.len())
-        };
+        }
+        intervals.sort_by_key(|range| range.start);
+        let mut bytes = 0;
+        let mut end = 0;
+        for range in intervals {
+            bytes += range.end.saturating_sub(end.max(range.start));
+            end = end.max(range.end);
+        }
+        (bytes, used.len())
+    };
     assert_eq!(
         marker["omitted_bytes"].as_u64(),
         Some((raw.len() - retained_bytes) as u64),
