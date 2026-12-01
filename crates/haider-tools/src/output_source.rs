@@ -31,7 +31,7 @@ impl OutputSource {
     #[must_use]
     pub fn project(&self, selected: &Self) -> Self {
         let spans = self.project_spans(&selected.spans);
-        let repetitions = selected
+        let mut repetitions: Vec<OutputRepetition> = selected
             .repetitions
             .iter()
             .map(|record| {
@@ -63,6 +63,24 @@ impl OutputSource {
                 }
             })
             .collect();
+        // Copying a parent presentation also carries its generated annotation
+        // records. They remain generated even when the child copied their text
+        // as an input slice.
+        for record in &self.repetitions {
+            for fragment in &selected.spans {
+                let start = fragment.origin.start.max(record.range.start);
+                let end = fragment.origin.end.min(record.range.end);
+                if start < end {
+                    repetitions.push(OutputRepetition {
+                        range: fragment.range.start + start - fragment.origin.start
+                            ..fragment.range.start + end - fragment.origin.start,
+                        source_ranges: record.source_ranges.clone(),
+                        source_lines: record.source_lines.clone(),
+                    });
+                }
+            }
+        }
+        repetitions.sort_unstable_by_key(|record| record.range.start);
         Self {
             repetitions,
             bytes: self.bytes,
@@ -459,4 +477,36 @@ pub(crate) fn merge_ranges(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
         }
     }
     merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_projection_keeps_generated_repetition_records() {
+        let raw = "ordinary repeated source row\n".repeat(100);
+        let selected = crate::reduce_command_output("process_exec", "", &raw, false, 65536);
+        assert!(!selected.source.repetitions.is_empty());
+        let copied = selected
+            .source
+            .project(&OutputSource::complete(&selected.text));
+        assert_eq!(copied, selected.source);
+        let generated = copied
+            .segments(selected.text.len())
+            .into_iter()
+            .filter_map(|segment| {
+                if let OutputSegment::Generated {
+                    repeated_source_lines,
+                    ..
+                } = segment
+                {
+                    Some(repeated_source_lines)
+                } else {
+                    None
+                }
+            })
+            .sum::<usize>();
+        assert_eq!(generated, 100);
+    }
 }

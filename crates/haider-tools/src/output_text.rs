@@ -326,7 +326,7 @@ impl OutputText {
 impl OutputText {
     pub fn project(&self, mut selected: Self) -> Self {
         let parent = OutputSource {
-            repetitions: Vec::new(),
+            repetitions: self.repetitions.clone(),
             bytes: self.len(),
             lines: 0,
             spans: self.spans.clone(),
