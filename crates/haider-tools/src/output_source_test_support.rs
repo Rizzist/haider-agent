@@ -241,7 +241,7 @@ fn build_generated_label_rows() -> std::collections::BTreeSet<String> {
 /// first/tail selectors. Every carrier must retain its original source map.
 pub fn generated_label_collision_source(ending: &str) -> String {
     let padding = |start| {
-        (start..start + 400)
+        (start..start + 1400)
         .map(|n| format!("ordinary collision source padding {n:04} original ABCDEFGHIJKLMNOPQRSTUVWXYZ{ending}"))
         .collect::<String>()
     };
@@ -249,5 +249,26 @@ pub fn generated_label_collision_source(ending: &str) -> String {
         .into_iter()
         .map(|row| row + ending)
         .collect::<String>();
-    format!("{}{}{}", padding(0), labels, padding(400))
+    format!("{}{}{}", padding(0), labels, padding(1400))
+}
+
+/// The fixture's middle rows are deliberately outside every retained window.
+/// Reject assigning any of those rows to equal generated labels, independently
+/// of the range arithmetic used by the renderer itself.
+pub fn assert_generated_label_rows_omitted(raw: &str, source: &super::OutputSource) {
+    let rows = raw.split_inclusive('\n').collect::<Vec<_>>();
+    assert!(rows.len() > 2800);
+    let start = rows[..1400].iter().map(|row| row.len()).sum::<usize>();
+    let end = raw.len()
+        - rows[rows.len() - 1400..]
+            .iter()
+            .map(|row| row.len())
+            .sum::<usize>();
+    assert!(
+        source
+            .spans
+            .iter()
+            .all(|span| span.origin.end <= start || span.origin.start >= end),
+        "hidden generated-label source rows must remain omitted"
+    );
 }

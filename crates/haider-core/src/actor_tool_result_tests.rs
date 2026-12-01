@@ -964,7 +964,7 @@ use haider_tools::output_source_test_support as source_counts;
 
 #[test]
 fn legacy_process_provider_cap_counts_original_source_exactly() {
-    for raw in [
+    for (raw, hidden_labels) in [
         "ordinary source value ".repeat(6000) + "\n",
         (0..1800)
             .map(|n| format!("source row {n:04} {}\n", "detail ".repeat(10)))
@@ -979,8 +979,13 @@ fn legacy_process_provider_cap_counts_original_source_exactly() {
     ]
     .into_iter()
     .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
-    .chain(["\n", "\r\n"].map(source_counts::generated_label_collision_source))
-    {
+    .map(|raw| (raw, false))
+    .chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
         for terminal in [None, Some(7)] {
             let mut envelope = process_envelope(&raw, terminal);
             envelope.declare_truncation(ToolTruncation::from_bytes(raw.as_bytes(), 0));
@@ -995,6 +1000,12 @@ fn legacy_process_provider_cap_counts_original_source_exactly() {
                 model,
                 projection.source.as_ref().expect("original source ranges"),
             );
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(
+                    &raw,
+                    projection.source.as_ref().expect("source ranges"),
+                );
+            }
             assert!(model.contains("task_output"));
             if terminal.is_some() {
                 assert!(model.contains("[exit_code=7]"));
@@ -1053,7 +1064,7 @@ fn completion_notice_and_replay_preserve_digest_source_counts() {
     use haider_protocol::task::{
         TaskCompleted, TaskCompletionDelivery, TaskEventPayload, TaskTerminalState,
     };
-    for raw in [
+    for (raw, hidden_labels) in [
         "ordinary source value ".repeat(6000) + "\n",
         (0..1800)
             .map(|n| format!("source row {n:04} {}\r\n", "detail ".repeat(10)))
@@ -1061,8 +1072,13 @@ fn completion_notice_and_replay_preserve_digest_source_counts() {
     ]
     .into_iter()
     .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
-    .chain(["\n", "\r\n"].map(source_counts::generated_label_collision_source))
-    {
+    .map(|raw| (raw, false))
+    .chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
         let (digest, complete) =
             haider_tools::task_completion_digest_with_segments("", raw.as_bytes(), false, None)
                 .expect("digest");
@@ -1103,6 +1119,9 @@ fn completion_notice_and_replay_preserve_digest_source_counts() {
                 "metadata caps preserve the complete selected source and disclosure"
             );
             source_counts::assert_forwarded_source_counts(&raw, &view, &selected_digest);
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(&raw, &selected_digest.source);
+            }
             assert!(view.contains("task_output"));
         }
     }
@@ -1111,7 +1130,7 @@ fn completion_notice_and_replay_preserve_digest_source_counts() {
 #[test]
 fn direct_user_shell_source_counts_cover_every_output_adapter() {
     use haider_protocol::item::OutputStream;
-    for (_, original) in source_counts::samples()
+    for ((_, original), hidden_labels) in source_counts::samples()
         .into_iter()
         .chain(std::iter::once((
             haider_tools::OutputAdapter::Generic,
@@ -1121,10 +1140,14 @@ fn direct_user_shell_source_counts_cover_every_output_adapter() {
                 })
                 .collect(),
         )))
+        .map(|sample| (sample, false))
         .chain(["\n", "\r\n"].map(|ending| {
             (
-                haider_tools::OutputAdapter::Generic,
-                source_counts::generated_label_collision_source(ending),
+                (
+                    haider_tools::OutputAdapter::Generic,
+                    source_counts::generated_label_collision_source(ending),
+                ),
+                true,
             )
         }))
     {
@@ -1142,6 +1165,9 @@ fn direct_user_shell_source_counts_cover_every_output_adapter() {
             let projection = output.finish(false, 0, true);
             let view = &projection.output_preview;
             source_counts::assert_source_segments(raw, view, &projection.source);
+            if hidden_labels && raw.len() == original.len() {
+                source_counts::assert_generated_label_rows_omitted(raw, &projection.source);
+            }
             assert!(
                 haider_tools::provider_request_text_projection_bytes(view)
                     <= crate::prompt_history::USER_COMMAND_OUTPUT_PREVIEW_BYTES

@@ -205,6 +205,7 @@ fn every_generated_row_keeps_source_arithmetic_across_carriers() {
         let raw = source_counts::generated_label_collision_source(ending);
         for view in views(&raw, true) {
             source_counts::assert_source_segments(&raw, &view.text, &view.source);
+            source_counts::assert_generated_label_rows_omitted(&raw, &view.source);
         }
     }
 }

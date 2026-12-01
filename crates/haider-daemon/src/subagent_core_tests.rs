@@ -8474,7 +8474,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
     let rows = (0..1800)
         .map(|i| format!("row {i:04} ordinary output with useful source context and details\n"))
         .collect::<String>();
-    for raw in [
+    for (raw, hidden_labels) in [
         rows.clone(),
         rows.replace('\n', "\r\n"),
         rows.trim_end_matches('\n').to_owned(),
@@ -8486,8 +8486,13 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
     ]
     .into_iter()
     .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
-    .chain(["\n", "\r\n"].map(source_counts::generated_label_collision_source))
-    {
+    .map(|raw| (raw, false))
+    .chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
         for exit in [None, Some(7)] {
             let mut input = process_accounting_fixture("source-counts", &raw, exit.is_some());
             input.exit_code = exit;
@@ -8504,6 +8509,9 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
                 serde_json::from_str(bounded.payload_text()).expect("envelope");
             let view = envelope["output"].as_str().expect("output");
             source_counts::assert_source_segments(&raw, view, &source);
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(&raw, &source);
+            }
             assert_eq!(
                 view.contains("task_output"),
                 view != raw,
