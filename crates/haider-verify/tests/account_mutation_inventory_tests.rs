@@ -9,6 +9,13 @@
 //! defining/lifecycle scopes: their implementation is outside this workspace.
 //! Production Clippy forbids protect the other crates. Identifier-pasting
 //! dependencies require a separate review.
+//! The source set is git-tracked workspace files, excluding target and .git.
+//! Literal module/include inputs must resolve into that set; indirect module
+//! paths and local procedural macros/dependencies outside the workspace fail.
+//! This guard stops ordinary account changes outside the lifecycle wrapper. It
+//! is not a sandbox against deliberately constructed evasion beyond these
+//! tripwires, such as source generated outside reviewed build scripts or by
+//! external tooling.
 #![cfg(test)]
 #![allow(clippy::expect_used)]
 use proc_macro2::{TokenStream, TokenTree};
@@ -316,26 +323,62 @@ impl<'ast> Visit<'ast> for Policy<'_> {
     }
 }
 
-fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("source directory") {
-        let entry = entry.expect("source entry");
-        let path = entry.path();
-        assert!(
-            !entry.file_type().expect("source type").is_symlink(),
-            "source symlink requires review: {}",
-            path.display()
-        );
-        if path == root().join("target") {
-            continue;
-        }
-        if path.is_dir() {
-            if path.file_name().is_none_or(|n| n != ".git") {
-                sources(&path, files);
+struct SourceSet {
+    root: PathBuf,
+    files: Vec<PathBuf>,
+    canonical: BTreeSet<PathBuf>,
+}
+
+impl SourceSet {
+    fn tracked(root: &Path) -> Self {
+        let root = root.canonicalize().expect("workspace root");
+        let output = std::process::Command::new("git")
+            .args(["ls-files", "-z", "--cached"])
+            .current_dir(&root)
+            .output()
+            .expect("git source set");
+        assert!(output.status.success(), "git source set failed");
+        let mut files = Vec::new();
+        let mut canonical = BTreeSet::new();
+        for name in output.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+            let file = PathBuf::from(std::str::from_utf8(name).expect("UTF-8 source path"));
+            if file
+                .components()
+                .any(|c| c.as_os_str() == ".git" || c.as_os_str() == "target")
+            {
+                continue;
             }
-        } else {
-            files.push(path.strip_prefix(root()).expect("workspace file").into());
+            let full = root.join(&file);
+            let resolved = full.canonicalize().expect("tracked source exists");
+            assert!(
+                resolved.starts_with(&root) && resolved == full && full.is_file(),
+                "tracked source symlink or external file requires review: {}",
+                file.display()
+            );
+            canonical.insert(resolved);
+            files.push(file);
+        }
+        Self {
+            root,
+            files,
+            canonical,
         }
     }
+
+    fn resolve(&self, directory: &Path, literal: &syn::LitStr) -> Option<PathBuf> {
+        // Absolute spellings are unnecessary for portable workspace sources.
+        let path = PathBuf::from(literal.value());
+        if path.is_absolute() {
+            return None;
+        }
+        let path = directory.join(path).canonicalize().ok()?;
+        self.canonical.contains(&path).then_some(path)
+    }
+}
+
+fn source_set() -> &'static SourceSet {
+    static SOURCES: std::sync::OnceLock<SourceSet> = std::sync::OnceLock::new();
+    SOURCES.get_or_init(|| SourceSet::tracked(&root()))
 }
 
 // Source text has the same policy on LF and Windows CRLF checkouts.
@@ -383,12 +426,11 @@ fn reviewed_data_inputs() -> BTreeSet<&'static str> {
 
 #[test]
 fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
-    let mut files = Vec::new();
-    sources(&root(), &mut files);
+    let files = &source_set().files;
     let data_inputs = reviewed_data_inputs();
     let mut actual = BTreeSet::new();
     let mut unreviewed = Vec::new();
-    for path in &files {
+    for path in files {
         if path == Path::new("crates/haider-verify/tests/fixtures/account_mutation_benign_data.txt")
         {
             continue;
@@ -885,22 +927,9 @@ fn unreviewed_includes(source: &str, file: &Path) -> bool {
                     let Ok(path) = syn::parse2::<syn::LitStr>(args.stream()) else {
                         return true;
                     };
-                    let path = PathBuf::from(path.value());
-                    if path.is_absolute() {
-                        return true;
-                    }
-                    let Ok(path) = root()
-                        .join(file)
-                        .parent()
-                        .expect("source parent")
-                        .join(path)
-                        .canonicalize()
-                    else {
-                        return true;
-                    };
-                    if !path.starts_with(root())
-                        || path.starts_with(root().join("target"))
-                        || path.starts_with(root().join(".git"))
+                    if source_set()
+                        .resolve(root().join(file).parent().expect("source parent"), &path)
+                        .is_none()
                     {
                         return true;
                     }
@@ -1035,13 +1064,7 @@ fn raw_scan_covers_generated_and_included_allowances() {
 // Cargo discovers implicit members and custom crate roots; do not guess paths.
 fn workspace_packages() -> Vec<serde_json::Value> {
     let output = std::process::Command::new("cargo")
-        .args([
-            "metadata",
-            "--locked",
-            "--offline",
-            "--no-deps",
-            "--format-version=1",
-        ])
+        .args(["metadata", "--locked", "--offline", "--format-version=1"])
         .current_dir(root())
         .output()
         .expect("Cargo workspace metadata");
@@ -1058,6 +1081,11 @@ fn workspace_packages() -> Vec<serde_json::Value> {
         .iter()
         .map(|v| v.as_str().expect("member ID"))
         .collect();
+    assert!(
+        local_package_violations(&metadata).is_empty(),
+        "unreviewed local crates: {:?}",
+        local_package_violations(&metadata)
+    );
     metadata["packages"]
         .as_array()
         .expect("packages")
@@ -1198,4 +1226,361 @@ fn source_generators_and_identifier_pasting_require_review() {
             "identifier-pasting dependency needs defining-crate review: {name}"
         );
     }
+}
+
+// Cargo package IDs identify renamed dependencies too. Registry and git crates
+// retain the external procedural-macro residual; local crates do not.
+fn local_package_violations(metadata: &serde_json::Value) -> Vec<String> {
+    let members: BTreeSet<_> = metadata["workspace_members"]
+        .as_array()
+        .expect("members")
+        .iter()
+        .map(|v| v.as_str().expect("member ID"))
+        .collect();
+    let mut violations = Vec::new();
+    for package in metadata["packages"].as_array().expect("packages") {
+        if !package["source"].is_null() {
+            continue;
+        }
+        let id = package["id"].as_str().expect("package ID");
+        if !members.contains(id) {
+            violations.push(format!("local dependency is not a workspace member: {id}"));
+        }
+        if package["targets"]
+            .as_array()
+            .expect("targets")
+            .iter()
+            .any(|t| {
+                ["kind", "crate_types"].iter().any(|key| {
+                    t[*key]
+                        .as_array()
+                        .is_some_and(|kinds| kinds.iter().any(|k| k == "proc-macro"))
+                })
+            })
+        {
+            violations.push(format!("local procedural macro requires review: {id}"));
+        }
+    }
+    violations
+}
+
+fn token_name(token: &TokenTree) -> Option<String> {
+    match token {
+        TokenTree::Ident(id) => Some(id.to_string().trim_start_matches("r#").to_owned()),
+        _ => None,
+    }
+}
+
+fn has_path_assignment(tokens: TokenStream) -> bool {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    tokens.iter().enumerate().any(|(i, t)| {
+        (token_name(t).as_deref() == Some("path")
+            && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '='))
+            || matches!(t, TokenTree::Group(g) if has_path_assignment(g.stream()))
+    })
+}
+
+fn indirect_module_input(tokens: TokenStream) -> bool {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    tokens.iter().enumerate().any(|(i, t)| {
+        let include = token_name(t).as_deref() == Some("include")
+            && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!');
+        let path = matches!(t, TokenTree::Punct(p) if p.as_char() == '#')
+            && matches!(tokens.get(i + 1), Some(TokenTree::Group(g))
+                if g.delimiter() == proc_macro2::Delimiter::Bracket && has_path_assignment(g.stream()));
+        include || path || matches!(t, TokenTree::Group(g) if indirect_module_input(g.stream()))
+    })
+}
+
+struct SourceInputs<'a> {
+    set: &'a SourceSet,
+    file: &'a Path,
+    inline: bool,
+    inputs: Vec<PathBuf>,
+    errors: Vec<String>,
+    paths: usize,
+    includes: usize,
+}
+
+impl SourceInputs<'_> {
+    fn input(&mut self, tokens: TokenStream, code: bool) {
+        match syn::parse2::<syn::LitStr>(tokens).ok().and_then(|literal| {
+            self.set
+                .resolve(self.file.parent().expect("source parent"), &literal)
+        }) {
+            Some(path) if code => self.inputs.push(path),
+            Some(_) => {}
+            None => self
+                .errors
+                .push("input is not a literal tracked source path".into()),
+        }
+    }
+    fn includes(&mut self, stream: TokenStream) {
+        let tokens: Vec<_> = stream.into_iter().collect();
+        for (i, token) in tokens.iter().enumerate() {
+            if let Some(name) = token_name(token)
+                && matches!(name.as_str(), "include" | "include_str")
+                && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!')
+            {
+                self.includes += 1;
+                if let Some(TokenTree::Group(args)) = tokens.get(i + 2) {
+                    self.input(args.stream(), name == "include");
+                } else {
+                    self.errors.push("include arguments require review".into());
+                }
+            }
+            if let TokenTree::Group(group) = token {
+                self.includes(group.stream());
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for SourceInputs<'_> {
+    fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        match path_name(attr.path()).as_deref() {
+            Some("path") => {
+                self.paths += 1;
+                // Inline module path resolution also depends on the owning
+                // module's directory. None are reviewed today: reject rather
+                // than accidentally validate a different sibling file.
+                if self.inline {
+                    self.errors
+                        .push("path inside an inline module requires review".into());
+                } else if let Meta::NameValue(value) = &attr.meta {
+                    self.input(value.value.to_token_stream(), true);
+                } else {
+                    self.errors.push("module path must be literal".into());
+                }
+            }
+            Some("cfg_attr") if has_path_assignment(attr.meta.to_token_stream()) => {
+                // Exact reviewed list is empty, including nested cfg_attr.
+                self.errors
+                    .push("conditional module path requires review".into());
+            }
+            _ => {}
+        }
+        visit::visit_attribute(self, attr);
+    }
+
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        // Attributes on the inline module itself also change path resolution.
+        let prior = self.inline;
+        self.inline |= module.content.is_some();
+        visit::visit_item_mod(self, module);
+        self.inline = prior;
+    }
+
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if item.mac.path.is_ident("macro_rules") && indirect_module_input(item.mac.tokens.clone()) {
+            // Exact reviewed list is empty. No cfg/test exemption applies.
+            self.errors
+                .push("macro module path or code include requires review".into());
+        }
+        visit::visit_item_macro(self, item);
+    }
+}
+
+fn inspect_source_inputs<'a>(set: &'a SourceSet, file: &'a Path, source: &str) -> SourceInputs<'a> {
+    let mut review = SourceInputs {
+        set,
+        file,
+        inline: false,
+        inputs: Vec::new(),
+        errors: Vec::new(),
+        paths: 0,
+        includes: 0,
+    };
+    match syn::parse_file(source) {
+        Ok(ast) => {
+            review.visit_file(&ast);
+            review.includes(source.parse().expect("parsed Rust tokens"));
+        }
+        Err(error) => review
+            .errors
+            .push(format!("cannot review Rust source: {error}")),
+    }
+    review
+}
+
+#[test]
+fn module_and_include_inputs_stay_in_the_tracked_source_set() {
+    let set = source_set();
+    let mut pending: Vec<_> = set
+        .files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .map(|p| set.root.join(p))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut errors = Vec::new();
+    let (mut paths, mut includes) = (0, 0);
+    while let Some(file) = pending.pop() {
+        if !seen.insert(file.clone()) {
+            continue;
+        }
+        let source = fs::read_to_string(&file).expect("tracked Rust input");
+        let review = inspect_source_inputs(set, &file, &source);
+        paths += review.paths;
+        includes += review.includes;
+        errors.extend(
+            review
+                .errors
+                .iter()
+                .map(|e| format!("{}: {e}", file.display())),
+        );
+        // Follow code inputs of every extension; string fixtures remain data.
+        pending.extend(review.inputs);
+    }
+    assert!(errors.is_empty(), "unreviewed source inputs: {errors:?}");
+    println!(
+        "SOURCE-SET files={} modules={paths} includes={includes} wrong=0",
+        seen.len()
+    );
+}
+
+#[test]
+fn source_input_tripwires_reject_indirect_and_untracked_paths() {
+    let set = source_set();
+    let file = set
+        .root
+        .join("crates/haider-verify/tests/account_mutation_inventory_tests.rs");
+    let absolute = set.root.join("clippy.toml");
+    let bad = [
+        "#[path = \"../../../target/review-input/helper.inc\"] mod hidden;".to_owned(),
+        "#[path = \"../../../../outside-helper.inc\"] mod hidden;".into(),
+        "#[path = \"../../../.git/helper.inc\"] mod hidden;".into(),
+        "#[path = \"fixtures/.git/helper.inc\"] mod hidden;".into(),
+        "#[path = \"../../../crates/../target/helper.inc\"] mod hidden;".into(),
+        format!(
+            "#[path = {:?}] mod hidden;",
+            absolute.to_str().expect("path")
+        ),
+        "#[cfg_attr(unix, path = \"pin_reachability_tests.rs\")] mod hidden;".into(),
+        "#[cfg_attr(test, cfg_attr(unix, r#path = \"pin_reachability_tests.rs\"))] mod hidden;"
+            .into(),
+        "macro_rules! m { () => { #[path = \"pin_reachability_tests.rs\"] mod hidden; }; } m!();"
+            .into(),
+        "macro_rules! m { () => { include!(\"pin_reachability_tests.rs\"); }; }".into(),
+        "mod inline { #[path = \"pin_reachability_tests.rs\"] mod hidden; }".into(),
+        "include!(concat!(env!(\"OUT_DIR\"), \"/hidden.rs\"));".into(),
+        "include_str!(\"../../../target/helper.inc\");".into(),
+    ];
+    for source in &bad {
+        assert!(
+            !inspect_source_inputs(set, &file, source).errors.is_empty(),
+            "missed: {source}"
+        );
+    }
+    for source in [
+        "#[cfg(test)] #[path = \"pin_reachability_tests.rs\"] mod sibling;",
+        "include_str!(\"fixtures/account_mutation_methods.txt\");",
+        "include!(\"pin_reachability_tests.rs\");",
+        "#[path = \"fixtures/../pin_reachability_tests.rs\"] mod sibling;",
+        "macro_rules! m { ($a:meta) => { #[$a] struct S; }; } m!(derive(Clone));",
+        "#[cfg_attr(test, allow(unused))] fn ordinary() {}",
+    ] {
+        assert!(
+            inspect_source_inputs(set, &file, source).errors.is_empty(),
+            "control: {source}"
+        );
+    }
+    // Existing untracked files must fail too, not merely missing paths. This
+    // exercises the same git inventory used by the workspace guard.
+    let scratch = root()
+        .join("target")
+        .join(format!("source-set-{}", std::process::id()));
+    fs::create_dir_all(&scratch).expect("source fixture");
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(scratch.clone());
+    let status = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&scratch)
+        .status()
+        .expect("fixture git");
+    assert!(status.success());
+    fs::write(scratch.join("tracked.rs"), "fn ordinary() {}\n").expect("tracked fixture");
+    let status = std::process::Command::new("git")
+        .args(["add", "tracked.rs"])
+        .current_dir(&scratch)
+        .status()
+        .expect("track fixture");
+    assert!(status.success());
+    for path in [
+        "untracked.inc",
+        "target/helper.inc",
+        ".git/helper.inc",
+        "nested/.git/helper.inc",
+    ] {
+        let file = scratch.join(path);
+        fs::create_dir_all(file.parent().expect("fixture parent")).expect("fixture directory");
+        fs::write(&file, "fn hidden() {}\n").expect("existing omitted input");
+    }
+    let fixture = SourceSet::tracked(&scratch);
+    for path in [
+        "untracked.inc",
+        "target/helper.inc",
+        ".git/helper.inc",
+        "nested/.git/helper.inc",
+        "nested/../target/helper.inc",
+    ] {
+        for source in [
+            format!("#[path = {path:?}] mod hidden;"),
+            format!("include!({path:?});"),
+            format!("include_str!({path:?});"),
+        ] {
+            assert!(
+                !inspect_source_inputs(&fixture, &scratch.join("tracked.rs"), &source)
+                    .errors
+                    .is_empty(),
+                "existing omitted input: {source}"
+            );
+        }
+    }
+    assert!(
+        inspect_source_inputs(
+            &fixture,
+            &scratch.join("tracked.rs"),
+            "#[path = \"tracked.rs\"] mod ordinary;"
+        )
+        .errors
+        .is_empty()
+    );
+    println!(
+        "SOURCE-TRIPWIRES rejected={} existing-omitted=15 controls=7 wrong=0",
+        bad.len()
+    );
+}
+
+#[test]
+fn local_crate_tripwires_use_package_ids_and_reject_procedural_macros() {
+    use serde_json::json;
+    let member = json!({"id":"path+file:///workspace/member#0.1.0", "source":null,
+        "targets":[{"kind":["lib"],"crate_types":["lib"]}]});
+    let dependency = json!({"id":"path+file:///excluded/renamed#0.1.0", "source":null,
+        "targets":[{"kind":["lib"]},{"kind":["custom-build"]}]});
+    for kind in ["lib", "proc-macro"] {
+        let mut local = member.clone();
+        local["targets"][0]["kind"] = json!([kind]);
+        let metadata = json!({"workspace_members":[member["id"]], "packages":[local]});
+        assert_eq!(
+            local_package_violations(&metadata).is_empty(),
+            kind == "lib"
+        );
+    }
+    let metadata = json!({"workspace_members":[member["id"]], "packages":[member, dependency],
+        "resolve":{"nodes":[{"deps":[{"name":"alias", "pkg":"path+file:///excluded/renamed#0.1.0"}]}]}});
+    assert_eq!(local_package_violations(&metadata).len(), 1);
+    let external = json!({"id":"registry+external#1", "source":"registry+https://example.invalid",
+        "targets":[{"kind":["proc-macro"]}]});
+    assert!(
+        local_package_violations(&json!({"workspace_members":[], "packages":[external]}))
+            .is_empty()
+    );
+    println!("LOCAL-CRATES rejected=2 controls=2 wrong=0");
 }

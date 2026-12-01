@@ -3990,3 +3990,21 @@ are restored from the receipt/fact; transcript and provider-history projections
 omit the referenced original prompt. Raw events are never deleted.
 The [JSONL contract](jsonl-run-contract-v1.md#prompt-retraction-before-response-v00970)
 specifies the additive facts, race, terminal, replay and budget behavior.
+
+## Account change lint policy
+
+The guard test stops ordinary code changes from writing account data outside the
+lifecycle wrapper. Its source set is the git-tracked files under the workspace
+root, excluding `target` and `.git` directories. Literal module paths and code
+includes must resolve to files in that set. String includes also use that rule,
+including tracked fixtures. Absolute paths require review. Conditional module
+paths, paths inside inline modules, and module paths or code includes emitted by
+`macro_rules!` require an exact reviewed exception; that list is empty today.
+Local procedural macros are rejected. Full Cargo metadata must show every local
+path dependency as a workspace member, using package IDs even for renamed
+dependencies. The existing reviewed build scripts remain checked by the guard.
+
+External procedural macros that emit allowances within the defining or lifecycle
+scopes remain an accepted residual. The guard is not a sandbox against deliberately
+constructed evasion beyond these tripwires, such as code generated at build time
+outside the reviewed build scripts or source supplied by external tooling.
