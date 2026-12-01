@@ -987,7 +987,7 @@ fn legacy_process_provider_cap_counts_original_source_exactly() {
             let projection = super::model_tool_result_projection("process_exec", &envelope);
             let model = &projection.preview;
             assert!(
-                haider_tools::provider_request_text_projection_bytes(&model)
+                haider_tools::provider_request_text_projection_bytes(model)
                     <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
             );
             source_counts::assert_source_segments(
@@ -1143,7 +1143,7 @@ fn direct_user_shell_source_counts_cover_every_output_adapter() {
             let view = &projection.output_preview;
             source_counts::assert_source_segments(raw, view, &projection.source);
             assert!(
-                haider_tools::provider_request_text_projection_bytes(&view)
+                haider_tools::provider_request_text_projection_bytes(view)
                     <= crate::prompt_history::USER_COMMAND_OUTPUT_PREVIEW_BYTES
             );
         }
@@ -1176,7 +1176,7 @@ fn direct_user_shell_repetition_annotation_has_no_source_identity() {
             // Three original rows survive: the head representative, the split
             // source row and the tail representative. The literal label is a
             // separate retained source row; stream labels retain no bytes.
-            source_counts::assert_declared_omissions(&view, 97 * row.len(), 97);
+            source_counts::assert_declared_omissions(view, 97 * row.len(), 97);
         }
     }
 }
