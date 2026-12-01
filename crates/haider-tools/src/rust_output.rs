@@ -219,12 +219,72 @@ fn select_blocks(bodies: &[String], budget: usize, shorten_giant: bool) -> Block
 // headers. Normal selection has already reserved the header and paging lines.
 fn bound_view(text: String, budget: usize) -> String {
     if provider_request_text_projection_bytes(&text) <= budget {
-        text
-    } else {
-        // A JSON control character can cost six bytes (for example \u0000).
-        let limit = budget.saturating_sub(2) / 6;
-        crate::mark_text_elision(&text, limit, "rust_output_byte_cap", 0, false).text
+        return text;
     }
+    // Intermediate selections keep whole source rows or a known line excerpt.
+    // The outer presenter owns the one disclosure against the original source.
+    let hint = if provider_request_text_projection_bytes(PAGE_HINT) + 2 <= budget {
+        PAGE_HINT
+    } else if provider_request_text_projection_bytes("task_output") <= budget {
+        "task_output"
+    } else {
+        return String::new();
+    };
+    let note = "[... context shortened; page with task_output ...]";
+    let prefix = if text.starts_with("cargo test:") {
+        "cargo test: bounded failure details\n"
+    } else {
+        ""
+    };
+    let mut parts = vec![
+        prefix.trim_end().to_owned(),
+        note.to_owned(),
+        hint.to_owned(),
+    ];
+    parts.retain(|part| !part.is_empty());
+    let reserve = provider_request_text_projection_bytes(&parts.join("\n"));
+    if reserve > budget {
+        return hint.to_owned();
+    }
+    let rows = text.lines().collect::<Vec<_>>();
+    let mut available = budget - reserve;
+    let mut selected = vec![None; rows.len()];
+    for priority in [true, false] {
+        for (n, line) in rows.iter().enumerate() {
+            if !prefix.is_empty() && n == 0 {
+                continue;
+            }
+            let required = line.starts_with("test ") && line.ends_with(" ... FAILED")
+                || line.contains("panicked at ")
+                || line.trim_start().starts_with("-->");
+            if required != priority {
+                continue;
+            }
+            let cost = provider_request_text_projection_bytes(line);
+            if cost <= available {
+                selected[n] = Some((*line).to_owned());
+                available -= cost;
+            } else if available >= 128
+                && !line.contains(" [... failure body shortened ...] ")
+                && !line.contains(" [... diagnostic line shortened ...] ")
+            {
+                let excerpt = failure_line_excerpt(line, available);
+                let cost = provider_request_text_projection_bytes(&excerpt);
+                if cost <= available {
+                    selected[n] = Some(excerpt);
+                    available -= cost;
+                }
+            }
+        }
+    }
+    let mut result = Vec::new();
+    if !prefix.is_empty() {
+        result.push(prefix.trim_end().to_owned());
+    }
+    result.extend(selected.into_iter().flatten());
+    result.push(note.to_owned());
+    result.push(hint.to_owned());
+    result.join("\n")
 }
 
 fn cargo_warning_summary(line: &str) -> bool {

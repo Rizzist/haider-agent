@@ -730,8 +730,10 @@ fn reduce_shell_compiler(input: &str, budget: usize) -> String {
             unit.push(index + 1);
         }
         let mut source_context = false;
+        let mut end = lines.len();
         for (next, line) in lines.iter().enumerate().skip(index + 1) {
             if anchor(line) {
+                end = next;
                 break;
             }
             let trimmed = line.trim_start();
@@ -743,13 +745,13 @@ fn reduce_shell_compiler(input: &str, budget: usize) -> String {
             }
         }
         unit.dedup();
-        units.push((unit, source_context));
+        units.push((unit, source_context, index..end));
     }
     // Select units with source repair context first. This keeps a later
     // diagnostic visible when earlier output contains many bare examples,
     // without declaring which lines came from a compiler or a test.
     for contextual in [true, false] {
-        for (unit, source_context) in &units {
+        for (unit, source_context, _) in &units {
             if *source_context != contextual {
                 continue;
             }
@@ -779,6 +781,24 @@ fn reduce_shell_compiler(input: &str, budget: usize) -> String {
         if repair && !keep[index] && costs[index] <= remaining {
             keep[index] = true;
             remaining -= costs[index];
+        }
+    }
+    // A real location/caret connects its preceding continuation across blank
+    // rows. Add that whole context after every fitting identity and repair row.
+    for (unit, contextual, range) in &units {
+        if !*contextual || !unit.iter().all(|&n| keep[n]) {
+            continue;
+        }
+        let missing = range
+            .clone()
+            .filter(|&n| !keep[n] && !lines[n].trim().is_empty())
+            .collect::<Vec<_>>();
+        let cost = missing.iter().map(|&n| costs[n]).sum::<usize>();
+        if cost <= remaining {
+            for n in missing {
+                keep[n] = true;
+            }
+            remaining -= cost;
         }
     }
     // Keep continuations in diagnostic and panic blocks before considering

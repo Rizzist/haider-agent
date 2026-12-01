@@ -1,6 +1,6 @@
 //! Source accounting belongs to the selected source, never to a rendered marker.
 use haider_protocol::context::{ElidedText, OutputSavings, provider_request_text_projection_bytes};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 /// One verbatim fragment of a source line in a generated presentation.
@@ -75,8 +75,9 @@ impl OutputSource {
         for (n, row) in rows.iter().enumerate() {
             by_body.entry(&row.body).or_default().push(n);
         }
-        let mut visits = HashMap::<&str, usize>::new();
         let mut spans = Vec::new();
+        let mut visits = HashMap::<&str, usize>::new();
+        let mut touched = HashSet::new();
         let mut offset = 0;
         let selected_rows = selected.split_inclusive('\n').collect::<Vec<_>>();
         let boundary =
@@ -101,8 +102,11 @@ impl OutputSource {
             let mut pieces = Vec::<(Range<usize>, Range<usize>)>::new();
             if let Some(indices) = by_body.get(key) {
                 let visit = visits.entry(key).or_default();
-                let row = indices[*visit % indices.len()];
-                *visit += 1;
+                while *visit < indices.len() && touched.contains(&indices[*visit]) {
+                    *visit += 1;
+                }
+                let row = indices.get(*visit).copied().unwrap_or(indices[0]);
+                *visit = visit.saturating_add(1);
                 chosen = Some(row);
                 pieces.push((0..key.len(), 0..key.len()));
             } else if let Some((head, tail, marker)) = [
@@ -115,11 +119,21 @@ impl OutputSource {
                     .map(|(head, tail)| (head, tail, *marker))
             }) {
                 if !head.is_empty() || !tail.is_empty() {
-                    chosen = rows.iter().position(|row| {
-                        row.body.len() >= head.len() + tail.len()
-                            && row.body.starts_with(head)
-                            && row.body.ends_with(tail)
-                    });
+                    let candidates = rows
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(n, row)| {
+                            (row.body.len() >= head.len() + tail.len()
+                                && row.body.starts_with(head)
+                                && row.body.ends_with(tail))
+                            .then_some(n)
+                        })
+                        .collect::<Vec<_>>();
+                    chosen = candidates
+                        .iter()
+                        .copied()
+                        .find(|row| !touched.contains(row))
+                        .or_else(|| candidates.first().copied());
                     if let Some(row) = chosen {
                         pieces.push((0..head.len(), 0..head.len()));
                         pieces.push((
@@ -129,13 +143,23 @@ impl OutputSource {
                     }
                 }
             } else if !body.is_empty() && (before_cut || after_cut) {
-                chosen = rows.iter().position(|row| {
-                    if before_cut {
-                        row.body.starts_with(body)
-                    } else {
-                        row.body.ends_with(body)
-                    }
-                });
+                let candidates = rows
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(n, row)| {
+                        (if before_cut {
+                            row.body.starts_with(body)
+                        } else {
+                            row.body.ends_with(body)
+                        })
+                        .then_some(n)
+                    })
+                    .collect::<Vec<_>>();
+                chosen = candidates
+                    .iter()
+                    .copied()
+                    .find(|row| !touched.contains(row))
+                    .or_else(|| candidates.first().copied());
                 if let Some(row) = chosen {
                     let start = if before_cut {
                         0
@@ -146,6 +170,7 @@ impl OutputSource {
                 }
             }
             if let Some(row) = chosen {
+                let before = spans.len();
                 for (display, original) in pieces {
                     if !display.is_empty() {
                         spans.push(OutputSourceSpan {
@@ -173,6 +198,9 @@ impl OutputSource {
                         line: row,
                         origin: start..start + 1,
                     });
+                }
+                if spans.len() > before {
+                    touched.insert(row);
                 }
             }
             offset += text.len();

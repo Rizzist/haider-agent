@@ -371,10 +371,10 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
             reduced.before_tokens, reduced.after_tokens, reduced.saved_tokens_estimate
         );
         let expected = match name {
-            "listing" => (900, 57),
+            "listing" => (900, 70),
             "grep" => (421, 421),
             "cargo" => (62, 62),
-            "3kb-file" => (821, 60),
+            "3kb-file" => (821, 72),
             _ => unreachable!("fixture names are closed"),
         };
         assert_eq!((reduced.before_tokens, reduced.after_tokens), expected);
@@ -385,9 +385,9 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
     let saved_per_million_input_tokens = total_saved.saturating_mul(1_000_000) / total_before;
     assert_eq!(
         (total_before, total_after, total_saved),
-        (2_204, 600, 1_604)
+        (2_204, 625, 1_579)
     );
-    assert_eq!(saved_per_million_input_tokens, 727_767);
+    assert_eq!(saved_per_million_input_tokens, 716424);
     eprintln!(
         "output-diet cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} saved_tokens_estimate={total_saved} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );
@@ -438,7 +438,7 @@ fn task_completion_digest_is_the_capped_inline_reduction() {
     assert!(first.len() <= TASK_TAIL_BYTES);
     assert_eq!(
         marker(&first)["haider_elision_v1"]["scope"],
-        "background_task_digest_byte_cap"
+        "process_output_byte_cap"
     );
     assert!(first.starts_with("unique-line-0000"), "head retained");
     assert!(first.ends_with("distinct payload"), "tail retained");

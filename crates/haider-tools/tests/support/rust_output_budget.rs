@@ -68,20 +68,21 @@ fn assert_caps(command: &str, raw: &str) -> String {
             assert_compiler_line_accounting(raw, text);
             continue;
         }
-        let line = text
+        crate::source_counts::assert_source_counts(raw, text);
+        let marker: serde_json::Value = text
             .lines()
-            .find(|line| {
-                line.ends_with(" more omitted; page with task_output")
-                    || line.ends_with(" more test output lines omitted; page with task_output")
+            .find_map(|line| {
+                serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .filter(|value| value.get("haider_elision_v1").is_some())
             })
-            .expect("exact omission line");
-        let count: usize = line
-            .split_whitespace()
-            .next()
-            .expect("count")
-            .parse()
-            .expect("exact integer");
-        assert!(count > 0);
+            .expect("source disclosure");
+        assert!(
+            marker["haider_elision_v1"]["omitted_bytes"]
+                .as_u64()
+                .expect("bytes")
+                > 0
+        );
         assert!(text.contains("list_tools({\"filter\":\"task_output\"}) first"));
     }
     reduced.text

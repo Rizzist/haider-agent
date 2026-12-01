@@ -406,7 +406,7 @@ fn escaped_shell_digests_keep_the_provider_cap_and_exact_byte_counts() {
             .find_map(|line| serde_json::from_str(line).ok())
             .expect("exact omission marker");
         let info = &marker["haider_elision_v1"];
-        assert_eq!(info["scope"], "background_task_digest_byte_cap");
+        assert_eq!(info["scope"], "process_output_byte_cap");
         assert_eq!(info["omitted_bytes_exact"], true);
         let head = info["retained_head_bytes"].as_u64().expect("head") as usize;
         let tail = info["retained_tail_bytes"].as_u64().expect("tail") as usize;

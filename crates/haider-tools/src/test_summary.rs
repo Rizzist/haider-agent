@@ -668,39 +668,20 @@ pub fn render_test_run_output_with_budget(
         return selected;
     }
     let selected = strip_ansi(&selected);
-    let mut source = crate::OutputSource::selected_lines(safe_output, &selected);
-    if !source.exact || crate::output_source::has_generated_disclosure(safe_output, &selected) {
-        let header = selected
-            .lines()
-            .next()
-            .unwrap_or("test_run summary (format=unknown): counts unavailable");
-        let mut paging = if context.capture_retained {
-            capture_paging_hint(
-                context.call_id,
-                context.output_bytes,
-                context.source_unavailable_bytes_at_least,
-            )
-        } else {
-            String::new()
-        };
-        if provider_request_text_projection_bytes(&paging) > max_bytes / 4 {
-            paging = "call list_tools({\"filter\":\"task_output\"}) first; page this call's retained capture with task_output".into();
-        }
-        let prefix = format!("{header}\n");
-        let complete = format!("{prefix}{safe_output}\n{paging}");
-        let mut raw = crate::OutputSource::complete(safe_output);
-        for span in &mut raw.spans {
-            span.range = span.range.start + prefix.len()..span.range.end + prefix.len();
-        }
-        raw.bytes = raw
-            .bytes
-            .saturating_add(context.source_unavailable_bytes_at_least as usize);
-        raw.exact =
-            context.limit_reached.is_none() && context.source_unavailable_bytes_at_least == 0;
-        return raw
-            .cap(&complete, max_bytes, "test_run_source_cap", true)
-            .text;
-    }
+    let original_paging = if context.capture_retained {
+        strip_ansi(&capture_paging_hint(
+            context.call_id,
+            context.output_bytes,
+            context.source_unavailable_bytes_at_least,
+        ))
+    } else {
+        String::new()
+    };
+    let body = selected
+        .strip_suffix(&format!("{original_paging}\n"))
+        .filter(|_| !original_paging.is_empty())
+        .unwrap_or(&selected);
+    let mut source = crate::OutputSource::selected_lines(safe_output, body);
     if source
         .spans
         .iter()
@@ -709,17 +690,53 @@ pub fn render_test_run_output_with_budget(
         == source.bytes
         && context.limit_reached.is_none()
         && context.source_unavailable_bytes_at_least == 0
+        && provider_request_text_projection_bytes(&selected) <= max_bytes
     {
         return selected;
     }
-    source.bytes = source
-        .bytes
-        .saturating_add(context.source_unavailable_bytes_at_least as usize);
-    source.exact =
+    let paging = if provider_request_text_projection_bytes(&original_paging) > max_bytes / 4 {
+        "call list_tools({\"filter\":\"task_output\"}) first; page this call's retained capture with task_output"
+    } else {
+        &original_paging
+    };
+    let footer = if paging.is_empty() {
+        String::new()
+    } else {
+        format!("\n{paging}")
+    };
+    let budget = max_bytes.saturating_sub(if footer.is_empty() {
+        0
+    } else {
+        provider_request_text_projection_bytes(&footer)
+    });
+    let complete =
         context.limit_reached.is_none() && context.source_unavailable_bytes_at_least == 0;
-    source
-        .cap(&selected, max_bytes, "test_run_source_cap", false)
-        .text
+    let text = if !source.exact || crate::output_source::has_generated_disclosure(safe_output, body)
+    {
+        let prefix = format!(
+            "{}\n",
+            body.lines()
+                .next()
+                .unwrap_or("test_run summary (format=unknown): counts unavailable")
+        );
+        let view = format!("{prefix}{safe_output}");
+        let mut raw = crate::OutputSource::complete(safe_output);
+        for span in &mut raw.spans {
+            span.range = span.range.start + prefix.len()..span.range.end + prefix.len();
+        }
+        raw.bytes = raw
+            .bytes
+            .saturating_add(context.source_unavailable_bytes_at_least as usize);
+        raw.exact = complete;
+        raw.cap(&view, budget, "test_run_source_cap", true).text
+    } else {
+        source.bytes = source
+            .bytes
+            .saturating_add(context.source_unavailable_bytes_at_least as usize);
+        source.exact = complete;
+        source.cap(body, budget, "test_run_source_cap", false).text
+    };
+    format!("{text}{footer}")
 }
 
 fn unmarked_source_selection(elided: haider_protocol::context::ElidedText) -> String {

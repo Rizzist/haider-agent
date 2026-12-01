@@ -617,25 +617,8 @@ fn astra_escaped_public_test_output_fits_the_total_cap_with_exact_omissions() {
             haider_tools::provider_request_text_projection_bytes(&rendered)
         );
         assert!(rendered.contains("task_output"), "paging hint: {rendered}");
-        let tail = rendered.split_once("output tail:\n").expect("tail").1;
-        let marker = tail
-            .lines()
-            .find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .expect("exact omission marker");
-        let info = &marker["haider_elision_v1"];
-        assert_eq!(info["omitted_bytes_exact"], true);
-        let head = info["retained_head_bytes"].as_u64().expect("head") as usize;
-        let kept_tail = info["retained_tail_bytes"].as_u64().expect("tail") as usize;
-        let omitted = info["omitted_bytes"].as_u64().expect("omitted") as usize;
-        assert_eq!(
-            head + kept_tail + omitted,
-            raw.len(),
-            "inexact output omissions"
-        );
-        assert!(tail.starts_with(&raw[..head]));
-        if kept_tail > 0 {
-            assert!(tail.contains(&raw[raw.len() - kept_tail..]));
-        }
+        assert!(rendered.contains("output tail:\n"));
+        crate::source_counts::assert_source_counts(&raw, &rendered);
         checked += 1;
     }
     assert_eq!(checked, 36);
