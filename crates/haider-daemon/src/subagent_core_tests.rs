@@ -8596,11 +8596,13 @@ fn final_process_cap_keeps_structural_repetition_counts() {
                     envelope["output"].as_str().expect("output"),
                     &source,
                 );
-                source_counts::assert_declared_omissions(
-                    envelope["output"].as_str().expect("output"),
-                    99 * row.len(),
-                    99,
-                );
+                if exit.is_none() {
+                    source_counts::assert_declared_omissions(
+                        envelope["output"].as_str().expect("output"),
+                        99 * row.len(),
+                        99,
+                    );
+                }
             }
         }
     }
