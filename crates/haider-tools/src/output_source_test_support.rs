@@ -123,6 +123,7 @@ pub fn assert_declared_omissions(view: &str, bytes: usize, lines: usize) {
 
 /// Forwarding a complete selected page preserves its ranges and disclosure.
 /// This compares the whole producer-owned page, never rendered source rows.
+#[allow(dead_code)] // Shared with core carrier tests; unused in the private tools test module.
 pub fn assert_forwarded_source_counts(raw: &str, view: &str, selected: &super::RenderedOutput) {
     let omitted = assert_source_segments(raw, &selected.text, &selected.source);
     assert!(

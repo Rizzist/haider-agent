@@ -1,9 +1,11 @@
 //! Default samples and opt-in heavy proofs share captures and parsed summaries.
 #![allow(clippy::expect_used)]
-use haider_tools::output_source_test_support as source_counts;
+use haider_tools::{OutputAdapter, OutputSegment, OutputSource, RenderedOutput};
 #[cfg(test)]
 #[path = "output_proofs/rust_output_framing_tests.rs"]
 mod rust_output_framing_tests;
+#[path = "../src/output_source_test_support.rs"]
+mod source_counts;
 #[path = "support/subset_wave.rs"]
 mod subset_wave;
 #[cfg(test)]
