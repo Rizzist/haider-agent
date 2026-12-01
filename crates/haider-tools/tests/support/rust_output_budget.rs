@@ -46,8 +46,10 @@ fn assert_caps(command: &str, raw: &str) -> String {
         true,
         REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    let (digest, complete) = task_completion_digest_for_command(command, raw.as_bytes(), true)
-        .expect("background digest");
+    let (selected_digest, complete) =
+        haider_tools::task_completion_digest_with_segments(command, raw.as_bytes(), true, None)
+            .expect("background digest");
+    let digest = &selected_digest.text;
     assert!(
         reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES,
         "foreground: {}",
@@ -63,12 +65,15 @@ fn assert_caps(command: &str, raw: &str) -> String {
         digest.len()
     );
     assert!(!complete);
-    for text in [&reduced.text, &digest] {
+    for (text, source) in [
+        (&reduced.text, &reduced.source),
+        (digest, &selected_digest.source),
+    ] {
+        crate::source_counts::assert_source_segments(raw, text, source);
         if reduced.adapter == haider_tools::OutputAdapter::RustCompiler {
             assert_compiler_line_accounting(raw, text);
             continue;
         }
-        crate::source_counts::assert_source_counts(raw, text);
         let marker: serde_json::Value = text
             .lines()
             .find_map(|line| {

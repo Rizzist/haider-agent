@@ -1343,7 +1343,7 @@ fn toolshape_one_mib_process_result_golden_preserves_payload_and_replays() {
     output.replace_range(..17, "ORIGINAL-STDOUT!\n");
     output.replace_range(output.len() - 16.., "\nORIGINAL-TAIL!!");
     let input = process_accounting_fixture("one-mib", &output, false);
-    let result = crate::worker::process_result(input);
+    let (result, source) = crate::worker::process_result_with_segments("", input, None, None);
     let marker = result.truncation.as_ref().expect("typed truncation");
     assert_eq!(marker.original_bytes, 1024 * 1024);
     assert_eq!(
@@ -1365,7 +1365,7 @@ fn toolshape_one_mib_process_result_golden_preserves_payload_and_replays() {
         "uses the larger orchestration preview"
     );
     assert!(selected.len() <= haider_tools::ORCHESTRATION_PREVIEW_MAX_BYTES);
-    source_counts::assert_source_counts(&output, selected);
+    source_counts::assert_source_segments(&output, selected, &source);
     let event = EventPayload::ToolResult {
         call_id: "fixture-one-mib".into(),
         result,
@@ -8493,7 +8493,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
             input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
                 "blake3:source-counts",
             ));
-            let bounded = crate::worker::process_result_with_command(
+            let (bounded, source) = crate::worker::process_result_with_segments(
                 "cat source",
                 input,
                 None,
@@ -8502,7 +8502,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
             let envelope: serde_json::Value =
                 serde_json::from_str(bounded.payload_text()).expect("envelope");
             let view = envelope["output"].as_str().expect("output");
-            source_counts::assert_source_counts(&raw, view);
+            source_counts::assert_source_segments(&raw, view, &source);
             assert_eq!(
                 view.contains("task_output"),
                 view != raw,
@@ -8518,12 +8518,12 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
     let mut input = process_accounting_fixture("long-call", &raw, true);
     input.call_id = "\t\"".repeat(20000);
     input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:long-call"));
-    let bounded =
-        crate::worker::process_result_with_command("cat source", input, None, Some(raw.clone()));
+    let (bounded, source) =
+        crate::worker::process_result_with_segments("cat source", input, None, Some(raw.clone()));
     let envelope: serde_json::Value =
         serde_json::from_str(bounded.payload_text()).expect("envelope");
     let view = envelope["output"].as_str().expect("output");
-    source_counts::assert_source_counts(&raw, view);
+    source_counts::assert_source_segments(&raw, view, &source);
     assert!(view.contains("task_output"));
     assert!(
         haider_tools::provider_request_text_projection_bytes(view)
@@ -8538,7 +8538,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
         input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
             "blake3:metadata-cap",
         ));
-        let bounded = crate::worker::process_result_with_command(
+        let (bounded, source) = crate::worker::process_result_with_segments(
             "cat source",
             input,
             None,
@@ -8552,11 +8552,55 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
             envelope.get("escalation_note").is_some(),
             metadata_bytes == 8_000
         );
-        source_counts::assert_source_counts(&raw, view);
+        source_counts::assert_source_segments(&raw, view, &source);
         assert!(view.contains("task_output"));
         assert!(
             haider_tools::provider_request_text_projection_bytes(view)
                 <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
         );
+    }
+}
+
+#[test]
+fn final_process_cap_keeps_structural_repetition_counts() {
+    for ending in ["\n", "\r\n"] {
+        for width in [48, 8000] {
+            let row = format!("{}{ending}", "a".repeat(width));
+            let first = haider_tools::reduce_command_output(
+                "process_exec",
+                "",
+                &row.repeat(100),
+                false,
+                65536,
+            );
+            let label = first.text.lines().next().expect("generated repetition row");
+            let raw = format!("{}{label}{ending}", row.repeat(100));
+            for exit in [None, Some(7)] {
+                let mut input =
+                    process_accounting_fixture("source-collision", &raw, exit.is_some());
+                input.exit_code = exit;
+                input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+                    "blake3:source-collision",
+                ));
+                let (bounded, source) = crate::worker::process_result_with_segments(
+                    "cat source",
+                    input,
+                    None,
+                    Some(raw.clone()),
+                );
+                let envelope: serde_json::Value =
+                    serde_json::from_str(bounded.payload_text()).expect("envelope");
+                source_counts::assert_source_segments(
+                    &raw,
+                    envelope["output"].as_str().expect("output"),
+                    &source,
+                );
+                source_counts::assert_declared_omissions(
+                    envelope["output"].as_str().expect("output"),
+                    99 * row.len(),
+                    99,
+                );
+            }
+        }
     }
 }

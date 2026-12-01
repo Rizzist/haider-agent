@@ -618,7 +618,21 @@ fn astra_escaped_public_test_output_fits_the_total_cap_with_exact_omissions() {
         );
         assert!(rendered.contains("task_output"), "paging hint: {rendered}");
         assert!(rendered.contains("output tail:\n"));
-        crate::source_counts::assert_source_counts(&raw, &rendered);
+        let selected = haider_tools::render_test_run_output_with_segments(
+            &haider_tools::summarize_test_output(&raw),
+            &raw,
+            &haider_tools::TestRunRenderContext {
+                call_id: "subset-public",
+                exit_code: Some(101),
+                output_bytes: raw.len() as u64,
+                source_unavailable_bytes_at_least: 0,
+                capture_retained: true,
+                limit_reached: None,
+            },
+            12288,
+        );
+        assert_eq!(rendered, selected.text);
+        crate::source_counts::assert_source_segments(&raw, &rendered, &selected.source);
         checked += 1;
     }
     assert_eq!(checked, 36);

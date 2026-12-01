@@ -499,6 +499,18 @@ pub fn task_completion_digest_with_source(
     failed: bool,
     source_totals: Option<(usize, usize)>,
 ) -> Option<(String, bool)> {
+    task_completion_digest_with_segments(command, retained, failed, source_totals)
+        .map(|(view, complete)| (view.text, complete))
+}
+
+/// Completion text with structural source identities before task serialization.
+#[must_use]
+pub fn task_completion_digest_with_segments(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+    source_totals: Option<(usize, usize)>,
+) -> Option<(crate::RenderedOutput, bool)> {
     if retained.is_empty() {
         return None;
     }
@@ -514,17 +526,20 @@ pub fn task_completion_digest_with_source(
             // lossy text and route, excluding its generated replacement from
             // every subsequent source selection.
             let text = String::from_utf8_lossy(retained);
+            let reduced = crate::shell::reduce_command_output_with_source_tail(
+                "process_exec",
+                command,
+                &text,
+                failed,
+                digest_budget,
+                Some(totals),
+                3,
+            );
             return Some((
-                crate::shell::reduce_command_output_with_source_tail(
-                    "process_exec",
-                    command,
-                    &text,
-                    failed,
-                    digest_budget,
-                    Some(totals),
-                    3,
-                )
-                .text,
+                crate::RenderedOutput {
+                    text: reduced.text,
+                    source: reduced.source,
+                },
                 false,
             ));
         }
@@ -533,15 +548,18 @@ pub fn task_completion_digest_with_source(
         let (text, mut source) = crate::OutputSource::from_bytes(retained);
         source.bytes = totals.0;
         source.lines = totals.1;
+        let capped = source.cap(
+            &text,
+            digest_budget,
+            "background_task_digest_byte_cap",
+            true,
+        );
+        let source = source.after_cap(text.len(), &capped);
         return Some((
-            source
-                .cap(
-                    &text,
-                    digest_budget,
-                    "background_task_digest_byte_cap",
-                    true,
-                )
-                .text,
+            crate::RenderedOutput {
+                text: capped.text,
+                source,
+            },
             false,
         ));
     }
@@ -554,10 +572,15 @@ pub fn task_completion_digest_with_source(
         failed,
         digest_budget,
         source_totals,
-    )
-    .text;
-    let complete = digest == output || digest.ends_with(&output);
-    Some((digest, complete))
+    );
+    let complete = digest.source.retained_counts().0 == digest.source.bytes;
+    Some((
+        crate::RenderedOutput {
+            text: digest.text,
+            source: digest.source,
+        },
+        complete,
+    ))
 }
 
 /// Bounded combined stdout+stderr for one background task: a retained head

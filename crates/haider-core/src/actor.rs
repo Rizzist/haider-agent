@@ -163,6 +163,7 @@ pub fn append_peer_message_to_provider_tail(messages: &mut Vec<Message>, message
 /// first-send and replay views use the same deterministic byte cap while the
 /// journal retains the raw JSON.
 struct ModelToolResultProjection {
+    source: Option<haider_tools::OutputSource>,
     preview: String,
     truncated: bool,
     savings: Option<OutputSavings>,
@@ -197,6 +198,7 @@ fn model_tool_result_projection_for_call(
         payload.truncation = None;
         let mut projection = if tool_name == "process_exec" && !remote {
             ModelToolResultProjection {
+                source: None,
                 preview: payload.preview.clone(),
                 truncated: result.truncated,
                 savings: trusted_process_output_savings(result.payload_text()),
@@ -205,6 +207,7 @@ fn model_tool_result_projection_for_call(
             .filter(|_| tool_name == "process_exec")
         {
             ModelToolResultProjection {
+                source: None,
                 preview: payload.preview,
                 truncated: result.truncated,
                 savings: Some(savings),
@@ -303,6 +306,7 @@ fn enforce_process_model_cap(
         "process_provider_projection_byte_cap",
         true,
     );
+    projection.source = Some(source.after_cap(original.len(), &elided));
     projection.preview = format!("{}\n{paging}", elided.text);
     if let Some(terminal) = terminal {
         append_tool_output_line(&mut projection.preview, &terminal);
@@ -323,6 +327,10 @@ fn enforce_process_model_cap(
 
 fn refresh_model_projection_savings(projection: &mut ModelToolResultProjection) {
     if let Some(savings) = projection.savings.as_mut() {
+        if let Some(source) = &projection.source {
+            savings.omitted_bytes = source.bytes.saturating_sub(source.retained_counts().0) as u64;
+            savings.omitted_bytes_exact = source.exact;
+        }
         let cost = OutputSavings::from_provider_request_bytes(
             &savings.scope,
             savings.input_bytes as usize,
@@ -470,6 +478,7 @@ fn model_tool_payload_projection(
             }
         });
         return ModelToolResultProjection {
+            source: None,
             preview: projected.preview,
             truncated: true,
             savings,
@@ -501,6 +510,7 @@ fn model_tool_payload_projection(
             )
         });
         return ModelToolResultProjection {
+            source: None,
             preview: result.preview.clone(),
             truncated: result.truncated,
             savings,
@@ -512,6 +522,7 @@ fn model_tool_payload_projection(
         && let Some(savings) = trusted_process_output_savings(&result.preview)
     {
         return ModelToolResultProjection {
+            source: None,
             preview: result.preview.clone(),
             truncated: true,
             savings: Some(savings),
@@ -545,6 +556,7 @@ fn model_tool_payload_projection(
                     omitted_bytes_exact,
                 );
                 return ModelToolResultProjection {
+                    source: None,
                     preview: elided.text,
                     truncated: true,
                     savings: Some(elided.savings),
@@ -589,12 +601,14 @@ fn model_tool_payload_projection(
                     },
                 );
                 return ModelToolResultProjection {
+                    source: None,
                     preview: elided.text,
                     truncated: true,
                     savings: Some(elided.savings),
                 };
             }
             return ModelToolResultProjection {
+                source: None,
                 preview: result.preview.clone(),
                 truncated: result.truncated,
                 savings: None,
@@ -613,12 +627,14 @@ fn model_tool_payload_projection(
                 omitted_bytes_exact,
             );
             return ModelToolResultProjection {
+                source: None,
                 preview: elided.text,
                 truncated: true,
                 savings: Some(elided.savings),
             };
         }
         return ModelToolResultProjection {
+            source: None,
             preview: result.preview.clone(),
             truncated: result.truncated,
             savings: None,
@@ -644,6 +660,7 @@ fn model_tool_payload_projection(
         },
     );
     ModelToolResultProjection {
+        source: None,
         preview: elided.text,
         truncated: true,
         savings: Some(elided.savings),

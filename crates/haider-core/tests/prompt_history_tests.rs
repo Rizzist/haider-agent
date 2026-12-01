@@ -7459,8 +7459,10 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
     ] {
         let raw = std::fs::read_to_string(root.join(name)).expect("Opus budget fixture");
         let (digest, complete) =
-            haider_tools::task_completion_digest_for_command(command, raw.as_bytes(), true)
+            haider_tools::task_completion_digest_with_segments(command, raw.as_bytes(), true, None)
                 .expect("Rust digest");
+        let selected_digest = digest;
+        let digest = selected_digest.text.clone();
         let event = TaskCompleted {
             completion_consumer: None,
             task: TaskId::new("task-0123456789abcdef0123456789abcdef"),
@@ -7491,7 +7493,11 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
             notice.contains(&digest),
             "notice preserves the digest's source selection and disclosure"
         );
-        haider_tools::output_source_test_support::assert_source_counts(&raw, &notice);
+        haider_tools::output_source_test_support::assert_forwarded_source_counts(
+            &raw,
+            &notice,
+            &selected_digest,
+        );
         assert!(haider_tools::provider_request_text_projection_bytes(&notice) <= TASK_TAIL_BYTES);
         assert!(notice.contains("exited with code 101"));
         assert!(notice.contains("list_tools({\"filter\":\"task_output\"}) first"));

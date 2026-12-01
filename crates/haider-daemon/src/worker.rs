@@ -26934,6 +26934,17 @@ pub(crate) fn process_result_with_command(
     signal: Option<&ProcessSignalRecorded>,
     complete_safe_output: Option<String>,
 ) -> BoundedResult {
+    process_result_with_segments(command, result, signal, complete_safe_output).0
+}
+
+/// The final output field and its source ranges pass through all provider and
+/// JSON fallback caps before the durable envelope becomes opaque.
+pub(crate) fn process_result_with_segments(
+    command: &str,
+    result: ProcessResult,
+    signal: Option<&ProcessSignalRecorded>,
+    complete_safe_output: Option<String>,
+) -> (BoundedResult, haider_tools::OutputSource) {
     const PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES: usize =
         haider_tools::ORCHESTRATION_PREVIEW_MAX_BYTES + 4096;
     let artifact = result.artifact.clone();
@@ -26998,6 +27009,16 @@ pub(crate) fn process_result_with_command(
                 false,
             )
         });
+    let mut model_source = hard_limit_elision.as_ref().map_or_else(
+        || reduced.source.clone(),
+        |elided| reduced.source.after_cap(reduced.text.len(), elided),
+    );
+    if hard_limit_elision.is_some() {
+        model_source.bytes = model_source
+            .bytes
+            .saturating_add(output_elided_bytes_at_least);
+        model_source.exact = false;
+    }
     let model_output = hard_limit_elision
         .as_ref()
         .map_or_else(|| reduced.text.clone(), |elided| elided.text.clone());
@@ -27032,11 +27053,13 @@ pub(crate) fn process_result_with_command(
                 && result.limit_reached.is_none(),
         },
         &raw_output,
+        &model_source,
         output_elided_bytes_at_least,
         truncated,
     );
-    truncated |= bounded_model_output != model_output;
-    let model_output = bounded_model_output;
+    truncated |= bounded_model_output.text != model_output;
+    let mut output_source = bounded_model_output.source;
+    let model_output = bounded_model_output.text;
     let omitted_bytes_exact = output_elided_bytes_at_least == 0
         && result.limit_reached.is_none()
         && reduced
@@ -27101,14 +27124,15 @@ pub(crate) fn process_result_with_command(
         if preview.len() <= model_preview_max_bytes {
             break;
         }
-        presented_output = process_source_elision(
+        let selection = process_source_elision(
             &raw_output,
             max_output_bytes,
             "process_result_json_byte_cap",
             output_elided_bytes_at_least,
             baseline_complete,
-        )
-        .text;
+        );
+        presented_output = selection.text;
+        output_source = selection.source;
         (preview, _) = process_result_preview_with_savings(
             &result,
             signal,
@@ -27126,14 +27150,15 @@ pub(crate) fn process_result_with_command(
     truncated |= presented_output != reduced.text;
     if preview.len() > model_preview_max_bytes {
         truncated = true;
-        let bounded_output = process_source_elision(
+        let selection = process_source_elision(
             &raw_output,
             512,
             "process_result_json_byte_cap",
             output_elided_bytes_at_least,
             baseline_complete,
-        )
-        .text;
+        );
+        let bounded_output = selection.text;
+        output_source = selection.source;
         let mut savings = OutputSavings::from_provider_request_bytes(
             "process_result_model_boundary",
             baseline_input_bytes,
@@ -27189,7 +27214,7 @@ pub(crate) fn process_result_with_command(
         // declare_truncation measures the unchanged envelope payload.
         bounded.declare_truncation(process_truncation(&result, 0));
     }
-    bounded
+    (bounded, output_source)
 }
 
 // Leave room for the rendered test output, process accounting and paging hint
@@ -27382,11 +27407,16 @@ fn process_source_elision(
     scope: &str,
     prior_omitted_bytes: usize,
     complete: bool,
-) -> haider_protocol::context::ElidedText {
+) -> haider_tools::RenderedOutput {
     let mut source = haider_tools::OutputSource::complete(raw_output);
     source.bytes = source.bytes.saturating_add(prior_omitted_bytes);
     source.exact = complete;
-    source.cap(raw_output, budget, scope, true)
+    let capped = source.cap(raw_output, budget, scope, true);
+    let source = source.after_cap(raw_output.len(), &capped);
+    haider_tools::RenderedOutput {
+        text: capped.text,
+        source,
+    }
 }
 
 fn bound_process_output_for_paging(
@@ -27394,9 +27424,10 @@ fn bound_process_output_for_paging(
     result: &ProcessResult,
     presented: PresentedProcessOutput<'_>,
     raw_output: &str,
+    output_source: &haider_tools::OutputSource,
     output_elided_bytes_at_least: usize,
     truncated: bool,
-) -> String {
+) -> haider_tools::RenderedOutput {
     let output = presented.text;
     let capture_bytes = presented.capture_bytes;
     let complete = presented.displayed_complete;
@@ -27437,7 +27468,10 @@ fn bound_process_output_for_paging(
         .saturating_sub(terminal_cost)
         .saturating_sub(footer_cost);
     if cost <= content_budget {
-        output.to_owned()
+        haider_tools::RenderedOutput {
+            text: output.to_owned(),
+            source: output_source.clone(),
+        }
     } else {
         // Re-select from the safe full capture, rather than clipping already
         // selected bodies. This is at most one additional linear adapter pass.
@@ -27453,19 +27487,23 @@ fn bound_process_output_for_paging(
             reduced.adapter,
             haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
         ) {
+            let mut source = reduced.source;
             let text = if execution_limited {
-                haider_protocol::context::mark_text_elision_preserving_content(
+                let elided = haider_protocol::context::mark_text_elision_preserving_content(
                     &reduced.text,
                     "process_output_execution_limit",
                     output_elided_bytes_at_least,
                     false,
-                )
-                .text
+                );
+                source = source.after_cap(reduced.text.len(), &elided);
+                source.bytes = source.bytes.saturating_add(output_elided_bytes_at_least);
+                source.exact = false;
+                elided.text
             } else {
                 reduced.text
             };
             if haider_tools::provider_request_text_projection_bytes(&text) <= content_budget {
-                return text;
+                return haider_tools::RenderedOutput { text, source };
             }
         }
         // Rust selection already fits; generic or pathological content uses
@@ -27477,7 +27515,6 @@ fn bound_process_output_for_paging(
             output_elided_bytes_at_least,
             !execution_limited,
         )
-        .text
     }
 }
 

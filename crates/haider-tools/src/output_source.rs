@@ -1,22 +1,24 @@
 //! Source accounting belongs to the selected source, never to a rendered marker.
 use haider_protocol::context::{ElidedText, OutputSavings, provider_request_text_projection_bytes};
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 /// One verbatim fragment of a source line in a generated presentation.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputSourceSpan {
     pub range: Range<usize>,
     pub line: usize,
-    /// Stable byte identities within this source selection, used to avoid
-    /// counting a source fragment twice when a presentation repeats it.
+    /// Byte range in the original safe source. Repeated presentations of
+    /// the same fragment retain these identities so the union counts it once.
     pub origin: Range<usize>,
 }
 
 /// Counts and provenance for a presentation. Generated labels and summaries
 /// have no spans. Line numbers identify original lines, including partial ones.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputSource {
+    /// Rows represented by generated repetition annotations. They retain no
+    /// source bytes; separately selected source ranges determine retention.
+    pub repetitions: Vec<OutputRepetition>,
     pub bytes: usize,
     pub lines: usize,
     pub spans: Vec<OutputSourceSpan>,
@@ -24,203 +26,62 @@ pub struct OutputSource {
 }
 
 impl OutputSource {
-    /// Match complete renderer-selected lines to distinct original lines.
-    /// Normalized CRLF/ANSI bytes are omitted; generated summaries do not
-    /// count as retained source. This does not parse or trust printed markers.
+    /// Compose two structural selections. `selected` names ranges in this
+    /// presentation, not source text to search for.
     #[must_use]
-    pub fn selected_lines(source: &str, selected: &str) -> Self {
-        struct Line<'a> {
-            body: std::borrow::Cow<'a, str>,
-            start: usize,
-            newline: bool,
-            carriage: bool,
-        }
-        let mut exact = true;
-        if source.as_bytes().contains(&0x1b) {
-            exact = crate::shell::strip_ansi(source)
-                .bytes()
-                .filter(|&b| b == b'\n')
-                .count()
-                == source.bytes().filter(|&b| b == b'\n').count();
-        }
-        let mut offset = 0;
-        let rows = source
-            .split_inclusive('\n')
-            .map(|text| {
-                let raw = text.strip_suffix('\n').unwrap_or(text);
-                let carriage = raw.ends_with('\r');
-                let raw = if carriage { &raw[..raw.len() - 1] } else { raw };
-                let body = if raw.as_bytes().contains(&0x1b) {
-                    std::borrow::Cow::Owned(crate::shell::strip_ansi(raw))
-                } else {
-                    std::borrow::Cow::Borrowed(raw)
-                };
-                if raw.as_bytes().contains(&0x1b) {
-                    let mut original = raw.chars();
-                    exact &= body
-                        .chars()
-                        .all(|wanted| original.by_ref().any(|character| character == wanted));
-                }
-                let row = Line {
-                    body,
-                    start: offset,
-                    newline: text.ends_with('\n'),
-                    carriage,
-                };
-                offset += text.len();
-                row
-            })
-            .collect::<Vec<_>>();
-        let mut by_body = HashMap::<&str, Vec<usize>>::new();
-        for (n, row) in rows.iter().enumerate() {
-            by_body.entry(&row.body).or_default().push(n);
-        }
-        let mut spans = Vec::new();
-        let mut visits = HashMap::<&str, usize>::new();
-        let mut touched = HashSet::new();
-        let mut offset = 0;
-        let selected_rows = selected.split_inclusive('\n').collect::<Vec<_>>();
-        let boundary =
-            |text: &str| text.trim() == "[... output omitted; page with task_output ...]";
-        for (n, text) in selected_rows.iter().enumerate() {
-            let displayed = text.strip_suffix('\n').unwrap_or(text);
-            let body = displayed.strip_suffix('\r').unwrap_or(displayed);
-            let before_cut = selected_rows.get(n + 1).is_some_and(|text| boundary(text));
-            let after_cut = n > 0 && boundary(selected_rows[n - 1]);
-            let key = if by_body.contains_key(body) {
-                body
-            } else {
-                body.rsplit_once(" [repeated ")
-                    .filter(|(_, count)| {
-                        count.strip_suffix("×]").is_some_and(|digits| {
-                            !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-                        })
-                    })
-                    .map_or(body, |(source, _)| source)
-            };
-            let mut chosen = None;
-            let mut pieces = Vec::<(Range<usize>, Range<usize>)>::new();
-            if let Some(indices) = by_body.get(key) {
-                let visit = visits.entry(key).or_default();
-                while *visit < indices.len() && touched.contains(&indices[*visit]) {
-                    *visit += 1;
-                }
-                let row = indices.get(*visit).copied().unwrap_or(indices[0]);
-                *visit = visit.saturating_add(1);
-                chosen = Some(row);
-                pieces.push((0..key.len(), 0..key.len()));
-            } else if let Some((head, tail, marker)) = [
-                " [... failure body shortened ...] ",
-                " [... diagnostic line shortened ...] ",
-            ]
+    pub fn project(&self, selected: &Self) -> Self {
+        let spans = self.project_spans(&selected.spans);
+        let repetitions = selected
+            .repetitions
             .iter()
-            .find_map(|marker| {
-                body.split_once(marker)
-                    .map(|(head, tail)| (head, tail, *marker))
-            }) {
-                if !head.is_empty() || !tail.is_empty() {
-                    let candidates = rows
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(n, row)| {
-                            (row.body.len() >= head.len() + tail.len()
-                                && row.body.starts_with(head)
-                                && row.body.ends_with(tail))
-                            .then_some(n)
-                        })
-                        .collect::<Vec<_>>();
-                    chosen = candidates
-                        .iter()
-                        .copied()
-                        .find(|row| !touched.contains(row))
-                        .or_else(|| candidates.first().copied());
-                    if let Some(row) = chosen {
-                        pieces.push((0..head.len(), 0..head.len()));
-                        pieces.push((
-                            head.len() + marker.len()..body.len(),
-                            rows[row].body.len() - tail.len()..rows[row].body.len(),
-                        ));
+            .map(|record| {
+                let mut source_ranges = Vec::new();
+                let mut source_lines = Vec::new();
+                for range in &record.source_ranges {
+                    let first = self
+                        .spans
+                        .partition_point(|span| span.range.end <= range.start);
+                    for span in &self.spans[first..] {
+                        if span.range.start >= range.end {
+                            break;
+                        }
+                        let start = span.range.start.max(range.start);
+                        let end = span.range.end.min(range.end);
+                        if start < end {
+                            source_ranges.push(
+                                span.origin.start + start - span.range.start
+                                    ..span.origin.start + end - span.range.start,
+                            );
+                            source_lines.push(span.line..span.line + 1);
+                        }
                     }
                 }
-            } else if !body.is_empty() && (before_cut || after_cut) {
-                let candidates = rows
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(n, row)| {
-                        (if before_cut {
-                            row.body.starts_with(body)
-                        } else {
-                            row.body.ends_with(body)
-                        })
-                        .then_some(n)
-                    })
-                    .collect::<Vec<_>>();
-                chosen = candidates
-                    .iter()
-                    .copied()
-                    .find(|row| !touched.contains(row))
-                    .or_else(|| candidates.first().copied());
-                if let Some(row) = chosen {
-                    let start = if before_cut {
-                        0
-                    } else {
-                        rows[row].body.len() - body.len()
-                    };
-                    pieces.push((0..body.len(), start..start + body.len()));
+                OutputRepetition {
+                    range: record.range.clone(),
+                    source_ranges: merge_ranges(source_ranges),
+                    source_lines: merge_ranges(source_lines),
                 }
-            }
-            if let Some(row) = chosen {
-                let before = spans.len();
-                for (display, original) in pieces {
-                    if !display.is_empty() {
-                        spans.push(OutputSourceSpan {
-                            range: offset + display.start..offset + display.end,
-                            line: row,
-                            origin: rows[row].start + original.start
-                                ..rows[row].start + original.end,
-                        });
-                    }
-                }
-                let body_end = rows[row].start + rows[row].body.len();
-                if rows[row].carriage && text.ends_with("\r\n") {
-                    spans.push(OutputSourceSpan {
-                        range: offset + text.len() - 2..offset + text.len() - 1,
-                        line: row,
-                        origin: body_end..body_end + 1,
-                    });
-                }
-                // The separator immediately before an internal disclosure is
-                // generated. It cannot become an original source newline.
-                if rows[row].newline && text.ends_with('\n') && !before_cut {
-                    let start = body_end + usize::from(rows[row].carriage);
-                    spans.push(OutputSourceSpan {
-                        range: offset + text.len() - 1..offset + text.len(),
-                        line: row,
-                        origin: start..start + 1,
-                    });
-                }
-                if spans.len() > before {
-                    touched.insert(row);
-                }
-            }
-            offset += text.len();
-        }
+            })
+            .collect();
         Self {
-            bytes: source.len(),
-            lines: rows.len(),
+            repetitions,
+            bytes: self.bytes,
+            lines: self.lines,
             spans,
-            exact,
+            exact: self.exact && selected.exact,
         }
     }
 
-    /// Carry source identities through a semantic selection of this view.
-    /// Generated stream labels and summaries stay outside the source spans.
-    #[must_use]
-    pub fn reselect(&self, previous: &str, selected: &str) -> Self {
-        let selection = Self::selected_lines(previous, selected);
+    fn project_spans(&self, fragments: &[OutputSourceSpan]) -> Vec<OutputSourceSpan> {
         let mut spans = Vec::new();
-        for fragment in selection.spans {
-            for source in &self.spans {
+        for fragment in fragments {
+            let first = self
+                .spans
+                .partition_point(|source| source.range.end <= fragment.origin.start);
+            for source in &self.spans[first..] {
+                if source.range.start >= fragment.origin.end {
+                    break;
+                }
                 let start = fragment.origin.start.max(source.range.start);
                 let end = fragment.origin.end.min(source.range.end);
                 if start < end {
@@ -234,12 +95,7 @@ impl OutputSource {
                 }
             }
         }
-        Self {
-            bytes: self.bytes,
-            lines: self.lines,
-            spans,
-            exact: self.exact && selection.exact && !previous.as_bytes().contains(&0x1b),
-        }
+        spans
     }
 
     /// Decode observed bytes while keeping replacement characters outside the
@@ -279,6 +135,7 @@ impl OutputSource {
             unread = &unread[valid + invalid..];
         }
         let source = Self {
+            repetitions: Vec::new(),
             bytes: bytes.len(),
             lines: bytes.iter().filter(|&&byte| byte == b'\n').count()
                 + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n")),
@@ -306,6 +163,7 @@ impl OutputSource {
             })
             .collect();
         Self {
+            repetitions: Vec::new(),
             bytes: source.len(),
             lines: source.split_inclusive('\n').count(),
             spans,
@@ -427,17 +285,178 @@ impl OutputSource {
     }
 }
 
-/// Old last-resort renderer cuts carry no source map. Re-select those rare
-/// views from the original capture instead of treating the old marker as data.
-pub(crate) fn has_generated_disclosure(source: &str, selected: &str) -> bool {
-    if !selected.contains("rust_output_byte_cap") {
-        return false;
+impl OutputSource {
+    /// Carry the retained head and tail through this cap, excluding its label.
+    #[must_use]
+    pub fn after_cap(&self, selected_len: usize, capped: &ElidedText) -> Self {
+        let head = capped.savings.retained_head_bytes.unwrap_or(0) as usize;
+        let tail = capped.savings.retained_tail_bytes.unwrap_or(0) as usize;
+        self.select_ranges(&[
+            (0..head, 0),
+            (
+                selected_len.saturating_sub(tail)..selected_len,
+                capped.text.len().saturating_sub(tail),
+            ),
+        ])
     }
-    selected.lines().any(|line| {
-        line.starts_with("{\"haider_elision_v1\":")
-            && line.contains("\"scope\":\"rust_output_byte_cap\"")
-            && !source
-                .lines()
-                .any(|original| crate::shell::strip_ansi(original) == line)
-    })
+}
+
+impl OutputSource {
+    #[must_use]
+    pub fn retained_counts(&self) -> (usize, usize) {
+        let mut ranges = self
+            .spans
+            .iter()
+            .map(|span| span.origin.clone())
+            .collect::<Vec<_>>();
+        ranges.sort_unstable_by_key(|range| range.start);
+        let mut bytes = 0;
+        let mut end = 0;
+        for range in ranges {
+            bytes += range.end.saturating_sub(end.max(range.start));
+            end = end.max(range.end);
+        }
+        let lines = self
+            .spans
+            .iter()
+            .filter(|span| !span.range.is_empty())
+            .map(|span| span.line)
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        (bytes, lines)
+    }
+}
+
+impl OutputSource {
+    #[must_use]
+    pub fn select_ranges(&self, ranges: &[(Range<usize>, usize)]) -> Self {
+        let mut selected = Self {
+            repetitions: Vec::new(),
+            bytes: self.bytes,
+            lines: self.lines,
+            spans: Vec::new(),
+            exact: self.exact,
+        };
+        for (keep, offset) in ranges {
+            for span in &self.spans {
+                let start = span.range.start.max(keep.start);
+                let end = span.range.end.min(keep.end);
+                if start < end {
+                    selected.spans.push(OutputSourceSpan {
+                        range: offset + start - keep.start..offset + end - keep.start,
+                        origin: span.origin.start + start - span.range.start
+                            ..span.origin.start + end - span.range.start,
+                        line: span.line,
+                    });
+                }
+            }
+        }
+        for (keep, offset) in ranges {
+            for record in &self.repetitions {
+                let annotation = &record.range;
+                let start = annotation.start.max(keep.start);
+                let end = annotation.end.min(keep.end);
+                if start < end {
+                    selected.repetitions.push(OutputRepetition {
+                        range: offset + start - keep.start..offset + end - keep.start,
+                        source_ranges: record.source_ranges.clone(),
+                        source_lines: record.source_lines.clone(),
+                    });
+                }
+            }
+        }
+        selected.spans.sort_unstable_by_key(|span| span.range.start);
+        selected
+    }
+}
+
+/// A renderer's complete structural partition of its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutputSegment {
+    Source {
+        range: Range<usize>,
+        source_bytes: Range<usize>,
+        source_lines: Range<usize>,
+    },
+    Generated {
+        range: Range<usize>,
+        repeated_source_lines: usize,
+    },
+}
+impl OutputSource {
+    #[must_use]
+    pub fn segments(&self, text_len: usize) -> Vec<OutputSegment> {
+        let mut segments = Vec::new();
+        let mut offset = 0;
+        for span in &self.spans {
+            if offset < span.range.start {
+                segments.push(OutputSegment::Generated {
+                    range: offset..span.range.start,
+                    repeated_source_lines: self
+                        .repetitions
+                        .iter()
+                        .filter(|record| {
+                            record.range.start < span.range.start && record.range.end > offset
+                        })
+                        .map(OutputRepetition::source_lines)
+                        .sum(),
+                });
+            }
+            segments.push(OutputSegment::Source {
+                range: span.range.clone(),
+                source_bytes: span.origin.clone(),
+                source_lines: span.line..span.line + 1,
+            });
+            offset = span.range.end;
+        }
+        if offset < text_len {
+            segments.push(OutputSegment::Generated {
+                range: offset..text_len,
+                repeated_source_lines: self
+                    .repetitions
+                    .iter()
+                    .filter(|record| record.range.start < text_len && record.range.end > offset)
+                    .map(OutputRepetition::source_lines)
+                    .sum(),
+            });
+        }
+        segments
+    }
+}
+
+/// Provider text and its structural source segments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenderedOutput {
+    pub text: String,
+    pub source: OutputSource,
+}
+
+/// Original source represented by a generated repetition annotation. These
+/// ranges describe the annotation; they never count as retained source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputRepetition {
+    pub range: Range<usize>,
+    pub source_ranges: Vec<Range<usize>>,
+    pub source_lines: Vec<Range<usize>>,
+}
+impl OutputRepetition {
+    #[must_use]
+    pub fn source_lines(&self) -> usize {
+        self.source_lines.iter().map(Range::len).sum()
+    }
+}
+
+pub(crate) fn merge_ranges(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for range in ranges {
+        if let Some(last) = merged.last_mut()
+            && range.start <= last.end
+        {
+            last.end = last.end.max(range.end);
+        } else {
+            merged.push(range);
+        }
+    }
+    merged
 }

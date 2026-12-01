@@ -3878,12 +3878,14 @@ pub struct UserCommandOutput {
 
 struct UserCommandOutputChunk {
     stream: OutputStream,
+    source_byte: usize,
     bytes: Vec<u8>,
     source_line: usize,
 }
 
 pub struct UserCommandOutputProjection {
     pub output_preview: String,
+    pub source: haider_tools::OutputSource,
     pub output_truncated: bool,
     pub output_lossy_utf8: bool,
     pub output_bytes: u64,
@@ -3983,6 +3985,7 @@ impl UserCommandOutput {
             self.full_last_stream = Some(stream);
         }
         self.full_text.push(bytes);
+        let source_byte = usize::try_from(self.total_bytes).unwrap_or(usize::MAX);
         let source_line = self.source_newlines;
         self.source_newlines += bytes.iter().filter(|&&byte| byte == b'\n').count();
         if !bytes.is_empty() {
@@ -3994,7 +3997,13 @@ impl UserCommandOutput {
         let head_remaining = Self::HEAD_BYTES.saturating_sub(self.head_bytes);
         let head_len = bytes.len().min(head_remaining);
         if head_len > 0 {
-            Self::push_chunk(&mut self.head, stream, &bytes[..head_len], source_line);
+            Self::push_chunk(
+                &mut self.head,
+                stream,
+                &bytes[..head_len],
+                source_line,
+                source_byte,
+            );
             self.head_bytes = self.head_bytes.saturating_add(head_len);
         }
         let tail = &bytes[head_len..];
@@ -4008,6 +4017,7 @@ impl UserCommandOutput {
         };
         self.tail.push_back(UserCommandOutputChunk {
             stream,
+            source_byte: source_byte.saturating_add(bytes.len() - tail.len()),
             bytes: tail.to_vec(),
             source_line: source_line
                 + bytes[..bytes.len() - tail.len()]
@@ -4030,6 +4040,7 @@ impl UserCommandOutput {
                     .iter()
                     .filter(|&&byte| byte == b'\n')
                     .count();
+                front.source_byte = front.source_byte.saturating_add(excess);
                 front.bytes.drain(..excess);
                 self.tail_bytes = self.tail_bytes.saturating_sub(excess);
             }
@@ -4041,9 +4052,11 @@ impl UserCommandOutput {
         stream: OutputStream,
         bytes: &[u8],
         source_line: usize,
+        source_byte: usize,
     ) {
         if let Some(last) = chunks.last_mut()
             && last.stream == stream
+            && last.source_byte.saturating_add(last.bytes.len()) == source_byte
         {
             last.bytes.extend_from_slice(bytes);
         } else {
@@ -4051,6 +4064,7 @@ impl UserCommandOutput {
                 stream,
                 bytes: bytes.to_vec(),
                 source_line,
+                source_byte,
             });
         }
     }
@@ -4081,6 +4095,7 @@ impl UserCommandOutput {
         let mut truncated = self.total_bytes > retained_bytes as u64;
         let mut lossy_utf8 = false;
         let mut source = haider_tools::OutputSource {
+            repetitions: Vec::new(),
             bytes: usize::try_from(
                 self.total_bytes
                     .saturating_add(source_omitted_bytes_at_least),
@@ -4093,9 +4108,14 @@ impl UserCommandOutput {
         };
         let mut tail = Vec::new();
         for chunk in self.tail {
-            Self::push_chunk(&mut tail, chunk.stream, &chunk.bytes, chunk.source_line);
+            Self::push_chunk(
+                &mut tail,
+                chunk.stream,
+                &chunk.bytes,
+                chunk.source_line,
+                chunk.source_byte,
+            );
         }
-        let mut captured_origin = 0;
         for (index, chunk) in self.head.into_iter().chain(tail).enumerate() {
             let label = match (index, chunk.stream) {
                 (0, OutputStream::Stdout) => "[stdout]\n",
@@ -4111,11 +4131,10 @@ impl UserCommandOutput {
                 span.range = span.range.start + offset..span.range.end + offset;
                 span.line += chunk.source_line;
                 span.origin =
-                    span.origin.start + captured_origin..span.origin.end + captured_origin;
+                    span.origin.start + chunk.source_byte..span.origin.end + chunk.source_byte;
                 source.spans.push(span);
             }
             preview.push_str(&decoded);
-            captured_origin += chunk.bytes.len();
         }
         source.exact &= source_omitted_bytes_at_least == 0;
         // E4 content law: the journal remains the raw command transcript.
@@ -4138,17 +4157,22 @@ impl UserCommandOutput {
                 .savings
                 .as_ref()
                 .is_none_or(|savings| savings.omitted_bytes_exact);
-        let final_cap = (retained_elided_bytes > 0
+        let mut final_source = source.project(&reduced.source);
+        let decoding_omissions = source.bytes > source.retained_counts().0;
+        let final_cap = (decoding_omissions
+            || retained_elided_bytes > 0
             || source_omitted_bytes_at_least > 0
             || haider_tools::provider_request_text_projection_bytes(&preview)
                 > USER_COMMAND_OUTPUT_PREVIEW_BYTES)
             .then(|| {
-                source.cap(
+                let cap = source.cap(
                     &preview,
                     USER_COMMAND_OUTPUT_PREVIEW_BYTES,
                     "user_command_output_model_boundary",
                     retained_elided_bytes > 0,
-                )
+                );
+                final_source = source.after_cap(preview.len(), &cap);
+                cap
             })
             .or_else(|| {
                 reduced.savings.as_ref().map(|savings| {
@@ -4167,22 +4191,32 @@ impl UserCommandOutput {
                         },
                         &reduced.text[reduced.text.len() - tail..]
                     );
-                    let mapped = source.reselect(&preview, &selected);
-                    if mapped.exact {
-                        mapped.cap(
-                            &selected,
-                            USER_COMMAND_OUTPUT_PREVIEW_BYTES,
-                            "user_command_output_model_boundary",
-                            false,
-                        )
+                    let separator_len = if tail > 0 {
+                        "\n[... output omitted; page with task_output ...]\n".len()
                     } else {
-                        source.cap(
-                            &preview,
-                            USER_COMMAND_OUTPUT_PREVIEW_BYTES,
-                            "user_command_output_model_boundary",
-                            false,
-                        )
-                    }
+                        0
+                    };
+                    let origins = reduced.source.select_ranges(&[
+                        (0..head, 0),
+                        (
+                            reduced.text.len() - tail..reduced.text.len(),
+                            head + separator_len,
+                        ),
+                    ]);
+                    let mapped = source.project(&origins);
+                    let (origins, text) = if mapped.exact {
+                        (&mapped, selected.as_str())
+                    } else {
+                        (&source, preview.as_str())
+                    };
+                    let cap = origins.cap(
+                        text,
+                        USER_COMMAND_OUTPUT_PREVIEW_BYTES,
+                        "user_command_output_model_boundary",
+                        false,
+                    );
+                    final_source = origins.after_cap(text.len(), &cap);
+                    cap
                 })
             });
         let model_preview = if let Some(cap) = final_cap.as_ref() {
@@ -4231,6 +4265,7 @@ impl UserCommandOutput {
         });
         UserCommandOutputProjection {
             output_preview: model_preview,
+            source: final_source,
             output_truncated: truncated,
             output_lossy_utf8: lossy_utf8,
             output_bytes: self.total_bytes,

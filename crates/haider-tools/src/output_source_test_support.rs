@@ -2,218 +2,6 @@
 
 use serde_json::Value;
 
-/// Independent source arithmetic at the final text boundary. Test captures
-/// use unique nonempty source lines; generated labels contribute no bytes.
-pub fn assert_source_counts(raw: &str, view: &str) {
-    let entries = view
-        .match_indices("\n{\"haider_elision_v1\":")
-        .filter_map(|(start, _)| {
-            let end = view[start + 1..].find('\n')? + start + 1;
-            let value: Value = serde_json::from_str(&view[start + 1..end]).ok()?;
-            Some((start, end + 1, value["haider_elision_v1"].clone()))
-        })
-        .collect::<Vec<_>>();
-    if entries.is_empty() {
-        let source_view = view
-            .strip_prefix("[stdout]\n")
-            .or_else(|| view.strip_prefix("[stderr]\n"))
-            .unwrap_or(view)
-            .replace("\n[stdout]\n", "")
-            .replace("\n[stderr]\n", "");
-        assert!(
-            view.contains(raw) || source_view.contains(raw),
-            "a changed source requires a disclosure"
-        );
-        return;
-    }
-    assert_eq!(entries.len(), 1, "one source disclosure: {view}");
-    let (start, end, marker) = &entries[0];
-    assert_eq!(marker["omitted_bytes_exact"], true, "exact bytes: {marker}");
-    assert_eq!(marker["omitted_lines_exact"], true, "exact lines: {marker}");
-    let head = marker["retained_head_bytes"].as_u64().expect("head") as usize;
-    let tail = marker["retained_tail_bytes"].as_u64().expect("tail") as usize;
-    let selected_head = &view[start - head..*start];
-    let selected_tail = &view[*end..end + tail];
-    fn literal_fragment<'a>(raw: &str, part: &'a str) -> std::borrow::Cow<'a, str> {
-        if raw.contains(part) {
-            return std::borrow::Cow::Borrowed(part);
-        }
-        std::borrow::Cow::Owned(
-            part.strip_prefix("[stdout]\n")
-                .or_else(|| part.strip_prefix("[stderr]\n"))
-                .unwrap_or(part)
-                .replace("\n[stdout]\n", "")
-                .replace("\n[stderr]\n", ""),
-        )
-    }
-    let literal_head = literal_fragment(raw, selected_head);
-    let literal_tail = literal_fragment(raw, selected_tail);
-    let head = literal_head.len();
-    let tail = literal_tail.len();
-    let (retained_bytes, retained_lines) = if raw.contains(literal_head.as_ref())
-        && raw.contains(literal_tail.as_ref())
-        && head + tail <= raw.len()
-    {
-        let source_head = raw.find(literal_head.as_ref()).expect("source head");
-        let source_tail = raw.rfind(literal_tail.as_ref()).expect("source tail");
-        assert!(
-            source_head + head <= source_tail,
-            "distinct source fragments"
-        );
-        let mut offset = 0;
-        let lines = raw
-            .split_inclusive('\n')
-            .filter(|line| {
-                let retained = offset < source_head + head && offset + line.len() > source_head
-                    || offset < source_tail + tail && offset + line.len() > source_tail;
-                offset += line.len();
-                retained
-            })
-            .count();
-        (head + tail, lines)
-    } else {
-        fn without_ansi(text: &str) -> String {
-            let mut result = String::new();
-            let mut characters = text.chars().peekable();
-            while let Some(character) = characters.next() {
-                if character != '\x1b' {
-                    result.push(character);
-                    continue;
-                }
-                match characters.next() {
-                    Some('[') => {
-                        for code in characters.by_ref() {
-                            if ('@'..='~').contains(&code) {
-                                break;
-                            }
-                        }
-                    }
-                    Some(']') => {
-                        while let Some(code) = characters.next() {
-                            if code == '\x07'
-                                || code == '\x1b' && characters.next_if_eq(&'\\').is_some()
-                            {
-                                break;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            result
-        }
-        let rows = raw.split_inclusive('\n').collect::<Vec<_>>();
-        let normalized = rows.iter().map(|row| without_ansi(row)).collect::<Vec<_>>();
-        let mut starts = Vec::new();
-        let mut offset = 0;
-        for row in &rows {
-            starts.push(offset);
-            offset += row.len();
-        }
-        let mut used = std::collections::HashSet::new();
-        let mut intervals = Vec::new();
-        for (part, prefix) in [(selected_head, true), (selected_tail, false)] {
-            let pieces = part.split_inclusive('\n').collect::<Vec<_>>();
-            for (index, piece) in pieces.iter().enumerate() {
-                let body = piece
-                    .strip_suffix('\n')
-                    .unwrap_or(piece)
-                    .trim_end_matches('\r');
-                let repeated = body.split_once(" [repeated ").map(|(body, _)| body);
-                let before_gap = pieces.get(index + 1).is_some_and(|line| {
-                    line.trim() == "[... output omitted; page with task_output ...]"
-                });
-                let after_gap = index > 0
-                    && pieces[index - 1].trim()
-                        == "[... output omitted; page with task_output ...]";
-                let excerpt = [
-                    " [... failure body shortened ...] ",
-                    " [... diagnostic line shortened ...] ",
-                ]
-                .iter()
-                .find_map(|marker| body.split_once(marker));
-                let mut matched = None;
-                for (n, row) in rows.iter().enumerate() {
-                    let original = row.strip_suffix('\n').unwrap_or(row).trim_end_matches('\r');
-                    let canonical = normalized[n]
-                        .strip_suffix('\n')
-                        .unwrap_or(&normalized[n])
-                        .trim_end_matches('\r');
-                    let source = if body == original || repeated == Some(original) {
-                        original
-                    } else {
-                        canonical
-                    };
-                    let fragments = if body == source || repeated == Some(source) {
-                        Some(std::iter::once(0..source.len()).collect::<Vec<_>>())
-                    } else if let Some((head, tail)) = excerpt {
-                        (source.len() >= head.len() + tail.len()
-                            && source.starts_with(head)
-                            && source.ends_with(tail))
-                        .then(|| vec![0..head.len(), source.len() - tail.len()..source.len()])
-                    } else if !body.is_empty()
-                        && (before_gap || prefix && index + 1 == pieces.len())
-                        && source.starts_with(body)
-                    {
-                        Some(std::iter::once(0..body.len()).collect::<Vec<_>>())
-                    } else if !body.is_empty()
-                        && (after_gap || !prefix && index == 0)
-                        && source.ends_with(body)
-                    {
-                        Some(
-                            std::iter::once(source.len() - body.len()..source.len())
-                                .collect::<Vec<_>>(),
-                        )
-                    } else {
-                        None
-                    };
-                    if let Some(fragments) = fragments {
-                        // Prefer distinct copies when an original row repeats.
-                        if !used.contains(&n) || matched.is_none() {
-                            matched = Some((n, fragments));
-                            if !used.contains(&n) {
-                                break;
-                            }
-                        }
-                    }
-                }
-                if let Some((n, fragments)) = matched {
-                    used.insert(n);
-                    for fragment in fragments {
-                        intervals.push(starts[n] + fragment.start..starts[n] + fragment.end);
-                    }
-                    if piece.ends_with("\r\n") && rows[n].ends_with("\r\n") {
-                        intervals
-                            .push(starts[n] + rows[n].len() - 2..starts[n] + rows[n].len() - 1);
-                    }
-                    if piece.ends_with('\n') && rows[n].ends_with('\n') && !before_gap {
-                        intervals.push(starts[n] + rows[n].len() - 1..starts[n] + rows[n].len());
-                    }
-                }
-            }
-        }
-        intervals.sort_by_key(|range| range.start);
-        let mut bytes = 0;
-        let mut end = 0;
-        for range in intervals {
-            bytes += range.end.saturating_sub(end.max(range.start));
-            end = end.max(range.end);
-        }
-        (bytes, used.len())
-    };
-    assert_eq!(
-        marker["omitted_bytes"].as_u64(),
-        Some((raw.len() - retained_bytes) as u64),
-        "original source minus retained source bytes: {marker}"
-    );
-    assert_eq!(
-        marker["omitted_lines"].as_u64(),
-        Some((raw.split_inclusive('\n').count() - retained_lines) as u64),
-        "original source minus retained source lines: {marker}"
-    );
-}
-
-#[allow(dead_code)]
 pub fn samples() -> Vec<(super::OutputAdapter, String)> {
     let rows = (0..1800)
         .map(|i| {
@@ -235,4 +23,113 @@ pub fn samples() -> Vec<(super::OutputAdapter, String)> {
         (super::OutputAdapter::StackTrace, "Caused by: original failure\n".to_owned() + &(0..2000).map(|i| format!("    at package.frame_{i}(source.rs:{i})\n")).collect::<String>()),
         (super::OutputAdapter::Directory, (0..4000).map(|i| format!("src/generated/value_{i}.rs\n")).collect()),
     ]
+}
+
+/// Check the structural selection independently, byte by byte. Source identity
+/// comes only from ranges supplied by the renderer; text is compared solely to
+/// verify that each declared source slice was copied verbatim.
+pub fn assert_source_segments(
+    raw: &str,
+    view: &str,
+    source: &super::OutputSource,
+) -> (usize, usize) {
+    assert!(source.exact, "complete source provenance");
+    assert_eq!(source.bytes, raw.len(), "original source bytes");
+    assert_eq!(
+        source.lines,
+        raw.split_inclusive('\n').count(),
+        "original source lines"
+    );
+    let mut bytes = vec![false; raw.len()];
+    let mut lines = vec![false; raw.split_inclusive('\n').count()];
+    let starts = std::iter::once(0)
+        .chain(raw.match_indices('\n').map(|(n, _)| n + 1))
+        .collect::<Vec<_>>();
+    for span in &source.spans {
+        assert!(!span.range.is_empty());
+        assert_eq!(
+            &view[span.range.clone()],
+            &raw[span.origin.clone()],
+            "source slice"
+        );
+        assert_eq!(
+            span.line,
+            starts.partition_point(|&start| start <= span.origin.start) - 1,
+            "source line identity"
+        );
+        bytes[span.origin.clone()].fill(true);
+        lines[span.line] = true;
+    }
+    for record in &source.repetitions {
+        let mut represented = vec![false; lines.len()];
+        for range in &record.source_ranges {
+            assert!(range.start < range.end && range.end <= raw.len());
+            let from = starts.partition_point(|&start| start <= range.start) - 1;
+            let to = starts.partition_point(|&start| start < range.end);
+            represented[from..to].fill(true);
+        }
+        let mut recorded = vec![false; lines.len()];
+        for range in &record.source_lines {
+            recorded[range.clone()].fill(true);
+        }
+        assert_eq!(
+            represented, recorded,
+            "source rows represented by a generated repetition annotation"
+        );
+    }
+    let omitted_bytes = bytes.iter().filter(|&&kept| !kept).count();
+    let omitted_lines = lines.iter().filter(|&&kept| !kept).count();
+    let mut markers = Vec::new();
+    for segment in source.segments(view.len()) {
+        if let super::OutputSegment::Generated { range, .. } = segment {
+            for row in view[range].lines() {
+                if let Ok(value) = serde_json::from_str::<Value>(row)
+                    && let Some(marker) = value.get("haider_elision_v1")
+                {
+                    markers.push(marker.clone());
+                }
+            }
+        }
+    }
+    if markers.is_empty() {
+        assert_eq!(
+            (omitted_bytes, omitted_lines),
+            (0, 0),
+            "missing source disclosure"
+        );
+    } else {
+        assert_eq!(markers.len(), 1, "one generated source disclosure");
+        let marker = &markers[0];
+        assert_eq!(marker["omitted_bytes_exact"], true);
+        assert_eq!(marker["omitted_lines_exact"], true);
+        assert_eq!(marker["omitted_bytes"], omitted_bytes);
+        assert_eq!(marker["omitted_lines"], omitted_lines);
+    }
+    (omitted_bytes, omitted_lines)
+}
+
+pub fn assert_declared_omissions(view: &str, bytes: usize, lines: usize) {
+    let markers = view
+        .lines()
+        .filter_map(|row| serde_json::from_str::<Value>(row).ok())
+        .filter_map(|value| value.get("haider_elision_v1").cloned())
+        .collect::<Vec<_>>();
+    assert_eq!(markers.len(), 1, "one count disclosure");
+    assert_eq!(markers[0]["omitted_bytes_exact"], true);
+    assert_eq!(markers[0]["omitted_lines_exact"], true);
+    assert_eq!(markers[0]["omitted_bytes"], bytes);
+    assert_eq!(markers[0]["omitted_lines"], lines);
+}
+
+/// Forwarding a complete selected page preserves its ranges and disclosure.
+/// This compares the whole producer-owned page, never rendered source rows.
+pub fn assert_forwarded_source_counts(raw: &str, view: &str, selected: &super::RenderedOutput) {
+    let omitted = assert_source_segments(raw, &selected.text, &selected.source);
+    assert!(
+        view.contains(&selected.text),
+        "the carrier must forward the whole selected page"
+    );
+    if omitted != (0, 0) {
+        assert_declared_omissions(view, omitted.0, omitted.1);
+    }
 }

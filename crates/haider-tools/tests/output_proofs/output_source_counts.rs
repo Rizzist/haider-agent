@@ -8,12 +8,21 @@ fn check(adapter: OutputAdapter, raw: &str) {
         let view = reduce_command_output("process_exec", "arbitrary command", raw, false, budget);
         assert_eq!(view.adapter, adapter);
         assert!(haider_tools::provider_request_text_projection_bytes(&view.text) <= budget);
-        source_counts::assert_source_counts(raw, &view.text);
+        source_counts::assert_source_segments(raw, &view.text, &view.source);
     }
     let (digest, _) =
         task_completion_digest_for_command("arbitrary command", raw.as_bytes(), false)
             .expect("digest");
-    source_counts::assert_source_counts(raw, &digest);
+    let with_segments = haider_tools::task_completion_digest_with_segments(
+        "arbitrary command",
+        raw.as_bytes(),
+        false,
+        None,
+    )
+    .expect("digest segments")
+    .0;
+    assert_eq!(digest, with_segments.text);
+    source_counts::assert_source_segments(raw, &digest, &with_segments.source);
     let summary = haider_tools::summarize_test_output(raw);
     let typed = haider_tools::render_test_run_output(
         &summary,
@@ -31,7 +40,21 @@ fn check(adapter: OutputAdapter, raw: &str) {
         haider_tools::provider_request_text_projection_bytes(&typed)
             <= haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES
     );
-    source_counts::assert_source_counts(raw, &typed);
+    let with_segments = haider_tools::render_test_run_output_with_segments(
+        &summary,
+        raw,
+        &haider_tools::TestRunRenderContext {
+            call_id: "source-counts",
+            exit_code: Some(0),
+            output_bytes: raw.len() as u64,
+            source_unavailable_bytes_at_least: 0,
+            capture_retained: true,
+            limit_reached: None,
+        },
+        haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
+    );
+    assert_eq!(typed, with_segments.text);
+    source_counts::assert_source_segments(raw, &typed, &with_segments.source);
 }
 
 #[test]
@@ -80,14 +103,14 @@ fn completion_digest_counts_bytes_beyond_the_retention_cap() {
     assert!(buffer.truncated());
     assert_eq!(buffer.total_bytes() as usize, raw.len());
     assert_eq!(buffer.source_lines(), 16000);
-    let (digest, _) = haider_tools::task_completion_digest_with_source(
+    let (digest, _) = haider_tools::task_completion_digest_with_segments(
         "cat source",
         buffer.retained(),
         false,
         Some((raw.len(), buffer.source_lines())),
     )
     .expect("digest");
-    source_counts::assert_source_counts(&raw, &digest);
+    source_counts::assert_source_segments(&raw, &digest.text, &digest.source);
 }
 
 #[test]
@@ -130,7 +153,7 @@ fn assertion_excerpts_count_the_retained_prefix_and_suffix() {
     assert!(reduced.text.contains("failure body shortened"));
     // The same assertion may also occur in Cargo context. Count original
     // source ranges once even when two presentations retain the excerpt.
-    source_counts::assert_source_counts(&raw, &reduced.text);
+    source_counts::assert_source_segments(&raw, &reduced.text, &reduced.source);
 }
 
 #[test]
