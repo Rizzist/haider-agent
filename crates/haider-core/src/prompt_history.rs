@@ -5255,9 +5255,9 @@ pub fn task_event_notice(event: &TaskEventPayload) -> String {
                 if has_digest {
                     "background_task_digest_byte_cap"
                 } else {
-                    "background_task_tail_byte_cap"
+                    "background_task_notice"
                 },
-                true,
+                false,
             )
             .text
     } else {

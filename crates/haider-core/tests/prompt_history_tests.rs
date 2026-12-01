@@ -7452,22 +7452,10 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../haider-tools/tests/fixtures/output_budget");
-    for (name, command, omission) in [
-        (
-            "n3-many-errors-8000.log",
-            "cargo check",
-            "more compiler output lines omitted; page with task_output",
-        ),
-        (
-            "n2-many-fail-two-binaries.log",
-            "cargo test",
-            "more omitted; page with task_output",
-        ),
-        (
-            "n11-many-snapshot-asserts.log",
-            "cargo test",
-            "more omitted; page with task_output",
-        ),
+    for (name, command) in [
+        ("n3-many-errors-8000.log", "cargo check"),
+        ("n2-many-fail-two-binaries.log", "cargo test"),
+        ("n11-many-snapshot-asserts.log", "cargo test"),
     ] {
         let raw = std::fs::read_to_string(root.join(name)).expect("Opus budget fixture");
         let (digest, complete) =
@@ -7484,7 +7472,7 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
             output_bytes: raw.len() as u64,
             output_sha256: None,
             tail: raw.clone(),
-            output_digest: Some(digest),
+            output_digest: Some(digest.clone()),
             output_digest_complete: complete,
             artifact: Some(ArtifactRef::new("blake3:fake-budget-capture")),
             full_output_unavailable: false,
@@ -7499,7 +7487,13 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
             "{name}: {} B notice",
             notice.len()
         );
-        assert!(notice.contains(omission));
+        assert!(
+            notice.contains(&digest),
+            "notice preserves the digest's source selection and disclosure"
+        );
+        haider_tools::output_source_test_support::assert_source_counts(&raw, &notice);
+        assert!(haider_tools::provider_request_text_projection_bytes(&notice) <= TASK_TAIL_BYTES);
+        assert!(notice.contains("exited with code 101"));
         assert!(notice.contains("list_tools({\"filter\":\"task_output\"}) first"));
         assert!(notice.contains("task-0123456789abcdef0123456789abcdef"));
         // Old over-cap digest and legacy tail facts must also obey the ceiling.
