@@ -27101,12 +27101,12 @@ pub(crate) fn process_result_with_command(
         if preview.len() <= model_preview_max_bytes {
             break;
         }
-        presented_output = haider_tools::mark_text_elision(
-            &model_output,
+        presented_output = process_source_elision(
+            &raw_output,
             max_output_bytes,
             "process_result_json_byte_cap",
-            0,
-            true,
+            output_elided_bytes_at_least,
+            baseline_complete,
         )
         .text;
         (preview, _) = process_result_preview_with_savings(
@@ -27126,12 +27126,12 @@ pub(crate) fn process_result_with_command(
     truncated |= presented_output != reduced.text;
     if preview.len() > model_preview_max_bytes {
         truncated = true;
-        let bounded_output = haider_tools::mark_text_elision(
-            &model_output,
+        let bounded_output = process_source_elision(
+            &raw_output,
             512,
             "process_result_json_byte_cap",
-            0,
-            true,
+            output_elided_bytes_at_least,
+            baseline_complete,
         )
         .text;
         let mut savings = OutputSavings::from_provider_request_bytes(
@@ -27266,7 +27266,18 @@ fn test_run_result_with_signal(
     } else {
         haider_tools::summarize_test_output(&safe_output)
     };
-    let output = haider_tools::render_test_run_output(
+    let reason = process_failure_reason(&result);
+    let terminal = result
+        .exit_code
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| reason.clone());
+    let budget = haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES.saturating_sub(
+        terminal
+            .as_deref()
+            .map_or(0, haider_tools::provider_request_text_projection_bytes),
+    );
+    let output = haider_tools::render_test_run_output_with_budget(
         &summary,
         &safe_output,
         &haider_tools::TestRunRenderContext {
@@ -27277,6 +27288,7 @@ fn test_run_result_with_signal(
             capture_retained: result.artifact.is_some(),
             limit_reached: limit_label,
         },
+        budget,
     );
     let public_summary = public_test_run_summary(&summary);
     let preview = serde_json::json!({
@@ -27307,7 +27319,6 @@ fn test_run_result_with_signal(
         "escalation_note": result.escalation_note,
     })
     .to_string();
-    let reason = process_failure_reason(&result);
     BoundedResult {
         preview,
         // The summary IS the complete intended result page; the full
@@ -27365,6 +27376,19 @@ fn process_truncation(
 
 // The baseline renderer is deliberately unbounded: savings compare against
 // the original capture. Apply this guard only to actual provider content.
+fn process_source_elision(
+    raw_output: &str,
+    budget: usize,
+    scope: &str,
+    prior_omitted_bytes: usize,
+    complete: bool,
+) -> haider_protocol::context::ElidedText {
+    let mut source = haider_tools::OutputSource::complete(raw_output);
+    source.bytes = source.bytes.saturating_add(prior_omitted_bytes);
+    source.exact = complete;
+    source.cap(raw_output, budget, scope, true)
+}
+
 fn bound_process_output_for_paging(
     command: &str,
     result: &ProcessResult,
@@ -27400,10 +27424,9 @@ fn bound_process_output_for_paging(
     let hint_cost = if result.artifact.is_some()
         && (!complete || cost.saturating_add(terminal_cost) > budget)
     {
-        haider_tools::provider_request_text_projection_bytes(&haider_tools::capture_paging_hint(
-            &result.call_id,
-            u64::try_from(capture_bytes).unwrap_or(u64::MAX),
-            result.source_output_elided_bytes_at_least as u64,
+        haider_tools::provider_request_text_projection_bytes(&process_capture_paging_hint(
+            result,
+            capture_bytes,
         ))
     } else {
         0
@@ -27447,14 +27470,29 @@ fn bound_process_output_for_paging(
         }
         // Rust selection already fits; generic or pathological content uses
         // the actual escaped cost to retain as much head/tail as the cap allows.
-        haider_tools::mark_text_elision_with_provider_budget(
-            output,
+        process_source_elision(
+            raw_output,
             content_budget,
             "process_output_with_paging_byte_cap",
-            0,
-            false,
+            output_elided_bytes_at_least,
+            !execution_limited,
         )
         .text
+    }
+}
+
+fn process_capture_paging_hint(result: &ProcessResult, capture_bytes: usize) -> String {
+    let hint = haider_tools::capture_paging_hint(
+        &result.call_id,
+        capture_bytes as u64,
+        result.source_output_elided_bytes_at_least as u64,
+    );
+    if haider_tools::provider_request_text_projection_bytes(&hint)
+        <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES / 4
+    {
+        hint
+    } else {
+        "[Shown above is a reduced view; call list_tools({\"filter\":\"task_output\"}) first, then page this call's retained capture with task_output; follow next_cursor until exhausted.]".into()
     }
 }
 
@@ -27470,11 +27508,7 @@ fn process_capture_preview(result: &ProcessResult, output: PresentedProcessOutpu
     format!(
         "{}\n{}",
         output.text,
-        haider_tools::capture_paging_hint(
-            &result.call_id,
-            u64::try_from(output.capture_bytes).unwrap_or(u64::MAX),
-            result.source_output_elided_bytes_at_least as u64,
-        )
+        process_capture_paging_hint(result, output.capture_bytes)
     )
 }
 

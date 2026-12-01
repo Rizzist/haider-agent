@@ -240,6 +240,42 @@ pub fn reduce_command_output(
     failed: bool,
     max_bytes: usize,
 ) -> ReducedToolOutput {
+    reduce_command_output_with_source(tool, _command, output, failed, max_bytes, None)
+}
+
+/// Render a retained prefix whose complete safe-source counts were observed
+/// before retention. Missing bytes remain in the same source accounting.
+#[must_use]
+pub fn reduce_command_output_with_source(
+    tool: &str,
+    _command: &str,
+    output: &str,
+    failed: bool,
+    max_bytes: usize,
+    source_totals: Option<(usize, usize)>,
+) -> ReducedToolOutput {
+    reduce_command_output_with_source_tail(
+        tool,
+        _command,
+        output,
+        failed,
+        max_bytes,
+        source_totals,
+        0,
+    )
+}
+
+pub(crate) fn reduce_command_output_with_source_tail(
+    tool: &str,
+    _command: &str,
+    output: &str,
+    failed: bool,
+    max_bytes: usize,
+    source_totals: Option<(usize, usize)>,
+    generated_tail_bytes: usize,
+) -> ReducedToolOutput {
+    let source_totals =
+        source_totals.filter(|(bytes, _)| *bytes > output.len() || generated_tail_bytes > 0);
     // Caller reservations can lower the hard ceiling, never raise it.
     let max_bytes = max_bytes.min(REDUCED_TOOL_OUTPUT_MAX_BYTES);
     // Reserve marker/envelope space after budgeting the JSON-escaped content.
@@ -251,7 +287,7 @@ pub fn reduce_command_output(
         .then(|| crate::rust_output::reduce_libtest(&stripped, rust_budget))
         .flatten();
     let unknown_test = adapter == OutputAdapter::Test && attributed_test.is_none();
-    if unknown_test && input_projection_bytes <= max_bytes {
+    if unknown_test && input_projection_bytes <= max_bytes && source_totals.is_none() {
         let tokens = estimated_tokens(input_projection_bytes);
         let mut text = output.to_owned();
         if has_test_framing(&stripped) {
@@ -433,45 +469,106 @@ pub fn reduce_command_output(
             selected = complete;
         }
     }
-    let mut reduced = elided
-        .as_ref()
-        .map_or_else(|| selected.clone(), |elided| elided.text.clone());
-    if provider_request_text_projection_bytes(&reduced) > max_bytes {
-        // Content detection can fall back to an unrecognized capture. Bound
-        // that path too, using the unmarked selection so markers do not nest.
-        let scope = elided.as_ref().map_or_else(
-            || "process_output_provider_byte_cap".to_owned(),
-            |elided| elided.savings.scope.clone(),
-        );
-        let source: &str = if selected.is_empty() && !stripped.is_empty() {
-            &stripped
+    if (source_totals.is_some_and(|(bytes, _)| bytes > output.len()) || generated_tail_bytes > 0)
+        && elided.is_none()
+    {
+        elided = Some(crate::mark_text_elision(
+            &selected,
+            max_bytes,
+            "process_output_source_cap",
+            0,
+            true,
+        ));
+    }
+    if elided.is_none() && provider_request_text_projection_bytes(&selected) > max_bytes {
+        elided = Some(crate::mark_text_elision(
+            &selected,
+            max_bytes,
+            "process_output_provider_byte_cap",
+            0,
+            true,
+        ));
+    }
+    // The source map excludes generated summaries and tracks every retained
+    // source line through a later cut. Nonsemantic caps retain raw bytes.
+    if elided.is_some() {
+        let mut source = if crate::output_source::has_generated_disclosure(output, &selected)
+            || selected.is_empty() && !output.is_empty()
+            || selected == output
+            || adapter == OutputAdapter::Generic
+                && provider_request_text_projection_bytes(&selected) > max_bytes
+        {
+            output
         } else {
             &selected
         };
-        let exact = elided.as_ref().map_or(output == source, |elided| {
-            elided.savings.omitted_bytes_exact
+        let scope = elided.as_ref().map_or("process_output_byte_cap", |value| {
+            value.savings.scope.as_str()
         });
-        let mut capped = mark_text_elision_with_provider_budget(
-            source,
-            max_bytes,
-            &scope,
-            output.len().saturating_sub(source.len()),
-            exact,
-        );
-        let mut savings = OutputSavings::from_provider_request_bytes(
-            &scope,
+        let mut mapped = if source == output {
+            crate::OutputSource::complete(output)
+        } else {
+            crate::OutputSource::selected_lines(output, source)
+        };
+        if !mapped.exact || crate::output_source::has_generated_disclosure(output, &selected) {
+            if input_projection_bytes <= max_bytes
+                && source_totals.is_none()
+                && generated_tail_bytes == 0
+            {
+                let before_tokens = estimated_tokens(input_projection_bytes);
+                return ReducedToolOutput {
+                    text: output.to_owned(),
+                    adapter,
+                    before_tokens,
+                    after_tokens: before_tokens,
+                    saved_tokens_estimate: 0,
+                    measurement: ContextSavingsMeasurement::ProviderRequestBytesDivFourV1,
+                    savings: None,
+                };
+            }
+            source = output;
+            mapped = crate::OutputSource::complete(output);
+        }
+        if let Some((bytes, lines)) = source_totals {
+            mapped.bytes = bytes;
+            mapped.lines = lines;
+        }
+        if generated_tail_bytes > 0 {
+            let last_source_line = output.bytes().filter(|&byte| byte == b'\n').count();
+            mapped.spans.retain_mut(|span| {
+                if span.line == last_source_line
+                    && span.range.len() >= generated_tail_bytes
+                    && source[span.range.clone()].ends_with('\u{fffd}')
+                {
+                    span.range.end -= generated_tail_bytes;
+                    span.origin.end -= generated_tail_bytes;
+                }
+                !span.range.is_empty()
+            });
+        }
+        let budget = if selected.is_empty() {
+            max_bytes.min(PROCESS_INLINE_RETENTION_BYTES)
+        } else {
+            max_bytes
+        };
+        let mut exact = mapped.cap(source, budget, scope, source == output);
+        let mut costs = OutputSavings::from_provider_request_bytes(
+            scope,
             input_projection_bytes,
-            provider_request_text_projection_bytes(&capped.text),
-            usize::try_from(capped.savings.omitted_bytes).unwrap_or(usize::MAX),
-            exact,
+            provider_request_text_projection_bytes(&exact.text),
+            exact.savings.omitted_bytes as usize,
+            true,
         );
-        savings.retained_head_bytes = capped.savings.retained_head_bytes;
-        savings.retained_tail_bytes = capped.savings.retained_tail_bytes;
-        capped.savings = savings;
-        reduced = capped.text.clone();
-        elided = Some(capped);
+        costs.retained_head_bytes = exact.savings.retained_head_bytes;
+        costs.retained_tail_bytes = exact.savings.retained_tail_bytes;
+        exact.savings = costs;
+        elided = Some(exact);
     }
+    let mut reduced = elided
+        .as_ref()
+        .map_or_else(|| selected.clone(), |elided| elided.text.clone());
     if adapter == OutputAdapter::RustCompiler
+        && source_totals.is_none()
         && input_projection_bytes <= max_bytes
         && provider_request_text_projection_bytes(&reduced) > input_projection_bytes
     {
@@ -1053,18 +1150,47 @@ fn looks_like_path(line: &str) -> bool {
 }
 
 fn reduce_generic_output(input: &str, failed: bool) -> String {
-    let lines = input.lines().map(ToOwned::to_owned).collect::<Vec<_>>();
+    let lines = input
+        .split_inclusive('\n')
+        .map(ToOwned::to_owned)
+        .collect::<Vec<_>>();
     if !failed || lines.len() <= 20 {
-        return collapse_repeated_lines(&lines);
+        return collapse_source_lines(&lines);
     }
     let split = lines.len().saturating_sub(20);
-    let mut reduced = collapse_repeated_lines(&lines[..split]);
+    let mut reduced = collapse_source_lines(&lines[..split]);
     if !reduced.is_empty() && !reduced.ends_with('\n') {
         reduced.push('\n');
     }
     reduced.push_str("-- failure tail (verbatim) --\n");
-    reduced.push_str(&join_output_lines(lines[split..].to_vec()));
+    reduced.push_str(&lines[split..].concat());
     reduced
+}
+
+fn collapse_source_lines(lines: &[String]) -> String {
+    let mut output = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let mut end = index.saturating_add(1);
+        while end < lines.len() && lines[end] == lines[index] {
+            end += 1;
+        }
+        let count = end.saturating_sub(index);
+        if count > 1 {
+            let (text, ending) = if let Some(text) = lines[index].strip_suffix("\r\n") {
+                (text, "\r\n")
+            } else if let Some(text) = lines[index].strip_suffix('\n') {
+                (text, "\n")
+            } else {
+                (lines[index].as_str(), "")
+            };
+            output.push(format!("{text} [repeated {count}×]{ending}"));
+        } else {
+            output.push(lines[index].clone());
+        }
+        index = end;
+    }
+    output.concat()
 }
 
 fn collapse_repeated_lines(lines: &[String]) -> String {

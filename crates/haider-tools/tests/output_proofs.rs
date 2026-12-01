@@ -33,3 +33,6 @@ mod test_output_unclosed_value_tests;
 #[cfg(test)]
 #[path = "support/rust_output_budget.rs"]
 mod budget;
+#[cfg(test)]
+#[path = "output_proofs/output_source_counts.rs"]
+mod output_source_counts;

@@ -1222,10 +1222,11 @@ impl TaskFacade {
             tracing::warn!(%session_id, task = %task, "running task lost its live output buffer");
             return;
         };
-        let (output_bytes, output_sha256, truncated, tail, retained) = {
+        let (output_bytes, output_lines, output_sha256, truncated, tail, retained) = {
             let buffer = lock_task_output(output);
             (
                 buffer.total_bytes(),
+                buffer.source_lines(),
                 buffer.output_sha256(),
                 buffer.truncated(),
                 buffer.tail_lossy(),
@@ -1240,10 +1241,18 @@ impl TaskFacade {
         // retention cap either.
         let failed = !matches!(state, TaskTerminalState::Completed { .. });
         let (output_digest, output_digest_complete) =
-            haider_tools::task_completion_digest_for_command(&entry.command, &retained, failed)
-                .map_or((None, false), |(digest, complete)| {
-                    (Some(digest), complete && !truncated)
-                });
+            haider_tools::task_completion_digest_with_source(
+                &entry.command,
+                &retained,
+                failed,
+                Some((
+                    usize::try_from(output_bytes).unwrap_or(usize::MAX),
+                    output_lines,
+                )),
+            )
+            .map_or((None, false), |(digest, complete)| {
+                (Some(digest), complete && !truncated)
+            });
         let (artifact, full_output_unavailable) = if retained.is_empty() {
             (None, false)
         } else {

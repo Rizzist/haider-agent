@@ -488,48 +488,74 @@ pub fn task_completion_digest_for_command(
     retained: &[u8],
     failed: bool,
 ) -> Option<(String, bool)> {
+    task_completion_digest_with_source(command, retained, failed, None)
+}
+
+/// Complete observed safe-source counts survive the live retention cap.
+#[must_use]
+pub fn task_completion_digest_with_source(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+    source_totals: Option<(usize, usize)>,
+) -> Option<(String, bool)> {
     if retained.is_empty() {
         return None;
     }
-    // Leave room for the bounded task name/id, outcome, byte accounting and
-    // actionable paging pointer in the complete 4 KiB completion notice.
     let digest_budget = haider_protocol::task::TASK_TAIL_BYTES.saturating_sub(1024);
+    if let Err(error) = std::str::from_utf8(retained) {
+        let totals = source_totals.unwrap_or((
+            retained.len(),
+            retained.iter().filter(|&&byte| byte == b'\n').count()
+                + usize::from(!retained.ends_with(b"\n")),
+        ));
+        if error.error_len().is_none() {
+            // The retention cap split one UTF-8 character. Keep the wave's
+            // lossy text and route, excluding its generated replacement from
+            // every subsequent source selection.
+            let text = String::from_utf8_lossy(retained);
+            return Some((
+                crate::shell::reduce_command_output_with_source_tail(
+                    "process_exec",
+                    command,
+                    &text,
+                    failed,
+                    digest_budget,
+                    Some(totals),
+                    3,
+                )
+                .text,
+                false,
+            ));
+        }
+        // Binary output keeps its normal lossy display with explicit origin
+        // spans, so replacements never become retained source bytes.
+        let (text, mut source) = crate::OutputSource::from_bytes(retained);
+        source.bytes = totals.0;
+        source.lines = totals.1;
+        return Some((
+            source
+                .cap(
+                    &text,
+                    digest_budget,
+                    "background_task_digest_byte_cap",
+                    true,
+                )
+                .text,
+            false,
+        ));
+    }
     let output = String::from_utf8_lossy(retained).into_owned();
-    let reduced = crate::reduce_command_output(
+    // Select directly from the safe retained source at the final budget.
+    let digest = crate::reduce_command_output_with_source(
         "process_exec",
         command,
         &output,
         failed,
-        crate::REDUCED_TOOL_OUTPUT_MAX_BYTES,
-    );
-    // Re-render both routes at the notice budget. Compiler text may be an
-    // example printed by any program, so a diagnostic parser cannot decide
-    // whether this output needs its cap or its exact omission disclosure.
-    let text = if haider_protocol::context::provider_request_text_projection_bytes(&reduced.text)
-        > digest_budget
-        && matches!(
-            reduced.adapter,
-            crate::OutputAdapter::RustCompiler | crate::OutputAdapter::Test
-        ) {
-        crate::shell::reduce_command_output("process_exec", command, &output, failed, digest_budget)
-            .text
-    } else {
-        reduced.text
-    };
-    let digest = if haider_protocol::context::provider_request_text_projection_bytes(&text)
-        > digest_budget
-    {
-        crate::shell::mark_text_elision_with_provider_budget(
-            &text,
-            digest_budget,
-            "background_task_digest_byte_cap",
-            0,
-            true,
-        )
-        .text
-    } else {
-        text
-    };
+        digest_budget,
+        source_totals,
+    )
+    .text;
     let complete = digest == output || digest.ends_with(&output);
     Some((digest, complete))
 }
@@ -547,6 +573,8 @@ pub struct TaskOutputBuffer {
     tail: VecDeque<u8>,
     tail_cap: usize,
     total: u64,
+    source_newlines: usize,
+    source_ends_with_newline: bool,
     progress_stdout: TaskProgressLine,
     progress_stderr: TaskProgressLine,
     progress_stream: Option<OutputStream>,
@@ -627,6 +655,8 @@ impl TaskOutputBuffer {
             tail: VecDeque::new(),
             tail_cap,
             total: 0,
+            source_newlines: 0,
+            source_ends_with_newline: false,
             progress_stdout: TaskProgressLine::default(),
             progress_stderr: TaskProgressLine::default(),
             progress_stream: None,
@@ -678,6 +708,12 @@ impl TaskOutputBuffer {
         use sha2::Digest as _;
         self.original_hasher.update(bytes);
         self.total = self.total.saturating_add(bytes.len() as u64);
+        self.source_newlines = self
+            .source_newlines
+            .saturating_add(bytes.iter().filter(|&&byte| byte == b'\n').count());
+        if !bytes.is_empty() {
+            self.source_ends_with_newline = bytes.ends_with(b"\n");
+        }
         let room = self.retain_cap.saturating_sub(self.retained.len());
         self.retained
             .extend_from_slice(&bytes[..bytes.len().min(room)]);
@@ -690,6 +726,12 @@ impl TaskOutputBuffer {
     #[must_use]
     pub fn total_bytes(&self) -> u64 {
         self.total
+    }
+
+    /// Exact source lines observed before retention, including a final partial line.
+    #[must_use]
+    pub fn source_lines(&self) -> usize {
+        self.source_newlines + usize::from(self.total > 0 && !self.source_ends_with_newline)
     }
 
     /// Bytes in the current safe rendering, including unfinished lines after

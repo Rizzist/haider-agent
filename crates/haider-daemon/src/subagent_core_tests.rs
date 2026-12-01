@@ -1284,11 +1284,13 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
     // Sub-retention-window process output remains byte-complete, as on the
     // wave. The Cargo fixture contributes 196 tokens to each projection:
     // command metadata no longer adds the 15-token Rust count header.
+    // Exact byte/line disclosures add 14 tokens each to the listing and
+    // 3kb-file views; grep and the complete Cargo output stay unchanged.
     assert_eq!(
         (total_before, total_after, total_net),
-        (2_803, 1_347, 1_456)
+        (2_803, 1_375, 1_428)
     );
-    assert_eq!(saved_per_million_input_tokens, 519_443);
+    assert_eq!(saved_per_million_input_tokens, 509_454);
     eprintln!(
         "process-boundary cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} net_tokens_saved_estimate={total_net} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );
@@ -1363,6 +1365,7 @@ fn toolshape_one_mib_process_result_golden_preserves_payload_and_replays() {
         "uses the larger orchestration preview"
     );
     assert!(selected.len() <= haider_tools::ORCHESTRATION_PREVIEW_MAX_BYTES);
+    source_counts::assert_source_counts(&output, selected);
     let event = EventPayload::ToolResult {
         call_id: "fixture-one-mib".into(),
         result,
@@ -8462,4 +8465,99 @@ async fn committed_child_resolves_before_spawn_fact_for_root_and_nested_parent()
     drop(delegation);
     hub.shutdown().await.expect("hub close");
     store.close().await.expect("store close");
+}
+
+#[path = "../../haider-tools/tests/support/source_counts.rs"]
+mod source_counts;
+
+#[test]
+fn final_process_cap_declares_total_source_omissions_exactly() {
+    let rows = (0..1800)
+        .map(|i| format!("row {i:04} ordinary output with useful source context and details\n"))
+        .collect::<String>();
+    for raw in [
+        rows.clone(),
+        rows.replace('\n', "\r\n"),
+        rows.trim_end_matches('\n').to_owned(),
+        "ordinary source value ".repeat(6000) + "\n",
+        (0..20)
+            .map(|i| format!("row {i:02} {}\n", "\t".repeat(2200)))
+            .collect(),
+        "ordinary ".to_owned() + &"a ".repeat(32757) + "\n",
+    ]
+    .into_iter()
+    .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
+    {
+        for exit in [None, Some(7)] {
+            let mut input = process_accounting_fixture("source-counts", &raw, exit.is_some());
+            input.exit_code = exit;
+            input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+                "blake3:source-counts",
+            ));
+            let bounded = crate::worker::process_result_with_command(
+                "cat source",
+                input,
+                None,
+                Some(raw.clone()),
+            );
+            let envelope: serde_json::Value =
+                serde_json::from_str(bounded.payload_text()).expect("envelope");
+            let view = envelope["output"].as_str().expect("output");
+            source_counts::assert_source_counts(&raw, view);
+            assert_eq!(
+                view.contains("task_output"),
+                view != raw,
+                "only an incomplete display earns paging"
+            );
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+        }
+    }
+    let raw = "ordinary source value ".repeat(6000) + "\n";
+    let mut input = process_accounting_fixture("long-call", &raw, true);
+    input.call_id = "\t\"".repeat(20000);
+    input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:long-call"));
+    let bounded =
+        crate::worker::process_result_with_command("cat source", input, None, Some(raw.clone()));
+    let envelope: serde_json::Value =
+        serde_json::from_str(bounded.payload_text()).expect("envelope");
+    let view = envelope["output"].as_str().expect("output");
+    source_counts::assert_source_counts(&raw, view);
+    assert!(view.contains("task_output"));
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(view)
+            <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+    );
+    // Envelope metadata can force another source cut, then the minimal
+    // envelope fallback. Both must count from the same original capture.
+    for metadata_bytes in [8_000, 80_000] {
+        let mut input = process_accounting_fixture("metadata-cap", &raw, true);
+        input.exit_code = Some(7);
+        input.escalation_note = Some("m".repeat(metadata_bytes));
+        input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+            "blake3:metadata-cap",
+        ));
+        let bounded = crate::worker::process_result_with_command(
+            "cat source",
+            input,
+            None,
+            Some(raw.clone()),
+        );
+        let envelope: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("envelope");
+        let view = envelope["output"].as_str().expect("output");
+        assert!(view.contains("process_result_json_byte_cap"));
+        assert_eq!(
+            envelope.get("escalation_note").is_some(),
+            metadata_bytes == 8_000
+        );
+        source_counts::assert_source_counts(&raw, view);
+        assert!(view.contains("task_output"));
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(view)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+    }
 }

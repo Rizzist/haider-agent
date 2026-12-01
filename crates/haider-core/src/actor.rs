@@ -195,9 +195,14 @@ fn model_tool_result_projection_for_call(
         let mut payload = result.clone();
         payload.preview = output;
         payload.truncation = None;
-        let mut projection = if let Some(savings) =
-            trusted_process_output_savings(result.payload_text())
-                .filter(|_| tool_name == "process_exec")
+        let mut projection = if tool_name == "process_exec" && !remote {
+            ModelToolResultProjection {
+                preview: payload.preview.clone(),
+                truncated: result.truncated,
+                savings: trusted_process_output_savings(result.payload_text()),
+            }
+        } else if let Some(savings) = trusted_process_output_savings(result.payload_text())
+            .filter(|_| tool_name == "process_exec")
         {
             ModelToolResultProjection {
                 preview: payload.preview,
@@ -214,19 +219,23 @@ fn model_tool_result_projection_for_call(
             projection.truncated = true;
         }
         if tool_name == "process_exec" {
-            enforce_process_model_cap(&mut projection, call_id);
+            enforce_process_model_cap(&mut projection, call_id, Some(result));
         }
         refresh_model_projection_savings(&mut projection);
         return projection;
     }
     let mut projection = model_tool_payload_projection(tool_name, result);
-    if tool_name == "process_exec" && enforce_process_model_cap(&mut projection, call_id) {
+    if tool_name == "process_exec" && enforce_process_model_cap(&mut projection, call_id, None) {
         refresh_model_projection_savings(&mut projection);
     }
     projection
 }
 
-fn enforce_process_model_cap(projection: &mut ModelToolResultProjection, call_id: &str) -> bool {
+fn enforce_process_model_cap(
+    projection: &mut ModelToolResultProjection,
+    call_id: &str,
+    result: Option<&BoundedResult>,
+) -> bool {
     // Old journal envelopes can predate the worker's hard ceiling. Terminal
     // diagnoses and typed footers are part of the complete provider view.
     if haider_tools::provider_request_text_projection_bytes(&projection.preview)
@@ -245,23 +254,70 @@ fn enforce_process_model_cap(projection: &mut ModelToolResultProjection, call_id
     {
         paging = "[Retained output: call list_tools({\"filter\":\"task_output\"}); page this call's capture with task_output.]".into();
     }
-    let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES.saturating_sub(
-        haider_tools::provider_request_text_projection_bytes(&paging),
-    );
-    let elided = haider_tools::mark_text_elision_with_provider_budget(
-        &projection.preview,
+    let envelope = result
+        .and_then(|value| serde_json::from_str::<serde_json::Value>(value.payload_text()).ok());
+    let original = envelope
+        .as_ref()
+        .and_then(|value| value.get("output"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(&projection.preview);
+    let terminal = envelope
+        .as_ref()
+        .and_then(|value| value.get("exit_code"))
+        .and_then(serde_json::Value::as_i64)
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| {
+            result
+                .filter(|value| value.status != ToolResultStatus::Completed)
+                .and_then(|value| value.reason.clone())
+        });
+    let footer = result
+        .and_then(|value| value.truncation.as_ref())
+        .map(|value| value.marker())
+        .unwrap_or_default();
+    let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        .saturating_sub(haider_tools::provider_request_text_projection_bytes(
+            &paging,
+        ))
+        .saturating_sub(haider_tools::provider_request_text_projection_bytes(
+            terminal.as_deref().unwrap_or(""),
+        ))
+        .saturating_sub(haider_tools::provider_request_text_projection_bytes(
+            &footer,
+        ));
+    let mut source = haider_tools::OutputSource::complete(original);
+    // A legacy incomplete view has no recoverable source provenance here.
+    // A full inline capture is provable even when it carries a typed footer.
+    source.exact = result.is_none_or(|value| !value.truncated)
+        || result
+            .and_then(|value| value.truncation.as_ref())
+            .is_some_and(|marker| {
+                let full =
+                    haider_protocol::tool::ToolTruncation::from_bytes(original.as_bytes(), 0);
+                marker.original_bytes == full.original_bytes && marker.sha256 == full.sha256
+            });
+    let elided = source.cap(
+        original,
         budget,
         "process_provider_projection_byte_cap",
-        0,
-        false,
+        true,
     );
     projection.preview = format!("{}\n{paging}", elided.text);
-    projection.truncated = true;
-    if let Some(savings) = projection.savings.as_mut() {
-        savings.omitted_bytes_exact = false;
-    } else {
-        projection.savings = Some(elided.savings);
+    if let Some(terminal) = terminal {
+        append_tool_output_line(&mut projection.preview, &terminal);
     }
+    if let Some((original, marker)) =
+        result.and_then(|value| value.truncation.clone().map(|marker| (value, marker)))
+    {
+        let mut payload = original.clone();
+        payload.preview = projection.preview.clone();
+        payload.truncation = None;
+        payload.declare_truncation(marker);
+        projection.preview = payload.preview;
+    }
+    projection.truncated = true;
+    projection.savings = Some(elided.savings);
     true
 }
 

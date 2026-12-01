@@ -641,6 +641,103 @@ pub fn render_test_run_output(
     safe_output: &str,
     context: &TestRunRenderContext<'_>,
 ) -> String {
+    render_test_run_output_with_budget(
+        summary,
+        safe_output,
+        context,
+        TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
+    )
+}
+
+/// The daemon reserves its terminal diagnosis before selecting this page.
+#[must_use]
+pub fn render_test_run_output_with_budget(
+    summary: &TestRunSummary,
+    safe_output: &str,
+    context: &TestRunRenderContext<'_>,
+    max_bytes: usize,
+) -> String {
+    let max_bytes = max_bytes.min(TEST_RUN_FAILURE_DETAIL_MAX_BYTES);
+    let selected =
+        render_test_run_selection(summary, safe_output, context, max_bytes.saturating_sub(512));
+    if context.limit_reached.is_none()
+        && context.source_unavailable_bytes_at_least == 0
+        && selected.contains(safe_output)
+        && provider_request_text_projection_bytes(&selected) <= max_bytes
+    {
+        return selected;
+    }
+    let selected = strip_ansi(&selected);
+    let mut source = crate::OutputSource::selected_lines(safe_output, &selected);
+    if !source.exact || crate::output_source::has_generated_disclosure(safe_output, &selected) {
+        let header = selected
+            .lines()
+            .next()
+            .unwrap_or("test_run summary (format=unknown): counts unavailable");
+        let mut paging = if context.capture_retained {
+            capture_paging_hint(
+                context.call_id,
+                context.output_bytes,
+                context.source_unavailable_bytes_at_least,
+            )
+        } else {
+            String::new()
+        };
+        if provider_request_text_projection_bytes(&paging) > max_bytes / 4 {
+            paging = "call list_tools({\"filter\":\"task_output\"}) first; page this call's retained capture with task_output".into();
+        }
+        let prefix = format!("{header}\n");
+        let complete = format!("{prefix}{safe_output}\n{paging}");
+        let mut raw = crate::OutputSource::complete(safe_output);
+        for span in &mut raw.spans {
+            span.range = span.range.start + prefix.len()..span.range.end + prefix.len();
+        }
+        raw.bytes = raw
+            .bytes
+            .saturating_add(context.source_unavailable_bytes_at_least as usize);
+        raw.exact =
+            context.limit_reached.is_none() && context.source_unavailable_bytes_at_least == 0;
+        return raw
+            .cap(&complete, max_bytes, "test_run_source_cap", true)
+            .text;
+    }
+    if source
+        .spans
+        .iter()
+        .map(|span| span.range.len())
+        .sum::<usize>()
+        == source.bytes
+        && context.limit_reached.is_none()
+        && context.source_unavailable_bytes_at_least == 0
+    {
+        return selected;
+    }
+    source.bytes = source
+        .bytes
+        .saturating_add(context.source_unavailable_bytes_at_least as usize);
+    source.exact =
+        context.limit_reached.is_none() && context.source_unavailable_bytes_at_least == 0;
+    source
+        .cap(&selected, max_bytes, "test_run_source_cap", false)
+        .text
+}
+
+fn unmarked_source_selection(elided: haider_protocol::context::ElidedText) -> String {
+    let head = elided.savings.retained_head_bytes.unwrap_or(0) as usize;
+    let tail = elided.savings.retained_tail_bytes.unwrap_or(0) as usize;
+    format!(
+        "{}\n[... output omitted; page with task_output ...]\n{}",
+        &elided.text[..head],
+        &elided.text[elided.text.len().saturating_sub(tail)..]
+    )
+}
+
+fn render_test_run_selection(
+    summary: &TestRunSummary,
+    safe_output: &str,
+    context: &TestRunRenderContext<'_>,
+    selection_budget: usize,
+) -> String {
     let mut out = String::new();
     let exit = context
         .exit_code
@@ -694,10 +791,7 @@ pub fn render_test_run_output(
     let cargo_context = || {
         (summary.format == TestOutputFormat::CargoTest)
             .then(|| {
-                crate::rust_output::cargo_context_for_test_output(
-                    safe_output,
-                    TEST_RUN_FAILURE_DETAIL_MAX_BYTES / 4,
-                )
+                crate::rust_output::cargo_context_for_test_output(safe_output, selection_budget / 4)
             })
             .flatten()
     };
@@ -709,7 +803,7 @@ pub fn render_test_run_output(
     let cargo_cost = cargo.as_ref().map_or(0, |text| {
         crate::provider_request_text_projection_bytes(text)
     });
-    let failure_budget = TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+    let failure_budget = selection_budget
         .saturating_sub(cargo_cost + crate::provider_request_text_projection_bytes(&out) + 1024);
     if !summary.failures.is_empty() {
         let mut section = String::from("failing tests (verbatim):\n");
@@ -756,16 +850,15 @@ pub fn render_test_run_output(
                 }
             }
         } else if provider_request_text_projection_bytes(&section) > failure_budget {
-            out.push_str(
-                &mark_text_elision_with_provider_budget(
+            out.push_str(&unmarked_source_selection(
+                mark_text_elision_with_provider_budget(
                     &section,
                     failure_budget,
                     "test_run_failure_detail",
                     0,
                     true,
-                )
-                .text,
-            );
+                ),
+            ));
         } else {
             out.push_str(&section);
         }
@@ -783,7 +876,7 @@ pub fn render_test_run_output(
         }
         // Missing-report notices and escaping can expand even a small
         // capture. Only the complete assembled view can prove it fits.
-        if provider_request_text_projection_bytes(&full) <= TEST_RUN_FAILURE_DETAIL_MAX_BYTES {
+        if provider_request_text_projection_bytes(&full) <= selection_budget {
             return full;
         }
         cargo = cargo_context();
@@ -794,8 +887,7 @@ pub fn render_test_run_output(
         let body = if summary.format == TestOutputFormat::Unknown {
             crate::rust_output::verbatim_cargo_context(
                 source,
-                TEST_RUN_FAILURE_DETAIL_MAX_BYTES
-                    .saturating_sub(provider_request_text_projection_bytes(&out) + 512),
+                selection_budget.saturating_sub(provider_request_text_projection_bytes(&out) + 512),
             )
             .unwrap_or_default()
         } else {
@@ -804,7 +896,7 @@ pub fn render_test_run_output(
                 TEST_RUN_UNKNOWN_TAIL_MAX_BYTES,
                 "test_run_unknown_format_tail",
             )
-            .map_or_else(|| source.to_owned(), |elided| elided.text)
+            .map_or_else(|| source.to_owned(), unmarked_source_selection)
         };
         format!("output tail:\n{body}\n")
     });
@@ -830,14 +922,14 @@ pub fn render_test_run_output(
     };
     let mut complete = out.clone();
     append_context(&mut complete, &cargo, &tail);
-    if provider_request_text_projection_bytes(&complete) > TEST_RUN_FAILURE_DETAIL_MAX_BYTES {
+    if provider_request_text_projection_bytes(&complete) > selection_budget {
         // Failure identities and repair text have already earned their space.
         // Shrink the lower-priority tail first. Re-render from the source so
         // omitted-byte counts remain exact rather than nesting elisions.
         let tail_marker_budget = 256;
         let fixed_cost = provider_request_text_projection_bytes(&out)
             + provider_request_text_projection_bytes(&paging);
-        let cargo_budget = TEST_RUN_FAILURE_DETAIL_MAX_BYTES
+        let cargo_budget = selection_budget
             .saturating_sub(fixed_cost + usize::from(tail_source.is_some()) * tail_marker_budget);
         if cargo
             .as_ref()
@@ -853,19 +945,18 @@ pub fn render_test_run_output(
         if let Some(source) = tail_source {
             let mut fixed = out.clone();
             append_context(&mut fixed, &cargo, "output tail:\n\n");
-            let budget = TEST_RUN_FAILURE_DETAIL_MAX_BYTES
-                .saturating_sub(provider_request_text_projection_bytes(&fixed));
+            let budget =
+                selection_budget.saturating_sub(provider_request_text_projection_bytes(&fixed));
             let body = if summary.format == TestOutputFormat::Unknown {
                 crate::rust_output::verbatim_cargo_context(source, budget).unwrap_or_default()
             } else {
-                mark_text_elision_with_provider_budget(
+                unmarked_source_selection(mark_text_elision_with_provider_budget(
                     source,
                     budget,
                     "test_run_unknown_format_tail",
                     0,
                     true,
-                )
-                .text
+                ))
             };
             tail = format!("output tail:\n{body}\n");
         }
