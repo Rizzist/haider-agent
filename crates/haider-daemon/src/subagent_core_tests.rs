@@ -1284,13 +1284,15 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
     // Sub-retention-window process output remains byte-complete, as on the
     // wave. The Cargo fixture contributes 196 tokens to each projection:
     // command metadata no longer adds the 15-token Rust count header.
-    // Exact byte/line disclosures add 14 tokens each to the listing and
-    // 3kb-file views; grep and the complete Cargo output stay unchanged.
+    // Compact original range unions and line counts add 58 estimated tokens across
+    // listing and 3kb-file compared with the previous envelope. Grep and the
+    // complete Cargo output stay unchanged. Source omissions exclude this
+    // generated accounting overhead; only the envelope cost includes it.
     assert_eq!(
         (total_before, total_after, total_net),
-        (2_803, 1_375, 1_428)
+        (2_803, 1_433, 1_370)
     );
-    assert_eq!(saved_per_million_input_tokens, 509_454);
+    assert_eq!(saved_per_million_input_tokens, 488_762);
     eprintln!(
         "process-boundary cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} net_tokens_saved_estimate={total_net} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );
@@ -8508,7 +8510,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
             let envelope: serde_json::Value =
                 serde_json::from_str(bounded.payload_text()).expect("envelope");
             let view = envelope["output"].as_str().expect("output");
-            source_counts::assert_source_segments(&raw, view, &source);
+            assert_process_source_savings(&raw, view, &source, &envelope);
             if hidden_labels {
                 source_counts::assert_generated_label_rows_omitted(&raw, &source);
             }
@@ -8532,7 +8534,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
     let envelope: serde_json::Value =
         serde_json::from_str(bounded.payload_text()).expect("envelope");
     let view = envelope["output"].as_str().expect("output");
-    source_counts::assert_source_segments(&raw, view, &source);
+    assert_process_source_savings(&raw, view, &source, &envelope);
     assert!(view.contains("task_output"));
     assert!(
         haider_tools::provider_request_text_projection_bytes(view)
@@ -8567,7 +8569,7 @@ fn final_process_cap_declares_total_source_omissions_exactly() {
                 envelope.get("escalation_note").is_some(),
                 metadata_bytes == 8_000
             );
-            source_counts::assert_source_segments(&raw, view, &source);
+            assert_process_source_savings(&raw, view, &source, &envelope);
             if hidden_labels {
                 source_counts::assert_generated_label_rows_omitted(&raw, &source);
             }
@@ -8623,5 +8625,37 @@ fn final_process_cap_keeps_structural_repetition_counts() {
                 }
             }
         }
+    }
+}
+
+/// Independently count the copied byte/line identities at the process boundary.
+fn assert_process_source_savings(
+    raw: &str,
+    view: &str,
+    source: &haider_tools::OutputSource,
+    envelope: &serde_json::Value,
+) {
+    let (bytes, lines) = source_counts::assert_source_segments(raw, view, source);
+    if let Some(detail) = envelope.get("context_savings_detail") {
+        assert_eq!(
+            detail["omitted_bytes"], bytes as u64,
+            "process metadata source count"
+        );
+        assert_eq!(detail["omitted_bytes_exact"], true);
+        assert_eq!(detail["omitted_items_at_least"], lines as u64);
+        let mut savings: haider_protocol::context::OutputSavings =
+            serde_json::from_value(detail.clone()).expect("savings");
+        // Replay must derive these from ranges, even when envelope counts lie.
+        savings.omitted_bytes = u64::MAX;
+        savings.omitted_bytes_exact = false;
+        haider_tools::OutputSource::refresh_savings(&mut savings);
+        assert_eq!(savings.omitted_bytes, bytes as u64);
+        assert!(savings.omitted_bytes_exact);
+    } else {
+        assert_eq!(
+            (bytes, lines),
+            (0, 0),
+            "complete control has no savings detail"
+        );
     }
 }

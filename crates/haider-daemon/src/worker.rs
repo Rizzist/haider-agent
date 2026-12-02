@@ -27034,9 +27034,6 @@ pub(crate) fn process_result_with_segments(
         },
         None,
     );
-    let baseline_source_bytes = baseline_preview
-        .len()
-        .saturating_add(output_elided_bytes_at_least);
     let baseline_input_bytes =
         haider_tools::provider_request_text_projection_bytes(&baseline_preview)
             .saturating_add(output_elided_bytes_at_least);
@@ -27060,12 +27057,6 @@ pub(crate) fn process_result_with_segments(
     truncated |= bounded_model_output.text != model_output;
     let mut output_source = bounded_model_output.source;
     let model_output = bounded_model_output.text;
-    let omitted_bytes_exact = output_elided_bytes_at_least == 0
-        && result.limit_reached.is_none()
-        && reduced
-            .savings
-            .as_ref()
-            .is_none_or(|savings| savings.omitted_bytes_exact);
     // The paging pointer is earned only by an incomplete display: when the
     // model already received the entire secret-redacted output (accounting for
     // adapter reduction, not just a truncation flag), appending it would put
@@ -27088,8 +27079,7 @@ pub(crate) fn process_result_with_segments(
                 capture_bytes: redacted_capture_bytes,
             },
             baseline_input_bytes,
-            baseline_source_bytes,
-            omitted_bytes_exact,
+            &output_source,
         )
         .0
     } else if reduced.text != raw_output {
@@ -27143,8 +27133,7 @@ pub(crate) fn process_result_with_segments(
                 capture_bytes: redacted_capture_bytes,
             },
             baseline_input_bytes,
-            baseline_source_bytes,
-            omitted_bytes_exact,
+            &output_source,
         );
     }
     truncated |= presented_output != reduced.text;
@@ -27159,12 +27148,10 @@ pub(crate) fn process_result_with_segments(
         );
         let bounded_output = selection.text;
         output_source = selection.source;
-        let mut savings = OutputSavings::from_provider_request_bytes(
+        let mut savings = output_source.savings(
             "process_result_model_boundary",
             baseline_input_bytes,
             haider_tools::provider_request_text_projection_bytes(""),
-            baseline_source_bytes,
-            omitted_bytes_exact,
         );
         for _ in 0..32 {
             preview = process_result_minimal_preview_json(
@@ -27174,12 +27161,10 @@ pub(crate) fn process_result_with_segments(
                 redacted_capture_bytes,
                 &savings,
             );
-            let next = OutputSavings::from_provider_request_bytes(
+            let next = output_source.savings(
                 "process_result_model_boundary",
                 baseline_input_bytes,
                 haider_tools::provider_request_text_projection_bytes(&preview),
-                baseline_source_bytes.saturating_sub(preview.len()),
-                omitted_bytes_exact,
             );
             if next == savings {
                 break;
@@ -27630,31 +27615,27 @@ fn process_result_preview_json(
 /// output and without the detail. The actor later nests this detail in the one
 /// authoritative `context_savings_v1` event. The result length includes JSON
 /// escaping, the inline elision marker, and this detail's own overhead.
+/// Source omissions come exclusively from the renderer's original ranges.
 fn process_result_preview_with_savings(
     result: &ProcessResult,
     signal: Option<&ProcessSignalRecorded>,
     output_adapter: haider_tools::OutputAdapter,
     output: PresentedProcessOutput<'_>,
     baseline_input_bytes: usize,
-    baseline_source_bytes: usize,
-    omitted_bytes_exact: bool,
+    source: &haider_tools::OutputSource,
 ) -> (String, OutputSavings) {
-    let mut savings = OutputSavings::from_provider_request_bytes(
+    let mut savings = source.savings(
         "process_result_model_boundary",
         baseline_input_bytes,
         haider_tools::provider_request_text_projection_bytes(""),
-        baseline_source_bytes,
-        omitted_bytes_exact,
     );
     let mut preview =
         process_result_preview_json(result, signal, output_adapter, output, Some(&savings));
     for _ in 0..32 {
-        let next = OutputSavings::from_provider_request_bytes(
+        let next = source.savings(
             "process_result_model_boundary",
             baseline_input_bytes,
             haider_tools::provider_request_text_projection_bytes(&preview),
-            baseline_source_bytes.saturating_sub(preview.len()),
-            omitted_bytes_exact,
         );
         if next == savings {
             return (preview, savings);

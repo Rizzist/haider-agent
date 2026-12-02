@@ -228,7 +228,8 @@ fn model_tool_result_projection_for_call(
         return projection;
     }
     let mut projection = model_tool_payload_projection(tool_name, result);
-    if tool_name == "process_exec" && enforce_process_model_cap(&mut projection, call_id, None) {
+    if tool_name == "process_exec" {
+        enforce_process_model_cap(&mut projection, call_id, None);
         refresh_model_projection_savings(&mut projection);
     }
     projection
@@ -328,9 +329,9 @@ fn enforce_process_model_cap(
 fn refresh_model_projection_savings(projection: &mut ModelToolResultProjection) {
     if let Some(savings) = projection.savings.as_mut() {
         if let Some(source) = &projection.source {
-            savings.omitted_bytes = source.bytes.saturating_sub(source.retained_counts().0) as u64;
-            savings.omitted_bytes_exact = source.exact;
+            savings.source_ranges = Some(source.source_ranges());
         }
+        haider_tools::OutputSource::refresh_savings(savings);
         let cost = OutputSavings::from_provider_request_bytes(
             &savings.scope,
             savings.input_bytes as usize,
@@ -728,9 +729,10 @@ fn trusted_process_output_savings(preview: &str) -> Option<OutputSavings> {
     if !has_machine_marker {
         return None;
     }
-    let savings =
+    let mut savings =
         serde_json::from_value::<OutputSavings>(value.get("context_savings_detail")?.clone())
             .ok()?;
+    haider_tools::OutputSource::refresh_savings(&mut savings);
     (savings.scope == "process_result_model_boundary"
         && savings.output_bytes
             == u64::try_from(haider_tools::provider_request_text_projection_bytes(

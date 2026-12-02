@@ -563,7 +563,11 @@ fn typed_filesystem_truncation_preserves_savings_and_first_send_replay_footer_by
 
 #[test]
 fn typed_filesystem_text_cannot_impersonate_trusted_process_savings() {
-    let (preview, process_savings) = process_savings_preview();
+    let (preview, mut process_savings) = process_savings_preview();
+    process_savings.omitted_bytes = 0;
+    process_savings.omitted_bytes_exact = false;
+    process_savings.omitted_items_at_least = None;
+    process_savings.omitted_item_unit = None;
     assert_eq!(
         super::trusted_process_output_savings(&preview),
         Some(process_savings)
@@ -607,7 +611,14 @@ fn expected_declared_preview(payload: &str, provenance: &ToolTruncation) -> Stri
 }
 
 fn assert_savings_disclosures_unchanged(legacy: &OutputSavings, typed: &OutputSavings) {
-    assert_eq!(typed.omitted_bytes, legacy.omitted_bytes);
+    let mut expected = legacy.clone();
+    if legacy.scope == "process_result_model_boundary" && legacy.source_ranges.is_none() {
+        expected.omitted_bytes = 0;
+        expected.omitted_bytes_exact = false;
+        expected.omitted_items_at_least = None;
+        expected.omitted_item_unit = None;
+    }
+    assert_eq!(typed.omitted_bytes, expected.omitted_bytes);
     assert_eq!(typed.retained_head_bytes, legacy.retained_head_bytes);
     assert_eq!(typed.retained_tail_bytes, legacy.retained_tail_bytes);
     let mut normalized = typed.clone();
@@ -616,8 +627,8 @@ fn assert_savings_disclosures_unchanged(legacy: &OutputSavings, typed: &OutputSa
     normalized.estimated_net_tokens_saved = legacy.estimated_net_tokens_saved;
     normalized.estimated_tokens_saved = legacy.estimated_tokens_saved;
     assert_eq!(
-        &normalized, legacy,
-        "only the four provider output-cost counters may change for the footer"
+        normalized, expected,
+        "footer changes cost; legacy omission estimates without source ranges stay unknown"
     );
 }
 
@@ -1275,4 +1286,105 @@ fn direct_user_shell_small_utf8_cuts_disclose_source_omissions() {
             usize::from(raw.len() == 1),
         );
     }
+}
+
+#[test]
+fn process_source_ranges_own_metadata_and_durable_savings() {
+    let samples = haider_tools::output_source_test_support::samples();
+    for raw in samples.into_iter().map(|(_, raw)| raw).chain([
+        "ordinary repeated source row\n".repeat(100),
+        "ordinary repeated source row\r\n".repeat(100),
+    ]) {
+        let reduced = haider_tools::reduce_command_output("process_exec", "", &raw, false, 2048);
+        let (expected, _) = haider_tools::output_source_test_support::assert_source_segments(
+            &raw,
+            &reduced.text,
+            &reduced.source,
+        );
+        for complete in [false, true] {
+            for ranges in [false, true] {
+                let (preview, _) =
+                    process_savings_preview_for(&reduced.text, Some(0), raw.len(), false);
+                let mut value: serde_json::Value =
+                    serde_json::from_str(&preview).expect("envelope");
+                let mut source = reduced.source.clone();
+                source.exact = complete;
+                let mut savings = source.savings("process_result_model_boundary", raw.len(), 0);
+                if !ranges {
+                    savings.source_ranges = None;
+                }
+                // An old envelope's exact count must not be accepted on authority.
+                savings.omitted_bytes = 1;
+                savings.omitted_bytes_exact = true;
+                for _ in 0..32 {
+                    value["context_savings_detail"] = serde_json::json!(savings);
+                    let bytes =
+                        haider_tools::provider_request_text_projection_bytes(&value.to_string())
+                            as u64;
+                    if savings.output_bytes == bytes {
+                        break;
+                    }
+                    savings.output_bytes = bytes;
+                }
+                let mut durable = result(value.to_string());
+                durable.truncated = true;
+                let replay: BoundedResult =
+                    serde_json::from_str(&serde_json::to_string(&durable).expect("journal"))
+                        .expect("replay");
+                for tool in ["process_exec", "exec"] {
+                    for carrier in [&durable, &replay] {
+                        let projection = super::model_tool_result_projection(tool, carrier);
+                        let savings = projection.savings.expect("savings record");
+                        assert_eq!(
+                            savings.omitted_bytes_exact,
+                            ranges && complete,
+                            "exact requires complete source ranges"
+                        );
+                        if ranges {
+                            assert_eq!(
+                                savings.omitted_bytes, expected as u64,
+                                "actor derives count from source ranges"
+                            );
+                        } else {
+                            assert_eq!(
+                                savings.omitted_bytes, 0,
+                                "no source ranges means an unknown lower bound"
+                            );
+                            assert!(savings.omitted_items_at_least.is_none());
+                        }
+                        let (_, event) =
+                            super::ContextEconomy::default().record_tool_output(savings.clone());
+                        let event_output = event.output.as_ref().expect("durable output savings");
+                        assert_eq!(event_output.omitted_bytes, savings.omitted_bytes);
+                        assert_eq!(
+                            event_output.omitted_bytes_exact,
+                            savings.omitted_bytes_exact
+                        );
+                        let item = event.extension_item().expect("durable extension");
+                        let restored =
+                            haider_protocol::context::ContextSavingsEvent::from_extension_item(
+                                &item,
+                            )
+                            .expect("decoded savings record");
+                        assert_eq!(restored.output, Some(savings));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_process_marker_without_source_ranges_is_inexact() {
+    let marker =
+        haider_tools::mark_text_elision("selected source", 1024, "legacy", 4000, true).text;
+    let mut durable = result(marker);
+    durable.truncated = true;
+    let projection = super::model_tool_result_projection("process_exec", &durable);
+    assert!(
+        !projection
+            .savings
+            .expect("legacy savings")
+            .omitted_bytes_exact
+    );
 }

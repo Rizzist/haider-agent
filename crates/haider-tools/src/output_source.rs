@@ -26,6 +26,66 @@ pub struct OutputSource {
 }
 
 impl OutputSource {
+    /// Compact original range unions; no generated presentation bytes count.
+    #[must_use]
+    pub fn source_ranges(&self) -> haider_protocol::context::OutputSourceRanges {
+        haider_protocol::context::OutputSourceRanges {
+            bytes: self.bytes,
+            lines: self.lines,
+            retained_bytes: merge_ranges(
+                self.spans.iter().map(|span| span.origin.clone()).collect(),
+            ),
+            retained_lines: merge_ranges(
+                self.spans
+                    .iter()
+                    .filter(|span| !span.origin.is_empty())
+                    .map(|span| span.line..span.line + 1)
+                    .collect(),
+            ),
+            complete: self.exact,
+        }
+    }
+
+    #[must_use]
+    pub fn savings(&self, scope: &str, input_bytes: usize, output_bytes: usize) -> OutputSavings {
+        let mut savings =
+            OutputSavings::from_provider_request_bytes(scope, input_bytes, output_bytes, 0, false);
+        savings.source_ranges = Some(self.source_ranges());
+        Self::refresh_savings(&mut savings);
+        savings
+    }
+
+    /// Derive omission facts only from original ranges, including on replay.
+    /// Legacy envelope estimates have no authority to declare an exact count.
+    pub fn refresh_savings(savings: &mut OutputSavings) {
+        savings.omitted_bytes = 0;
+        savings.omitted_bytes_exact = false;
+        savings.omitted_items_at_least = None;
+        savings.omitted_item_unit = None;
+        let Some(source) = &savings.source_ranges else {
+            return;
+        };
+        let valid = |ranges: &[Range<usize>], limit: usize| {
+            let mut end = 0;
+            ranges.iter().all(|range| {
+                let ok = range.start >= end && range.start < range.end && range.end <= limit;
+                end = range.end;
+                ok
+            })
+        };
+        if !valid(&source.retained_bytes, source.bytes)
+            || !valid(&source.retained_lines, source.lines)
+        {
+            return;
+        }
+        let retained_bytes: usize = source.retained_bytes.iter().map(Range::len).sum();
+        let retained_lines: usize = source.retained_lines.iter().map(Range::len).sum();
+        savings.omitted_bytes = source.bytes.saturating_sub(retained_bytes) as u64;
+        savings.omitted_bytes_exact = source.complete;
+        savings.omitted_items_at_least = Some(source.lines.saturating_sub(retained_lines) as u64);
+        savings.omitted_item_unit = Some("lines".into());
+    }
+
     /// Compose two structural selections. `selected` names ranges in this
     /// presentation, not source text to search for.
     #[must_use]
@@ -482,6 +542,50 @@ pub(crate) fn merge_ranges(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn savings_reject_missing_incomplete_or_invalid_source_ranges() {
+        let raw = "original line\n".repeat(500);
+        let reduced = crate::reduce_command_output("process_exec", "", &raw, false, 2048);
+        let exact = reduced
+            .source
+            .savings("source-test", raw.len(), reduced.text.len());
+        assert_eq!(
+            exact.omitted_bytes,
+            (raw.len() - "original line\n".len()) as u64
+        );
+        assert!(exact.omitted_bytes_exact);
+        for variant in 0..5 {
+            let mut savings = exact.clone();
+            match variant {
+                0 => savings.source_ranges = None,
+                1 => savings.source_ranges.as_mut().expect("ranges").complete = false,
+                2 => savings
+                    .source_ranges
+                    .as_mut()
+                    .expect("ranges")
+                    .retained_bytes
+                    .push(0..1),
+                3 => {
+                    savings
+                        .source_ranges
+                        .as_mut()
+                        .expect("ranges")
+                        .retained_bytes = std::iter::once(0..raw.len() + 1).collect()
+                }
+                _ => {
+                    savings
+                        .source_ranges
+                        .as_mut()
+                        .expect("ranges")
+                        .retained_lines = std::iter::once(0..501).collect()
+                }
+            }
+            OutputSource::refresh_savings(&mut savings);
+            assert!(!savings.omitted_bytes_exact, "variant {variant}");
+        }
+    }
 
     #[test]
     fn source_projection_keeps_generated_repetition_records() {
