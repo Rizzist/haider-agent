@@ -561,27 +561,55 @@ mod ownership_tests {
     }
 
     #[test]
+    fn representative_capture_test_context_retains_cargo_text_without_parsing_counts() {
+        check_capture_test_context(true);
+    }
+
+    #[test]
+    #[ignore = "heavy: every stored capture through the Cargo-context renderer"]
     fn every_capture_test_context_retains_cargo_text_without_parsing_counts() {
+        check_capture_test_context(false);
+    }
+
+    fn check_capture_test_context(sampled: bool) {
         let manifest: serde_json::Value = serde_json::from_str(include_str!(
             "../tests/fixtures/subset_wave_captures/manifest.json"
         ))
         .expect("capture manifest");
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let captures = manifest["captures"].as_array().expect("captures");
+        // The manifest repeats captures across finding families. Render each
+        // exact input once, while retaining every per-capture assertion below.
+        let mut rendered = std::collections::HashMap::new();
+        let mut groups = std::collections::HashSet::new();
+        let mut checked = 0;
         for capture in captures {
             let raw = std::fs::read_to_string(root.join(capture["raw"].as_str().expect("path")))
                 .expect("raw");
             let raw = crate::shell::strip_ansi(&raw);
-            if parse_cargo(&raw).is_none() {
+            // Keep both renderer branches and LF/CRLF for each fixture family
+            // in the default suite. The heavy run checks every manifest entry.
+            let family = std::path::Path::new(capture["raw"].as_str().expect("path"))
+                .parent()
+                .expect("fixture family")
+                .to_owned();
+            if sampled && !groups.insert((family, raw.len() < 2048, raw.contains("\r\n"))) {
                 continue;
             }
-            let text = if raw.len() < 2048 {
-                // This assertion exercises a known test command. The wave
-                // parser can also read a summary quoted by a compiler error.
-                crate::reduce_tool_output("test_run", &raw, true).text
-            } else {
-                cargo_context_for_test_output(&raw, 65_536).unwrap_or_default()
+            let text = rendered.entry(raw.clone()).or_insert_with(|| {
+                parse_cargo(&raw)?;
+                Some(if raw.len() < 2048 {
+                    // This assertion exercises a known test command. The wave
+                    // parser can also read a summary quoted by a compiler error.
+                    crate::reduce_tool_output("test_run", &raw, true).text
+                } else {
+                    cargo_context_for_test_output(&raw, 65_536).unwrap_or_default()
+                })
+            });
+            let Some(text) = text else {
+                continue;
             };
+            checked += 1;
             assert!(
                 !text
                     .lines()
@@ -605,6 +633,14 @@ mod ownership_tests {
                 }
             }
         }
+        if sampled {
+            assert!(groups.len() >= 80, "fixture families and renderer variants");
+            assert!(checked >= 20, "rendered Cargo contexts");
+        }
+        eprintln!(
+            "Cargo-context captures checked: {checked}; default groups: {}",
+            groups.len()
+        );
         assert!(captures.len() >= 2267);
     }
 

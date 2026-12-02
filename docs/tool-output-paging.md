@@ -140,11 +140,15 @@ with:
 bash scripts/test-output-heavy.sh
 ```
 
-These twenty-two `#[ignore = "heavy: …"]` proofs run in the existing macOS full-tests
+These twenty-five `#[ignore = "heavy: …"]` proofs run in the existing macOS full-tests
 job in `.github/workflows/ci.yml`, after the unchanged default `ci-test.sh`
 command, in their own step with a 40-minute budget. The default tools shard
-retains its 900-second execution limit. The heavy script selects only `_heavy`
-tests in `output_proofs`; it does not run unrelated hardware/manual ignores.
+retains its 900-second execution limit. The heavy script selects `_heavy`
+tests in `output_proofs` and the exhaustive Cargo-context library proof; it does
+not run unrelated hardware/manual ignores. The default Cargo-context proof
+keeps LF/CRLF and both renderer-size branches from every fixture directory.
+The exhaustive proof checks all manifest entries, reusing rendered results for
+identical input bytes while retaining each entry's assertions.
 On the shared development machine, run the command through `runtime/build-slot.sh`.
 
 The native ambiguity and libtest corpora also share `output_proofs`. Their
