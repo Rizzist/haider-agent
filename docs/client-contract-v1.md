@@ -4015,8 +4015,11 @@ daemon root. Their source set is git-tracked workspace files, excluding `target`
 and `.git`. Literal module paths and code/string/byte includes must resolve into
 that set. Absolute paths, conditional paths and paths inside inline modules
 require review; that list is empty. Attributes in function blocks and macro
-arguments are checked too. Code includes in expression position are parsed as
-expressions; item includes are parsed as items. Untracked inputs within a
+arguments are checked too. A path attribute in opaque macro input requires review
+because the module directory depends on the expansion. Code includes in expression position are parsed as
+expressions; item includes are parsed as items. Includes in opaque macro
+arguments or statements accept valid item or expression source without expanding
+the macro, and still receive the same tracked-path and source checks. Untracked inputs within a
 forbid-protected tree cannot grant a working allowance because the compiler
 rejects that allowance with E0453.
 

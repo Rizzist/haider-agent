@@ -16,7 +16,10 @@
 //! Unprotected crate roots allow only modules, imports and cfg compile_error
 //! literals. Daemon modules except account_changes carry the forbid marker.
 //! Literal module/include inputs in scoped code must resolve into the source
-//! set; expression includes are parsed as expressions. Indirect module paths,
+//! set; expression includes are parsed as expressions. Opaque macro/statement
+//! includes accept valid items or expressions without expansion; opaque module
+//! path attributes require review because their owning directory is unknown.
+//! Indirect module paths,
 //! all local procedural macros and nonmember local dependencies fail.
 //! Declarative macros that emit modules, forwarded attributes/includes, or whole
 //! item/token fragments require an exact file/name/definition-hash review.
@@ -1417,12 +1420,31 @@ fn reviewed_macro(file: &Path, name: &str, definition: &TokenStream) -> bool {
         })
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum InputContext {
+    Items,
+    Expression,
+    // Unexpanded macro arguments and statement includes can accept either.
+    Opaque,
+}
+
+fn include_position(mac: &syn::Macro) -> Option<(usize, usize)> {
+    let segment = mac.path.segments.last()?;
+    if segment.ident.to_string().trim_start_matches("r#") != "include" {
+        return None;
+    }
+    let position = segment.ident.span().start();
+    Some((position.line, position.column))
+}
+
 struct SourceInputs<'a> {
     set: &'a SourceSet,
     file: &'a Path,
     inline: bool,
-    inputs: Vec<(PathBuf, bool)>,
+    inputs: Vec<(PathBuf, InputContext)>,
     expression_includes: BTreeSet<(usize, usize)>,
+    item_includes: BTreeSet<(usize, usize)>,
+    parsed_attributes: BTreeSet<(usize, usize)>,
     protected: Vec<proc_macro2::Span>,
     errors: Vec<String>,
     paths: usize,
@@ -1436,7 +1458,7 @@ impl SourceInputs<'_> {
             self.set
                 .resolve(self.file.parent().expect("source parent"), &literal)
         }) {
-            Some(path) if code => self.inputs.push((path, false)),
+            Some(path) if code => self.inputs.push((path, InputContext::Items)),
             Some(_) => {}
             None => self
                 .errors
@@ -1444,11 +1466,6 @@ impl SourceInputs<'_> {
         }
     }
     fn includes(&mut self, stream: TokenStream) {
-        // Invocation arguments can contain ordinary expressions and local
-        // modules. Parse those groups where possible without expanding macros.
-        if let Ok(expr) = syn::parse2::<syn::Expr>(stream.clone()) {
-            self.visit_expr(&expr);
-        }
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
         while i < tokens.len() {
@@ -1508,6 +1525,16 @@ impl SourceInputs<'_> {
                 match Attribute::parse_outer.parse2(attribute) {
                     Ok(attrs) => {
                         for attr in attrs {
+                            let position = attr.span().start();
+                            if !self
+                                .parsed_attributes
+                                .contains(&(position.line, position.column))
+                            {
+                                // An opaque argument may place this attribute
+                                // on an inline module with a different directory.
+                                self.errors
+                                    .push("path in opaque macro input requires review".into());
+                            }
                             self.visit_attribute(&attr);
                         }
                     }
@@ -1528,13 +1555,16 @@ impl SourceInputs<'_> {
                     let before = self.inputs.len();
                     self.input(args.stream(), name == "include");
                     let position = token.span().start();
-                    if name == "include"
-                        && self.inputs.len() > before
-                        && self
-                            .expression_includes
-                            .contains(&(position.line, position.column))
-                    {
-                        self.inputs.last_mut().expect("include input").1 = true;
+                    if name == "include" && self.inputs.len() > before {
+                        let position = (position.line, position.column);
+                        self.inputs.last_mut().expect("include input").1 =
+                            if self.item_includes.contains(&position) {
+                                InputContext::Items
+                            } else if self.expression_includes.contains(&position) {
+                                InputContext::Expression
+                            } else {
+                                InputContext::Opaque
+                            };
                     }
                 } else {
                     self.errors.push("include arguments require review".into());
@@ -1550,6 +1580,9 @@ impl SourceInputs<'_> {
 
 impl<'ast> Visit<'ast> for SourceInputs<'_> {
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        let position = attr.span().start();
+        self.parsed_attributes
+            .insert((position.line, position.column));
         match path_name(attr.path()).as_deref() {
             Some("path") => {
                 self.paths += 1;
@@ -1576,14 +1609,17 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
     }
 
     fn visit_expr_macro(&mut self, expr: &'ast syn::ExprMacro) {
-        if let Some(segment) = expr.mac.path.segments.last()
-            && segment.ident.to_string().trim_start_matches("r#") == "include"
-        {
-            let position = segment.ident.span().start();
-            self.expression_includes
-                .insert((position.line, position.column));
+        if let Some(position) = include_position(&expr.mac) {
+            self.expression_includes.insert(position);
         }
         visit::visit_expr_macro(self, expr);
+    }
+
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if let Some(position) = include_position(&item.mac) {
+            self.item_includes.insert(position);
+        }
+        visit::visit_item_macro(self, item);
     }
 
     fn visit_item_mod(&mut self, module: &'ast ItemMod) {
@@ -1602,6 +1638,23 @@ fn inspect_source_inputs<'a>(set: &'a SourceSet, file: &'a Path, source: &str) -
     inspect_input(set, file, source, false)
 }
 
+fn inspect_context<'a>(
+    set: &'a SourceSet,
+    file: &'a Path,
+    source: &str,
+    context: InputContext,
+) -> SourceInputs<'a> {
+    let expression = match context {
+        InputContext::Items => false,
+        InputContext::Expression => true,
+        // Do not guess the grammar of unexpanded macro arguments. The compiler
+        // chooses their context; either valid Rust form still gets all scoped
+        // path/include and macro-definition checks here.
+        InputContext::Opaque => syn::parse_file(source).is_err(),
+    };
+    inspect_input(set, file, source, expression)
+}
+
 fn inspect_input<'a>(
     set: &'a SourceSet,
     file: &'a Path,
@@ -1616,6 +1669,8 @@ fn inspect_input<'a>(
         inline: false,
         inputs: Vec::new(),
         expression_includes: BTreeSet::new(),
+        item_includes: BTreeSet::new(),
+        parsed_attributes: BTreeSet::new(),
         protected: Vec::new(),
         errors: Vec::new(),
         paths: 0,
@@ -1648,12 +1703,16 @@ fn inspect_input<'a>(
 
 // Follow ordinary module declarations from unprotected roots, including the
 // account_changes tree. Included files are followed by SourceInputs separately.
-fn unprotected_modules(set: &SourceSet, file: &Path, items: &[syn::Item]) -> Vec<(PathBuf, bool)> {
+fn unprotected_modules(
+    set: &SourceSet,
+    file: &Path,
+    items: &[syn::Item],
+) -> Vec<(PathBuf, InputContext)> {
     fn walk(
         set: &SourceSet,
         directory: &Path,
         items: &[syn::Item],
-        output: &mut Vec<(PathBuf, bool)>,
+        output: &mut Vec<(PathBuf, InputContext)>,
     ) {
         for item in items {
             let syn::Item::Mod(module) = item else {
@@ -1680,7 +1739,7 @@ fn unprotected_modules(set: &SourceSet, file: &Path, items: &[syn::Item]) -> Vec
                         .iter()
                         .any(|member| member == p.strip_prefix(&set.root).expect("member"))
                 }) {
-                    output.push((path, false));
+                    output.push((path, InputContext::Items));
                 }
             }
         }
@@ -1706,7 +1765,7 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
         .map(|name| {
             (
                 set.root.join(format!("crates/haider-{name}/src/lib.rs")),
-                false,
+                InputContext::Items,
             )
         })
         .into();
@@ -1714,12 +1773,12 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
     let mut errors = Vec::new();
     let mut reviewed = BTreeSet::new();
     let (mut paths, mut includes) = (0, 0);
-    while let Some((file, expression)) = pending.pop() {
-        if !seen.insert((file.clone(), expression)) {
+    while let Some((file, context)) = pending.pop() {
+        if !seen.insert((file.clone(), context)) {
             continue;
         }
         let source = fs::read_to_string(&file).expect("tracked Rust input");
-        let review = inspect_input(set, &file, &source, expression);
+        let review = inspect_context(set, &file, &source, context);
         paths += review.paths;
         includes += review.includes;
         errors.extend(
@@ -1729,7 +1788,9 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
                 .map(|e| format!("{}: {e}", file.display())),
         );
         pending.extend(review.inputs);
-        if !expression && let Ok(ast) = syn::parse_file(&source) {
+        if context != InputContext::Expression
+            && let Ok(ast) = syn::parse_file(&source)
+        {
             pending.extend(unprotected_modules(set, &file, &ast.items));
         }
     }
@@ -2167,9 +2228,12 @@ fn expression_includes_are_expressions_and_keep_the_tracked_path_rule() {
             "expression include: {:?}",
             review.errors
         );
-        assert_eq!(review.inputs, vec![(file.clone(), true)]);
+        assert_eq!(
+            review.inputs,
+            vec![(file.clone(), InputContext::Expression)]
+        );
         assert!(
-            inspect_input(set, &file, "24", review.inputs[0].1)
+            inspect_context(set, &file, "24", review.inputs[0].1)
                 .errors
                 .is_empty()
         );
@@ -2188,10 +2252,48 @@ fn expression_includes_are_expressions_and_keep_the_tracked_path_rule() {
         "fn f() { #[path = \"../../../target/local.inc\"] mod local; }",
         "forward!({ #[path = \"../../../target/local.inc\"] mod local; });",
         "Attribute! { Value = { #[path = \"../../../target/local.inc\"] mod local; 24 } }",
+        "forward!({ mod nested { #[path = \"accounts.rs\"] mod local; } });",
     ] {
         assert!(
             !inspect_source_inputs(set, &file, source).errors.is_empty(),
             "scoped local path: {source}"
         );
     }
+    for body in [
+        "assert_eq!(include!(\"accounts.rs\"), 24);",
+        "let _ = vec![include!(\"accounts.rs\"); 2];",
+        "opaque! { key => include!(\"accounts.rs\") }",
+    ] {
+        let source = format!("fn ordinary() {{ {body} }}");
+        let control = inspect_source_inputs(set, &file, &source);
+        assert!(control.errors.is_empty(), "macro include: {source}");
+        assert_eq!(control.inputs.len(), 1);
+        assert_eq!(control.inputs[0].1, InputContext::Opaque);
+        assert!(
+            inspect_context(set, &file, "24", control.inputs[0].1)
+                .errors
+                .is_empty(),
+            "expression include in macro arguments rejected: {source}"
+        );
+    }
+
+    for source in [
+        "include!(\"accounts.rs\");",
+        "include! { \"accounts.rs\" }",
+        "std::include! { \"accounts.rs\" }",
+    ] {
+        let control = inspect_source_inputs(set, &file, source);
+        assert!(control.errors.is_empty());
+        assert_eq!(control.inputs, vec![(file.clone(), InputContext::Items)]);
+    }
+    assert!(
+        inspect_context(set, &file, "fn ordinary() {}", InputContext::Opaque)
+            .errors
+            .is_empty()
+    );
+    assert!(
+        !inspect_context(set, &file, "not valid Rust @@", InputContext::Opaque)
+            .errors
+            .is_empty()
+    );
 }
