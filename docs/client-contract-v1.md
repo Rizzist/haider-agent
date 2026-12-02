@@ -3994,20 +3994,38 @@ specifies the additive facts, race, terminal, replay and budget behavior.
 ## Account change lint policy
 
 The guard test stops ordinary code changes from writing account data outside the
-lifecycle wrapper. Its source set is the git-tracked files under the workspace
-root, excluding `target` and `.git` directories. Literal module paths and code
-includes must resolve to files in that set. String includes also use that rule,
-including tracked fixtures. Absolute paths require review. Conditional module
-paths and paths inside inline modules require review; their reviewed list remains
-empty. In every tracked Rust file, the guard test checks `macro_rules!`
-definitions without expanding them. A macro requires review if a transcriber
-contains a module declaration, a forwarded attribute name or metadata, a dynamic
-macro name or path, an include, or an emitted whole `item` or `tt` fragment.
-Whole fragments are checked conservatively inside nested groups as well as at
-item position. Fixed `doc`, `cfg` and `derive` attributes can forward their values;
-matcher-only fragments and ordinary expression forwarding remain accepted.
-Outside macro definitions, `include`, `include_str` and `include_bytes` invocations must
-have one string-literal argument resolving to the tracked source set.
+lifecycle wrapper. Compiler lint inheritance protects every module below a
+production forbid marker, whether introduced by an ordinary module,
+`#[path]`, include, macro invocation, or a local module inside a function or
+expression. Lowering that lint there fails real Clippy with E0453.
+
+The daemon crate root accepts only inner attributes, module declarations,
+imports/re-exports, and a cfg-gated `compile_error!` with one string literal.
+Every daemon root module carries the production forbid marker except the
+`account_changes` tree; existing test-only declarations keep their markers.
+Includes, other macro invocations/definitions, functions, constants, types and
+implementations belong inside modules. The three defining crate roots
+(haider-accounts, haider-core and haider-store) accept the same item kinds;
+their implementation modules need the existing reviewed allowances and remain
+under source tripwires. All other production crate roots carry a forbid.
+
+Source-input tripwires apply only where compiler inheritance does not protect
+code: the account_changes tree, the three defining crates, and items at the
+daemon root. Their source set is git-tracked workspace files, excluding `target`
+and `.git`. Literal module paths and code/string/byte includes must resolve into
+that set. Absolute paths, conditional paths and paths inside inline modules
+require review; that list is empty. Attributes in function blocks and macro
+arguments are checked too. Code includes in expression position are parsed as
+expressions; item includes are parsed as items. Untracked inputs within a
+forbid-protected tree cannot grant a working allowance because the compiler
+rejects that allowance with E0453.
+
+In those unprotected regions, a `macro_rules!` definition requires review if a
+transcriber contains a module, forwarded attribute name/metadata, dynamic macro
+name/path, include, or emitted whole item/tt fragment, including nested groups.
+Fixed doc/cfg/derive values, matcher-only fragments and expression forwarding
+remain accepted. All seven existing macro definition reviews stay pinned even
+when the surrounding crate inherits a forbid; changing a review revokes it.
 
 The exact macro reviewed list is
 [`account_mutation_macro_reviews.txt`](../crates/haider-verify/tests/fixtures/account_mutation_macro_reviews.txt).

@@ -10,8 +10,14 @@
 //! Production Clippy forbids protect the other crates. Identifier-pasting
 //! dependencies require a separate review.
 //! The source set is git-tracked workspace files, excluding target and .git.
-//! Literal module/include inputs must resolve into that set; indirect module
-//! paths, all local procedural macros, and nonmember local dependencies fail.
+//! Source-input tripwires cover only the three defining crates, account_changes
+//! tree and daemon root items. Other trees inherit forbid through includes,
+//! macros, paths and function-local modules; an allowance fails Clippy E0453.
+//! Unprotected crate roots allow only modules, imports and cfg compile_error
+//! literals. Daemon modules except account_changes carry the forbid marker.
+//! Literal module/include inputs in scoped code must resolve into the source
+//! set; expression includes are parsed as expressions. Indirect module paths,
+//! all local procedural macros and nonmember local dependencies fail.
 //! Declarative macros that emit modules, forwarded attributes/includes, or whole
 //! item/token fragments require an exact file/name/definition-hash review.
 //! This guard stops ordinary account changes outside the lifecycle wrapper. It
@@ -447,8 +453,6 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         // Exact source digests admit existing prose/field names. Any edit revokes
         // this exemption; all other policy tokens are still checked.
         let reviewed_data = data_inputs.contains(key.as_str());
-        let tokens = source.parse::<TokenStream>().ok();
-        let non_rust_data = reviewed_data && tokens.is_none();
         let raw = if reviewed_data {
             source.replace("warnings", "")
         } else {
@@ -460,7 +464,6 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
         if !literal_suppression
             && !raw_single_tokens(&raw)
             && (reviewed_data || !raw_group_alias(&raw))
-            && (non_rust_data || !unreviewed_includes(&raw, path))
         {
             continue;
         }
@@ -471,9 +474,7 @@ fn mutation_lint_suppressions_are_confined_to_reviewed_scopes() {
             remaining
         };
         if path != Path::new("crates/haider-verify/tests/fixtures/account_mutation_lint_paths.txt")
-            && (raw_single_tokens(&remaining)
-                || (!reviewed_data && raw_group_alias(&remaining))
-                || (!non_rust_data && unreviewed_includes(&remaining, path)))
+            && (raw_single_tokens(&remaining) || (!reviewed_data && raw_group_alias(&remaining)))
         {
             unreviewed.push(path.display().to_string());
         }
@@ -907,48 +908,12 @@ fn raw_group_alias(source: &str) -> bool {
     }
 }
 
-// Include paths are checked as raw macro tokens, including unexpanded bodies.
-// The reviewed build scripts produce no included Rust. A new generated include
-// therefore needs an explicit source-generation review before it can be added.
+// Exercise source-input tripwires directly in this historical regression;
+// production input checks run only in the unprotected module trees below.
 fn unreviewed_includes(source: &str, file: &Path) -> bool {
-    if !source.contains("include") {
-        return false;
-    }
-    fn walk(tokens: TokenStream, file: &Path) -> bool {
-        let tokens: Vec<_> = tokens.into_iter().collect();
-        for (i, token) in tokens.iter().enumerate() {
-            if matches!(token, TokenTree::Ident(id) if id.to_string().trim_start_matches("r#") == "include")
-            {
-                if matches!(tokens.get(i + 1), Some(TokenTree::Ident(id)) if id == "as") {
-                    return true;
-                }
-                if matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!') {
-                    let Some(TokenTree::Group(args)) = tokens.get(i + 2) else {
-                        return true;
-                    };
-                    let Ok(path) = syn::parse2::<syn::LitStr>(args.stream()) else {
-                        return true;
-                    };
-                    if source_set()
-                        .resolve(root().join(file).parent().expect("source parent"), &path)
-                        .is_none()
-                    {
-                        return true;
-                    }
-                }
-            }
-            if let TokenTree::Group(group) = token
-                && walk(group.stream(), file)
-            {
-                return true;
-            }
-        }
-        false
-    }
-    match source.parse::<TokenStream>() {
-        Ok(tokens) => walk(tokens, file),
-        Err(_) => source.contains("include!"),
-    }
+    !inspect_source_inputs(source_set(), &root().join(file), source)
+        .errors
+        .is_empty()
 }
 
 #[test]
@@ -1106,9 +1071,42 @@ fn workspace_packages() -> Vec<serde_json::Value> {
         .collect()
 }
 
+const FORBID_MARKER: &str = "cfg_attr (not (test) , forbid (clippy :: disallowed_methods))";
+
+fn has_forbid(attrs: &[Attribute]) -> bool {
+    attrs
+        .iter()
+        .any(|a| a.meta.to_token_stream().to_string() == FORBID_MARKER)
+}
+
+// Defining crates need allowances in their implementations. Their modules are
+// checked by the source tripwires; the daemon permits only account_changes to
+// lack an inherited forbid in production.
+fn root_item_errors(ast: &syn::File, daemon: bool) -> Vec<String> {
+    let mut errors = Vec::new();
+    for item in &ast.items {
+        match item {
+            syn::Item::Mod(module) => {
+                if daemon && module.ident != "account_changes" && !has_forbid(&module.attrs) {
+                    errors.push(format!("daemon module lacks forbid: {}", module.ident));
+                }
+            }
+            syn::Item::Use(_) => {}
+            syn::Item::Macro(item)
+                if item.mac.path.is_ident("compile_error")
+                    && item.attrs.iter().any(|a| a.path().is_ident("cfg"))
+                    && syn::parse2::<syn::LitStr>(item.mac.tokens.clone()).is_ok() => {}
+            _ => errors.push(format!(
+                "crate root item requires a module: {}",
+                item.to_token_stream()
+            )),
+        }
+    }
+    errors
+}
+
 #[test]
 fn compiler_forbids_cover_workspace_roots_and_daemon_modules() {
-    let marker = "cfg_attr (not (test) , forbid (clippy :: disallowed_methods))";
     // Exempt exact reviewed roots, never their whole Cargo packages: another
     // binary or example in a defining package still needs compiler protection.
     let reviewed_roots = [
@@ -1161,29 +1159,18 @@ fn compiler_forbids_cover_workspace_roots_and_daemon_modules() {
         assert!(
             ast.attrs
                 .iter()
-                .any(|a| a.meta.to_token_stream().to_string() == marker),
+                .any(|a| a.meta.to_token_stream().to_string() == FORBID_MARKER),
             "missing compiler forbid: {}",
             path.display()
         );
     }
     let roots = targets.len();
-    let source =
-        fs::read_to_string(root().join("crates/haider-daemon/src/lib.rs")).expect("daemon root");
-    let ast = syn::parse_file(&source).expect("daemon Rust");
-    for item in ast.items {
-        if let syn::Item::Mod(module) = item {
-            if module.ident == "account_changes" {
-                continue;
-            }
-            assert!(
-                module
-                    .attrs
-                    .iter()
-                    .any(|a| a.meta.to_token_stream().to_string() == marker),
-                "daemon module lacks forbid: {}",
-                module.ident
-            );
-        }
+    for crate_name in ["accounts", "core", "store", "daemon"] {
+        let path = root().join(format!("crates/haider-{crate_name}/src/lib.rs"));
+        let ast =
+            syn::parse_file(&fs::read_to_string(&path).expect("crate root")).expect("Rust root");
+        let errors = root_item_errors(&ast, crate_name == "daemon");
+        assert!(errors.is_empty(), "{}: {errors:?}", path.display());
     }
     println!("COMPILER-POLICY roots={roots} wrong=0");
 }
@@ -1434,7 +1421,9 @@ struct SourceInputs<'a> {
     set: &'a SourceSet,
     file: &'a Path,
     inline: bool,
-    inputs: Vec<PathBuf>,
+    inputs: Vec<(PathBuf, bool)>,
+    expression_includes: BTreeSet<(usize, usize)>,
+    protected: Vec<proc_macro2::Span>,
     errors: Vec<String>,
     paths: usize,
     includes: usize,
@@ -1447,7 +1436,7 @@ impl SourceInputs<'_> {
             self.set
                 .resolve(self.file.parent().expect("source parent"), &literal)
         }) {
-            Some(path) if code => self.inputs.push(path),
+            Some(path) if code => self.inputs.push((path, false)),
             Some(_) => {}
             None => self
                 .errors
@@ -1455,10 +1444,25 @@ impl SourceInputs<'_> {
         }
     }
     fn includes(&mut self, stream: TokenStream) {
+        // Invocation arguments can contain ordinary expressions and local
+        // modules. Parse those groups where possible without expanding macros.
+        if let Ok(expr) = syn::parse2::<syn::Expr>(stream.clone()) {
+            self.visit_expr(&expr);
+        }
         let tokens: Vec<_> = stream.into_iter().collect();
         let mut i = 0;
         while i < tokens.len() {
             let token = &tokens[i];
+            let position = token.span().start();
+            if self.protected.iter().any(|span| {
+                let start = span.start();
+                let end = span.end();
+                (position.line, position.column) >= (start.line, start.column)
+                    && (position.line, position.column) < (end.line, end.column)
+            }) {
+                i += 1;
+                continue;
+            }
             if token_name(token).as_deref() == Some("macro_rules")
                 && punct(tokens.get(i + 1), '!')
                 && let (Some(name), Some(TokenTree::Group(body))) =
@@ -1494,13 +1498,44 @@ impl SourceInputs<'_> {
                 i += 4;
                 continue;
             }
+            if punct(Some(token), '#')
+                && let Some(TokenTree::Group(group)) = tokens.get(i + 1)
+                && group.delimiter() == proc_macro2::Delimiter::Bracket
+                && has_path_assignment(group.stream())
+            {
+                use syn::parse::Parser;
+                let attribute: TokenStream = tokens[i..i + 2].iter().cloned().collect();
+                match Attribute::parse_outer.parse2(attribute) {
+                    Ok(attrs) => {
+                        for attr in attrs {
+                            self.visit_attribute(&attr);
+                        }
+                    }
+                    Err(_) => self.errors.push("module attribute requires review".into()),
+                }
+            }
+            if token_name(token).as_deref() == Some("include")
+                && tokens.get(i + 1).and_then(token_name).as_deref() == Some("as")
+            {
+                self.errors.push("include alias requires review".into());
+            }
             if let Some(name) = token_name(token)
                 && matches!(name.as_str(), "include" | "include_str" | "include_bytes")
                 && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!')
             {
                 self.includes += 1;
                 if let Some(TokenTree::Group(args)) = tokens.get(i + 2) {
+                    let before = self.inputs.len();
                     self.input(args.stream(), name == "include");
+                    let position = token.span().start();
+                    if name == "include"
+                        && self.inputs.len() > before
+                        && self
+                            .expression_includes
+                            .contains(&(position.line, position.column))
+                    {
+                        self.inputs.last_mut().expect("include input").1 = true;
+                    }
                 } else {
                     self.errors.push("include arguments require review".into());
                 }
@@ -1540,8 +1575,22 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
         visit::visit_attribute(self, attr);
     }
 
+    fn visit_expr_macro(&mut self, expr: &'ast syn::ExprMacro) {
+        if let Some(segment) = expr.mac.path.segments.last()
+            && segment.ident.to_string().trim_start_matches("r#") == "include"
+        {
+            let position = segment.ident.span().start();
+            self.expression_includes
+                .insert((position.line, position.column));
+        }
+        visit::visit_expr_macro(self, expr);
+    }
+
     fn visit_item_mod(&mut self, module: &'ast ItemMod) {
-        // Attributes on the inline module itself also change path resolution.
+        if has_forbid(&module.attrs) {
+            self.protected.push(module.span());
+            return;
+        }
         let prior = self.inline;
         self.inline |= module.content.is_some();
         visit::visit_item_mod(self, module);
@@ -1550,6 +1599,15 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
 }
 
 fn inspect_source_inputs<'a>(set: &'a SourceSet, file: &'a Path, source: &str) -> SourceInputs<'a> {
+    inspect_input(set, file, source, false)
+}
+
+fn inspect_input<'a>(
+    set: &'a SourceSet,
+    file: &'a Path,
+    source: &str,
+    expression: bool,
+) -> SourceInputs<'a> {
     let normalized = source.replace("\r\n", "\n");
     let source = normalized.as_str();
     let mut review = SourceInputs {
@@ -1557,11 +1615,25 @@ fn inspect_source_inputs<'a>(set: &'a SourceSet, file: &'a Path, source: &str) -
         file,
         inline: false,
         inputs: Vec::new(),
+        expression_includes: BTreeSet::new(),
+        protected: Vec::new(),
         errors: Vec::new(),
         paths: 0,
         includes: 0,
         reviewed: BTreeSet::new(),
     };
+    if expression {
+        match syn::parse_str::<syn::Expr>(source) {
+            Ok(expr) => {
+                review.visit_expr(&expr);
+                review.includes(source.parse().expect("expression tokens"));
+            }
+            Err(error) => review
+                .errors
+                .push(format!("cannot review Rust expression: {error}")),
+        }
+        return review;
+    }
     match syn::parse_file(source) {
         Ok(ast) => {
             review.visit_file(&ast);
@@ -1574,36 +1646,104 @@ fn inspect_source_inputs<'a>(set: &'a SourceSet, file: &'a Path, source: &str) -
     review
 }
 
+// Follow ordinary module declarations from unprotected roots, including the
+// account_changes tree. Included files are followed by SourceInputs separately.
+fn unprotected_modules(set: &SourceSet, file: &Path, items: &[syn::Item]) -> Vec<(PathBuf, bool)> {
+    fn walk(
+        set: &SourceSet,
+        directory: &Path,
+        items: &[syn::Item],
+        output: &mut Vec<(PathBuf, bool)>,
+    ) {
+        for item in items {
+            let syn::Item::Mod(module) = item else {
+                continue;
+            };
+            if has_forbid(&module.attrs) {
+                continue;
+            }
+            if let Some((_, items)) = &module.content {
+                walk(
+                    set,
+                    &directory.join(module.ident.to_string()),
+                    items,
+                    output,
+                );
+            } else if !module.attrs.iter().any(|a| a.path().is_ident("path")) {
+                let name = module.ident.to_string();
+                let candidates = [
+                    directory.join(format!("{name}.rs")),
+                    directory.join(name).join("mod.rs"),
+                ];
+                if let Some(path) = candidates.into_iter().find(|p| {
+                    set.files
+                        .iter()
+                        .any(|member| member == p.strip_prefix(&set.root).expect("member"))
+                }) {
+                    output.push((path, false));
+                }
+            }
+        }
+    }
+    let parent = file.parent().expect("module parent");
+    let directory = if matches!(
+        file.file_name().and_then(|n| n.to_str()),
+        Some("lib.rs" | "mod.rs")
+    ) {
+        parent.to_path_buf()
+    } else {
+        parent.join(file.file_stem().expect("module name"))
+    };
+    let mut output = Vec::new();
+    walk(set, &directory, items, &mut output);
+    output
+}
+
 #[test]
 fn module_and_include_inputs_stay_in_the_tracked_source_set() {
     let set = source_set();
-    let mut pending: Vec<_> = set
-        .files
-        .iter()
-        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
-        .map(|p| set.root.join(p))
-        .collect();
+    let mut pending: Vec<_> = ["accounts", "core", "store", "daemon"]
+        .map(|name| {
+            (
+                set.root.join(format!("crates/haider-{name}/src/lib.rs")),
+                false,
+            )
+        })
+        .into();
     let mut seen = BTreeSet::new();
     let mut errors = Vec::new();
     let mut reviewed = BTreeSet::new();
     let (mut paths, mut includes) = (0, 0);
-    while let Some(file) = pending.pop() {
-        if !seen.insert(file.clone()) {
+    while let Some((file, expression)) = pending.pop() {
+        if !seen.insert((file.clone(), expression)) {
             continue;
         }
         let source = fs::read_to_string(&file).expect("tracked Rust input");
-        let review = inspect_source_inputs(set, &file, &source);
+        let review = inspect_input(set, &file, &source, expression);
         paths += review.paths;
         includes += review.includes;
-        reviewed.extend(review.reviewed);
         errors.extend(
             review
                 .errors
                 .iter()
                 .map(|e| format!("{}: {e}", file.display())),
         );
-        // Follow code inputs of every extension; string fixtures remain data.
         pending.extend(review.inputs);
+        if !expression && let Ok(ast) = syn::parse_file(&source) {
+            pending.extend(unprotected_modules(set, &file, &ast.items));
+        }
+    }
+    // Preserve the seven exact definition reviews even in compiler-protected
+    // crates. New definitions there inherit forbid and need no source tripwire.
+    let reviewed_files: BTreeSet<_> = include_str!("fixtures/account_mutation_macro_reviews.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(|line| line.split('|').next().expect("review file"))
+        .collect();
+    for file in reviewed_files {
+        let file = set.root.join(file);
+        let source = fs::read_to_string(&file).expect("tracked review source");
+        reviewed.extend(inspect_source_inputs(set, &file, &source).reviewed);
     }
     // This exact harmless reviewer control is retained as a regression, rather
     // than granting an exemption to arbitrary doc invocations of a broad macro.
@@ -1960,5 +2100,98 @@ fn macro_reviews_require_the_exact_file_name_and_definition() {
                 "review drift: {source}"
             );
         }
+    }
+}
+
+#[test]
+fn unprotected_crate_roots_accept_only_modules_imports_and_cfg_errors() {
+    let rejected = [
+        "include!(\"r24-input.inc\");",
+        "include!(\"r24-input.rs\");",
+        "std::include!(\"r24-input.inc\");",
+        "r#include!(\"r24-input.inc\");",
+        "include!(\"r24-outer.inc\");",
+        "cfg_if::cfg_if! { if #[cfg(unix)] { pub mod hidden {} } }",
+        "macro_rules! hidden { () => { pub mod hidden {} }; } hidden!();",
+        "fn hidden() {}",
+        "const HIDDEN: usize = 24;",
+        "static HIDDEN: usize = 24;",
+        "type Hidden = usize;",
+        "struct Hidden;",
+        "impl Hidden {}",
+        "compile_error!(\"unconditional\");",
+        "#[cfg(unix)] compile_error!(concat!(\"dynamic\"));",
+    ];
+    for daemon in [false, true] {
+        for source in rejected {
+            let ast = syn::parse_file(source).expect("root fixture");
+            assert!(
+                !root_item_errors(&ast, daemon).is_empty(),
+                "missed root: {source}"
+            );
+        }
+        let ast = syn::parse_file("use crate::ordinary; pub use crate::ordinary as public; #[cfg(any())] compile_error!(\"unsupported\");").expect("root control");
+        assert!(root_item_errors(&ast, daemon).is_empty());
+    }
+    for module in [
+        "mod ordinary;",
+        "pub mod ordinary {}",
+        "#[cfg(unix)] mod ordinary;",
+    ] {
+        assert!(!root_item_errors(&syn::parse_file(module).expect("module"), true).is_empty());
+    }
+    for module in ["mod ordinary;", "pub mod ordinary {}"] {
+        let source = format!("#[cfg_attr(not(test), forbid(clippy::disallowed_methods))] {module}");
+        assert!(
+            root_item_errors(&syn::parse_file(&source).expect("marked module"), true).is_empty()
+        );
+    }
+    assert!(
+        root_item_errors(
+            &syn::parse_file("#[cfg(not(test))] mod account_changes;").expect("account tree"),
+            true
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn expression_includes_are_expressions_and_keep_the_tracked_path_rule() {
+    let set = source_set();
+    let file = set.root.join("crates/haider-daemon/src/accounts.rs");
+    for head in ["include", "std::include", "r#include"] {
+        let source = format!("pub const VALUE: usize = {head}!(\"accounts.rs\");");
+        let review = inspect_source_inputs(set, &file, &source);
+        assert!(
+            review.errors.is_empty(),
+            "expression include: {:?}",
+            review.errors
+        );
+        assert_eq!(review.inputs, vec![(file.clone(), true)]);
+        assert!(
+            inspect_input(set, &file, "24", review.inputs[0].1)
+                .errors
+                .is_empty()
+        );
+        assert!(!inspect_input(set, &file, "24", false).errors.is_empty());
+    }
+    assert!(
+        !inspect_source_inputs(
+            set,
+            &file,
+            "const X: usize = include!(\"../../../target/local.inc\");"
+        )
+        .errors
+        .is_empty()
+    );
+    for source in [
+        "fn f() { #[path = \"../../../target/local.inc\"] mod local; }",
+        "forward!({ #[path = \"../../../target/local.inc\"] mod local; });",
+        "Attribute! { Value = { #[path = \"../../../target/local.inc\"] mod local; 24 } }",
+    ] {
+        assert!(
+            !inspect_source_inputs(set, &file, source).errors.is_empty(),
+            "scoped local path: {source}"
+        );
     }
 }

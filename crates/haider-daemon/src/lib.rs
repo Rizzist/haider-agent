@@ -328,8 +328,9 @@ pub use worker::{
     SystemPromptBuilder, TurnToolFactory, WorkerToolContext,
 };
 
-/// Crate marker used by the workspace self-test.
-pub const CRATE_NAME: &str = "haider-daemon";
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod identity;
+pub use identity::CRATE_NAME;
 
 #[cfg(test)]
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
