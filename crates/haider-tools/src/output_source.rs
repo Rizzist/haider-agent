@@ -14,7 +14,7 @@ pub struct OutputSourceSpan {
 
 /// Counts and provenance for a presentation. Generated labels and summaries
 /// have no spans. Line numbers identify original lines, including partial ones.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputSource {
     /// Rows represented by generated repetition annotations. They retain no
     /// source bytes; separately selected source ranges determine retention.

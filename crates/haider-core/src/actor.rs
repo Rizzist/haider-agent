@@ -290,10 +290,9 @@ fn enforce_process_model_cap(
         .saturating_sub(haider_tools::provider_request_text_projection_bytes(
             &footer,
         ));
-    let mut source = haider_tools::OutputSource::complete(original);
     // A legacy incomplete view has no recoverable source provenance here.
     // A full inline capture is provable even when it carries a typed footer.
-    source.exact = result.is_none_or(|value| !value.truncated)
+    let complete_source = result.is_none_or(|value| !value.truncated)
         || result
             .and_then(|value| value.truncation.as_ref())
             .is_some_and(|marker| {
@@ -301,13 +300,20 @@ fn enforce_process_model_cap(
                     haider_protocol::tool::ToolTruncation::from_bytes(original.as_bytes(), 0);
                 marker.original_bytes == full.original_bytes && marker.sha256 == full.sha256
             });
+    let source = if complete_source {
+        haider_tools::OutputSource::complete(original)
+    } else {
+        // An old view can contain generated labels. Its display bytes cannot
+        // establish a lower bound on original SOURCE bytes omitted by this cut.
+        haider_tools::OutputSource::default()
+    };
     let elided = source.cap(
         original,
         budget,
         "process_provider_projection_byte_cap",
         true,
     );
-    projection.source = Some(source.after_cap(original.len(), &elided));
+    projection.source = complete_source.then(|| source.after_cap(original.len(), &elided));
     projection.preview = format!("{}\n{paging}", elided.text);
     if let Some(terminal) = terminal {
         append_tool_output_line(&mut projection.preview, &terminal);
@@ -527,6 +533,22 @@ fn model_tool_payload_projection(
             preview: result.preview.clone(),
             truncated: true,
             savings: Some(savings),
+        };
+    }
+    if tool_name == "process_exec" && result.truncated {
+        // Serialized legacy markers are opaque data without original ranges.
+        // Never use their scalar count to create a new exact disclosure.
+        let elided = haider_tools::OutputSource::default().cap(
+            &result.preview,
+            INVENTORY_MODEL_PREVIEW_MAX_BYTES,
+            "bounded_tool_result",
+            true,
+        );
+        return ModelToolResultProjection {
+            source: None,
+            preview: elided.text,
+            truncated: true,
+            savings: Some(elided.savings),
         };
     }
     let scope = match tool_name {

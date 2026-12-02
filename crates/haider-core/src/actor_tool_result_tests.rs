@@ -1376,15 +1376,66 @@ fn process_source_ranges_own_metadata_and_durable_savings() {
 
 #[test]
 fn legacy_process_marker_without_source_ranges_is_inexact() {
-    let marker =
+    fn current_marker(preview: &str, scope: &str) -> serde_json::Value {
+        preview
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find_map(|value| {
+                let marker = value.get("haider_elision_v1")?;
+                (marker["scope"] == scope).then(|| marker.clone())
+            })
+            .expect("current provider-boundary marker")
+    }
+
+    let old_marker =
         haider_tools::mark_text_elision("selected source", 1024, "legacy", 4000, true).text;
-    let mut durable = result(marker);
-    durable.truncated = true;
-    let projection = super::model_tool_result_projection("process_exec", &durable);
-    assert!(
-        !projection
-            .savings
-            .expect("legacy savings")
-            .omitted_bytes_exact
+    let long_output = format!(
+        "{}\n{old_marker}",
+        "legacy selected source row\n".repeat(6000)
     );
+    let (old_envelope, _) =
+        process_savings_preview_for(&long_output, None, long_output.len() + 4000, false);
+    for (preview, scope) in [
+        (old_marker.clone(), "bounded_tool_result"),
+        (old_envelope, "process_provider_projection_byte_cap"),
+    ] {
+        for tool in ["process_exec", "exec"] {
+            let mut durable = result(preview.clone());
+            durable.truncated = true;
+            let projection = super::model_tool_result_projection(tool, &durable);
+            let marker = current_marker(&projection.preview, scope);
+            let savings = projection.savings.expect("legacy savings");
+            assert!(!savings.omitted_bytes_exact);
+            assert_eq!(savings.omitted_bytes, 0);
+            assert!(savings.source_ranges.is_none());
+            assert_eq!(marker["omitted_bytes"], 0);
+            assert_eq!(marker["omitted_bytes_exact"], false);
+            assert_eq!(marker["omitted_lines"], 0);
+            assert_eq!(marker["omitted_lines_exact"], false);
+            let (_, event) = super::ContextEconomy::default().record_tool_output(savings);
+            let saved = event.output.expect("durable legacy savings");
+            assert_eq!(saved.omitted_bytes, 0);
+            assert!(!saved.omitted_bytes_exact);
+        }
+    }
+
+    // Complete inline source is still provable. A literal old marker is data;
+    // it must survive without supplying the new provider-boundary count.
+    let envelope = serde_json::json!({
+        "status":"completed", "effect_id":"complete-legacy",
+        "command_arg_digest":"blake3:args", "transcript_digest":"blake3:transcript",
+        "output_adapter":"generic", "output":long_output,
+    });
+    let projection =
+        super::model_tool_result_projection("process_exec", &result(envelope.to_string()));
+    assert!(projection.preview.contains(&old_marker));
+    let (bytes, lines) = source_counts::assert_source_segments(
+        &long_output,
+        &projection.preview,
+        projection.source.as_ref().expect("complete inline source"),
+    );
+    let savings = projection.savings.expect("complete-source savings");
+    assert_eq!(savings.omitted_bytes, bytes as u64);
+    assert_eq!(savings.omitted_items_at_least, Some(lines as u64));
+    assert!(savings.omitted_bytes_exact);
 }
