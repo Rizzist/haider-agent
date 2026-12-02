@@ -1256,12 +1256,12 @@ fn migrations_apply_fresh_and_are_idempotent_on_reopen() {
     let root = test_root();
     let database_path = {
         let store = must(Store::open(root.path()));
-        assert_eq!(must(store.schema_version()), 34);
+        assert_eq!(must(store.schema_version()), 39);
         store.database_path().to_path_buf()
     };
 
     let reopened = must(Store::open(root.path()));
-    assert_eq!(must(reopened.schema_version()), 34);
+    assert_eq!(must(reopened.schema_version()), 39);
     let connection = must(Connection::open(database_path));
     let registered: u32 = must(connection.query_row(
         "SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 14",
@@ -1302,6 +1302,8 @@ fn migrations_apply_fresh_and_are_idempotent_on_reopen() {
         "workflow_graph_instances",
         "workflow_node_states",
         "checkpoints",
+        "task_fact_heads",
+        "task_orphan_starts",
     ] {
         let count: u32 = must(connection.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -1346,13 +1348,24 @@ fn populated_v32_upgrade_preserves_journal_and_pending_hook_outbox() {
          INSERT INTO hook_dispatch_outbox SELECT * FROM old_hook_rows;
          DROP TABLE old_hook_rows;
          DROP TABLE account_catalog_updates;
+         DROP TABLE run_turns;
+         DROP INDEX run_heads_branch_state;
+         DROP TRIGGER event_scopes_authority_updated;
+         DROP TRIGGER event_scopes_authority_inserted;
+         DROP TRIGGER event_scopes_authority_deleted;
+         DROP TABLE event_scopes_ready;
+         DROP TABLE task_orphan_starts;
+         DROP TABLE task_fact_heads;
+         DROP TABLE session_read_live_tasks;
+         DROP TABLE session_read_footprints;
+         DROP TABLE event_scopes;
          DELETE FROM schema_migrations WHERE version >= 33;
          PRAGMA user_version = 32;",
     ));
     drop(old);
 
     let upgraded = must(Store::open(root.path()));
-    assert_eq!(must(upgraded.schema_version()), 34);
+    assert_eq!(must(upgraded.schema_version()), 39);
     assert_eq!(must(upgraded.read(&session, 0, 10)), facts);
     let connection = must(Connection::open(&database));
     let pending: i64 = must(connection.query_row(
@@ -1412,13 +1425,24 @@ fn mutation_generation_migration_discards_unauthenticated_checkpoints() {
          DROP TABLE provider_view_history_blocks;
          DROP TABLE provider_view_history_segments;
          DROP TABLE account_catalog_updates;
+         DROP TABLE run_turns;
+         DROP INDEX IF EXISTS run_heads_branch_state;
+         DROP TRIGGER event_scopes_authority_updated;
+         DROP TRIGGER event_scopes_authority_inserted;
+         DROP TRIGGER event_scopes_authority_deleted;
+         DROP TABLE event_scopes_ready;
+         DROP TABLE task_orphan_starts;
+         DROP TABLE task_fact_heads;
+         DROP TABLE session_read_live_tasks;
+         DROP TABLE session_read_footprints;
+         DROP TABLE event_scopes;
          DELETE FROM schema_migrations WHERE version >= 30;
          PRAGMA user_version = 29;",
     ));
     drop(legacy);
 
     let migrated = must(Store::open(root.path()));
-    assert_eq!(must(migrated.schema_version()), 34);
+    assert_eq!(must(migrated.schema_version()), 39);
     let connection = must(Connection::open(migrated.database_path()));
     let migrated_generation: i64 = must(connection.query_row(
         "SELECT journal_mutation_generation FROM sessions WHERE id = ?1",
@@ -1504,6 +1528,17 @@ fn migration_from_0_0_962_shape_matches_fresh_schema_exactly() {
          DROP TABLE provider_view_history_blocks;
          DROP TABLE provider_view_history_segments;
          DROP TABLE account_catalog_updates;
+         DROP TABLE run_turns;
+         DROP INDEX IF EXISTS run_heads_branch_state;
+         DROP TRIGGER event_scopes_authority_updated;
+         DROP TRIGGER event_scopes_authority_inserted;
+         DROP TRIGGER event_scopes_authority_deleted;
+         DROP TABLE event_scopes_ready;
+         DROP TABLE task_orphan_starts;
+         DROP TABLE task_fact_heads;
+         DROP TABLE session_read_live_tasks;
+         DROP TABLE session_read_footprints;
+         DROP TABLE event_scopes;
          DELETE FROM schema_migrations WHERE version >= 25;
          PRAGMA user_version = 24;",
     ));
@@ -1514,7 +1549,7 @@ fn migration_from_0_0_962_shape_matches_fresh_schema_exactly() {
     drop(legacy);
 
     let migrated = must(Store::open(legacy_root.path()));
-    assert_eq!(must(migrated.schema_version()), 34);
+    assert_eq!(must(migrated.schema_version()), 39);
     drop(migrated);
     assert_eq!(
         sqlite_master_schema(&legacy_path),
@@ -1568,7 +1603,7 @@ fn typed_agent_install_job_schema_is_durable_and_bounded() {
     drop(connection);
 
     let reopened = must(Store::open(root.path()));
-    assert_eq!(must(reopened.schema_version()), 34);
+    assert_eq!(must(reopened.schema_version()), 39);
     let connection = must(Connection::open(reopened.database_path()));
     let retained: (String, u32, u32) = must(connection.query_row(
         "SELECT state, completed, total FROM loom_cli_install_jobs WHERE job_id = ?1",

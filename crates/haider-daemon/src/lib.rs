@@ -214,6 +214,8 @@ mod native_process;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod orchestration;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod payload_select;
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod peer;
 #[cfg(test)]
 #[path = "peer_tests.rs"]
@@ -228,20 +230,25 @@ mod pipe_native;
 mod profile_vault;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod project_instructions;
-
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod retained_size;
 #[cfg(test)]
 #[path = "run_budget_tests.rs"]
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod run_budget_tests;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod runtime;
-
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod sealed_read;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod shell_registry;
 
 #[cfg(test)]
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod subagent_core_tests;
+#[cfg(test)]
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod task_recovery_test_support;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod tasks;
 #[cfg(all(test, unix))]
@@ -275,6 +282,9 @@ mod wb_web_runtime_tests;
 mod web_search;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod worker;
+#[cfg(test)]
+#[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
+mod worker_scope_tests;
 #[cfg_attr(not(test), forbid(clippy::disallowed_methods))]
 mod workspace;
 

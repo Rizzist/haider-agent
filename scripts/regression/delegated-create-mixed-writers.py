@@ -25,8 +25,100 @@ DISK_FLOOR = 6 * 2**30
 DISK_RECOVERY = 8 * 2**30
 
 
+def bridge_projection_fixture(db):
+    """Restore schema 33 on a disposable fixture, preserving authority bytes.
+
+    This exercises old event writers across the schema-38 projection upgrade;
+    it is deliberately not a supported downgrade of a real profile.
+    """
+    with sqlite3.connect(db) as connection:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 33:
+            return {"schema_before": version, "schema_after": version, "dropped": []}
+        if version != 38:
+            raise ValueError(f"fixture bridge supports schema 33 or 38, got {version}")
+
+        def authority():
+            return (connection.execute("SELECT rowid, * FROM events ORDER BY rowid").fetchall(),
+                    connection.execute("SELECT * FROM sessions ORDER BY id").fetchall(),
+                    connection.execute("SELECT * FROM command_receipts ORDER BY command_id").fetchall())
+
+        before = authority()
+        dropped = []
+        # Only migrations 34–38's derived objects. Older projections and all
+        # journal/metadata/receipt columns retain their exact stored bytes.
+        objects = {
+            "TRIGGER": ["event_scopes_authority_updated", "event_scopes_authority_inserted",
+                        "event_scopes_authority_deleted"],
+            "INDEX": ["run_heads_branch_state"],
+            "TABLE": ["run_turns", "event_scopes", "event_scopes_ready",
+                      "session_read_live_tasks", "session_read_footprints",
+                      "task_fact_heads", "task_orphan_starts"],
+        }
+        for kind, names in objects.items():
+            for name in names:
+                connection.execute(f'DROP {kind} "{name}"')
+                dropped.append(name)
+        connection.execute("DELETE FROM schema_migrations WHERE version > 33")
+        connection.execute("PRAGMA user_version = 33")
+        if authority() != before:
+            raise AssertionError("fixture bridge changed journal, metadata or receipts")
+        return {"schema_before": version, "schema_after": 33, "dropped": dropped,
+                "authority_unchanged": True}
+
+
 class DiskFloor(RuntimeError):
     """The caller must release its ticket before retrying (exit 75)."""
+
+
+class ProjectionFixtureTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.db = Path(self.scratch.name) / "store.sqlite"
+        with sqlite3.connect(self.db) as connection:
+            connection.executescript("""
+                CREATE TABLE events(session_id TEXT, seq INTEGER, envelope_json BLOB);
+                INSERT INTO events VALUES ('parent', 1, X'00FF');
+                CREATE TABLE sessions(id TEXT, meta_json TEXT);
+                INSERT INTO sessions VALUES ('parent', '{"account_alias":"synthetic"}');
+                CREATE TABLE command_receipts(command_id TEXT, response_json TEXT);
+                INSERT INTO command_receipts VALUES ('create', '{"original":true}');
+                CREATE TABLE schema_migrations(version INTEGER);
+                INSERT INTO schema_migrations VALUES (33), (34), (38);
+                CREATE TABLE run_heads(session_id TEXT);
+                CREATE INDEX run_heads_branch_state ON run_heads(session_id);
+                PRAGMA user_version = 38;
+            """)
+            for table in ["run_turns", "event_scopes", "event_scopes_ready",
+                          "session_read_live_tasks", "session_read_footprints",
+                          "task_fact_heads", "task_orphan_starts"]:
+                connection.execute(f'CREATE TABLE "{table}" (value INTEGER)')
+            for suffix, event in [("updated", "UPDATE"), ("inserted", "INSERT"), ("deleted", "DELETE")]:
+                connection.execute(f"CREATE TRIGGER event_scopes_authority_{suffix} AFTER {event} ON events BEGIN DELETE FROM event_scopes_ready; END")
+
+    def test_bridge_removes_only_projections_and_preserves_authority(self):
+        result = bridge_projection_fixture(self.db)
+        self.assertTrue(result["authority_unchanged"])
+        with sqlite3.connect(self.db) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 33)
+            self.assertEqual(connection.execute("SELECT version FROM schema_migrations").fetchall(), [(33,)])
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            self.assertEqual(tables, {"events", "sessions", "command_receipts", "schema_migrations", "run_heads"})
+
+    def test_schema_33_is_an_unchanged_negative_control(self):
+        bridge_projection_fixture(self.db)
+        before = self.db.read_bytes()
+        self.assertEqual(bridge_projection_fixture(self.db)["dropped"], [])
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_unknown_schema_is_refused_without_changes(self):
+        with sqlite3.connect(self.db) as connection:
+            connection.execute("PRAGMA user_version = 37")
+        before = self.db.read_bytes()
+        with self.assertRaises(ValueError):
+            bridge_projection_fixture(self.db)
+        self.assertEqual(self.db.read_bytes(), before)
 
 
 def terminate_and_join(process, timeout=10):
@@ -408,6 +500,8 @@ def main():
     parser.add_argument("--build-slot", type=Path)
     parser.add_argument("--sandbox", type=Path)
     parser.add_argument("--candidate-target", type=Path)
+    parser.add_argument("--projection-schema-bridge", action="store_true",
+                        help="bridge only disposable schema-38 projection fixtures to the old schema-33 writer; not a downgrade test")
     parser.add_argument("--scratch-root", type=Path, help="temporary build root inside the worktree target directory")
     parser.add_argument("--slot-held", action="store_true",
                         help="use an outer build-slot; exit 75 on low disk, never wait inside it")
@@ -415,6 +509,7 @@ def main():
     if args.self_test:
         DiskRecoveryTests.sandbox = args.self_test_sandbox
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(DiskRecoveryTests)
+        suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ProjectionFixtureTests))
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
     for option in ("evidence", "build_slot", "sandbox"):
         if getattr(args, option) is None:
@@ -465,6 +560,15 @@ def run_regression(args, repo, evidence, work, revision):
         runtime_env[key] = str(path)
     runner = CommandRunner(repo, evidence, identity, slot_held=args.slot_held)
     records = runner.records
+    bridges = []
+
+    def bridge_fixtures(stage):
+        if not args.projection_schema_bridge:
+            return
+        for db in sorted((work / "profiles").glob("*/store.sqlite")):
+            bridges.append({"stage": stage, "case": db.parent.name,
+                            **bridge_projection_fixture(db)})
+        (evidence / "projection-fixture-bridges.json").write_text(json.dumps(bridges, indent=2) + "\n")
 
     def journal_snapshot(stage, before_preparation=None):
         journals = []
@@ -533,6 +637,8 @@ def run_regression(args, repo, evidence, work, revision):
             raise RuntimeError("identical old/candidate binaries")
         before = None
         for stage, kind in [("seed", "candidate"), ("old-write", "old"), ("candidate-open", "candidate"), ("replay", "candidate")]:
+            if stage == "old-write":
+                bridge_fixtures(stage)
             run(stage, ["sandbox-exec", "-f", str(args.sandbox), binaries[kind]["path"],
                         stage, str(work / "profiles")], environment=runtime_env)
             serialized = journal_snapshot(stage, before if stage == "candidate-open" else None)
@@ -545,6 +651,8 @@ def run_regression(args, repo, evidence, work, revision):
         assert len(rows) == 7 and all(row["pass"] for row in rows), rows
         for stage, kind in [("old-parent-seed", "old"), ("old-parent-clear", "candidate"),
                             ("old-parent-write", "old"), ("old-parent-open", "candidate"), ("old-parent-replay", "candidate")]:
+            if stage == "old-parent-write":
+                bridge_fixtures(stage)
             run(stage, ["sandbox-exec", "-f", str(args.sandbox), binaries[kind]["path"],
                         stage, str(work / "profiles")], environment=runtime_env)
             serialized = journal_snapshot(stage, before if stage == "old-parent-open" else None)
@@ -572,6 +680,7 @@ def run_regression(args, repo, evidence, work, revision):
             "explicit_same_provider": ce9_rows, "results": rows, "passed": len(rows), "failed": 0, "binaries": binaries,
             "old_created_parent": old_parent,
             "journals_unchanged_by_replay": True, "metadata_prepared_before_replay": True, "commands": records,
+            "projection_fixture_bridge": bridges,
         }, indent=2) + "\n")
         print("Real old-writer regression: 7/7 plus old-created parent, journals unchanged", flush=True)
     finally:

@@ -82,6 +82,157 @@ async fn missing_registered_agent_emits_terminal_digest() {
     store.close().await.expect("store close");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn completed_task_monitor_reads_durable_fact_after_reopen() {
+    let world = MonitorWorld::new("completed-task-reopen").await;
+    let completed = haider_protocol::task::TaskCompleted {
+        completion_consumer: None,
+        task: TaskId::new("completed-task-reopen"),
+        name: "durable-completion".into(),
+        state: haider_protocol::task::TaskTerminalState::Completed { exit_code: Some(0) },
+        elapsed_ms: 1,
+        output_bytes: 20,
+        output_sha256: None,
+        tail: "durable-monitor-tail".into(),
+        output_digest: None,
+        output_digest_complete: false,
+        artifact: None,
+        full_output_unavailable: false,
+        truncated: false,
+        delivery: haider_protocol::task::TaskCompletionDelivery::DeliveredQueued,
+        workspace_mutation: None,
+    };
+    let started = haider_protocol::task::TaskStarted {
+        task: completed.task.clone(),
+        name: completed.name.clone(),
+        command: "fixture completed task".into(),
+        pid: i32::MAX,
+        started_at_ms: 1,
+    };
+    let mut facts = [
+        monitor_envelope(
+            &world.session,
+            Some(&world.run),
+            None,
+            None,
+            "completed-task-reopen-start",
+            world.hub.device_id(),
+            world.hub.worker_generation(),
+            started.to_payload_value().unwrap(),
+        ),
+        monitor_envelope(
+            &world.session,
+            Some(&world.run),
+            None,
+            None,
+            "completed-task-reopen-end",
+            world.hub.device_id(),
+            world.hub.worker_generation(),
+            completed.to_payload_value().unwrap(),
+        ),
+    ];
+    world.hub.append(&mut facts).await.unwrap();
+    // Leave an independent live start for the next daemon life to recover.
+    let orphan = haider_protocol::task::TaskStarted {
+        task: TaskId::new("monitor-reopen-orphan"),
+        name: "recovering orphan".into(),
+        command: "fixture orphan".into(),
+        pid: 999_999_990,
+        started_at_ms: 1,
+    };
+    let mut orphan_facts = [monitor_envelope(
+        &world.session,
+        Some(&world.run),
+        None,
+        None,
+        "monitor-reopen-orphan-start",
+        world.hub.device_id(),
+        world.hub.worker_generation(),
+        orphan.to_payload_value().unwrap(),
+    )];
+    world.hub.append(&mut orphan_facts).await.unwrap();
+    let MonitorWorld {
+        store,
+        hub,
+        session,
+        lease,
+        _root: root,
+        ..
+    } = world;
+    drop(lease);
+    hub.shutdown().await.unwrap();
+    drop(hub);
+    store.close().await.unwrap();
+
+    let store = SqliteStoreHandle::open(root.path()).await.unwrap();
+    let hub = SessionHub::new(
+        store.clone(),
+        crate::session_hub::SessionHubConfig::default(),
+    )
+    .unwrap();
+    let gate = crate::task_recovery_test_support::RecoveryGate::default();
+    let worker_gate = gate.clone();
+    let facade = crate::tasks::TaskFacade::new(hub.clone());
+    let worker_facade = facade.clone();
+    let recovery_session = session.clone();
+    let recovery = tokio::spawn(async move {
+        worker_facade
+            .adopt_session_with_probe(&recovery_session, move |pid| worker_gate.probe(pid))
+            .await
+    });
+    timeout(monitor_report_wait(), gate.entered.notified())
+        .await
+        .expect("orphan recovery entered");
+    let owned = timeout(
+        monitor_report_wait(),
+        facade.owns_task(&session, &completed.task),
+    )
+    .await;
+    assert!(hub.task_registry().get(&session, &completed.task).is_none());
+    let service = MonitorService::default();
+    service.activate(hub.downgrade());
+    let mut watch = registration(None);
+    watch.owner_session_id = session.clone();
+    watch.source = MonitorSource::Task {
+        task_id: completed.task.to_string(),
+    };
+    service.inner.registry.insert(&session, watch.clone());
+    let mut subscription = service.source_hub().subscribe(MonitorSourceKind::Task);
+    let (cancel, cancelled) = tokio_oneshot::channel();
+    let runner = tokio::spawn(run_monitor_source(service.clone(), watch, cancelled));
+    let observed = timeout(monitor_report_wait(), subscription.recv()).await;
+    let _ = cancel.send(());
+    timeout(monitor_report_wait(), runner)
+        .await
+        .unwrap()
+        .unwrap();
+    let extra = subscription.try_recv();
+    let cache_empty = hub.task_registry().get(&session, &completed.task).is_none();
+    gate.release();
+    recovery.await.unwrap().unwrap();
+    assert!(owned.expect("durable ownership stays responsive").unwrap());
+    service.shutdown().await.unwrap();
+    hub.shutdown().await.unwrap();
+    store.close().await.unwrap();
+
+    let event = observed
+        .expect("completed task monitor must publish its durable fact after reopen")
+        .expect("task source remains open until completion");
+    let MonitorEventPayload::Task { payload } = event.payload else {
+        panic!("completed task monitor must publish a task event");
+    };
+    let actual: haider_protocol::task::TaskCompleted = serde_json::from_str(&payload).unwrap();
+    assert_eq!(actual, completed);
+    assert!(
+        extra.is_err(),
+        "one completed handle publishes exactly once"
+    );
+    assert!(
+        cache_empty,
+        "monitor completion must not restore terminal task cache"
+    );
+}
+
 #[test]
 fn monitor_prompt_has_one_json_fence_even_when_event_data_contains_delimiters() {
     let payload = "[REDACTED:high_entropy] ``` </monitor-event> &";

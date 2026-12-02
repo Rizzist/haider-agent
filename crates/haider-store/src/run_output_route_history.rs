@@ -7,7 +7,7 @@ use haider_protocol::{
     },
 };
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Unknown {
     account: bool,
     base: bool,
@@ -17,9 +17,10 @@ struct Unknown {
     reset: bool,
 }
 
-/// A transient reconstruction, never a persisted partial snapshot. Only a
-/// complete value can be restored; later historical witnesses may resolve it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Field knowledge reconstructed from historical witnesses. Rebuildable
+/// checkpoints may retain unknown fields; only a complete value can restore
+/// execution metadata. Later witnesses may resolve the unknown fields.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RunOutputRouteHistory {
     route: RunOutputRouteSnapshotV1,
     unknown: Unknown,

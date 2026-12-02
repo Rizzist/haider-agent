@@ -25,7 +25,7 @@ fn put(cas: &FileCas, route: usize, bytes: &[u8]) -> StoreResult<ArtifactRef> {
         }
         3 => {
             let artifact =
-                cas.put_batched_stream(&artifact_for(bytes), bytes.len() as u64, |sink| {
+                cas.put_batched_stream(&artifact_for(bytes), bytes.len() as u64, None, |sink| {
                     sink.write_all(bytes)
                 })?;
             cas.finish_ordered_batched_puts()?;

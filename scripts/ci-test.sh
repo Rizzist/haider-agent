@@ -195,6 +195,10 @@ esac
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) windows_runner=true ;;
 esac
+daemon_test_threads="${HAIDER_DAEMON_TEST_THREADS:-4}"
+case "$daemon_test_threads" in
+  ''|*[!0-9]*|0*) echo "invalid HAIDER_DAEMON_TEST_THREADS: $daemon_test_threads" >&2; exit 2 ;;
+esac
 
 fail="$compile_fail"
 for crate in $crates; do
@@ -203,7 +207,7 @@ for crate in $crates; do
   crate_failed=0
   case "$crate" in
     haider-daemon)
-      run_capped "$crate_log" cargo test --no-fail-fast -p "$crate" --locked -- --test-threads=4 || crate_failed=1
+      run_capped "$crate_log" cargo test --no-fail-fast -p "$crate" --locked -- --test-threads="$daemon_test_threads" || crate_failed=1
       ;;
     haider-daemond)
       if [ "$windows_runner" = true ]; then

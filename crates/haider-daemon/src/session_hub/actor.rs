@@ -468,20 +468,18 @@ pub(super) async fn run_session_actor(
                                 );
                             }
                         }
-                        // Append callers depend on durability, not on
-                        // synchronous client projection. Wake them as soon as
-                        // the complete batch is durable; this actor still
-                        // publishes in-order before accepting another command.
-                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
+                        // Publish durable summary/worker folds before waking
+                        // append callers; attachment fanout follows in order.
                         let fanout_started =
                             trace.as_ref().map(TurnTraceContext::now_us_from_accept);
+                        hooks.observe_committed(&envelopes);
+                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
                         pipe_sidecar.enqueue(&envelopes);
-                        publish_shared(
+                        publish_shared_attachments(
                             &mut attachments,
                             Arc::clone(&envelopes),
                             catch_up_byte_budget,
                             &metrics,
-                            &hooks,
                         );
                         observer.observe(HubObservation::Published {
                             session_id: session_id.clone(),
@@ -527,13 +525,19 @@ pub(super) async fn run_session_actor(
                         inherited_route,
                     )
                     .await;
-                if let Ok(SessionCreateOutcome::Committed { envelope, .. }) = &result {
+                if let Ok(SessionCreateOutcome::Committed { envelope, created }) = &result {
                     head = envelope.seq;
                     authority_epoch = envelope.authority_epoch;
                     observer.observe(HubObservation::Persisted {
                         session_id: session_id.clone(),
                         through_seq: head,
                     });
+                    // Install the creation-time model before applying the first
+                    // fact. Delayed roster readers must not admit a cold fold
+                    // several turns into a newly created session.
+                    hooks
+                        .observe_digests
+                        .admit_new_session(&session_id, &created.metadata.model);
                     publish(
                         &mut attachments,
                         std::slice::from_ref(envelope.as_ref()),
@@ -1611,19 +1615,18 @@ pub(super) async fn run_session_actor(
                                 );
                             }
                         }
-                        // Effects may execute once their complete receipt
-                        // batch is durable. Client projection is synchronous
-                        // but is not an authorization or recovery boundary.
-                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
+                        // Publish durable summary/worker folds before waking
+                        // append callers; attachment fanout follows in order.
                         let fanout_started =
                             trace.as_ref().map(TurnTraceContext::now_us_from_accept);
+                        hooks.observe_committed(&envelopes);
+                        let _ = completed.send(Ok(Arc::clone(&envelopes)));
                         pipe_sidecar.enqueue(&envelopes);
-                        publish_shared(
+                        publish_shared_attachments(
                             &mut attachments,
                             Arc::clone(&envelopes),
                             catch_up_byte_budget,
                             &metrics,
-                            &hooks,
                         );
                         observer.observe(HubObservation::Published {
                             session_id: session_id.clone(),

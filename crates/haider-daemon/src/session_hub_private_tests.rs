@@ -6400,6 +6400,7 @@ async fn metafork_rejects_range_beyond_copied_lineage() {
         }],
     };
 
+    let _ = crate::sealed_read::take_stats();
     let error = connection
         .canonical_metafork_proposal(
             &source,
@@ -6417,6 +6418,16 @@ async fn metafork_rejects_range_beyond_copied_lineage() {
             if error.code == haider_protocol::error::ErrorCode::InvalidArgument
                 && error.message.contains("contained")
     ));
+
+    // The historical fork node is before the terminal fact already in the
+    // journal. Review must reject the overrun without decoding that later
+    // fact, even though a full page would include it.
+    let stats = crate::sealed_read::take_stats();
+    assert_eq!(
+        stats.rows as u64, fork_seq,
+        "historical fork seal: {stats:?}"
+    );
+    assert_eq!(stats.beyond_seal, 0, "historical fork seal: {stats:?}");
 
     connection.close().await.expect("connection closes");
     hub.shutdown().await.expect("hub stops");

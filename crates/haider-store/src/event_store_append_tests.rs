@@ -26,6 +26,239 @@ fn raw_with_payload(payload: serde_json::Value) -> RawEnvelope {
     }
 }
 
+fn checkpoint_cache_round_trip(store: &Store, event: &RawEnvelope, value: u8) {
+    let checkpoint = SessionProjectionCheckpoint {
+        session_id: event.session_id.clone(),
+        projection: "provider-selection-v1".into(),
+        timeline_key: "session".into(),
+        through_seq: event.seq,
+        boundary_event_id: event.event_id.clone(),
+        payload: vec![value, 0, 255],
+    };
+    store
+        .put_session_projection_checkpoint(&checkpoint)
+        .expect("write checkpoint");
+    let read = store
+        .session_projection_checkpoint(&event.session_id, &checkpoint.projection, "session")
+        .expect("read checkpoint")
+        .expect("checkpoint exists");
+    assert_eq!(read.payload, checkpoint.payload, "fresh session bindings");
+    let page = store
+        .read_reducer_page_with_boundary(
+            &event.session_id,
+            ReducerPageCursor::fenced(i64::MAX as u64, event.seq),
+            1,
+            1,
+            &["run_state"],
+        )
+        .expect("metadata-only fence");
+    assert!(page.envelopes.is_empty());
+    assert!(page.confirms_fence(event.seq, &event.event_id, 0));
+    assert!(
+        run_output_history::automatic_run_switches(
+            &store.connection().expect("connection"),
+            &event.session_id,
+        )
+        .expect("legacy automatic receipts")
+        .is_empty()
+    );
+    assert!(
+        run_output_history::automatic_run_switches_after(
+            &store.connection().expect("connection"),
+            &event.session_id,
+            event.seq,
+        )
+        .expect("automatic receipt suffix")
+        .is_empty()
+    );
+}
+
+/// Using an uncached query/execute on any path must fail its actual SQLite
+/// VM run counter. Alternating sessions checks bindings independently; an
+/// invalid boundary and schema reprepare must preserve the stored result.
+#[test]
+fn selection_checkpoint_and_fence_statements_reuse_sqlite_vms() {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = Store::open(root.path()).expect("store opens");
+    assert_eq!(PREPARED_STATEMENT_CACHE_CAPACITY, 64);
+    let events = (0..2)
+        .map(|index| {
+            let mut event = raw_with_payload(serde_json::json!({"type": "future_selection_cache"}));
+            event.session_id = SessionId::new(format!("selection-cache-{index}"));
+            event.event_id = EventId::new(format!("selection-cache-event-{index}"));
+            store
+                .append(std::slice::from_mut(&mut event))
+                .expect("seed journal");
+            event
+        })
+        .collect::<Vec<_>>();
+    store
+        .connection()
+        .expect("connection")
+        .flush_prepared_statement_cache();
+    for value in 0..100 {
+        for (offset, event) in [0_u8, 100].into_iter().zip(&events) {
+            checkpoint_cache_round_trip(&store, event, value + offset);
+        }
+    }
+    {
+        let connection = store.connection().expect("connection");
+        for (name, sql) in [
+            ("checkpoint read", READ_SESSION_PROJECTION_CHECKPOINT_SQL),
+            ("checkpoint write", WRITE_SESSION_PROJECTION_CHECKPOINT_SQL),
+            ("checkpoint event", PROJECTION_CHECKPOINT_EVENT_SQL),
+            ("session existence", REQUIRE_SESSION_SQL),
+            ("journal head", JOURNAL_BOUNDARY_SQL),
+            ("journal generation", JOURNAL_MUTATION_GENERATION_SQL),
+            ("journal fence", JOURNAL_REVISION_SQL),
+            (
+                "automatic receipts",
+                run_output_history::AUTOMATIC_SWITCHES_ALL_SQL,
+            ),
+            (
+                "automatic suffix",
+                run_output_history::AUTOMATIC_SWITCHES_AFTER_SQL,
+            ),
+        ] {
+            let statement = connection.prepare_cached(sql).expect("retrieve hot VM");
+            let runs = statement.get_status(rusqlite::StatementStatus::Run);
+            eprintln!("selection metadata statement {name}: runs={runs}");
+            assert!(runs >= 200, "{name} must reuse its SQLite VM");
+        }
+    }
+    let invalid = SessionProjectionCheckpoint {
+        session_id: events[0].session_id.clone(),
+        projection: "provider-selection-v1".into(),
+        timeline_key: "session".into(),
+        through_seq: events[0].seq,
+        boundary_event_id: EventId::new("wrong-boundary"),
+        payload: vec![1],
+    };
+    assert_eq!(
+        store
+            .put_session_projection_checkpoint(&invalid)
+            .expect_err("reject wrong boundary")
+            .code,
+        ErrorCode::InvalidArgument
+    );
+    store
+        .connection()
+        .expect("connection")
+        .execute_batch(
+            "CREATE INDEX metadata_cache_reprepare ON session_projection_checkpoints(projection)",
+        )
+        .expect("schema reprepare");
+    checkpoint_cache_round_trip(&store, &events[0], 101);
+    checkpoint_cache_round_trip(&store, &events[1], 102);
+}
+
+fn assert_event_write_vm_reused(name: &str, sql: &str) {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = Store::open(root.path()).expect("store opens");
+    store
+        .connection()
+        .expect("connection")
+        .flush_prepared_statement_cache();
+    for index in 0..3 {
+        let mut envelope = raw_with_payload(serde_json::json!({
+            "type": "future_event_write_cache_probe",
+            "text": format!("unknown payload {index}: \u{0} اتصال"),
+        }));
+        envelope.event_id = EventId::new(format!("event-write-cache-{index}"));
+        store.append(&mut [envelope]).expect("append probe");
+    }
+    let connection = store.connection().expect("connection");
+    let statement = connection.prepare_cached(sql).expect("retrieve hot VM");
+    assert!(
+        statement.get_status(rusqlite::StatementStatus::Run) >= 3,
+        "{name} must reuse its SQLite VM across journal commits"
+    );
+}
+
+// MUTATION CHECK: use `execute`/`query_row` instead of `prepare_cached` on
+// each hot statement. The matching actual SQLite VM run count becomes zero:
+// repeated journal writes prepared and discarded another VM.
+#[test]
+fn event_write_journal_insert_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("journal insert", INSERT_ENCODED_EVENT_SQL);
+}
+
+#[test]
+fn event_write_scope_insert_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("scope insert", INSERT_EVENT_SCOPE_SQL);
+}
+
+#[test]
+fn event_write_scope_ready_mark_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("scope readiness write", MARK_EVENT_SCOPES_READY_SQL);
+}
+
+#[test]
+fn event_write_empty_scope_backfill_ready_mark_reuses_sqlite_vm() {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = Store::open(root.path()).expect("store opens");
+    let connection = store.connection().expect("connection");
+    let events: i64 = connection
+        .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
+        .expect("empty journal count");
+    assert_eq!(
+        events, 0,
+        "backfill fixture must not reach per-row scope writes"
+    );
+    connection.flush_prepared_statement_cache();
+    for _ in 0..3 {
+        connection
+            .execute("DELETE FROM event_scopes_ready", [])
+            .expect("invalidate readiness");
+        backfill_event_scopes(&connection).expect("empty scope backfill");
+    }
+    let statement = connection
+        .prepare_cached(MARK_EVENT_SCOPES_READY_SQL)
+        .expect("retrieve backfill completion VM");
+    assert!(
+        statement.get_status(rusqlite::StatementStatus::Run) >= 3,
+        "empty scope backfill completion must reuse its SQLite VM"
+    );
+}
+
+#[test]
+fn event_write_scope_ready_read_reuses_sqlite_vm() {
+    assert_event_write_vm_reused("scope readiness read", EVENT_SCOPES_READY_SQL);
+}
+
+#[test]
+fn event_write_cache_keeps_rollback_and_unknown_payload_bytes() {
+    let root = tempfile::tempdir().expect("temp profile");
+    let store = Store::open(root.path()).expect("store opens");
+    let mut first = raw_with_payload(serde_json::json!({
+        "type": "future_cached_write",
+        "nested": { "text": "\u{0} اتصال", "numbers": [1, 2, 3] },
+    }));
+    store
+        .append(std::slice::from_mut(&mut first))
+        .expect("first write");
+    let mut rolled_back = first.clone();
+    assert!(
+        store
+            .append(std::slice::from_mut(&mut rolled_back))
+            .is_err()
+    );
+    assert_eq!(store.latest_seq(&first.session_id).expect("head"), 1);
+
+    let mut second = first.clone();
+    second.event_id = EventId::new("cached-write-after-rollback");
+    second.payload =
+        serde_json::json!({"type": "another_future_cached_write", "text": "next"}).into();
+    store
+        .append(std::slice::from_mut(&mut second))
+        .expect("write after rollback");
+    assert_eq!(second.seq, 2);
+    assert_eq!(
+        store.read(&first.session_id, 0, 10).expect("durable rows"),
+        vec![first, second]
+    );
+}
+
 /// MUTATION CHECK: turn the workflow kind gate into fail-open handling or
 /// remap its borrowed decode failure. Reserved malformed graph facts must keep
 /// the store-corruption code used before append decode coalescing.

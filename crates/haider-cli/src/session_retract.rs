@@ -9,9 +9,7 @@ use haider_client::{
     TurnRetractionError, TurnRetractionOutcome, resolve_profile,
 };
 use haider_protocol::ids::SessionId;
-use haider_rpc::{
-    AttachMode, Capability, CapabilitySet, ClientKind, CommandId, RequestBody, ResponseBody,
-};
+use haider_rpc::{Capability, CapabilitySet, ClientKind, CommandId, RequestBody, ResponseBody};
 use serde_json::{Value, json};
 
 use super::run::{EX_IOERR, EX_PROTOCOL, EX_UNAVAILABLE, EX_USAGE};
@@ -115,12 +113,7 @@ async fn execute_connected(
     pending: &mut Option<TurnRetraction>,
 ) -> Result<TurnRetractionOutcome, TurnRetractionError> {
     let attached = client
-        .request(RequestBody::SessionAttach {
-            session_id: session_id.clone(),
-            after_seq: 0,
-            mode: AttachMode::Control,
-            sealed_replay: false,
-        })
+        .attach_control_at_head(session_id.clone())
         .await
         .map_err(TurnRetractionError::Client)?;
     match attached {
