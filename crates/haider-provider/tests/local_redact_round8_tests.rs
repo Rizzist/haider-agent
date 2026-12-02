@@ -19,7 +19,7 @@ fn local(classify: Classifier, input: &str) -> String {
         .provider_raw_detail
         .unwrap_or(error.presentation.detail)
 }
-fn spellings(input: &str) -> [String; 3] {
+fn spellings(input: &str) -> [String; 4] {
     [
         input.to_owned(),
         input
@@ -27,6 +27,16 @@ fn spellings(input: &str) -> [String; 3] {
             .map(|ch| format!("\\u{:04x}", u32::from(ch)))
             .collect(),
         input.bytes().map(|byte| format!("%{byte:02X}")).collect(),
+        input
+            .bytes()
+            .map(|byte| {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+                    char::from(byte).to_string()
+                } else {
+                    format!("%{byte:02X}")
+                }
+            })
+            .collect(),
     ]
 }
 #[test]
@@ -462,6 +472,28 @@ fn round8_numeric_atoms() {
 }
 #[test]
 fn round8_public_routes_keep_original_spelling() {
+    // A literal marker between encoded prose spacing and an escaped URI does
+    // not create a sentence boundary inside that URI's original token.
+    for encoding in [1, 2] {
+        for marker in ["%", "&", "％", "\\"] {
+            if encoding == 1 && marker == "\\" {
+                continue; // C decoding consumes this extra quoting layer.
+            }
+            let input = format!(
+                "{}{}{}",
+                spellings("Denied ")[encoding],
+                marker,
+                spellings("https://files.example.com/path Uv4n5p")[encoding]
+            );
+            for classify in CLASSIFIERS {
+                let output = local(classify, &input);
+                assert!(
+                    !output.contains(&spellings("Uv4n5p")[encoding]),
+                    "{input}: {output}"
+                );
+            }
+        }
+    }
     for url in [
         haider_provider::OPENAI_OAUTH_USAGE_URL,
         haider_provider::OPENAI_OAUTH_RESET_CREDITS_URL,

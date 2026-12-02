@@ -21,6 +21,9 @@ pub(crate) struct CanonicalText<'a> {
     pub(crate) text: String,
     // Each canonical byte owns the whole source scalar/escape/grapheme.
     source: Vec<Range<usize>>,
+    // Successful escape decoding, distinct from literal encoding markers and
+    // Unicode normalization. Kept per byte alongside the source ranges.
+    decoded: Vec<bool>,
 }
 
 impl<'a> CanonicalText<'a> {
@@ -28,6 +31,7 @@ impl<'a> CanonicalText<'a> {
         let mut view = Self {
             original,
             text: original.to_owned(),
+            decoded: vec![false; original.len()],
             source: original
                 .char_indices()
                 .flat_map(|(start, ch)| {
@@ -70,7 +74,7 @@ impl<'a> CanonicalText<'a> {
                         })
                 })
                 .collect::<Vec<_>>();
-            view.replace(edits);
+            view.replace(edits, true);
             let edits = view
                 .text
                 .grapheme_indices(true)
@@ -96,7 +100,7 @@ impl<'a> CanonicalText<'a> {
                     (normalized != value).then_some((start..start + value.len(), normalized))
                 })
                 .collect();
-            view.replace(edits);
+            view.replace(edits, false);
             if view.text == before {
                 break;
             }
@@ -104,25 +108,31 @@ impl<'a> CanonicalText<'a> {
         view
     }
 
-    fn replace(&mut self, edits: Vec<(Range<usize>, String)>) {
+    fn replace(&mut self, edits: Vec<(Range<usize>, String)>, decoding: bool) {
         if edits.is_empty() {
             return;
         }
         let mut text = String::with_capacity(self.text.len());
         let mut provenance = Vec::with_capacity(self.source.len());
+        let mut decoded = Vec::with_capacity(self.decoded.len());
         let mut cursor = 0;
         for (range, value) in edits {
             text.push_str(&self.text[cursor..range.start]);
             provenance.extend_from_slice(&self.source[cursor..range.start]);
+            decoded.extend_from_slice(&self.decoded[cursor..range.start]);
             let source = self.source[range.start].start..self.source[range.end - 1].end;
             provenance.extend(std::iter::repeat_n(source, value.len()));
+            let escaped = decoding || self.decoded[range.clone()].iter().all(|byte| *byte);
+            decoded.extend(std::iter::repeat_n(escaped, value.len()));
             text.push_str(&value);
             cursor = range.end;
         }
         text.push_str(&self.text[cursor..]);
         provenance.extend_from_slice(&self.source[cursor..]);
+        decoded.extend_from_slice(&self.decoded[cursor..]);
         self.text = text;
         self.source = provenance;
+        self.decoded = decoded;
     }
 
     /// Percent/C/HTML-encoded whitespace or quotes belong to the original
@@ -138,15 +148,36 @@ impl<'a> CanonicalText<'a> {
         // literal URL containing an encoded space has no such outer layer.
         // A route can adjoin another diagnostic atom: require the complete
         // prefix since the last word separator to share that encoded layer.
-        if tail.starts_with(['%', '\\', '&'])
+        // Percent encoders may leave URI-unreserved letters/digits literal.
+        // Recognize that spelling only when the URI's structural delimiter is
+        // itself encoded; a literal URI with an encoded space remains one
+        // original token. Fully escaped URI starts require an escaped prefix.
+        let delimiter = self.text[start..end]
+            .find("://")
+            .map(|offset| start + offset..start + offset + 3)
+            .or_else(|| {
+                self.text[start..end]
+                    .find('/')
+                    .map(|offset| start + offset..start + offset + 1)
+            });
+        let unreserved = !self.decoded[start]
+            && delimiter.is_some_and(|range| self.decoded[range].iter().all(|byte| *byte));
+        if (self.decoded[start] || unreserved)
             && self.text[..start]
                 .char_indices()
                 .rev()
                 .find(|(_, ch)| ch.is_whitespace())
                 .is_some_and(|(offset, _)| {
-                    self.source[offset..start].iter().all(|source| {
-                        self.original[source.start..].starts_with(['%', '\\', '&'])
-                    })
+                    self.decoded[offset]
+                        && self.text.as_bytes()[offset..start]
+                            .iter()
+                            .zip(&self.decoded[offset..start])
+                            .all(|(byte, decoded)| {
+                                *decoded
+                                    || (unreserved
+                                        && (byte.is_ascii_alphanumeric()
+                                            || matches!(byte, b'-' | b'.' | b'_' | b'~')))
+                            })
                 })
         {
             return end;
@@ -468,6 +499,9 @@ mod tests {
             for prefix in [
                 "Denied ".to_owned(),
                 format!("{}literal", encode("Denied ")),
+                format!("{}%", encode("Denied ")),
+                format!("{}&", encode("Denied ")),
+                format!("{}％", encode("Denied ")),
             ] {
                 let source = format!("{prefix}{}", encode("https://host.example/path QvBlue7x"));
                 let view = CanonicalText::new(&source);
@@ -475,6 +509,27 @@ mod tests {
                 let end = start + "https://host.example/path".len();
                 assert_eq!(view.original_token_end(start, end), view.text.len());
             }
+        }
+        for source in [
+            "Denied%20\\%68%74%74%70%73%3A%2F%2Fhost.example%2Fpath%20QvBlue7x",
+            "Denied%20https://host.example/path%20QvBlue7x",
+        ] {
+            let view = CanonicalText::new(source);
+            let start = view.text.find("https://").expect("URI");
+            let end = start + "https://host.example/path".len();
+            assert_eq!(view.original_token_end(start, end), view.text.len());
+        }
+        for source in [
+            "Request%20pkg%401.0.0-alpha.beta%21QvBlue7xhttps%3A%2F%2Fhost.example%2Fpath%20failed.",
+            // A nested entity may own several original source ranges.
+            "Denied&amp;#32;&amp;#104;ttps://host.example/path&amp;#32;failed.",
+            // An extra C quoting layer is decoded along with the escape.
+            r"Denied\u0020\\u0068ttps://host.example/path\u0020failed.",
+        ] {
+            let view = CanonicalText::new(source);
+            let start = view.text.find("https://").expect("URI");
+            let end = start + "https://host.example/path".len();
+            assert_eq!(view.original_token_end(start, end), end, "{source}");
         }
         assert_eq!(CanonicalText::new("%FF%40").text, "%FF@");
         assert_eq!(CanonicalText::new(r"\uD800\u0040").text, r"\uD800@");
