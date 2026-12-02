@@ -1143,6 +1143,14 @@ async fn run_task_to_completion(label: &str, command: &str) -> (TaskCompleted, V
         .adopt_session_with_probe(&session_id, |_| PidLiveness::Dead)
         .await
         .expect("reload task");
+    assert!(
+        reloaded.task_registry().get(&session_id, &task).is_none(),
+        "completed tasks stay lazy after adoption"
+    );
+    let status = facade
+        .task_output(&session_id, task.as_str(), None)
+        .await
+        .expect("reload task status");
     let entry = reloaded
         .task_registry()
         .get(&session_id, &task)
@@ -1150,6 +1158,13 @@ async fn run_task_to_completion(label: &str, command: &str) -> (TaskCompleted, V
     assert_eq!(
         entry.command, command,
         "durable command survives task reload"
+    );
+    let status: serde_json::Value =
+        serde_json::from_str(status.payload_text()).expect("reloaded status JSON");
+    assert_eq!(
+        status["digest"].as_str(),
+        completed.output_digest.as_deref(),
+        "completion digest survives lazy reload"
     );
     reloaded.shutdown().await.expect("shutdown reloaded hub");
     store.close().await.expect("store close");
