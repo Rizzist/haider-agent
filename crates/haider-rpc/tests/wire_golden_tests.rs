@@ -6784,6 +6784,7 @@ fn headless_status_usage_wait_preserves_the_frozen_direct_state_vocabulary() {
             run_id: RunId::new("run"),
             worker_generation: 1,
             head_seq: 9,
+            first_seq: None,
             terminal_seq: None,
             budget_exhausted: None,
             spec,
