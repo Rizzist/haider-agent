@@ -19,7 +19,21 @@ fn local(classify: Classifier, input: &str) -> String {
         .provider_raw_detail
         .unwrap_or(error.presentation.detail)
 }
-fn spellings(input: &str) -> [String; 4] {
+fn spellings(input: &str) -> [String; 6] {
+    let percent = |extra: &[u8]| {
+        input
+            .bytes()
+            .map(|byte| {
+                if (byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~'))
+                    && !extra.contains(&byte)
+                {
+                    char::from(byte).to_string()
+                } else {
+                    format!("%{byte:02X}")
+                }
+            })
+            .collect()
+    };
     [
         input.to_owned(),
         input
@@ -27,16 +41,9 @@ fn spellings(input: &str) -> [String; 4] {
             .map(|ch| format!("\\u{:04x}", u32::from(ch)))
             .collect(),
         input.bytes().map(|byte| format!("%{byte:02X}")).collect(),
-        input
-            .bytes()
-            .map(|byte| {
-                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-                    char::from(byte).to_string()
-                } else {
-                    format!("%{byte:02X}")
-                }
-            })
-            .collect(),
+        percent(&[]),
+        percent(b"h"),
+        percent(b"htps"),
     ]
 }
 #[test]
@@ -503,6 +510,27 @@ fn round8_public_routes_keep_original_spelling() {
         haider_provider::UsageMeterEndpoint::GrokOauth.url(),
         haider_provider::ANTHROPIC_OAUTH_PROFILE_URL,
     ] {
+        for continuation in [" Uv4n5p", "\"Uv4n5p", "'Uv4n5p", "<Uv4n5p", ">Uv4n5p"] {
+            for encoding in 1..6 {
+                // Literal outer spacing provides no encoded prose layer. The
+                // URI owns its escaped continuation, including a short value.
+                let input = format!(
+                    "Denied {}",
+                    spellings(&format!("{url}{continuation}"))[encoding]
+                );
+                for classify in CLASSIFIERS {
+                    let output = local(classify, &input);
+                    assert!(
+                        output.contains(&spellings(url)[encoding]),
+                        "{input}: {output}"
+                    );
+                    assert!(
+                        !output.contains(&spellings("Uv4n5p")[encoding]),
+                        "{input}: {output}"
+                    );
+                }
+            }
+        }
         let private = "!$%".repeat(40);
         let input = format!("Endpoint \"{private} {url}\" unavailable.");
         for classify in CLASSIFIERS {

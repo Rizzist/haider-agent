@@ -1221,6 +1221,21 @@ fn sanitize_url(url: &str) -> String {
             .map_or((host, None), |(name, port)| (name, Some(port)))
     };
     let host_lower = name.to_ascii_lowercase();
+    // Encoded whitespace/quotes can belong to the original URI token. Keep a
+    // fixed public endpoint even in that case, while masking its owned tail.
+    // Otherwise an unknown continuation makes every public path part fail
+    // the complete-route check. Reuse the ordinary head sanitizer so userinfo,
+    // ports, query values and fragments retain their existing policy.
+    if let Some(end) =
+        suffix.find(|ch: char| ch.is_whitespace() || matches!(ch, '<' | '>' | '"' | '\''))
+        && fixed_endpoint_route(
+            &host_lower,
+            suffix[..end].split(['?', '#']).next().unwrap_or_default(),
+        )
+    {
+        let head_end = url.len() - suffix.len() + end;
+        return format!("{}{MASKED_URL_ATOM}", sanitize_url(&url[..head_end]));
+    }
     let public = (public_host(&host_lower)
         || host_lower.ends_with(".openai.azure.com") && suffix.starts_with("/openai/deployments/"))
         && (host_lower != "platform.openai.com"
