@@ -131,6 +131,7 @@ mod monitor_stop_fence;
 mod native_process;
 mod oauth;
 mod orchestration;
+mod payload_select;
 mod peer;
 #[cfg(test)]
 #[path = "peer_tests.rs"]
@@ -141,15 +142,19 @@ mod pipe_native;
 mod profile_vault;
 mod project_instructions;
 mod provider_registry;
+mod retained_size;
 #[cfg(test)]
 #[path = "run_budget_tests.rs"]
 mod run_budget_tests;
 mod runtime;
+mod sealed_read;
 mod session_hub;
 mod shell_registry;
 mod ssh;
 #[cfg(test)]
 mod subagent_core_tests;
+#[cfg(test)]
+mod task_recovery_test_support;
 mod tasks;
 #[cfg(all(test, unix))]
 mod tasks_adoption_tests;
@@ -169,6 +174,8 @@ mod usage_reset_policy_tests;
 mod wb_web_runtime_tests;
 mod web_search;
 mod worker;
+#[cfg(test)]
+mod worker_scope_tests;
 mod workspace;
 
 #[cfg(test)]

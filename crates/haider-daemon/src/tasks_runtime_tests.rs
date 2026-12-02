@@ -1653,6 +1653,151 @@ async fn ninth_task_is_refused_and_shutdown_fence_kills_running_groups() {
     store.close().await.expect("store close");
 }
 
+/// Historical reads retain terminal output after restart, while adoption
+/// leaves unrelated completed tasks out of the live registry.
+#[tokio::test]
+async fn restart_adoption_loads_terminal_output_only_when_requested() {
+    let profile = tempfile::tempdir().expect("task history profile");
+    let (_workspace, cwd) = workspace();
+    let store = SqliteStoreHandle::open(profile.path())
+        .await
+        .expect("task history store");
+    let hub =
+        SessionHub::new(store.clone(), SessionHubConfig::default()).expect("task history hub");
+    let session = create_task_session(&hub, "task-history-session", &cwd).await;
+    let prior_run = RunId::new("task-history-prior-run");
+    let output = b"retained task output\n";
+    let artifact = hub
+        .put_internal_artifact(output.to_vec())
+        .await
+        .expect("task output artifact");
+    let mut facts = Vec::new();
+    for id in 0..100 {
+        let task = TaskId::new(format!("historic-{id}"));
+        let started = TaskStarted {
+            task: task.clone(),
+            name: format!("started-{id}"),
+            command: "printf retained".into(),
+            pid: 999_999_990,
+            started_at_ms: 1,
+        };
+        let mut completed: TaskCompleted = serde_json::from_value(serde_json::json!({
+            "task":task,"name":format!("completed-{id}"),
+            "state":{"state":"completed","exit_code":0},"elapsed_ms":2,
+            "output_bytes":output.len(),"tail":"retained task output\n",
+            "truncated":false,"delivery":"delivered_queued"
+        }))
+        .expect("terminal task fixture");
+        completed.artifact = Some(artifact.clone());
+        for (kind, payload) in [
+            (
+                "start",
+                started.to_payload_value().expect("task start payload"),
+            ),
+            (
+                "complete",
+                completed
+                    .to_payload_value()
+                    .expect("task completion payload"),
+            ),
+        ] {
+            facts.push(crate::tasks::test_task_fact_envelope(
+                &hub,
+                &session,
+                &prior_run,
+                &format!("task-history-{kind}-{id}"),
+                payload,
+            ));
+        }
+    }
+    hub.append(&mut facts).await.expect("historic task journal");
+    hub.shutdown().await.expect("prior hub shutdown");
+    store.close().await.expect("prior store close");
+    let store = SqliteStoreHandle::open(profile.path())
+        .await
+        .expect("reopened task store");
+    let hub =
+        SessionHub::new(store.clone(), SessionHubConfig::default()).expect("reopened task hub");
+    let facade = TaskFacade::new(hub.clone());
+    let probed = Arc::new(AtomicUsize::new(0));
+    let ledger = Arc::clone(&probed);
+    facade
+        .adopt_session_with_probe(&session, move |_| {
+            ledger.fetch_add(1, Ordering::SeqCst);
+            PidLiveness::Dead
+        })
+        .await
+        .expect("bounded terminal history adoption");
+    assert_eq!(
+        probed.load(Ordering::SeqCst),
+        0,
+        "completed tasks must never be reaped"
+    );
+    for id in 0..100 {
+        assert!(
+            hub.task_registry()
+                .get(&session, &TaskId::new(format!("historic-{id}")))
+                .is_none(),
+            "adoption must not materialize terminal task {id}"
+        );
+    }
+    let run = RunId::new("task-history-current-run");
+    prepare_tool_run(&hub, &session, &run, "task-history-current").await;
+    let dispatcher = task_dispatcher(&hub, &session, &cwd, "task-history-current", &run).await;
+    let status = dispatch(
+        &dispatcher,
+        &run,
+        "task-history-status",
+        "task_output",
+        serde_json::json!({"task_id":"historic-99"}),
+    )
+    .await;
+    assert_eq!(status["name"], "completed-99");
+    assert_eq!(status["state"]["state"], "completed");
+    assert_eq!(status["tail"], "retained task output\n");
+    let page = dispatch(
+        &dispatcher,
+        &run,
+        "task-history-page",
+        "task_output",
+        serde_json::json!({"task_id":"historic-99","cursor":9}),
+    )
+    .await;
+    assert_eq!(page["chunk"], "task output\n");
+    assert_eq!(page["next_cursor"], output.len());
+    assert_eq!(page["exhausted"], true);
+    let killed = dispatch(
+        &dispatcher,
+        &run,
+        "task-history-kill",
+        "task_kill",
+        serde_json::json!({"task_id":"historic-99"}),
+    )
+    .await;
+    assert_eq!(killed["status"], "already_terminal");
+    let unknown = dispatch(
+        &dispatcher,
+        &run,
+        "task-history-unknown",
+        "task_output",
+        serde_json::json!({"task_id":"absent"}),
+    )
+    .await;
+    assert_eq!(unknown["status"], "unknown_task");
+    assert!(
+        hub.task_registry()
+            .get(&session, &TaskId::new("historic-0"))
+            .is_none()
+    );
+    assert!(hub.task_registry().observe_tasks(&session).is_empty());
+    dispatcher
+        .close()
+        .await
+        .expect("task history dispatcher close");
+    hub.shutdown().await.expect("task history hub close");
+    store.close().await.expect("task history store close");
+}
+
 /// MUTATION CHECK (LT6): ignore the injected liveness seam, skip the stale
 /// pgid kill, or journal nothing for an orphan. Expected RUNTIME failure:
 /// the fake probe is never consulted (probe ledger), the live stale group

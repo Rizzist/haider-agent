@@ -256,6 +256,126 @@ fn durable_staging_keeps_running_tasks_killable() {
 }
 
 #[tokio::test]
+async fn task_ownership_reads_named_starts_while_recovery_is_pending() {
+    let profile = tempfile::tempdir().expect("ownership profile");
+    let store = SqliteStoreHandle::open(profile.path())
+        .await
+        .expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let facade = TaskFacade::new(hub.clone());
+    let registry = hub.task_registry();
+    let session = SessionId::new("task-owner");
+    let other = SessionId::new("other-task-owner");
+    for owner in [&session, &other] {
+        hub.create_internal_session(haider_core::SessionCreateCommand {
+            resolved_model: None,
+            command_id: format!("{owner}-create"),
+            request_digest: format!("{owner}-digest"),
+            request_json: "{}".into(),
+            session_id: owner.clone(),
+            cwd: profile.path().to_string_lossy().into_owned(),
+            provider: "fake".into(),
+            model_catalog_key: None,
+            model: "fake-model".into(),
+            max_tokens: 4096,
+            max_tokens_source: None,
+            permission_overrides: None,
+            effort: None,
+            fast: false,
+            cache_policy: Default::default(),
+            system_prompt_version: crate::worker::SystemPromptBuilder::VERSION.into(),
+            event_id: EventId::new(format!("{owner}-created")),
+            device_id: hub.device_id(),
+        })
+        .await
+        .expect("durable session");
+        assert!(registry.begin_adoption(owner));
+    }
+    let run = RunId::new("task-owner-run");
+    for (owner, name, started, completed) in [
+        (&session, "live", true, false),
+        (&session, "terminal", true, true),
+        (&other, "foreign", true, true),
+        (&session, "no-start", false, true),
+    ] {
+        let task = TaskId::new(name);
+        let mut facts = Vec::new();
+        if started {
+            facts.push(
+                TaskStarted {
+                    task: task.clone(),
+                    name: name.into(),
+                    command: "fixture".into(),
+                    pid: i32::MAX,
+                    started_at_ms: 1,
+                }
+                .to_payload_value()
+                .expect("start payload"),
+            );
+        }
+        if completed {
+            facts.push(
+                TaskCompleted {
+                    completion_consumer: None,
+                    task,
+                    name: name.into(),
+                    state: TaskTerminalState::Completed { exit_code: Some(0) },
+                    elapsed_ms: 1,
+                    output_bytes: 0,
+                    output_sha256: None,
+                    tail: String::new(),
+                    output_digest: None,
+                    output_digest_complete: false,
+                    artifact: None,
+                    full_output_unavailable: false,
+                    truncated: false,
+                    delivery: TaskCompletionDelivery::DeliveredQueued,
+                    workspace_mutation: None,
+                }
+                .to_payload_value()
+                .expect("completion payload"),
+            );
+        }
+        let mut envelopes = facts
+            .into_iter()
+            .enumerate()
+            .map(|(index, payload)| {
+                facade.task_fact_envelope(
+                    owner,
+                    &run,
+                    None,
+                    None,
+                    &format!("ownership-{name}-{index}"),
+                    payload,
+                    PromptRender::Omit,
+                )
+            })
+            .collect::<Vec<_>>();
+        hub.append(&mut envelopes)
+            .await
+            .expect("durable task facts");
+    }
+    for (name, expected) in [
+        ("live", true),
+        ("terminal", true),
+        ("foreign", false),
+        ("no-start", false),
+        ("missing", false),
+    ] {
+        let task = TaskId::new(name);
+        assert!(registry.get(&session, &task).is_none());
+        assert_eq!(
+            facade.owns_task(&session, &task).await.expect("ownership"),
+            expected,
+            "named task {name} while recovery is pending"
+        );
+        assert!(registry.get(&session, &task).is_none());
+    }
+    hub.shutdown().await.expect("hub shutdown");
+    store.close().await.expect("store close");
+}
+
+#[tokio::test]
 async fn toolshape_task_output_original_hash_survives_completion_eviction_and_adoption() {
     let profile = tempfile::tempdir().expect("profile");
     let store = SqliteStoreHandle::open(profile.path())
@@ -344,11 +464,19 @@ async fn toolshape_task_output_original_hash_survives_completion_eviction_and_ad
         )
         .await;
     assert!(live_buffer.upgrade().is_none());
-    let scan = facade
-        .scan_session_tasks(&session)
+    let completed = facade
+        .hub
+        .task_terminal_facts(&session, &task)
         .await
-        .expect("durable completed fact");
-    let completed = scan.completed.get(&task).expect("completion journaled");
+        .expect("durable completed facts")
+        .into_iter()
+        .find_map(
+            |envelope| match TaskEventPayload::from_payload_value(&envelope.payload) {
+                Some(TaskEventPayload::TaskCompleted(completed)) => Some(completed),
+                _ => None,
+            },
+        )
+        .expect("completion journaled");
     assert_eq!(
         completed.output_sha256.as_deref(),
         Some("01a8c9fc3f120663a00ea7d97b30d8a701ad198800bf3e4b0bfca2794bb0a5a4")
@@ -530,4 +658,62 @@ async fn autobackground_full_shutdown_expired_budget_cannot_report_graceful() {
         force_stop.load(Ordering::Acquire),
         "expired grace raises the store fence"
     );
+}
+
+/// Eviction during an active serialized recovery cannot erase a named start.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn named_start_evicted_during_recovery_keeps_durable_ownership() {
+    let fixture =
+        crate::tasks_adoption_tests::RecoveryFixture::new("evicted-during-recovery").await;
+    let task = TaskId::new("evicted-named-start");
+    let registry = fixture.hub.task_registry();
+    let entry = running_entry(&task, shared_task_output(0, 0));
+    let mut facts = [fixture.facade.task_fact_envelope(
+        &fixture.session,
+        &entry.run_id,
+        None,
+        None,
+        "evicted-named-start-fact",
+        TaskStarted {
+            task: task.clone(),
+            name: entry.name.clone(),
+            command: "fixture".into(),
+            pid: 999_999_991,
+            started_at_ms: 1,
+        }
+        .to_payload_value()
+        .expect("started payload"),
+        PromptRender::Omit,
+    )];
+    fixture
+        .hub
+        .append(&mut facts)
+        .await
+        .expect("named durable start");
+    registry.insert(&fixture.session, entry);
+    assert!(registry.get(&fixture.session, &task).is_some());
+    registry
+        .lock()
+        .get_mut(&fixture.session)
+        .expect("projection")
+        .tasks
+        .remove(&task);
+    assert!(registry.get(&fixture.session, &task).is_none());
+    let owned = tokio::time::timeout(
+        haider_platform::TEST_WAIT_TIMEOUT,
+        fixture.facade.owns_task(&fixture.session, &task),
+    )
+    .await;
+    let missing = fixture
+        .facade
+        .owns_task(&fixture.session, &TaskId::new("missing-start"))
+        .await;
+    fixture.finish().await;
+    assert!(
+        owned
+            .expect("ownership stays responsive during recovery")
+            .expect("ownership")
+    );
+    assert!(!missing.expect("missing start remains unowned"));
 }

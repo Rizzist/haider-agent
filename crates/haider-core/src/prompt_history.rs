@@ -125,6 +125,10 @@ pub struct PromptCompactionPlanRequest<'a> {
 #[derive(Default)]
 pub struct PromptHistoryCache {
     sessions: Mutex<HashMap<SessionId, CachedPromptSession>>,
+    // Compilation temporarily owns a session outside `sessions` across store
+    // awaits. Serialize its readers and idle compaction so an overlapping
+    // caller cannot mistake that ownership transfer for a cold cache.
+    operations: Mutex<HashMap<SessionId, std::sync::Weak<Mutex<()>>>>,
     touch_clock: AtomicU64,
 }
 
@@ -978,6 +982,21 @@ impl PromptHistoryCompiler {
 }
 
 impl PromptHistoryCache {
+    async fn lock_session(&self, session_id: &SessionId) -> tokio::sync::OwnedMutexGuard<()> {
+        let mut operations = self.operations.lock().await;
+        operations.retain(|_, operation| operation.strong_count() > 0);
+        let operation = operations
+            .get(session_id)
+            .and_then(std::sync::Weak::upgrade)
+            .unwrap_or_else(|| {
+                let operation = Arc::new(Mutex::new(()));
+                operations.insert(session_id.clone(), Arc::downgrade(&operation));
+                operation
+            });
+        drop(operations);
+        operation.lock_owned().await
+    }
+
     /// Samples one cache's retained shape for the opt-in memory-attribution
     /// harness. This is diagnostic only; cache admission never reads it.
     pub async fn retention_stats(&self) -> PromptHistoryRetentionStats {
@@ -1018,13 +1037,20 @@ impl PromptHistoryCache {
     /// prefix, while a shape the suffix cannot prove still falls back to a
     /// complete journal replay.
     pub async fn compact_session_history(&self, session_id: &SessionId) -> usize {
-        let mut sessions = self.sessions.lock().await;
-        let Some(cached) = sessions.get_mut(session_id) else {
-            return 0;
-        };
-        let before = cached.retained_heap_bytes();
-        cached.compact_to_append_prefixes();
-        before.saturating_sub(cached.retained_heap_bytes())
+        let _operation = self.lock_session(session_id).await;
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderViewCompile,
+            async {
+                let mut sessions = self.sessions.lock().await;
+                let Some(cached) = sessions.get_mut(session_id) else {
+                    return 0;
+                };
+                let before = cached.retained_heap_bytes();
+                cached.compact_to_append_prefixes();
+                before.saturating_sub(cached.retained_heap_bytes())
+            },
+        )
+        .await
     }
 
     /// Resolves the latest selected tree node from the same transactionally
@@ -1038,52 +1064,64 @@ impl PromptHistoryCache {
         branch_id: Option<&BranchId>,
         agent_id: Option<&AgentId>,
     ) -> Result<Option<Option<NodeId>>, HaiderError> {
-        let Some(mut cached) = self.sessions.lock().await.remove(session_id) else {
-            return Ok(None);
-        };
-        let timeline = PromptTimelineKey {
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        let resolved: Result<Option<Option<NodeId>>, HaiderError> =
+        let _operation = self.lock_session(session_id).await;
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderViewCompile,
             async {
-                if cached.bodies_evicted
-                    || cached.revision.is_none()
-                    || cached
-                        .checkpoint_base
-                        .as_ref()
-                        .is_some_and(|base| base.timeline != timeline)
-                {
+                let Some(mut cached) = self.sessions.lock().await.remove(session_id) else {
                     return Ok(None);
+                };
+                let timeline = PromptTimelineKey {
+                    branch_id: branch_id.cloned(),
+                    agent_id: agent_id.cloned(),
+                };
+                let resolved: Result<Option<Option<NodeId>>, HaiderError> = async {
+                    if cached.bodies_evicted
+                        || cached.revision.is_none()
+                        || cached
+                            .checkpoint_base
+                            .as_ref()
+                            .is_some_and(|base| base.timeline != timeline)
+                    {
+                        return Ok(None);
+                    }
+                    if advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached)
+                        .await?
+                        .is_none()
+                    {
+                        return Ok(None);
+                    }
+                    if legacy_journal_only(&cached.envelopes, branch_id, agent_id) {
+                        return Ok(Some(None));
+                    }
+                    let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
+                    cached
+                        .tree_index
+                        .latest_ancestry(
+                            &cached.envelopes,
+                            &lineage,
+                            agent_id,
+                            lineage.head.as_ref(),
+                        )
+                        .map(|ancestry| {
+                            Some(ancestry.and_then(|ancestry| {
+                                ancestry.last().map(|entry| entry.node.node.clone())
+                            }))
+                        })
                 }
-                if advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached)
-                    .await?
-                    .is_none()
-                {
-                    return Ok(None);
-                }
-                if legacy_journal_only(&cached.envelopes, branch_id, agent_id) {
-                    return Ok(Some(None));
-                }
-                let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
-                cached
-                    .tree_index
-                    .latest_ancestry(&cached.envelopes, &lineage, agent_id, lineage.head.as_ref())
-                    .map(|ancestry| {
-                        Some(ancestry.and_then(|ancestry| {
-                            ancestry.last().map(|entry| entry.node.node.clone())
-                        }))
-                    })
-            }
-            .await;
-        self.install(session_id.clone(), cached).await;
-        resolved
+                .await;
+                self.install(session_id.clone(), cached).await;
+                resolved
+            },
+        )
+        .await
     }
 
     /// Drops journal-reconstructible bodies and compiled cursor shells for one
     /// quiescent session. The daemon calls this only after proving the journal
     /// is still at the same idle head.
     pub async fn evict_session_bodies(&self, session_id: &SessionId) -> usize {
+        let _operation = self.lock_session(session_id).await;
         let mut sessions = self.sessions.lock().await;
         let Some(cached) = sessions.get_mut(session_id) else {
             return 0;
@@ -1102,287 +1140,303 @@ impl PromptHistoryCache {
         agent_id: Option<&AgentId>,
         current_run: &RunId,
     ) -> Result<CompiledPromptProjection, HaiderError> {
-        let timeline = PromptTimelineKey {
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        let mut cached = self
-            .sessions
-            .lock()
-            .await
-            .remove(session_id)
-            .unwrap_or_default();
-        let transactionally_observed_head = if !cached.bodies_evicted && cached.revision.is_some() {
-            advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached).await?
-        } else {
-            None
-        };
-        let mut cold_mutation_generation = None;
-        let head_seq = match transactionally_observed_head {
-            Some(head_seq) => head_seq,
-            None => {
-                let latest = store.latest_seq(session_id).await?;
-                let boundary = prompt_authority_probe(store, session_id, latest).await?;
-                cold_mutation_generation = boundary.observed_mutation_generation;
-                boundary
-                    .observed_head
-                    .as_ref()
-                    .map_or(latest, |(seq, _)| *seq)
-            }
-        };
-        if transactionally_observed_head.is_none()
-            && cached.revision.is_some()
-            && cached.mutation_generation.is_none()
-        {
-            cached = CachedPromptSession::default();
-        }
-        if cached.head_seq > head_seq {
-            cached = CachedPromptSession::default();
-        } else if cached.bodies_evicted {
-            let saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
-            let retained_projections = std::mem::take(&mut cached.projections);
-            let retained_append_prefixes = std::mem::take(&mut cached.append_prefixes);
-            cached = replay_cached_session(store, session_id, head_seq).await?;
-            cached.saved_boundaries = saved_boundaries;
-            if !cached.envelopes.iter().any(|envelope| {
-                haider_protocol::retraction::PromptRetractedV1::from_payload_value(
-                    &envelope.payload,
-                )
-                .is_some()
-            }) {
-                cached.projections = retained_projections;
-                cached.append_prefixes = retained_append_prefixes;
-            }
-        }
-
-        // A checkpoint truncates only ONE exact branch+agent timeline. A
-        // later request for another timeline must not inherit that prefix.
-        if cached
-            .checkpoint_base
-            .as_ref()
-            .is_some_and(|base| base.timeline != timeline)
-        {
-            cached = CachedPromptSession::default();
-        }
-        if cached.head_seq == 0
-            && let Some(loaded) =
-                load_prompt_checkpoint(store, session_id, &timeline, head_seq, current_run).await
-        {
-            let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
-            let scope = PromptProjectionScope {
-                compaction_epoch: loaded.compaction_epoch,
-                branch_id: timeline.branch_id.clone(),
-                agent_id: timeline.agent_id.clone(),
+        let _operation = self.lock_session(session_id).await;
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderViewCompile,
+            async {
+            let timeline = PromptTimelineKey {
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
             };
-            cached.head_seq = loaded.prefix.head_seq;
-            cached.revision = Some(PromptJournalRevision {
-                head_seq: loaded.prefix.head_seq,
-                head_event_id: loaded.boundary_event_id,
-            });
-            cached
-                .compaction_epochs
-                .insert(timeline.clone(), loaded.compaction_epoch);
-            cached.checkpoint_base = Some(PromptCheckpointBase {
-                timeline: timeline.clone(),
-                prefix_node_ids: loaded.prefix_node_ids,
-                prefix_run_ids: loaded.prefix_run_ids,
-            });
-            cached
-                .lineage_scopes
-                .insert(timeline.branch_id.clone(), lineage.index);
-            cached.append_prefixes.insert(scope, loaded.prefix);
-        }
-
-        let previous_compaction_epochs = cached.compaction_epochs.clone();
-        let mut cursor = cached.head_seq;
-        let mut invalidation_after_omitted_prefix = false;
-        'read_suffix: while cursor < head_seq {
-            let page = store
-                .read_for(
-                    haider_platform::phase_trace::StoreReadCaller::PromptHistory,
-                    session_id,
-                    cursor,
-                    HISTORY_PAGE,
-                )
-                .await?;
-            let before = cached.envelopes.len();
-            for envelope in page {
-                if envelope.seq > head_seq {
-                    break;
-                }
-                if haider_protocol::retraction::PromptRetractedV1::from_payload_value(
-                    &envelope.payload,
-                )
-                .is_some_and(|fact| fact.prompt_seq <= cached.head_seq)
-                {
-                    cached = replay_cached_session(store, session_id, head_seq).await?;
-                    break 'read_suffix;
-                }
-                cursor = envelope.seq;
-                let affects_checkpoint_timeline = envelope.branch_id == timeline.branch_id
-                    && envelope.agent_id == timeline.agent_id;
-                if cached.push_envelope(envelope) {
-                    invalidation_after_omitted_prefix |=
-                        cached.has_omitted_journal_prefix() && affects_checkpoint_timeline;
-                }
-            }
-            if cached.envelopes.len() == before {
-                return Err(corrupt(format!(
-                    "prompt cache could not read durable head {head_seq} after sequence {cursor}"
-                )));
-            }
-        }
-        cached.flush_boundary_rows();
-
-        // A later compaction resets the model context again. The prior
-        // checkpoint cannot derive the new overlay without its omitted tree;
-        // replay once from zero, then install the newer boundary checkpoint.
-        if invalidation_after_omitted_prefix || cached.checkpoint_node_collision {
-            cached = replay_cached_session(store, session_id, head_seq).await?;
-        }
-        if cached.head_seq < head_seq {
-            cached.head_seq = head_seq;
-            let changed_timelines = cached
-                .compaction_epochs
-                .iter()
-                .filter(|(timeline, epoch)| {
-                    previous_compaction_epochs.get(*timeline) != Some(*epoch)
-                })
-                .map(|(timeline, _)| timeline.clone())
-                .collect::<HashSet<_>>();
-            if !changed_timelines.is_empty() {
-                cached.append_prefixes.retain(|scope, _| {
-                    !changed_timelines.contains(&PromptTimelineKey {
-                        branch_id: scope.branch_id.clone(),
-                        agent_id: scope.agent_id.clone(),
-                    })
-                });
-                cached.projections.retain(|key, _| {
-                    !changed_timelines.contains(&PromptTimelineKey {
-                        branch_id: key.branch_id.clone(),
-                        agent_id: key.agent_id.clone(),
-                    })
-                });
-            }
-        }
-        if cached.mutation_generation.is_none()
-            && let Some(expected_generation) = cold_mutation_generation
-        {
-            let boundary = prompt_authority_probe(store, session_id, cached.head_seq).await?;
-            let confirms_revision = match cached.revision.as_ref() {
-                Some(revision) => boundary.confirms_fence(
-                    revision.head_seq,
-                    &revision.head_event_id,
-                    expected_generation,
-                ),
-                None => cached.head_seq == 0 && boundary.observed_head.is_none(),
+            let mut cached = self
+                .sessions
+                .lock()
+                .await
+                .remove(session_id)
+                .unwrap_or_default();
+            let transactionally_observed_head = if !cached.bodies_evicted && cached.revision.is_some() {
+                advance_cached_prompt_suffix(store, session_id, &timeline, &mut cached).await?
+            } else {
+                None
             };
-            if boundary.observed_mutation_generation == Some(expected_generation)
-                && confirms_revision
-            {
-                cached.mutation_generation = Some(expected_generation);
-            } else {
-                let replay_head = boundary
-                    .observed_head
-                    .as_ref()
-                    .map_or(cached.head_seq, |(seq, _)| *seq);
-                cached = replay_cached_session(store, session_id, replay_head).await?;
-            }
-        }
-
-        let compaction_epoch = cached.compaction_epoch(&timeline);
-        let scope = PromptProjectionScope {
-            compaction_epoch,
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        if cached.has_omitted_journal_prefix() && !cached.append_prefixes.contains_key(&scope) {
-            // A decoded checkpoint that cannot enter the existing suffix
-            // extension seam proves nothing; rebuild with the oracle.
-            cached = replay_cached_session(store, session_id, head_seq).await?;
-        }
-        let compaction_epoch = cached.compaction_epoch(&timeline);
-        let scope = PromptProjectionScope {
-            compaction_epoch,
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-        };
-        let key = PromptProjectionKey {
-            head_seq,
-            compaction_epoch,
-            branch_id: branch_id.cloned(),
-            agent_id: agent_id.cloned(),
-            current_run: current_run.clone(),
-        };
-        if let Some(projection) = cached
-            .projections
-            .get(&key)
-            .and_then(|cached| cached.projection.as_ref())
-            .cloned()
-        {
-            let projection = projection.as_ref().clone();
-            self.install(session_id.clone(), cached).await;
-            return Ok(projection);
-        }
-        let previous_exact = cached
-            .projections
-            .iter()
-            .filter(|(candidate, _)| {
-                candidate.head_seq < head_seq
-                    && candidate.compaction_epoch == compaction_epoch
-                    && candidate.branch_id == key.branch_id
-                    && candidate.agent_id == key.agent_id
-                    && candidate.current_run == *current_run
-            })
-            .filter(|(_, projection)| projection.projection.is_some())
-            .max_by_key(|(candidate, _)| candidate.head_seq)
-            .map(|(candidate, projection)| (candidate.head_seq, projection.clone()));
-        let append_prefix = cached
-            .append_prefixes
-            .get(&scope)
-            .filter(|prefix| {
-                prefix.projection.is_some()
-                    && prefix.head_seq < head_seq
-                    && prefix.current_run != *current_run
-            })
-            .cloned();
-        let (projection, projection_cursor) = if let Some(prefix) = append_prefix {
-            if let Some(extended) =
-                extend_compiled_projection(&prefix, &cached, branch_id, agent_id, current_run)?
-            {
-                extended
-            } else {
-                if cached.has_omitted_journal_prefix() {
-                    cached = replay_cached_session(store, session_id, head_seq).await?;
+            let mut cold_mutation_generation = None;
+            let head_seq = match transactionally_observed_head {
+                Some(head_seq) => head_seq,
+                None => {
+                    let latest = store.latest_seq(session_id).await?;
+                    let boundary = prompt_authority_probe(store, session_id, latest).await?;
+                    cold_mutation_generation = boundary.observed_mutation_generation;
+                    boundary
+                        .observed_head
+                        .as_ref()
+                        .map_or(latest, |(seq, _)| *seq)
                 }
-                compile_projection_from_cache(
-                    &mut cached,
-                    store,
-                    Some(artifacts),
-                    session_id,
-                    branch_id,
-                    agent_id,
-                    current_run,
-                )
-                .await?
+            };
+            if transactionally_observed_head.is_none()
+                && cached.revision.is_some()
+                && cached.mutation_generation.is_none()
+            {
+                cached = CachedPromptSession::default();
             }
-        } else if previous_exact.is_some() {
-            let (prefix_head_seq, prefix) = previous_exact
+            if cached.head_seq > head_seq {
+                cached = CachedPromptSession::default();
+            } else if cached.bodies_evicted {
+                let saved_boundaries = std::mem::take(&mut cached.saved_boundaries);
+                let retained_projections = std::mem::take(&mut cached.projections);
+                let retained_append_prefixes = std::mem::take(&mut cached.append_prefixes);
+                cached = replay_cached_session(store, session_id, head_seq).await?;
+                cached.saved_boundaries = saved_boundaries;
+                if !cached.envelopes.iter().any(|envelope| {
+                    haider_protocol::retraction::PromptRetractedV1::from_payload_value(
+                        &envelope.payload,
+                    )
+                    .is_some()
+                }) {
+                    cached.projections = retained_projections;
+                    cached.append_prefixes = retained_append_prefixes;
+                }
+            }
+
+            // A checkpoint truncates only ONE exact branch+agent timeline. A
+            // later request for another timeline must not inherit that prefix.
+            if cached
+                .checkpoint_base
                 .as_ref()
-                .ok_or_else(|| corrupt("exact prompt prefix disappeared"))?;
-            if let Some(extended) = extend_exact_projection(
-                *prefix_head_seq,
-                prefix,
-                &cached,
-                branch_id,
-                agent_id,
-                current_run,
-            )? {
-                extended
-            } else {
-                if cached.has_omitted_journal_prefix() {
-                    cached = replay_cached_session(store, session_id, head_seq).await?;
+                .is_some_and(|base| base.timeline != timeline)
+            {
+                cached = CachedPromptSession::default();
+            }
+            if cached.head_seq == 0
+                && let Some(loaded) =
+                    load_prompt_checkpoint(store, session_id, &timeline, head_seq, current_run).await
+            {
+                let lineage = ResolvedLineage::load(store, session_id, branch_id).await?;
+                let scope = PromptProjectionScope {
+                    compaction_epoch: loaded.compaction_epoch,
+                    branch_id: timeline.branch_id.clone(),
+                    agent_id: timeline.agent_id.clone(),
+                };
+                cached.head_seq = loaded.prefix.head_seq;
+                cached.revision = Some(PromptJournalRevision {
+                    head_seq: loaded.prefix.head_seq,
+                    head_event_id: loaded.boundary_event_id,
+                });
+                cached
+                    .compaction_epochs
+                    .insert(timeline.clone(), loaded.compaction_epoch);
+                cached.checkpoint_base = Some(PromptCheckpointBase {
+                    timeline: timeline.clone(),
+                    prefix_node_ids: loaded.prefix_node_ids,
+                    prefix_run_ids: loaded.prefix_run_ids,
+                });
+                cached
+                    .lineage_scopes
+                    .insert(timeline.branch_id.clone(), lineage.index);
+                cached.append_prefixes.insert(scope, loaded.prefix);
+            }
+
+            let previous_compaction_epochs = cached.compaction_epochs.clone();
+            let mut cursor = cached.head_seq;
+            let mut invalidation_after_omitted_prefix = false;
+            'read_suffix: while cursor < head_seq {
+                let page = store
+                    .read_for(
+                        haider_platform::phase_trace::StoreReadCaller::PromptHistory,
+                        session_id,
+                        cursor,
+                        crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE),
+                    )
+                    .await?;
+                let before = cached.envelopes.len();
+                for envelope in page {
+                    if envelope.seq > head_seq {
+                        break;
+                    }
+                    if haider_protocol::retraction::PromptRetractedV1::from_payload_value(
+                        &envelope.payload,
+                    )
+                    .is_some_and(|fact| fact.prompt_seq <= cached.head_seq)
+                    {
+                        cached = replay_cached_session(store, session_id, head_seq).await?;
+                        break 'read_suffix;
+                    }
+                    cursor = envelope.seq;
+                    let affects_checkpoint_timeline = envelope.branch_id == timeline.branch_id
+                        && envelope.agent_id == timeline.agent_id;
+                    if cached.push_envelope(envelope) {
+                        invalidation_after_omitted_prefix |=
+                            cached.has_omitted_journal_prefix() && affects_checkpoint_timeline;
+                    }
                 }
+                if cached.envelopes.len() == before {
+                    return Err(corrupt(format!(
+                        "prompt cache could not read durable head {head_seq} after sequence {cursor}"
+                    )));
+                }
+            }
+            cached.flush_boundary_rows();
+
+            // A later compaction resets the model context again. The prior
+            // checkpoint cannot derive the new overlay without its omitted tree;
+            // replay once from zero, then install the newer boundary checkpoint.
+            if invalidation_after_omitted_prefix || cached.checkpoint_node_collision {
+                cached = replay_cached_session(store, session_id, head_seq).await?;
+            }
+            if cached.head_seq < head_seq {
+                cached.head_seq = head_seq;
+                let changed_timelines = cached
+                    .compaction_epochs
+                    .iter()
+                    .filter(|(timeline, epoch)| {
+                        previous_compaction_epochs.get(*timeline) != Some(*epoch)
+                    })
+                    .map(|(timeline, _)| timeline.clone())
+                    .collect::<HashSet<_>>();
+                if !changed_timelines.is_empty() {
+                    cached.append_prefixes.retain(|scope, _| {
+                        !changed_timelines.contains(&PromptTimelineKey {
+                            branch_id: scope.branch_id.clone(),
+                            agent_id: scope.agent_id.clone(),
+                        })
+                    });
+                    cached.projections.retain(|key, _| {
+                        !changed_timelines.contains(&PromptTimelineKey {
+                            branch_id: key.branch_id.clone(),
+                            agent_id: key.agent_id.clone(),
+                        })
+                    });
+                }
+            }
+            if cached.mutation_generation.is_none()
+                && let Some(expected_generation) = cold_mutation_generation
+            {
+                let boundary = prompt_authority_probe(store, session_id, cached.head_seq).await?;
+                let confirms_revision = match cached.revision.as_ref() {
+                    Some(revision) => boundary.confirms_fence(
+                        revision.head_seq,
+                        &revision.head_event_id,
+                        expected_generation,
+                    ),
+                    None => cached.head_seq == 0 && boundary.observed_head.is_none(),
+                };
+                if boundary.observed_mutation_generation == Some(expected_generation)
+                    && confirms_revision
+                {
+                    cached.mutation_generation = Some(expected_generation);
+                } else {
+                    let replay_head = boundary
+                        .observed_head
+                        .as_ref()
+                        .map_or(cached.head_seq, |(seq, _)| *seq);
+                    cached = replay_cached_session(store, session_id, replay_head).await?;
+                }
+            }
+
+            let compaction_epoch = cached.compaction_epoch(&timeline);
+            let scope = PromptProjectionScope {
+                compaction_epoch,
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
+            };
+            if cached.has_omitted_journal_prefix() && !cached.append_prefixes.contains_key(&scope) {
+                // A decoded checkpoint that cannot enter the existing suffix
+                // extension seam proves nothing; rebuild with the oracle.
+                cached = replay_cached_session(store, session_id, head_seq).await?;
+            }
+            let compaction_epoch = cached.compaction_epoch(&timeline);
+            let scope = PromptProjectionScope {
+                compaction_epoch,
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
+            };
+            let key = PromptProjectionKey {
+                head_seq,
+                compaction_epoch,
+                branch_id: branch_id.cloned(),
+                agent_id: agent_id.cloned(),
+                current_run: current_run.clone(),
+            };
+            if let Some(projection) = cached
+                .projections
+                .get(&key)
+                .and_then(|cached| cached.projection.as_ref())
+                .cloned()
+            {
+                let projection = projection.as_ref().clone();
+                self.install(session_id.clone(), cached).await;
+                return Ok(projection);
+            }
+            let previous_exact = cached
+                .projections
+                .iter()
+                .filter(|(candidate, _)| {
+                    candidate.head_seq < head_seq
+                        && candidate.compaction_epoch == compaction_epoch
+                        && candidate.branch_id == key.branch_id
+                        && candidate.agent_id == key.agent_id
+                        && candidate.current_run == *current_run
+                })
+                .filter(|(_, projection)| projection.projection.is_some())
+                .max_by_key(|(candidate, _)| candidate.head_seq)
+                .map(|(candidate, projection)| (candidate.head_seq, projection.clone()));
+            let append_prefix = cached
+                .append_prefixes
+                .get(&scope)
+                .filter(|prefix| {
+                    prefix.projection.is_some()
+                        && prefix.head_seq < head_seq
+                        && prefix.current_run != *current_run
+                })
+                .cloned();
+            let (projection, projection_cursor) = if let Some(prefix) = append_prefix {
+                if let Some(extended) =
+                    extend_compiled_projection(&prefix, &cached, branch_id, agent_id, current_run)?
+                {
+                    extended
+                } else {
+                    if cached.has_omitted_journal_prefix() {
+                        cached = replay_cached_session(store, session_id, head_seq).await?;
+                    }
+                    compile_projection_from_cache(
+                        &mut cached,
+                        store,
+                        Some(artifacts),
+                        session_id,
+                        branch_id,
+                        agent_id,
+                        current_run,
+                    )
+                    .await?
+                }
+            } else if previous_exact.is_some() {
+                let (prefix_head_seq, prefix) = previous_exact
+                    .as_ref()
+                    .ok_or_else(|| corrupt("exact prompt prefix disappeared"))?;
+                if let Some(extended) = extend_exact_projection(
+                    *prefix_head_seq,
+                    prefix,
+                    &cached,
+                    branch_id,
+                    agent_id,
+                    current_run,
+                )? {
+                    extended
+                } else {
+                    if cached.has_omitted_journal_prefix() {
+                        cached = replay_cached_session(store, session_id, head_seq).await?;
+                    }
+                    compile_projection_from_cache(
+                        &mut cached,
+                        store,
+                        Some(artifacts),
+                        session_id,
+                        branch_id,
+                        agent_id,
+                        current_run,
+                    )
+                    .await?
+                }
+            } else {
                 compile_projection_from_cache(
                     &mut cached,
                     store,
@@ -1393,104 +1447,95 @@ impl PromptHistoryCache {
                     current_run,
                 )
                 .await?
+            };
+            let projection_body_bytes = serialized_body_bytes(&projection.messages);
+            let projection = Arc::new(projection);
+            // Keep the earliest request boundary for a live run. Later tool-round
+            // recompiles intentionally suppress that run's assistant/tool output;
+            // replacing this prefix at their later head would make those facts
+            // fall before the next run's suffix and disappear permanently.
+            if cached
+                .append_prefixes
+                .get(&scope)
+                .is_none_or(|prefix| prefix.projection.is_none() || prefix.current_run != *current_run)
+                && cached.can_seed_append_prefix(branch_id, agent_id, current_run, head_seq)
+            {
+                let current_run_terminal = cached
+                    .render_facts
+                    .facts(branch_id, agent_id)?
+                    .and_then(|facts| facts.terminal.get(current_run))
+                    .is_some_and(RunState::is_terminal);
+                cached.append_prefixes.insert(
+                    scope,
+                    CachedCompiledPrefix {
+                        head_seq,
+                        current_run: current_run.clone(),
+                        current_run_terminal,
+                        projection: Some(Arc::clone(&projection)),
+                        body_bytes: projection_body_bytes,
+                        cursor: projection_cursor.clone(),
+                    },
+                );
             }
-        } else {
-            compile_projection_from_cache(
-                &mut cached,
-                store,
-                Some(artifacts),
-                session_id,
-                branch_id,
-                agent_id,
-                current_run,
-            )
-            .await?
-        };
-        let projection_body_bytes = serialized_body_bytes(&projection.messages);
-        let projection = Arc::new(projection);
-        // Keep the earliest request boundary for a live run. Later tool-round
-        // recompiles intentionally suppress that run's assistant/tool output;
-        // replacing this prefix at their later head would make those facts
-        // fall before the next run's suffix and disappear permanently.
-        if cached
-            .append_prefixes
-            .get(&scope)
-            .is_none_or(|prefix| prefix.projection.is_none() || prefix.current_run != *current_run)
-            && cached.can_seed_append_prefix(branch_id, agent_id, current_run, head_seq)
-        {
-            let current_run_terminal = cached
-                .render_facts
-                .facts(branch_id, agent_id)?
-                .and_then(|facts| facts.terminal.get(current_run))
-                .is_some_and(RunState::is_terminal);
-            cached.append_prefixes.insert(
-                scope,
-                CachedCompiledPrefix {
-                    head_seq,
-                    current_run: current_run.clone(),
-                    current_run_terminal,
+            // One exact projection per branch+agent timeline is sufficient. The
+            // append prefix above keeps the earlier live-run boundary when it is
+            // semantically distinct; both maps share the same Arc at installation
+            // instead of cloning the complete message vector.
+            cached.projections.retain(|candidate, _| {
+                candidate.branch_id != key.branch_id || candidate.agent_id != key.agent_id
+            });
+            cached.projections.insert(
+                key,
+                CachedExactProjection {
                     projection: Some(Arc::clone(&projection)),
                     body_bytes: projection_body_bytes,
-                    cursor: projection_cursor.clone(),
+                    cursor: projection_cursor,
                 },
             );
-        }
-        // One exact projection per branch+agent timeline is sufficient. The
-        // append prefix above keeps the earlier live-run boundary when it is
-        // semantically distinct; both maps share the same Arc at installation
-        // instead of cloning the complete message vector.
-        cached.projections.retain(|candidate, _| {
-            candidate.branch_id != key.branch_id || candidate.agent_id != key.agent_id
-        });
-        cached.projections.insert(
-            key,
-            CachedExactProjection {
-                projection: Some(Arc::clone(&projection)),
-                body_bytes: projection_body_bytes,
-                cursor: projection_cursor,
-            },
-        );
 
-        if cached.checkpoint_base.is_none()
-            && let Some(boundary) = cached.boundaries.get(&timeline).cloned()
-            && cached
-                .saved_boundaries
-                .get(&timeline)
-                .is_none_or(|saved| *saved < boundary.through_seq)
-        {
-            match build_prompt_checkpoint(
-                store,
-                artifacts,
-                session_id,
-                &timeline,
-                &boundary,
-                &cached.envelopes,
-            )
-            .await
+            if cached.checkpoint_base.is_none()
+                && let Some(boundary) = cached.boundaries.get(&timeline).cloned()
+                && cached
+                    .saved_boundaries
+                    .get(&timeline)
+                    .is_none_or(|saved| *saved < boundary.through_seq)
             {
-                Ok(checkpoint) => match store.put_projection_checkpoint(checkpoint).await {
-                    Ok(()) => {
-                        cached
-                            .saved_boundaries
-                            .insert(timeline.clone(), boundary.through_seq);
-                    }
+                match build_prompt_checkpoint(
+                    store,
+                    artifacts,
+                    session_id,
+                    &timeline,
+                    &boundary,
+                    &cached.envelopes,
+                )
+                .await
+                {
+                    Ok(checkpoint) => match store.put_projection_checkpoint(checkpoint).await {
+                        Ok(()) => {
+                            cached
+                                .saved_boundaries
+                                .insert(timeline.clone(), boundary.through_seq);
+                        }
+                        Err(error) => tracing::debug!(
+                            session_id = %session_id,
+                            boundary_seq = boundary.through_seq,
+                            ?error,
+                            "prompt projection checkpoint write failed; journal replay remains authoritative"
+                        ),
+                    },
                     Err(error) => tracing::debug!(
                         session_id = %session_id,
                         boundary_seq = boundary.through_seq,
                         ?error,
-                        "prompt projection checkpoint write failed; journal replay remains authoritative"
+                        "prompt projection checkpoint build failed; journal replay remains authoritative"
                     ),
-                },
-                Err(error) => tracing::debug!(
-                    session_id = %session_id,
-                    boundary_seq = boundary.through_seq,
-                    ?error,
-                    "prompt projection checkpoint build failed; journal replay remains authoritative"
-                ),
+                }
             }
-        }
-        self.install(session_id.clone(), cached).await;
-        Ok(projection.as_ref().clone())
+            self.install(session_id.clone(), cached).await;
+            Ok(projection.as_ref().clone())
+            },
+        )
+        .await
     }
 
     async fn install(&self, session_id: SessionId, mut cached: CachedPromptSession) {
@@ -1719,6 +1764,9 @@ async fn replay_cached_session_without_authority(
     session_id: &SessionId,
     head_seq: u64,
 ) -> Result<CachedPromptSession, HaiderError> {
+    haider_platform::phase_trace::measure_active(
+        haider_platform::phase_trace::Phase::PromptHistoryReplay,
+        async {
     let mut cached = CachedPromptSession::default();
     let mut cursor = 0;
     while cursor < head_seq {
@@ -1727,7 +1775,7 @@ async fn replay_cached_session_without_authority(
                 haider_platform::phase_trace::StoreReadCaller::PromptHistory,
                 session_id,
                 cursor,
-                HISTORY_PAGE,
+                crate::sealed_read_limit(cursor, head_seq, HISTORY_PAGE),
             )
             .await?;
         let before = cached.envelopes.len();
@@ -1747,6 +1795,8 @@ async fn replay_cached_session_without_authority(
     cached.flush_boundary_rows();
     cached.head_seq = head_seq;
     Ok(cached)
+        },
+    ).await
 }
 
 async fn prompt_authority_probe(
@@ -1862,6 +1912,44 @@ fn canonicalize_reply_envelope(
     }
     let oldest_handoff = envelope.seq.saturating_sub(64);
     completed_reply_arenas.retain(|_, (completed_seq, _)| *completed_seq >= oldest_handoff);
+}
+
+/// Omitted metadata cannot become provider output when the current run
+/// becomes history. Command origins and context savings are different: the
+/// render prepass consumes them even when their own row is omitted.
+fn omitted_prompt_metadata(envelope: &RawEnvelope) -> bool {
+    if envelope.render.prompt != PromptRender::Omit
+        || envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            != Some("item")
+        || !matches!(
+            envelope
+                .payload
+                .get("event")
+                .and_then(serde_json::Value::as_str),
+            Some("started" | "completed")
+        )
+    {
+        return false;
+    }
+    let Some(item) = envelope.payload.get("item") else {
+        return false;
+    };
+    if item.get("item").and_then(serde_json::Value::as_str) != Some("extension") {
+        return false;
+    }
+    item.get("kind")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|kind| {
+            !matches!(
+                kind,
+                haider_protocol::item::USER_COMMAND_ORIGIN_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND
+            )
+        })
 }
 
 impl CachedPromptSession {
@@ -2170,6 +2258,7 @@ impl CachedPromptSession {
             envelope.seq <= head_seq
                 && envelope.run_id.as_ref() == Some(current_run)
                 && scoped(envelope, branch_id, agent_id)
+                && !omitted_prompt_metadata(envelope)
                 && envelope.payload.decode_event().is_ok_and(|payload| {
                     matches!(
                         payload,
@@ -2341,7 +2430,7 @@ async fn load_prompt_checkpoint(
                 haider_platform::phase_trace::StoreReadCaller::PromptHistory,
                 session_id,
                 anchor_cursor,
-                HISTORY_PAGE,
+                crate::sealed_read_limit(anchor_cursor, decoded.through_seq, HISTORY_PAGE),
             )
             .await
         {

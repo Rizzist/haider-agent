@@ -5933,6 +5933,20 @@ async fn cancel_while_waiting_on_child_detaches_it_within_bound() {
 /// cap result. Depth is unbounded by default; this pins the OPT-IN cap.
 #[tokio::test]
 async fn opt_in_depth_cap_three_rejects_depth_four_as_a_typed_continuable_error() {
+    exercise_opt_in_depth_cap_completion("w6c-recursion", Duration::from_secs(60)).await;
+}
+
+/// Continued-session latency must not delay a local child's terminal result.
+/// Retain the original five-second bound independently of the wave's longer
+/// general recursion observation window. An explicit depth cap preserves the
+/// current unbounded-by-default policy.
+#[tokio::test]
+async fn recursive_completion_preserves_five_second_bound() {
+    exercise_opt_in_depth_cap_completion("turn-latency-recursion-bound", Duration::from_secs(5))
+        .await;
+}
+
+async fn exercise_opt_in_depth_cap_completion(prefix: &str, completion_deadline: Duration) {
     let root = tempfile::tempdir().expect("temp profile");
     let store = SqliteStoreHandle::open(root.path()).await.expect("store");
     let provider = Arc::new(FakeProvider::new(vec![
@@ -6022,11 +6036,11 @@ async fn opt_in_depth_cap_three_rejects_depth_four_as_a_typed_continuable_error(
     let manager_handle = manager.handle();
     hub.install_worker_manager(manager_handle.clone())
         .expect("install manager");
-    let parent_session = SessionId::new("w6c-recursion-root");
-    let parent_run = RunId::new("w6c-recursion-root-run");
-    let accepted = accept_parent(&hub, &parent_session, &parent_run, "w6c-recursion").await;
+    let parent_session = SessionId::new(format!("{prefix}-root"));
+    let parent_run = RunId::new(format!("{prefix}-root-run"));
+    let accepted = accept_parent(&hub, &parent_session, &parent_run, prefix).await;
     manager_handle.submit(accepted).await.expect("submit root");
-    wait_for_state_within(&store, &parent_session, Duration::from_secs(60), |state| {
+    wait_for_state_within(&store, &parent_session, completion_deadline, |state| {
         *state == RunState::Done
     })
     .await;

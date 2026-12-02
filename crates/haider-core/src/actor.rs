@@ -6264,8 +6264,9 @@ impl HarnessActor {
             logical_request_cacheable_history_end =
                 wake_remap.boundary(logical_request_cacheable_history_end);
             let switch_ordinal_before_context = provider_pair_switch_ordinal;
-            let request_projection_compacted = match self
-                .enforce_context_policy(
+            let request_projection_compacted = match haider_platform::phase_trace::measure_active(
+                haider_platform::phase_trace::Phase::ProviderViewCompile,
+                self.enforce_context_policy(
                     &run_id,
                     &mut messages,
                     &mut current_turn_start,
@@ -6277,8 +6278,9 @@ impl HarnessActor {
                     &mut compaction_guard_consumed,
                     &mut provider_pair_switch_ordinal,
                     &mut thinking_pending,
-                )
-                .await
+                ),
+            )
+            .await
             {
                 Ok(compacted) => compacted,
                 Err(DriveError::RebindPending) => continue 'requests,
@@ -6530,8 +6532,12 @@ impl HarnessActor {
                 cache_metadata: Some(cache_metadata.clone()),
                 tool_result_image_projection: request_image_projection,
             };
-            self.provider_slot_evidence =
-                haider_provider::ProviderSlotEvidence::from_request(&provider_request);
+            self.provider_slot_evidence = {
+                let _phase = haider_platform::phase_trace::scope(
+                    haider_platform::phase_trace::Phase::ProviderViewRequest,
+                );
+                haider_provider::ProviderSlotEvidence::from_request(&provider_request)
+            };
             let projected_input_tokens =
                 estimate_if_budget_guarded(self.config.provider_budget_guard.as_deref(), || {
                     estimate_provider_request_input_tokens(
@@ -6699,7 +6705,10 @@ impl HarnessActor {
                     ordinal: provider_request_ordinal,
                     view: provider_view_ledger.clone(),
                 };
-                let provider_view_data = match serde_json::to_value(provider_view_attempt) {
+                let provider_view_data = match haider_platform::phase_trace::sync(
+                    haider_platform::phase_trace::Phase::ProviderViewRequest,
+                    || serde_json::to_value(provider_view_attempt),
+                ) {
                     Ok(data) => data,
                     Err(error) => {
                         return self
@@ -14573,30 +14582,36 @@ impl HarnessActor {
     }
 
     async fn tree_parent(&mut self) -> Result<Option<NodeId>, HaiderError> {
-        if !self.tree_head_initialized {
-            self.tree_head = match self
-                .store
-                .cached_prompt_tree_head(
-                    &self.config.session_id,
-                    self.config.branch_id.as_ref(),
-                    self.config.agent_id.as_ref(),
-                )
-                .await?
-            {
-                Some(head) => head,
-                None => {
-                    PromptHistoryCompiler::latest_head(
-                        self.store.as_ref(),
-                        &self.config.session_id,
-                        self.config.branch_id.as_ref(),
-                        self.config.agent_id.as_ref(),
-                    )
-                    .await?
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderViewCompile,
+            async {
+                if !self.tree_head_initialized {
+                    self.tree_head = match self
+                        .store
+                        .cached_prompt_tree_head(
+                            &self.config.session_id,
+                            self.config.branch_id.as_ref(),
+                            self.config.agent_id.as_ref(),
+                        )
+                        .await?
+                    {
+                        Some(head) => head,
+                        None => {
+                            PromptHistoryCompiler::latest_head(
+                                self.store.as_ref(),
+                                &self.config.session_id,
+                                self.config.branch_id.as_ref(),
+                                self.config.agent_id.as_ref(),
+                            )
+                            .await?
+                        }
+                    };
+                    self.tree_head_initialized = true;
                 }
-            };
-            self.tree_head_initialized = true;
-        }
-        Ok(self.tree_head.clone())
+                Ok(self.tree_head.clone())
+            },
+        )
+        .await
     }
 
     /// Stamps identity/fencing fields, appends (the store assigns `seq` and
@@ -17269,6 +17284,9 @@ fn estimated_request_shaped_context_footprint(
     messages: &[Message],
     volatile_user_tail: Option<&str>,
 ) -> ContextFootprint {
+    let _phase = haider_platform::phase_trace::scope(
+        haider_platform::phase_trace::Phase::ProviderViewRequest,
+    );
     let Some(tail) = volatile_user_tail else {
         return estimated_context_footprint(config, messages);
     };
@@ -17415,6 +17433,9 @@ pub fn estimate_provider_request_input_tokens(
     tools: &[ToolDefinition],
     attachments: &[ResolvedAttachment],
 ) -> u64 {
+    let _phase = haider_platform::phase_trace::scope(
+        haider_platform::phase_trace::Phase::ProviderViewRequest,
+    );
     let mut projection = messages.to_vec();
     apply_tool_result_image_budget(&mut projection);
     estimate_provider_request_input_tokens_raw(&projection, system_prompt, tools, attachments)

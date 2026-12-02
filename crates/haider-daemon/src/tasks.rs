@@ -3,7 +3,8 @@
 //! The JOURNAL is the truth: `task_started` / `task_completed` facts (the
 //! additive [`TaskEventPayload`] union) are appended on the session's own
 //! timeline, and [`TaskRegistry`] — held by the hub — is an in-memory
-//! projection rebuilt lazily per session ([`TaskFacade::adopt_session`]).
+//! projection seeded from indexed live starts ([`TaskFacade::adopt_session`]);
+//! explicit historical output reads select the requested task's two facts.
 //! Re-adoption after a daemon restart reaps stale process groups through an
 //! injectable pid-liveness seam and journals the orphaned completion
 //! honestly.
@@ -25,7 +26,6 @@ use haider_protocol::envelope::{
 };
 use haider_protocol::error::{ErrorCode, HaiderError};
 use haider_protocol::ids::{AgentId, BranchId, EventId, RunId, SessionId, TaskId};
-use haider_protocol::state::RunState;
 use haider_protocol::task::{
     TASK_CONCURRENCY_CAP, TASK_OUTPUT_RETAIN_BYTES, TASK_TAIL_BYTES, TaskCompleted,
     TaskCompletionDelivery, TaskEventPayload, TaskStarted, TaskTerminalState,
@@ -511,17 +511,6 @@ impl TaskRegistry {
             .cloned()
     }
 
-    /// The monitor sees only a task owned by this session and its durable
-    /// terminal digest. It never reads a process or an output side-effect file.
-    pub(crate) fn monitor_completion(
-        &self,
-        session_id: &SessionId,
-        task: &TaskId,
-    ) -> Option<TaskCompleted> {
-        self.get(session_id, task)
-            .and_then(|entry| entry.terminal_fact)
-    }
-
     fn known(&self, session_id: &SessionId, task: &TaskId) -> bool {
         self.lock()
             .get(session_id)
@@ -737,16 +726,16 @@ impl TaskFacade {
         Self { hub, kill_grace }
     }
 
-    /// Rebuilds one session's registry projection from its journal, exactly
+    /// Rebuilds live orphan recovery from indexed durable facts, exactly
     /// once per daemon life, reaping orphans through the REAL liveness probe.
     pub(crate) async fn adopt_session(&self, session_id: &SessionId) -> Result<(), HaiderError> {
         self.adopt_session_with_probe(session_id, probe_group_liveness)
             .await
     }
 
-    /// Ownership can be read from the journal while recovery is in progress.
-    /// Monitor controls must stay responsive without reading a partial output
-    /// projection or waiting for an orphan's process group to be reaped.
+    /// Ownership survives completion and cache eviction while serialized
+    /// recovery is in progress. Read the named durable start without waiting
+    /// for an orphan to be reaped or reading a partial output projection.
     pub(crate) async fn owns_task(
         &self,
         session_id: &SessionId,
@@ -757,10 +746,32 @@ impl TaskFacade {
             return Ok(true);
         }
         Ok(self
-            .scan_session_tasks(session_id)
+            .hub
+            .task_started_fact(session_id, task_id)
             .await?
-            .started
-            .contains_key(task_id))
+            .is_some())
+    }
+
+    /// Read one requested terminal digest without restoring historical tasks.
+    pub(crate) async fn monitor_completion(
+        &self,
+        session_id: &SessionId,
+        task_id: &TaskId,
+    ) -> Result<Option<TaskCompleted>, HaiderError> {
+        if let Some(entry) = self.hub.task_registry().get(session_id, task_id) {
+            return Ok(entry.terminal_fact);
+        }
+        Ok(self
+            .hub
+            .task_terminal_facts(session_id, task_id)
+            .await?
+            .into_iter()
+            .find_map(
+                |envelope| match TaskEventPayload::from_payload_value(&envelope.payload) {
+                    Some(TaskEventPayload::TaskCompleted(completed)) => Some(completed),
+                    _ => None,
+                },
+            ))
     }
 
     /// Supervisor startup must admit recovery before spawning it. Otherwise
@@ -866,30 +877,6 @@ impl TaskFacade {
         let scan = self.scan_session_tasks(session_id).await?;
         for (task, started) in scan.started {
             if registry.known(session_id, &task) {
-                continue;
-            }
-            if let Some(completed) = scan.completed.get(&task) {
-                let state = completed.state.clone();
-                registry.insert_if_absent(
-                    session_id,
-                    TaskEntry {
-                        task: task.clone(),
-                        name: completed.name.clone(),
-                        command: started.fact.command.clone(),
-                        pid: started.fact.pid,
-                        started_at_ms: started.fact.started_at_ms,
-                        state: TaskLiveState::Terminal(state),
-                        run_id: started.run_id.clone(),
-                        branch_id: started.branch_id.clone(),
-                        agent_id: started.agent_id.clone(),
-                        output: completed
-                            .artifact
-                            .is_none()
-                            .then(|| shared_task_output(0, 0)),
-                        kill: None,
-                        terminal_fact: Some(completed.clone()),
-                    },
-                );
                 continue;
             }
             // Orphan: a prior daemon life started it and never completed it.
@@ -1393,7 +1380,11 @@ impl TaskFacade {
             .await
             .map_err(runtime_tool_error)?;
         let task = TaskId::new(task_id);
-        let Some(entry) = self.hub.task_registry().get(session_id, &task) else {
+        let Some(entry) = self
+            .task_entry(session_id, &task)
+            .await
+            .map_err(runtime_tool_error)?
+        else {
             return Ok(unknown_task_result(task_id));
         };
         let terminal_fact = entry.terminal_fact.clone();
@@ -1553,7 +1544,11 @@ impl TaskFacade {
             .await
             .map_err(runtime_tool_error)?;
         let task = TaskId::new(task_id);
-        let Some(entry) = self.hub.task_registry().get(session_id, &task) else {
+        let Some(entry) = self
+            .task_entry(session_id, &task)
+            .await
+            .map_err(runtime_tool_error)?
+        else {
             return Ok(unknown_task_result(task_id));
         };
         if let TaskLiveState::Terminal(state) = &entry.state {
@@ -1646,40 +1641,7 @@ impl TaskFacade {
         &self,
         session_id: &SessionId,
     ) -> Result<Option<(RunId, Option<BranchId>)>, HaiderError> {
-        let mut cursor = 0;
-        let mut states = HashMap::<RunId, (RunState, Option<BranchId>, u64)>::new();
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Tasks,
-                    session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                break;
-            }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            for envelope in page {
-                let Some(run_id) = envelope.run_id.clone() else {
-                    continue;
-                };
-                if let Ok(haider_protocol::EventPayload::RunState(state)) =
-                    envelope.payload.decode_event()
-                {
-                    states.insert(run_id, (state, envelope.branch_id, envelope.seq));
-                }
-            }
-        }
-        Ok(states
-            .into_iter()
-            .filter(|(_, (state, _, _))| {
-                !state.is_terminal() && *state != RunState::Cancelling && *state != RunState::Queued
-            })
-            .max_by_key(|(_, (_, _, seq))| *seq)
-            .map(|(run_id, (_, branch_id, _))| (run_id, branch_id)))
+        self.hub.task_active_run(session_id).await
     }
 
     /// Delivers a durable typed subsystem notification to an active run
@@ -1796,46 +1758,80 @@ impl TaskFacade {
     }
 
     async fn scan_session_tasks(&self, session_id: &SessionId) -> Result<TaskScan, HaiderError> {
-        let mut cursor = 0;
         let mut scan = TaskScan::default();
-        loop {
-            let page = self
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::Tasks,
-                    session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                return Ok(scan);
-            }
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            for envelope in page {
-                let Some(event) = TaskEventPayload::from_payload_value(&envelope.payload) else {
-                    continue;
-                };
-                match event {
-                    TaskEventPayload::TaskStarted(fact) => {
-                        scan.started.insert(
-                            fact.task.clone(),
-                            ScannedStart {
-                                fact,
-                                run_id: envelope
-                                    .run_id
-                                    .unwrap_or_else(|| RunId::new("task-unknown-run")),
-                                branch_id: envelope.branch_id,
-                                agent_id: envelope.agent_id,
-                            },
-                        );
-                    }
-                    TaskEventPayload::TaskCompleted(fact) => {
-                        scan.completed.insert(fact.task.clone(), fact);
-                    }
-                }
+        for envelope in self.hub.task_adoption_facts(session_id).await? {
+            if let Some(TaskEventPayload::TaskStarted(fact)) =
+                TaskEventPayload::from_payload_value(&envelope.payload)
+            {
+                scan.started.insert(
+                    fact.task.clone(),
+                    ScannedStart {
+                        fact,
+                        run_id: envelope
+                            .run_id
+                            .unwrap_or_else(|| RunId::new("task-unknown-run")),
+                        branch_id: envelope.branch_id,
+                        agent_id: envelope.agent_id,
+                    },
+                );
             }
         }
+        Ok(scan)
+    }
+
+    /// Historical output is read only for the requested task. Startup and
+    /// live observation need no completed-task materialization.
+    async fn task_entry(
+        &self,
+        session_id: &SessionId,
+        task: &TaskId,
+    ) -> Result<Option<TaskEntry>, HaiderError> {
+        let registry = self.hub.task_registry();
+        if let Some(entry) = registry.get(session_id, task) {
+            return Ok(Some(entry));
+        }
+        let mut started = None;
+        let mut completed = None;
+        for envelope in self.hub.task_terminal_facts(session_id, task).await? {
+            match TaskEventPayload::from_payload_value(&envelope.payload) {
+                Some(TaskEventPayload::TaskStarted(fact)) => {
+                    started = Some(ScannedStart {
+                        fact,
+                        run_id: envelope
+                            .run_id
+                            .unwrap_or_else(|| RunId::new("task-unknown-run")),
+                        branch_id: envelope.branch_id,
+                        agent_id: envelope.agent_id,
+                    });
+                }
+                Some(TaskEventPayload::TaskCompleted(fact)) => completed = Some(fact),
+                None => {}
+            }
+        }
+        let (Some(started), Some(completed)) = (started, completed) else {
+            return Ok(None);
+        };
+        registry.insert_if_absent(
+            session_id,
+            TaskEntry {
+                task: task.clone(),
+                name: completed.name.clone(),
+                command: started.fact.command,
+                pid: started.fact.pid,
+                started_at_ms: started.fact.started_at_ms,
+                state: TaskLiveState::Terminal(completed.state.clone()),
+                run_id: started.run_id,
+                branch_id: started.branch_id,
+                agent_id: started.agent_id,
+                output: completed
+                    .artifact
+                    .is_none()
+                    .then(|| shared_task_output(0, 0)),
+                kill: None,
+                terminal_fact: Some(completed),
+            },
+        );
+        Ok(registry.get(session_id, task))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1897,7 +1893,6 @@ pub(crate) fn test_task_fact_envelope(
 #[derive(Default)]
 struct TaskScan {
     started: HashMap<TaskId, ScannedStart>,
-    completed: HashMap<TaskId, TaskCompleted>,
 }
 
 struct ScannedStart {
