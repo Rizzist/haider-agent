@@ -515,7 +515,9 @@ mod tests {
             "Denied%20https://host.example/path%20QvBlue7x",
         ] {
             let view = CanonicalText::new(source);
-            let start = view.text.find("https://").expect("URI");
+            let Some(start) = view.text.find("https://") else {
+                panic!("decoded URI missing: {}", view.text);
+            };
             let end = start + "https://host.example/path".len();
             assert_eq!(view.original_token_end(start, end), view.text.len());
         }
@@ -527,7 +529,9 @@ mod tests {
             r"Denied\u0020\\u0068ttps://host.example/path\u0020failed.",
         ] {
             let view = CanonicalText::new(source);
-            let start = view.text.find("https://").expect("URI");
+            let Some(start) = view.text.find("https://") else {
+                panic!("decoded URI missing: {}", view.text);
+            };
             let end = start + "https://host.example/path".len();
             assert_eq!(view.original_token_end(start, end), end, "{source}");
         }
