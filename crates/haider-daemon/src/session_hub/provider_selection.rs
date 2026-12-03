@@ -14,6 +14,8 @@ pub(super) struct SelectionReaders {
     operations: tokio::sync::Mutex<HashMap<SessionId, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     #[cfg(test)]
     pub history_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub automatic_reads: std::sync::atomic::AtomicU64,
 }
 
 impl SelectionReaders {
@@ -778,17 +780,10 @@ impl SessionHub {
         through_seq: u64,
     ) -> Result<(), HaiderError> {
         use haider_protocol::session::RunOutputPairPinnedV1;
-        let automatic_runs = if fold.head_seq == 0 {
-            self.inner
-                .store
-                .automatic_run_switches(session_id.clone())
-                .await?
-        } else {
-            self.inner
-                .store
-                .automatic_run_switches_after(session_id.clone(), fold.head_seq)
-                .await?
-        };
+        // Only old unowned model selections need their receipt to prove
+        // which run switched. Ordinary turn traffic never uses that lookup.
+        let legacy_after_seq = fold.head_seq;
+        let mut automatic_runs = None;
         let mut cursor = fold.head_seq;
         let mut rows_read = 0;
         let ProviderSelectionFold {
@@ -876,22 +871,47 @@ impl SessionHub {
                 // Legacy automatic receipts prove the run owner. Ordinary
                 // selections with equal coordinates do not enter this map.
                 if event.run_id.is_none()
-                    && let Some(run_id) = automatic_runs.get(&event.seq)
                     && let Some(selected) =
                         haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
                 {
-                    changes.push((
-                        event.seq,
-                        RunOutputPairChange::SwitchPrepared {
-                            run_id: run_id.clone(),
-                            model_catalog_key: selected.model_catalog_key,
-                            output_budget: None,
-                            provider: selected.provider,
-                            model: selected.model,
-                            rebind_seq: None,
-                            resolved_alias: None,
-                        },
-                    ));
+                    let automatic_runs = match &mut automatic_runs {
+                        Some(runs) => runs,
+                        empty @ None => {
+                            #[cfg(test)]
+                            self.inner
+                                .selection_readers
+                                .automatic_reads
+                                .fetch_add(1, Ordering::Relaxed);
+                            empty.insert(if legacy_after_seq == 0 {
+                                self.inner
+                                    .store
+                                    .automatic_run_switches(session_id.clone())
+                                    .await?
+                            } else {
+                                self.inner
+                                    .store
+                                    .automatic_run_switches_after(
+                                        session_id.clone(),
+                                        legacy_after_seq,
+                                    )
+                                    .await?
+                            })
+                        }
+                    };
+                    if let Some(run_id) = automatic_runs.get(&event.seq) {
+                        changes.push((
+                            event.seq,
+                            RunOutputPairChange::SwitchPrepared {
+                                run_id: run_id.clone(),
+                                model_catalog_key: selected.model_catalog_key,
+                                output_budget: None,
+                                provider: selected.provider,
+                                model: selected.model,
+                                rebind_seq: None,
+                                resolved_alias: None,
+                            },
+                        ));
+                    }
                 }
                 if let Some(run_id) = event.run_id.as_ref()
                     && let Some(rebind_seq) = event

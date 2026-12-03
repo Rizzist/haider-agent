@@ -400,3 +400,246 @@ async fn provider_selection_generated_journals_match_full_replay_and_read_only_s
         reopened.close().await.expect("close reopened");
     }
 }
+
+#[tokio::test]
+async fn provider_selection_reads_legacy_receipts_only_when_needed() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+    let session = SessionId::new("legacy-lookup");
+    let run = RunId::new("legacy-lookup-run");
+    hub.create_internal_session(haider_core::SessionCreateCommand {
+        resolved_model: None,
+        command_id: "legacy-create".into(),
+        request_digest: "legacy-create".into(),
+        request_json: "{}".into(),
+        session_id: session.clone(),
+        cwd: "/tmp".into(),
+        provider: "fake".into(),
+        model_catalog_key: None,
+        model: "legacy-model".into(),
+        max_tokens: 4096,
+        max_tokens_source: None,
+        permission_overrides: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        system_prompt_version: "test".into(),
+        event_id: EventId::new("legacy-created"),
+        device_id: DeviceId::new("selection-test"),
+    })
+    .await
+    .expect("create");
+    let mut states = [
+        event(
+            &session,
+            &run,
+            100,
+            serde_json::to_value(EventPayload::RunState(RunState::Queued)).expect("queued"),
+        ),
+        event(
+            &session,
+            &run,
+            101,
+            serde_json::to_value(EventPayload::RunState(RunState::Thinking)).expect("thinking"),
+        ),
+    ];
+    store.append(&mut states).await.expect("start");
+    let first = hub
+        .run_output_pair(&session, &run)
+        .await
+        .expect("read")
+        .expect("pair");
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .automatic_reads
+            .load(Ordering::Relaxed),
+        0,
+        "ordinary turn traffic must not query legacy selection receipts"
+    );
+    let mut owned = [event(
+        &session,
+        &run,
+        102,
+        serde_json::json!({
+            "type":"model_selected", "provider":"fake", "model":"owned-next-turn", "selection_epoch":10
+        }),
+    )];
+    store.append(&mut owned).await.expect("owned selection");
+    hub.run_output_pair(&session, &run)
+        .await
+        .expect("owned read");
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .automatic_reads
+            .load(Ordering::Relaxed),
+        0,
+        "run-owned selections do not need legacy receipts"
+    );
+    let mut ordinary: Vec<_> = (103..=402).map(|ordinal| {
+        let mut selected = event(&session, &run, ordinal, serde_json::json!({
+            "type":"model_selected", "provider":"fake", "model":"ordinary-next-turn", "selection_epoch":ordinal
+        }));
+        selected.run_id = None;
+        selected
+    }).collect();
+    store
+        .append(&mut ordinary)
+        .await
+        .expect("unowned selections");
+    let unchanged = hub
+        .run_output_pair(&session, &run)
+        .await
+        .expect("read unowned")
+        .expect("pair");
+    assert_eq!(
+        unchanged.model, first.model,
+        "ordinary choices must not change this run"
+    );
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .automatic_reads
+            .load(Ordering::Relaxed),
+        1,
+        "all unowned selections across pages share one receipt read"
+    );
+    append_legacy_automatic_selection(&store, &session, &run, 0).await;
+    let adopted = hub
+        .run_output_pair(&session, &run)
+        .await
+        .expect("legacy automatic")
+        .expect("pair");
+    assert_eq!(
+        adopted.model, "automatic-0",
+        "legacy receipt must still prove the run owner"
+    );
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .automatic_reads
+            .load(Ordering::Relaxed),
+        2
+    );
+    hub.shutdown().await.expect("shutdown");
+    store.close().await.expect("close");
+    let store = SqliteStoreHandle::open(root.path()).await.expect("reopen");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("reopened hub");
+    let restored = hub
+        .run_output_pair(&session, &run)
+        .await
+        .expect("restored")
+        .expect("pair");
+    assert_eq!(restored.model, "automatic-0");
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .automatic_reads
+            .load(Ordering::Relaxed),
+        0,
+        "a sealed checkpoint needs no legacy lookup after restart"
+    );
+    append_legacy_automatic_selection(&store, &session, &run, 1).await;
+    let latest = hub
+        .run_output_pair(&session, &run)
+        .await
+        .expect("fresh suffix")
+        .expect("pair");
+    assert_eq!(
+        latest.model, "automatic-1",
+        "an empty earlier lookup cannot hide a new receipt"
+    );
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .automatic_reads
+            .load(Ordering::Relaxed),
+        1
+    );
+    let mut cold = ProviderSelectionFold::default();
+    let head = store.latest_seq(&session).await.expect("head");
+    hub.advance_provider_selection(&session, &mut cold, head)
+        .await
+        .expect("full replay");
+    let replayed = hub
+        .reduce_run_output_pair(&session, Some(&run), &mut cold)
+        .await
+        .expect("reduce")
+        .expect("pair");
+    assert_eq!(
+        serde_json::to_value(latest).expect("latest value"),
+        serde_json::to_value(replayed).expect("full value")
+    );
+    assert_eq!(
+        hub.inner
+            .selection_readers
+            .automatic_reads
+            .load(Ordering::Relaxed),
+        2,
+        "a full replay also shares its legacy lookup"
+    );
+    println!(
+        "LEGACY-LOOKUP ordinary=0 owned=0 unowned=1 automatic=preserved restart=preserved suffix=fresh full=equal"
+    );
+    hub.shutdown().await.expect("shutdown final");
+    store.close().await.expect("close final");
+}
+
+async fn append_legacy_automatic_selection(
+    store: &SqliteStoreHandle,
+    session: &SessionId,
+    run: &RunId,
+    ordinal: u64,
+) {
+    store
+        .select_session_model(haider_store::SessionSelectModelCommand {
+            quota_wait: None,
+            command_id: format!("legacy-auto-{ordinal}"),
+            request_digest: format!("legacy-auto-{ordinal}"),
+            request_json: serde_json::json!({"automatic":true,"run_id":run}).to_string(),
+            session_id: session.clone(),
+            worker_generation: store.worker_generation(),
+            provider: "fake".into(),
+            model: format!("automatic-{ordinal}"),
+            model_catalog_key: None,
+            expected_pair: None,
+            automatic_run: None,
+            account_alias: None,
+            output_budget: Some(
+                haider_protocol::output_budget::SessionOutputBudgetSourceV1::UserSet {
+                    requested: 4096,
+                }
+                .apply(4096, 4096),
+            ),
+            event_id: EventId::new(format!("legacy-auto-{ordinal}")),
+            device_id: DeviceId::new("legacy-lookup"),
+        })
+        .await
+        .expect("legacy automatic receipt");
+    // Older automatic receipts omit the served account. A later run-owned
+    // observation supplies that witness without borrowing a next-turn epoch.
+    let mut observation = [event(
+        session,
+        run,
+        1000 + ordinal as usize,
+        serde_json::to_value(EventPayload::Item(ItemEvent::Completed {
+            item_id: ItemId::new(format!("legacy-observation-{ordinal}")),
+            item: TurnItem::Extension {
+                kind: RunOutputRouteSnapshotV1::RESOLVED_KIND.into(),
+                data: serde_json::json!({
+                    "provider":"fake", "model":format!("automatic-{ordinal}"),
+                    "rebind_id":null, "base_url":null, "account":null,
+                    "resolved_alias":"observed-legacy", "resolved_seen":true,
+                    "selection_epoch":0, "reset_epoch":0
+                }),
+            },
+        }))
+        .expect("observation"),
+    )];
+    store
+        .append(&mut observation)
+        .await
+        .expect("run-owned observation");
+}
