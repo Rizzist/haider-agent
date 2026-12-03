@@ -198,6 +198,14 @@ fn round8_exceptions_own_whole_atoms() {
                         output.contains(&spellings(route)[encoding]),
                         "{input}: {output}"
                     );
+                    // A complete prose encoding layer keeps its ordinary
+                    // suffix distinct from the URI's original token.
+                    if encoding <= 3 {
+                        assert!(
+                            output.ends_with(&spellings(" failed.")[encoding]),
+                            "{input}: {output}"
+                        );
+                    }
                 }
             }
         }
