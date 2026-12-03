@@ -4012,11 +4012,16 @@ under source tripwires. All other production crate roots carry a forbid.
 Source-input tripwires apply only where compiler inheritance does not protect
 code: the account_changes tree, the three defining crates, and items at the
 daemon root. Their source set is git-tracked workspace files, excluding `target`
-and `.git`. Literal module paths and code/string/byte includes must resolve into
-that set. Absolute paths, conditional paths and paths inside inline modules
+and `.git`. Every ordinary out-of-line module must resolve to one tracked
+`name.rs` or `name/mod.rs` input, including raw module identifiers. Child modules
+of ordinary files use the module's subdirectory; children of `#[path]` inputs
+and included files use the input file's directory. Literal module paths and
+code/string/byte includes must also resolve into that set. Absolute paths,
+conditional paths and paths inside inline modules
 require review; that list is empty. Attributes in function blocks and macro
 arguments are checked too. A path attribute in opaque macro input requires review
-because the module directory depends on the expansion. Code includes in expression position are parsed as
+because the module directory depends on the expansion. Module declarations in
+opaque macro arguments also require review. Code includes in expression position are parsed as
 expressions; item includes are parsed as items. Includes in opaque macro
 arguments or statements accept valid item or expression source without expanding
 the macro, and still receive the same tracked-path and source checks. Untracked inputs within a

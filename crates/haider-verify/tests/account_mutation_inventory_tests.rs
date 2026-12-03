@@ -16,7 +16,11 @@
 //! Unprotected crate roots allow only modules, imports and cfg compile_error
 //! literals. Daemon modules except account_changes carry the forbid marker.
 //! Literal module/include inputs in scoped code must resolve into the source
-//! set; expression includes are parsed as expressions. Opaque macro/statement
+//! set, including ordinary out-of-line modules and raw module names. Child
+//! lookup follows each input's origin: ordinary modules own a subdirectory;
+//! explicit paths and includes use their file's directory. Expression includes
+//! are parsed as expressions. Opaque module declarations require review.
+//! Opaque macro/statement
 //! includes accept valid items or expressions without expansion; opaque module
 //! path attributes require review because their owning directory is unknown.
 //! Indirect module paths,
@@ -1428,6 +1432,34 @@ enum InputContext {
     Opaque,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct SourceInput {
+    file: PathBuf,
+    context: InputContext,
+    module_directory: PathBuf,
+}
+
+impl SourceInput {
+    // Both #[path] and include! reset child-module lookup to the input's
+    // directory. An ordinary foo.rs module instead looks below foo/.
+    fn explicit(file: PathBuf, context: InputContext) -> Self {
+        Self {
+            module_directory: file.parent().expect("input parent").to_path_buf(),
+            file,
+            context,
+        }
+    }
+}
+
+fn ordinary_module_directory(file: &Path) -> PathBuf {
+    let parent = file.parent().expect("module parent");
+    if matches!(file.file_name().and_then(|n| n.to_str()), Some("mod.rs")) {
+        parent.to_path_buf()
+    } else {
+        parent.join(file.file_stem().expect("module name"))
+    }
+}
+
 fn include_position(mac: &syn::Macro) -> Option<(usize, usize)> {
     let segment = mac.path.segments.last()?;
     if segment.ident.to_string().trim_start_matches("r#") != "include" {
@@ -1440,11 +1472,13 @@ fn include_position(mac: &syn::Macro) -> Option<(usize, usize)> {
 struct SourceInputs<'a> {
     set: &'a SourceSet,
     file: &'a Path,
+    module_directory: PathBuf,
     inline: bool,
-    inputs: Vec<(PathBuf, InputContext)>,
+    inputs: Vec<SourceInput>,
     expression_includes: BTreeSet<(usize, usize)>,
     item_includes: BTreeSet<(usize, usize)>,
     parsed_attributes: BTreeSet<(usize, usize)>,
+    parsed_modules: BTreeSet<(usize, usize)>,
     protected: Vec<proc_macro2::Span>,
     errors: Vec<String>,
     paths: usize,
@@ -1458,7 +1492,9 @@ impl SourceInputs<'_> {
             self.set
                 .resolve(self.file.parent().expect("source parent"), &literal)
         }) {
-            Some(path) if code => self.inputs.push((path, InputContext::Items)),
+            Some(path) if code => self
+                .inputs
+                .push(SourceInput::explicit(path, InputContext::Items)),
             Some(_) => {}
             None => self
                 .errors
@@ -1534,8 +1570,8 @@ impl SourceInputs<'_> {
                                 // on an inline module with a different directory.
                                 self.errors
                                     .push("path in opaque macro input requires review".into());
+                                self.visit_attribute(&attr);
                             }
-                            self.visit_attribute(&attr);
                         }
                     }
                     Err(_) => self.errors.push("module attribute requires review".into()),
@@ -1545,6 +1581,15 @@ impl SourceInputs<'_> {
                 && tokens.get(i + 1).and_then(token_name).as_deref() == Some("as")
             {
                 self.errors.push("include alias requires review".into());
+            }
+            if token_name(token).as_deref() == Some("mod")
+                && tokens.get(i + 1).and_then(token_name).is_some()
+                && !self
+                    .parsed_modules
+                    .contains(&(position.line, position.column))
+            {
+                self.errors
+                    .push("module in opaque macro input requires review".into());
             }
             if let Some(name) = token_name(token)
                 && matches!(name.as_str(), "include" | "include_str" | "include_bytes")
@@ -1557,7 +1602,7 @@ impl SourceInputs<'_> {
                     let position = token.span().start();
                     if name == "include" && self.inputs.len() > before {
                         let position = (position.line, position.column);
-                        self.inputs.last_mut().expect("include input").1 =
+                        self.inputs.last_mut().expect("include input").context =
                             if self.item_includes.contains(&position) {
                                 InputContext::Items
                             } else if self.expression_includes.contains(&position) {
@@ -1627,10 +1672,48 @@ impl<'ast> Visit<'ast> for SourceInputs<'_> {
             self.protected.push(module.span());
             return;
         }
+        let position = module.mod_token.span.start();
+        self.parsed_modules.insert((position.line, position.column));
+        let name = module.ident.to_string();
+        let name = name.trim_start_matches("r#");
+        if module.content.is_none()
+            && !module.attrs.iter().any(|a| {
+                path_name(a.path()).as_deref() == Some("path")
+                    || (path_name(a.path()).as_deref() == Some("cfg_attr")
+                        && has_path_assignment(a.meta.to_token_stream()))
+            })
+        {
+            let candidates = [
+                self.module_directory.join(format!("{name}.rs")),
+                self.module_directory.join(name).join("mod.rs"),
+            ];
+            let tracked: Vec<_> = candidates
+                .iter()
+                .filter(|path| self.set.canonical.contains(*path))
+                .cloned()
+                .collect();
+            if tracked.len() == 1 {
+                let file = tracked.into_iter().next().expect("one module input");
+                self.inputs.push(SourceInput {
+                    module_directory: ordinary_module_directory(&file),
+                    file,
+                    context: InputContext::Items,
+                });
+            } else {
+                self.errors.push(format!(
+                    "module {name} must resolve to one tracked source input: {candidates:?}"
+                ));
+            }
+        }
         let prior = self.inline;
+        let directory = self.module_directory.clone();
         self.inline |= module.content.is_some();
+        if module.content.is_some() {
+            self.module_directory.push(name);
+        }
         visit::visit_item_mod(self, module);
         self.inline = prior;
+        self.module_directory = directory;
     }
 }
 
@@ -1644,6 +1727,16 @@ fn inspect_context<'a>(
     source: &str,
     context: InputContext,
 ) -> SourceInputs<'a> {
+    inspect_context_at(set, file, source, context, ordinary_module_directory(file))
+}
+
+fn inspect_context_at<'a>(
+    set: &'a SourceSet,
+    file: &'a Path,
+    source: &str,
+    context: InputContext,
+    module_directory: PathBuf,
+) -> SourceInputs<'a> {
     let expression = match context {
         InputContext::Items => false,
         InputContext::Expression => true,
@@ -1652,7 +1745,7 @@ fn inspect_context<'a>(
         // path/include and macro-definition checks here.
         InputContext::Opaque => syn::parse_file(source).is_err(),
     };
-    inspect_input(set, file, source, expression)
+    inspect_input_at(set, file, source, expression, module_directory)
 }
 
 fn inspect_input<'a>(
@@ -1661,16 +1754,34 @@ fn inspect_input<'a>(
     source: &str,
     expression: bool,
 ) -> SourceInputs<'a> {
+    inspect_input_at(
+        set,
+        file,
+        source,
+        expression,
+        ordinary_module_directory(file),
+    )
+}
+
+fn inspect_input_at<'a>(
+    set: &'a SourceSet,
+    file: &'a Path,
+    source: &str,
+    expression: bool,
+    module_directory: PathBuf,
+) -> SourceInputs<'a> {
     let normalized = source.replace("\r\n", "\n");
     let source = normalized.as_str();
     let mut review = SourceInputs {
         set,
         file,
+        module_directory,
         inline: false,
         inputs: Vec::new(),
         expression_includes: BTreeSet::new(),
         item_includes: BTreeSet::new(),
         parsed_attributes: BTreeSet::new(),
+        parsed_modules: BTreeSet::new(),
         protected: Vec::new(),
         errors: Vec::new(),
         paths: 0,
@@ -1701,69 +1812,12 @@ fn inspect_input<'a>(
     review
 }
 
-// Follow ordinary module declarations from unprotected roots, including the
-// account_changes tree. Included files are followed by SourceInputs separately.
-fn unprotected_modules(
-    set: &SourceSet,
-    file: &Path,
-    items: &[syn::Item],
-) -> Vec<(PathBuf, InputContext)> {
-    fn walk(
-        set: &SourceSet,
-        directory: &Path,
-        items: &[syn::Item],
-        output: &mut Vec<(PathBuf, InputContext)>,
-    ) {
-        for item in items {
-            let syn::Item::Mod(module) = item else {
-                continue;
-            };
-            if has_forbid(&module.attrs) {
-                continue;
-            }
-            if let Some((_, items)) = &module.content {
-                walk(
-                    set,
-                    &directory.join(module.ident.to_string()),
-                    items,
-                    output,
-                );
-            } else if !module.attrs.iter().any(|a| a.path().is_ident("path")) {
-                let name = module.ident.to_string();
-                let candidates = [
-                    directory.join(format!("{name}.rs")),
-                    directory.join(name).join("mod.rs"),
-                ];
-                if let Some(path) = candidates.into_iter().find(|p| {
-                    set.files
-                        .iter()
-                        .any(|member| member == p.strip_prefix(&set.root).expect("member"))
-                }) {
-                    output.push((path, InputContext::Items));
-                }
-            }
-        }
-    }
-    let parent = file.parent().expect("module parent");
-    let directory = if matches!(
-        file.file_name().and_then(|n| n.to_str()),
-        Some("lib.rs" | "mod.rs")
-    ) {
-        parent.to_path_buf()
-    } else {
-        parent.join(file.file_stem().expect("module name"))
-    };
-    let mut output = Vec::new();
-    walk(set, &directory, items, &mut output);
-    output
-}
-
 #[test]
 fn module_and_include_inputs_stay_in_the_tracked_source_set() {
     let set = source_set();
     let mut pending: Vec<_> = ["accounts", "core", "store", "daemon"]
         .map(|name| {
-            (
+            SourceInput::explicit(
                 set.root.join(format!("crates/haider-{name}/src/lib.rs")),
                 InputContext::Items,
             )
@@ -1773,12 +1827,13 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
     let mut errors = Vec::new();
     let mut reviewed = BTreeSet::new();
     let (mut paths, mut includes) = (0, 0);
-    while let Some((file, context)) = pending.pop() {
-        if !seen.insert((file.clone(), context)) {
+    while let Some(input) = pending.pop() {
+        if !seen.insert(input.clone()) {
             continue;
         }
+        let file = input.file;
         let source = fs::read_to_string(&file).expect("tracked Rust input");
-        let review = inspect_context(set, &file, &source, context);
+        let review = inspect_context_at(set, &file, &source, input.context, input.module_directory);
         paths += review.paths;
         includes += review.includes;
         errors.extend(
@@ -1788,11 +1843,6 @@ fn module_and_include_inputs_stay_in_the_tracked_source_set() {
                 .map(|e| format!("{}: {e}", file.display())),
         );
         pending.extend(review.inputs);
-        if context != InputContext::Expression
-            && let Ok(ast) = syn::parse_file(&source)
-        {
-            pending.extend(unprotected_modules(set, &file, &ast.items));
-        }
     }
     // Preserve the seven exact definition reviews even in compiler-protected
     // crates. New definitions there inherit forbid and need no source tripwire.
@@ -1858,6 +1908,150 @@ impl Drop for TestSources {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn ordinary_module_inputs_require_tracked_files_and_preserve_input_origins() {
+    let fixture = TestSources::new("ordinary-module-inputs");
+    let directory = fixture.0.canonicalize().expect("fixture root");
+    let tracked = [
+        ("lib.rs", ""),
+        ("plain.rs", "pub mod child;"),
+        ("plain/child.rs", ""),
+        ("folder/mod.rs", "pub mod child;"),
+        ("folder/child.rs", ""),
+        ("raw_name.rs", "pub mod child;"),
+        ("raw_name/child.rs", ""),
+        ("inline/child.rs", ""),
+        ("custom/alias.rs", "pub mod child;"),
+        ("custom/child.rs", ""),
+        ("pieces/items.inc", "pub mod child;"),
+        ("pieces/items.rs", "pub mod child;"),
+        ("pieces/child.rs", ""),
+        ("main.rs", "pub mod child;"),
+        ("main/child.rs", ""),
+    ];
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&directory)
+            .status()
+            .expect("fixture git")
+            .success()
+    );
+    for (name, source) in tracked {
+        let file = directory.join(name);
+        fs::create_dir_all(file.parent().expect("fixture parent")).expect("fixture directory");
+        fs::write(file, source).expect("fixture source");
+    }
+    assert!(
+        std::process::Command::new("git")
+            .args(["add", "."])
+            .current_dir(&directory)
+            .status()
+            .expect("track fixtures")
+            .success()
+    );
+    for name in [
+        "omitted.rs",
+        "omitted_folder/mod.rs",
+        "inline/omitted.rs",
+        "plain/omitted.rs",
+        "custom/omitted.rs",
+        "pieces/omitted.rs",
+    ] {
+        let file = directory.join(name);
+        fs::create_dir_all(file.parent().expect("fixture parent")).expect("fixture directory");
+        fs::write(file, "pub fn ordinary() {} ").expect("untracked source");
+    }
+    let set = SourceSet::tracked(&directory);
+    let file = directory.join("lib.rs");
+    let inspect = |source: &str| {
+        inspect_context_at(&set, &file, source, InputContext::Items, directory.clone())
+    };
+    for source in [
+        "mod omitted;",
+        "pub mod omitted;",
+        "pub(crate) mod r#omitted;",
+        "#[cfg(unix)] mod omitted;",
+        "#[cfg(any())] mod omitted;",
+        "mod omitted_folder;",
+        "mod missing;",
+        "mod inline { mod omitted; }",
+        "forward! { mod omitted; }",
+        "forward! { mod hidden {} }",
+    ] {
+        assert!(
+            !inspect(source).errors.is_empty(),
+            "untracked module: {source}"
+        );
+    }
+    for (source, expected) in [
+        ("mod plain;", "plain/child.rs"),
+        ("pub mod folder;", "folder/child.rs"),
+        ("mod r#raw_name;", "raw_name/child.rs"),
+        ("mod main;", "main/child.rs"),
+        (
+            "#[path = \"custom/alias.rs\"] mod named;",
+            "custom/child.rs",
+        ),
+        (
+            "#[r#path = \"custom/alias.rs\"] mod named;",
+            "custom/child.rs",
+        ),
+        ("include!(\"pieces/items.inc\");", "pieces/child.rs"),
+        ("include!(\"pieces/items.rs\");", "pieces/child.rs"),
+        (
+            "mod inline { include!(\"pieces/items.inc\"); }",
+            "pieces/child.rs",
+        ),
+        (
+            "fn f() { #[path = \"custom/alias.rs\"] mod named; }",
+            "custom/child.rs",
+        ),
+    ] {
+        let review = inspect(source);
+        assert!(
+            review.errors.is_empty(),
+            "control {source}: {:?}",
+            review.errors
+        );
+        assert_eq!(review.inputs.len(), 1, "control {source}");
+        let input = &review.inputs[0];
+        let child_source = fs::read_to_string(&input.file).expect("child source");
+        let child = inspect_context_at(
+            &set,
+            &input.file,
+            &child_source,
+            input.context,
+            input.module_directory.clone(),
+        );
+        assert!(
+            child.errors.is_empty(),
+            "child {source}: {:?}",
+            child.errors
+        );
+        assert_eq!(child.inputs.len(), 1, "child {source}");
+        assert_eq!(child.inputs[0].file, directory.join(expected), "{source}");
+        let omitted = inspect_context_at(
+            &set,
+            &input.file,
+            "mod omitted;",
+            input.context,
+            input.module_directory.clone(),
+        );
+        assert!(!omitted.errors.is_empty(), "untracked child: {source}");
+    }
+    let inline = inspect("mod inline { mod child; }");
+    assert!(inline.errors.is_empty());
+    assert_eq!(inline.inputs[0].file, directory.join("inline/child.rs"));
+    let protected =
+        inspect("#[cfg_attr(not(test), forbid(clippy::disallowed_methods))] mod omitted;");
+    assert!(protected.errors.is_empty());
+    assert!(protected.inputs.is_empty());
+    println!(
+        "ORDINARY-MODULES rejected=10 origin-controls=10 omitted-children=10 controls=2 wrong=0"
+    );
 }
 
 #[test]
@@ -2230,10 +2424,13 @@ fn expression_includes_are_expressions_and_keep_the_tracked_path_rule() {
         );
         assert_eq!(
             review.inputs,
-            vec![(file.clone(), InputContext::Expression)]
+            vec![SourceInput::explicit(
+                file.clone(),
+                InputContext::Expression
+            )]
         );
         assert!(
-            inspect_context(set, &file, "24", review.inputs[0].1)
+            inspect_context(set, &file, "24", review.inputs[0].context)
                 .errors
                 .is_empty()
         );
@@ -2268,9 +2465,9 @@ fn expression_includes_are_expressions_and_keep_the_tracked_path_rule() {
         let control = inspect_source_inputs(set, &file, &source);
         assert!(control.errors.is_empty(), "macro include: {source}");
         assert_eq!(control.inputs.len(), 1);
-        assert_eq!(control.inputs[0].1, InputContext::Opaque);
+        assert_eq!(control.inputs[0].context, InputContext::Opaque);
         assert!(
-            inspect_context(set, &file, "24", control.inputs[0].1)
+            inspect_context(set, &file, "24", control.inputs[0].context)
                 .errors
                 .is_empty(),
             "expression include in macro arguments rejected: {source}"
@@ -2284,7 +2481,10 @@ fn expression_includes_are_expressions_and_keep_the_tracked_path_rule() {
     ] {
         let control = inspect_source_inputs(set, &file, source);
         assert!(control.errors.is_empty());
-        assert_eq!(control.inputs, vec![(file.clone(), InputContext::Items)]);
+        assert_eq!(
+            control.inputs,
+            vec![SourceInput::explicit(file.clone(), InputContext::Items)]
+        );
     }
     assert!(
         inspect_context(set, &file, "fn ordinary() {}", InputContext::Opaque)
