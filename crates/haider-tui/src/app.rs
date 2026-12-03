@@ -21519,7 +21519,7 @@ impl AppModel {
                 self.branch_state.apply_aggregate_to_parked(payload);
                 // Type-first: straight to the session reducer — an
                 // aggregate never lands in a chip transcript.
-                self.handle_envelope(payload);
+                self.handle_envelope_at(payload, Some(envelope.committed_at_ms));
             }
             BranchScope::Active => self.absorb_scoped(payload, envelope),
             BranchScope::ParkedMain => {
@@ -21863,12 +21863,16 @@ impl AppModel {
                     self.provider_wait_started_at_ms =
                         matches!(state, RunState::Thinking).then_some(at_ms);
                 }
-                self.handle_envelope(payload);
+                self.handle_envelope_at(payload, Some(at_ms));
             }
         }
     }
 
     fn handle_envelope(&mut self, payload: &EventPayload) {
+        self.handle_envelope_at(payload, None);
+    }
+
+    fn handle_envelope_at(&mut self, payload: &EventPayload, at_ms: Option<u64>) {
         // W-UI: a child's workflow rollup rides the parent stream as a
         // typed extension item (`agent_graph_rollup_v1`). It is CHIP state,
         // not transcript prose — route it to the chip and swallow both
@@ -21981,7 +21985,10 @@ impl AppModel {
                 | EventPayload::MenuClosed { .. }
         )
         .then(|| self.active_menu_instance());
-        self.projection.apply(payload);
+        match at_ms {
+            Some(at_ms) => self.projection.apply_at(payload, at_ms),
+            None => self.projection.apply(payload),
+        }
         // Chip questions are Subagent-scoped menus living in the CHIP's
         // projection — an answer closes the matching chip card too.
         if matches!(payload, EventPayload::MenuAnswered(_)) {

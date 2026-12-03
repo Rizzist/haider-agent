@@ -166,8 +166,8 @@ mod win {
         AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
         BLENDFUNCTION, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
         DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CENTER, DT_LEFT, DT_SINGLELINE,
-        DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FW_SEMIBOLD, GetDC, OUT_DEFAULT_PRECIS,
-        ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+        DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FW_SEMIBOLD, GdiFlush, GetDC,
+        OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::{
@@ -448,6 +448,8 @@ mod win {
                                 align | DT_VCENTER | DT_SINGLELINE,
                             );
                         }
+                        // Flush batched text draws before CPU access to the DIB.
+                        GdiFlush();
                         SelectObject(memory, previous_font);
                         DeleteObject(font);
                         // GDI text clears alpha; restore the art's coverage so
