@@ -1,0 +1,37 @@
+   Compiling sol-r16-suppressed-run v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/suppressed-run-source)
+    Finished `test` profile [unoptimized] target(s) in 0.56s
+     Running unittests src/lib.rs (target/debug/deps/sol_r16_suppressed_run-a6ed56c83c51bc70)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/sol_r16_suppressed_run-a6ed56c83c51bc70)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

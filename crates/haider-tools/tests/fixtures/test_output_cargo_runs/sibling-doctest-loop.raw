@@ -1,0 +1,53 @@
+   Compiling sol-r16-real v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/synthetic)
+    Finished `test` profile [unoptimized] target(s) in 0.19s
+   Doc-tests sol_r16_real
+
+running 1 test
+test src/lib.rs - example (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - example (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (34447323) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestYSbV2I/doctest_bundle_2024.rs:6:1:
+DOCTEST_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - example (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.52s; merged doctests compilation took 0.49s
+error: doctest failed, to rerun pass `--doc`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+   Doc-tests sol_r16_real
+
+running 1 test
+test src/lib.rs - example (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - example (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (34447392) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestcCPKdr/doctest_bundle_2024.rs:6:1:
+DOCTEST_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - example (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.49s; merged doctests compilation took 0.47s
+error: doctest failed, to rerun pass `--doc`

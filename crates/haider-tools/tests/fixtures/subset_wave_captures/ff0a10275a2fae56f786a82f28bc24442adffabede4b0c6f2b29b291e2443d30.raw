@@ -1,0 +1,12 @@
+   Compiling r10-boundary v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/boundary-crate)
+warning: ignoring -C extra-filename flag due to -o flag
+
+error: R10_REAL_LIST
+       failures:
+ --> src/lib.rs:1:1
+  |
+1 | compile_error!("R10_REAL_LIST\nfailures:");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `r10-boundary` (lib) generated 1 warning
+error: could not compile `r10-boundary` (lib) due to 1 previous error; 1 warning emitted

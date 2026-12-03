@@ -1,0 +1,209 @@
+{
+  "native_commands": 5,
+  "false_test_views": 8,
+  "quoted_control_keeps_180": true,
+  "rows": [
+    {
+      "name": "assignment",
+      "command": "A=x ! cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+      "expected": "Compiler",
+      "rc": 101,
+      "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970",
+      "bytes": 68460,
+      "attribution_equal": true,
+      "actual": "Test",
+      "real_errors": 180,
+      "headers": {
+        "candidate": {
+          "foreground": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ],
+          "digest": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        },
+        "candidate-attribution": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "counts_kept": {
+        "foreground": false,
+        "digest": false
+      },
+      "projected_bytes": {
+        "foreground": 8435,
+        "digest": 2731
+      },
+      "false_test_views": [
+        "foreground",
+        "digest"
+      ]
+    },
+    {
+      "name": "redirection",
+      "command": ">neg.out ! cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+      "expected": "Compiler",
+      "rc": 101,
+      "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970",
+      "bytes": 68460,
+      "attribution_equal": true,
+      "actual": "Test",
+      "real_errors": 180,
+      "headers": {
+        "candidate": {
+          "foreground": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ],
+          "digest": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        },
+        "candidate-attribution": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "counts_kept": {
+        "foreground": false,
+        "digest": false
+      },
+      "projected_bytes": {
+        "foreground": 8435,
+        "digest": 2731
+      },
+      "false_test_views": [
+        "foreground",
+        "digest"
+      ]
+    },
+    {
+      "name": "double-negation",
+      "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'\ncargo check --offline\n! ! cargo test",
+      "expected": "Unknown",
+      "rc": 2,
+      "sha256": "c87387afd9f7f20ded8be46261ac3689d61e9bdc249cbe1b3c133b7bdbb78c47",
+      "bytes": 68528,
+      "attribution_equal": true,
+      "actual": "Test",
+      "real_errors": 180,
+      "headers": {
+        "candidate": {
+          "foreground": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ],
+          "digest": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        },
+        "candidate-attribution": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "counts_kept": {
+        "foreground": false,
+        "digest": false
+      },
+      "projected_bytes": {
+        "foreground": 8435,
+        "digest": 2731
+      },
+      "false_test_views": [
+        "foreground",
+        "digest"
+      ]
+    },
+    {
+      "name": "missing-command",
+      "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'\ncargo check --offline\ncargo test &&",
+      "expected": "Unknown",
+      "rc": 2,
+      "sha256": "588b5260059bdbda30f2a00367a1c1e2401a7ae3560e360d67c5bbf37107e2ff",
+      "bytes": 68488,
+      "attribution_equal": true,
+      "actual": "Test",
+      "real_errors": 180,
+      "headers": {
+        "candidate": {
+          "foreground": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ],
+          "digest": [
+            "cargo test: 0 failed, 1 passed, 0 ignored \u2014 all 0 failing names shown"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        },
+        "candidate-attribution": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "counts_kept": {
+        "foreground": false,
+        "digest": false
+      },
+      "projected_bytes": {
+        "foreground": 8435,
+        "digest": 2731
+      },
+      "false_test_views": [
+        "foreground",
+        "digest"
+      ]
+    },
+    {
+      "name": "quoted-control",
+      "command": "'!' cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+      "expected": "Compiler",
+      "rc": 101,
+      "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970",
+      "bytes": 68460,
+      "attribution_equal": true,
+      "actual": "Compiler",
+      "real_errors": 180,
+      "headers": {
+        "candidate": {
+          "foreground": [
+            "rust: 180 errors, 1 warning; shown 167 of 180 errors, 0 of 1 warnings (warning cap 10: 0 listed by location, 1 counted); 0 blocks shortened; 13 error bodies omitted (headline/location index retained for 1); 0 warning blocks shortened; 1 warning bodies omitted"
+          ],
+          "digest": [
+            "rust: 180 errors, 1 warning; shown 5 of 180 errors, 0 of 1 warnings (warning cap 10: 0 listed by location, 1 counted); 0 blocks shortened; 175 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 1 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        },
+        "candidate-attribution": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "counts_kept": {
+        "foreground": true,
+        "digest": true
+      },
+      "projected_bytes": {
+        "foreground": 65150,
+        "digest": 2692
+      },
+      "false_test_views": []
+    }
+  ]
+}

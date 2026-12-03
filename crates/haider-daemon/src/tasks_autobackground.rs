@@ -374,6 +374,7 @@ impl TaskFacade {
             TaskEntry {
                 task: task.clone(),
                 name: name.clone(),
+                command,
                 pid,
                 started_at_ms,
                 state: TaskLiveState::Running,

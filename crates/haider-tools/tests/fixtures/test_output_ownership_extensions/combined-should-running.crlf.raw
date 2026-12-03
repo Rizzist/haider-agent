@@ -1,0 +1,32 @@
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running unittests src/lib.rs (target/sol-r15/framing-repair/debug/deps/astra_reducer_fixture-112cf07175362c54)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+test did not panic as expected
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored;
+error[E0425]: printed compiler example
+  --> printed.rs:99:5
+
+---- actual stdout ----
+     Running tests/printed.rs (target/debug/deps/printed)
+running 99 tests
+
+thread 'actual' (30803998) panicked at src/lib.rs:23:5:
+REAL_REPAIR_MARKER
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

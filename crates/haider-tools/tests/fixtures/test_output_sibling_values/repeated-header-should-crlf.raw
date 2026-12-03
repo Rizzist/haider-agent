@@ -1,0 +1,32 @@
+   Compiling report_type_repeat_should v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/r22/report-type-repeat/source-should)
+    Finished `test` profile [unoptimized] target(s) in 0.89s
+     Running unittests src/lib.rs (target/r22/report-type-repeat/mini-target-should/debug/deps/report_type_repeat_should-81cb305c2078096a)
+
+running 2 tests
+test a_first - should panic ... FAILED
+test b_second ... FAILED
+
+failures:
+
+---- a_first stdout ----
+left: "R22_UNCLOSED
+note: test did not panic as expected at src/lib.rs:3:4
+---- b_second stdout ----
+"
+thread 'a_first' panicked at printed.rs:99:1:
+R22_PRINTED_FIRST
+
+---- b_second stdout ----
+
+thread 'b_second' (77844058) panicked at src/lib.rs:11:5:
+R22_SECOND_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_first
+    b_second
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

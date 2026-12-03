@@ -1,0 +1,47 @@
+   Compiling hang v0.1.0 (<redacted-path>)
+    Finished `test` profile [unoptimized] target(s) in 0.52s
+     Running unittests src/lib.rs (<redacted-path>)
+
+running 42 tests
+test tests::fails_fast ... FAILED
+test tests::ok_0 ... ok
+test tests::ok_1 ... ok
+test tests::ok_10 ... ok
+test tests::ok_11 ... ok
+test tests::ok_12 ... ok
+test tests::ok_13 ... ok
+test tests::ok_14 ... ok
+test tests::ok_15 ... ok
+test tests::ok_16 ... ok
+test tests::ok_17 ... ok
+test tests::ok_18 ... ok
+test tests::ok_19 ... ok
+test tests::ok_2 ... ok
+test tests::ok_20 ... ok
+test tests::ok_21 ... ok
+test tests::ok_22 ... ok
+test tests::ok_23 ... ok
+test tests::ok_24 ... ok
+test tests::ok_25 ... ok
+test tests::ok_26 ... ok
+test tests::ok_27 ... ok
+test tests::ok_28 ... ok
+test tests::ok_29 ... ok
+test tests::ok_3 ... ok
+test tests::ok_30 ... ok
+test tests::ok_31 ... ok
+test tests::ok_32 ... ok
+test tests::ok_33 ... ok
+test tests::ok_35 ... ok
+test tests::ok_34 ... ok
+test tests::ok_36 ... ok
+test tests::ok_37 ... ok
+test tests::ok_38 ... ok
+test tests::ok_39 ... ok
+test tests::ok_4 ... ok
+test tests::ok_5 ... ok
+test tests::ok_6 ... ok
+test tests::ok_7 ... ok
+test tests::ok_8 ... ok
+test tests::ok_9 ... ok
+test tests::hangs_forever has been running for over 60 seconds

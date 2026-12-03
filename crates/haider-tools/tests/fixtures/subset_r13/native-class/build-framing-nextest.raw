@@ -1,0 +1,10 @@
+error: failed to run custom build command for `r13_class v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r13/native-class)`
+
+Caused by:
+  process didn't exit successfully: `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r13/native-class/target/debug/build/r13_class-9b74b9fa8a20347e/build-script-build` (exit status: 101)
+  --- stderr
+  Starting 1 test across 1 binary
+
+  thread 'main' (108524847) panicked at build.rs:1:56:
+  R13_BUILD_FAILURE
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

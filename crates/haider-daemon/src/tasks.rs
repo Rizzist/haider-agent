@@ -69,6 +69,7 @@ pub(crate) enum TaskLiveState {
 pub(crate) struct TaskEntry {
     pub(crate) task: TaskId,
     pub(crate) name: String,
+    pub(crate) command: String,
     pub(crate) pid: i32,
     pub(crate) started_at_ms: u64,
     pub(crate) state: TaskLiveState,
@@ -948,6 +949,7 @@ impl TaskFacade {
                 TaskEntry {
                     task: task.clone(),
                     name: started.fact.name.clone(),
+                    command: started.fact.command.clone(),
                     pid: started.fact.pid,
                     started_at_ms: started.fact.started_at_ms,
                     state: TaskLiveState::Terminal(state),
@@ -1089,6 +1091,7 @@ impl TaskFacade {
             TaskEntry {
                 task: task.clone(),
                 name: name.clone(),
+                command: command.clone(),
                 pid,
                 started_at_ms,
                 state: TaskLiveState::Running,
@@ -1206,28 +1209,37 @@ impl TaskFacade {
             tracing::warn!(%session_id, task = %task, "running task lost its live output buffer");
             return;
         };
-        let (output_bytes, output_sha256, truncated, tail, retained) = {
+        let (output_bytes, output_lines, output_sha256, truncated, tail, retained) = {
             let buffer = lock_task_output(output);
             (
                 buffer.total_bytes(),
+                buffer.source_lines(),
                 buffer.output_sha256(),
                 buffer.truncated(),
                 buffer.tail_lossy(),
                 buffer.retained().to_vec(),
             )
         };
-        // The completion event ARRIVES with its digest: the SAME reduced
-        // inline view a foreground process_exec result would show for the
-        // secret-redacted retained bytes (single reduction path), so the
+        // The completion event ARRIVES with its digest: the shared foreground
+        // adapter selects secret-redacted output under the notice budget
+        // (single reduction path), so the
         // model can decide without a wake-up read. A digest displays the
         // complete output only when nothing was dropped beyond the
         // retention cap either.
         let failed = !matches!(state, TaskTerminalState::Completed { .. });
         let (output_digest, output_digest_complete) =
-            haider_tools::task_completion_digest(&retained, failed)
-                .map_or((None, false), |(digest, complete)| {
-                    (Some(digest), complete && !truncated)
-                });
+            haider_tools::task_completion_digest_with_source(
+                &entry.command,
+                &retained,
+                failed,
+                Some((
+                    usize::try_from(output_bytes).unwrap_or(usize::MAX),
+                    output_lines,
+                )),
+            )
+            .map_or((None, false), |(digest, complete)| {
+                (Some(digest), complete && !truncated)
+            });
         let (artifact, full_output_unavailable) = if retained.is_empty() {
             (None, false)
         } else {
@@ -1804,6 +1816,7 @@ impl TaskFacade {
             TaskEntry {
                 task: task.clone(),
                 name: completed.name.clone(),
+                command: started.fact.command,
                 pid: started.fact.pid,
                 started_at_ms: started.fact.started_at_ms,
                 state: TaskLiveState::Terminal(completed.state.clone()),

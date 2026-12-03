@@ -1,0 +1,28 @@
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r9/class-target/debug/deps/r9_output_class-4e0d1b08f19d6aa4)
+
+running 2 tests
+test a_output ... FAILED
+test b_control ... ok
+
+failures:
+
+---- a_output stdout ----
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error[E0999]: R9_PRINTED_COMPILER
+ --> printed/example.rs:99:1
+  |
+99 | printed
+  | ^^^^^^^ R9_PRINTED_LABEL
+
+thread 'a_output' (91882066) panicked at src/lib.rs:31:91:
+R9_CLASS_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_output
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

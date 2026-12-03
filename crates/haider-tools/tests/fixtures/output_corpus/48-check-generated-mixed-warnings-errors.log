@@ -1,0 +1,51 @@
+    Checking dep_b v0.1.0 (/work/haiderharness/state/evidence/research-build-output/sol/scratch/rusterr/deps/b)
+    Checking dep_a v0.1.0 (/work/haiderharness/state/evidence/research-build-output/sol/scratch/rusterr/deps/a)
+    Checking diag-rust v0.1.0 (/work/haiderharness/state/evidence/research-build-output/sol/scratch/rusterr)
+warning: unused import: `std::collections::HashMap`
+ --> src/main.rs:1:5
+  |
+1 | use std::collections::HashMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+ --> src/main.rs:6:24
+  |
+6 |     let _number: i32 = "oops";
+  |                  ---   ^^^^^^ expected `i32`, found `&str`
+  |                  |
+  |                  expected due to this
+
+error[E0277]: `Widget` doesn't implement `std::fmt::Display`
+ --> src/main.rs:7:19
+  |
+7 |     needs_display(Widget);
+  |     ------------- ^^^^^^ unsatisfied trait bound
+  |     |
+  |     required by a bound introduced by this call
+  |
+help: the trait `std::fmt::Display` is not implemented for `Widget`
+ --> src/main.rs:2:1
+  |
+2 | struct Widget;
+  | ^^^^^^^^^^^^^
+note: required by a bound in `needs_display`
+ --> src/main.rs:3:21
+  |
+3 | fn needs_display<T: std::fmt::Display>(_: T) {}
+  |                     ^^^^^^^^^^^^^^^^^ required by this bound in `needs_display`
+
+error[E0308]: mismatched types
+ --> src/main.rs:8:34
+  |
+4 | macro_rules! expect_u8 { ($value:expr) => {{ let v: u8 = $value; v }}; }
+  |                                                     -- expected due to this
+...
+8 |     let _from_macro = expect_u8!(String::from("x"));
+  |                                  ^^^^^^^^^^^^^^^^^ expected `u8`, found `String`
+
+Some errors have detailed explanations: E0277, E0308.
+For more information about an error, try `rustc --explain E0277`.
+warning: `diag-rust` (bin "diag-rust") generated 1 warning
+error: could not compile `diag-rust` (bin "diag-rust") due to 3 previous errors; 1 warning emitted

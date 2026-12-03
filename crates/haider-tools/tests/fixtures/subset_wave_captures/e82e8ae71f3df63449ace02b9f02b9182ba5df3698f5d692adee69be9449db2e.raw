@@ -1,0 +1,52 @@
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r9/fresh-target/debug/deps/r9_output_check-a884825e04eb8f49)
+
+running 7 tests
+test tests::a_panic ... test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error[E0999]: R9_PRINTED_COMPILER
+ --> printed/example.rs:99:1
+  |
+99 | printed
+  | ^^^^^^^ R9_PRINTED_LABEL
+
+thread 'tests::a_panic' (91855015) panicked at src/lib.rs:15:3:
+R9_PANIC_REPORT
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test tests::b_result ... Error: "R9_RESULT_REPORT"
+FAILED
+test tests::c_should - should panic ... FAILED
+test tests::d_wrong - should panic ... 
+thread 'tests::d_wrong' (91855018) panicked at src/lib.rs:19:63:
+R9_WRONG_REPORT
+FAILED
+test tests::e_last ... 
+thread 'tests::e_last' (91855019) panicked at src/lib.rs:20:22:
+R9_LAST_REPORT
+FAILED
+test tests::f_success ... R9_SUCCESS_REPORT
+ok
+test tests::g_success - should panic ... 
+thread 'tests::g_success' (91855021) panicked at src/lib.rs:22:41:
+R9_SUCCESS_PANIC
+ok
+
+failures:
+
+---- tests::c_should stdout ----
+note: test did not panic as expected at src/lib.rs:18:29
+---- tests::d_wrong stdout ----
+note: panic did not contain expected string
+      panic message: "R9_WRONG_REPORT"
+ expected substring: "R9_EXPECTED"
+
+failures:
+    tests::a_panic
+    tests::b_result
+    tests::c_should
+    tests::d_wrong
+    tests::e_last
+
+test result: FAILED. 2 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

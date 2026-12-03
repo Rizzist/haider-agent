@@ -1,0 +1,9 @@
+   Compiling r10-controls v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-crate)
+error: 1 target failed:
+       R10_REAL_FOOTER_SECOND
+ --> src/lib.rs:1:1
+  |
+1 | compile_error!("1 target failed:\nR10_REAL_FOOTER_SECOND");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: could not compile `r10-controls` (lib) due to 1 previous error

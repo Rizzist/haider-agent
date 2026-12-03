@@ -1,0 +1,5 @@
+These are byte-preserved Cargo runs with two real failing targets: one library test and one integration test. Both are named `actual`; real totals are 0 passed / 2 failed / 0 ignored. LF and CRLF files are preserved independently by the adjacent attributes.
+
+The `native-two-` captures are ordinary pretty and quiet controls. The `native-printed-two-` captures print a complete failure footer, the library's own process exit, and a different compiled-binary-shaped header before the real library panic. That printed header never runs another binary. On candidate 7411a96c93d489601a92ecfddecf31f2b4be3fd5, the pretty captures report three failures instead of two; the quiet captures already have correct ownership and remain controls.
+
+The printed pretty captures also contain a genuine compiler warning from the helper's non-test library build. The reducer must preserve that warning and the complete medium-sized capture, publish the two-test aggregate, and never count the printed compiler error. Source, Cargo commands, raw captures, executable hashes and the corrected probe classification are in state/evidence/973-output-reducers/17-sol-r15.

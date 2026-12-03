@@ -1,0 +1,37 @@
+   Compiling r20_compiler_siblings v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r20-siblings/producer)
+    Finished `test` profile [unoptimized] target(s) in 0.31s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r20-siblings/target/debug/deps/r20_compiler_siblings-bca2564bc7507dc5)
+
+running 2 tests
+test actual ... FAILED
+test passing ... ok
+
+failures:
+
+---- actual stdout ----
+thread 'actual' panicked at printed.rs:12:3:
+R20_PRINTED_PANIC
+
+
+failures:
+    actual
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+error[E0999]: R20_PRINTED_COMPILER
+ --> printed-compiler.rs:40:2
+  | repair the printed example
+error: could not compile `printed_example` (lib) due to 1 previous error
+
+thread 'actual' (57718340) panicked at src/lib.rs:13:5:
+R20_REAL_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

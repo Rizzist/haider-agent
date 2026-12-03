@@ -1,0 +1,5 @@
+   Compiling r10-controls v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-crate)
+error: could not compile `r10-controls` (lib)
+
+Caused by:
+  process didn't exit successfully: `rustc --crate-name r10_controls --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=9643579b37c3c384 -C extra-filename=-e43278779299033e --out-dir /Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-target/debug/deps -C strip=debuginfo -L dependency=/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-target/debug/deps` (exit status: 1)

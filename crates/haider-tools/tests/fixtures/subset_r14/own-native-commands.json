@@ -1,0 +1,380 @@
+[
+  {
+    "name": "direct",
+    "command": "cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "control",
+    "rc": 9,
+    "sha256": "d88484167b37c83e6858e253fdd1d9143b1edadc9ae353b4064b8611e0204a60",
+    "seconds": 4.665032863616943
+  },
+  {
+    "name": "nice",
+    "command": "nice cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "control",
+    "rc": 9,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.07979297637939453
+  },
+  {
+    "name": "echo-control",
+    "command": "echo cargo test; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "control",
+    "rc": 101,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f",
+    "seconds": 6.366179943084717
+  },
+  {
+    "name": "literal-grep",
+    "command": "grep cargo test; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f",
+    "seconds": 0.7238478660583496
+  },
+  {
+    "name": "literal-grep-framing",
+    "command": "grep cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "3452c89e07827730e9b701e5c2a522c09bc85006c24d4e6237ccf1e518c52f18",
+    "seconds": 0.6260747909545898
+  },
+  {
+    "name": "literal-rg",
+    "command": "rg cargo test; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f",
+    "seconds": 0.8449528217315674
+  },
+  {
+    "name": "literal-compound",
+    "command": "(grep cargo test) && cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f",
+    "seconds": 1.0817317962646484
+  },
+  {
+    "name": "literal-pipeline",
+    "command": "grep cargo test | cat; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f",
+    "seconds": 1.3555479049682617
+  },
+  {
+    "name": "literal-shell",
+    "command": "sh -c 'grep cargo test; cargo check --offline --features bad'",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f",
+    "seconds": 1.2660391330718994
+  },
+  {
+    "name": "literal-ls",
+    "command": "ls cargo test; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "e94d4d1abb74616b562a18416c16c89ea97e24cbcf8f380f98ab4fd84d132609",
+    "seconds": 1.1477651596069336
+  },
+  {
+    "name": "literal-wc",
+    "command": "wc cargo test; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "0216f9ca45274f4b09bdedea3ad10a4e659a6b9db77f2592e87926fa76baa57e",
+    "seconds": 0.7553761005401611
+  },
+  {
+    "name": "literal-head",
+    "command": "head cargo test; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "dfa6ebfab74946a94e49b453ec6ac9366318adcb3289e7c69c71277198251c91",
+    "seconds": 1.159095048904419
+  },
+  {
+    "name": "literal-file",
+    "command": "file cargo test; cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "literal-cargo",
+    "rc": 101,
+    "sha256": "3e43e325c03c63967113796b3da68ed6b673f3ec51949dd6679bc3d352bb1aed",
+    "seconds": 0.8050682544708252
+  },
+  {
+    "name": "find-echo",
+    "command": "find ./echo -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.08364009857177734
+  },
+  {
+    "name": "script-echo",
+    "command": "script -q echo cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60",
+    "seconds": 0.07344412803649902
+  },
+  {
+    "name": "xargs-echo",
+    "command": "printf 'x\\n' | xargs -I echo cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.06441903114318848
+  },
+  {
+    "name": "find-printf",
+    "command": "find ./printf -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.07705497741699219
+  },
+  {
+    "name": "script-printf",
+    "command": "script -q printf cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60",
+    "seconds": 0.08735108375549316
+  },
+  {
+    "name": "xargs-printf",
+    "command": "printf 'x\\n' | xargs -I printf cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.07193803787231445
+  },
+  {
+    "name": "find-cat",
+    "command": "find ./cat -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.05959582328796387
+  },
+  {
+    "name": "script-cat",
+    "command": "script -q cat cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60",
+    "seconds": 0.06653523445129395
+  },
+  {
+    "name": "xargs-cat",
+    "command": "printf 'x\\n' | xargs -I cat cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.08127784729003906
+  },
+  {
+    "name": "find-sh",
+    "command": "find ./sh -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.09647607803344727
+  },
+  {
+    "name": "script-sh",
+    "command": "script -q sh cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e",
+    "seconds": 0.0912787914276123
+  },
+  {
+    "name": "xargs-sh",
+    "command": "printf 'x\\n' | xargs -I sh cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.08856987953186035
+  },
+  {
+    "name": "find-bash",
+    "command": "find ./bash -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.1254887580871582
+  },
+  {
+    "name": "script-bash",
+    "command": "script -q bash cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60",
+    "seconds": 0.13065385818481445
+  },
+  {
+    "name": "xargs-bash",
+    "command": "printf 'x\\n' | xargs -I bash cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.09556889533996582
+  },
+  {
+    "name": "find-zsh",
+    "command": "find ./zsh -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.10689115524291992
+  },
+  {
+    "name": "script-zsh",
+    "command": "script -q zsh cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60",
+    "seconds": 0.0963282585144043
+  },
+  {
+    "name": "xargs-zsh",
+    "command": "printf 'x\\n' | xargs -I zsh cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.09174799919128418
+  },
+  {
+    "name": "find-dash",
+    "command": "find ./dash -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.07263493537902832
+  },
+  {
+    "name": "script-dash",
+    "command": "script -q dash cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e",
+    "seconds": 0.08780288696289062
+  },
+  {
+    "name": "xargs-dash",
+    "command": "printf 'x\\n' | xargs -I dash cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 1,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.07094001770019531
+  },
+  {
+    "name": "find-cargo",
+    "command": "find ./cargo -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6",
+    "seconds": 0.06193113327026367
+  },
+  {
+    "name": "script-cargo",
+    "command": "script -q cargo cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60",
+    "seconds": 0.08322381973266602
+  },
+  {
+    "name": "find-cargo.exe",
+    "command": "find ./cargo.exe -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 0,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.09430909156799316
+  },
+  {
+    "name": "script-cargo.exe",
+    "command": "script -q cargo.exe cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "wrapper-value",
+    "rc": 9,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60",
+    "seconds": 0.07465505599975586
+  },
+  {
+    "name": "find-control",
+    "command": "find ./test -prune -exec cargo test --offline --test custom \\;",
+    "expected": "Test",
+    "group": "control",
+    "rc": 0,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.08942890167236328
+  },
+  {
+    "name": "xargs-control",
+    "command": "printf 'x\\n' | xargs -I ITEM cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "control",
+    "rc": 1,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7",
+    "seconds": 0.10553383827209473
+  },
+  {
+    "name": "script-control",
+    "command": "script -q /dev/null cargo test --offline --test custom",
+    "expected": "Test",
+    "group": "control",
+    "rc": 9,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e",
+    "seconds": 0.1131281852722168
+  },
+  {
+    "name": "xargs-echo-compiler-framing",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; printf 'x\\n' | xargs -I echo cargo check --offline --features bad",
+    "expected": "Compiler",
+    "group": "wrapper-value-compiler",
+    "rc": 1,
+    "sha256": "2fa18b9d090ba786bf52a73d60ff61cf909cf8de6586d9e89362774282b493b8",
+    "seconds": 0.6508059501647949
+  }
+]

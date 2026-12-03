@@ -1,0 +1,34 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/sol_r22_probe-0dd9ccfe9918b2da)
+
+running 2 tests
+test a_first ... FAILED
+test b_second ... FAILED
+
+failures:
+
+---- a_first stdout ----
+left: "R22_UNCLOSED
+
+thread 'a_first' (73357571) panicked at src/lib.rs:4:5:
+R22_FIRST_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- b_second stdout ----
+"
+
+thread 'a_first' panicked at printed.rs:99:1:
+R22_PRINTED_FIRST
+
+
+thread 'b_second' (73357572) panicked at src/lib.rs:10:5:
+R22_SECOND_REPAIR
+
+
+failures:
+    a_first
+    b_second
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

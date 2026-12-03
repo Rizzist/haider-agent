@@ -7,6 +7,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64.workspace = true
+flate2.workspace = true
 blake3.workspace = true
 bytes.workspace = true
 rmp-serde.workspace = true

@@ -1,0 +1,36 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r3/reference/debug/deps/astra_r3_real-e111cf57f9c1030d)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+Error: printed diagnostic
+error: test failed, to rerun pass `--test printed`
+
+Caused by:
+  process didn't exit successfully: `target/debug/deps/printed` (exit status: 101)
+     Running tests/printed.rs
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+printed detail
+
+
+thread 'actual' (34274385) panicked at src/lib.rs:24:5:
+REAL_REPAIR_MARKER run1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

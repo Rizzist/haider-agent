@@ -1,0 +1,51 @@
+   Compiling sol-r15-native-two v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r15/native-protocol-source)
+    Finished `test` profile [unoptimized] target(s) in 0.72s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r15/native-protocol-target/debug/deps/sol_r15_native_two-b46c213544d23726)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (30523963) panicked at src/lib.rs:2:15:
+NATIVE_FIRST_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+     Running tests/second.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r15/native-protocol-target/debug/deps/second-502ac8ab6b05b469)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (30523965) panicked at tests/second.rs:2:15:
+NATIVE_SECOND_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test second`
+   Doc-tests sol_r15_native_two
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `--lib`
+    `--test second`
