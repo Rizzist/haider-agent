@@ -1027,9 +1027,14 @@ fn budget_continuation_survives_reopen_and_is_consumed_once_at_admission() {
     let first = store
         .accept_turn(&submit(&store, "source", &session, "source-run"))
         .expect("source accepted");
-    let TurnAcceptOutcome::Committed { envelopes, .. } = first else {
+    let TurnAcceptOutcome::Committed {
+        accepted: first_accepted,
+        envelopes,
+    } = first
+    else {
         panic!("fresh receipt")
     };
+    assert_eq!(first_accepted.turn_ordinal, 1);
     let template = envelopes[0].clone();
     let mut continuation = submit(&store, "continuation", &session, "continued-run");
     let spec = serde_json::json!({
@@ -1086,10 +1091,12 @@ fn budget_continuation_survives_reopen_and_is_consumed_once_at_admission() {
     drop(store);
     let store = Store::open(root.path()).expect("reopen durable store");
     continuation.worker_generation = store.worker_generation();
-    assert!(matches!(
-        store.accept_turn(&continuation).expect("resume accepted"),
-        TurnAcceptOutcome::Committed { .. }
-    ));
+    let TurnAcceptOutcome::Committed { accepted, .. } =
+        store.accept_turn(&continuation).expect("resume accepted")
+    else {
+        panic!("continuation must commit a fresh run")
+    };
+    assert_eq!(accepted.turn_ordinal, 2);
     assert!(matches!(
         store
             .accept_turn(&continuation)

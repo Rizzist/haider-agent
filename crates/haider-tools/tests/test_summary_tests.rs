@@ -7,6 +7,9 @@
 //! redaction happening upstream of (and surviving) summarization.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use haider_tools::{
@@ -355,11 +358,25 @@ fn oversized_failure_detail_is_elided_with_exact_accounting() {
     let output = format!(
         "running 1 tests\ntest tests::huge ... FAILED\n\nfailures:\n\n---- tests::huge stdout ----\n{noise}\nfailures:\n    tests::huge\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
     );
-    let summary = summarize_test_output(&output);
+    let summary = subset_wave::assert_presentation_bounds(&output);
     assert_eq!(summary.counts.expect("counts").failed, 1);
     let rendered = render_test_run_output(&summary, &output, &context("call-big", &output));
-    assert!(rendered.contains("test_run_failure_detail"), "{rendered}");
-    assert!(rendered.contains("haider_elision_v1"));
+    let shown = rendered
+        .lines()
+        .filter(|line| *line == noise.lines().next().unwrap())
+        .count();
+    let omitted: usize = rendered
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("[... ")?
+                .strip_suffix(" more failure output lines omitted; page with task_output ...]")?
+                .parse()
+                .ok()
+        })
+        .expect("exact omitted report lines");
+    assert_eq!(shown + omitted, 600);
+    assert!(shown > 0);
+    assert!(rendered.contains("test tests::huge ... FAILED"));
     assert!(rendered.len() < TEST_RUN_FAILURE_DETAIL_MAX_BYTES + 4096);
     assert!(rendered.contains("cap:call-big"));
 }

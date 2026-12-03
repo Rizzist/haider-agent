@@ -1,0 +1,35 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)
+
+running 2 tests
+test actual ... FAILED
+test passing ... ok
+
+failures:
+
+---- actual stdout ----
+  left: Some("R6_UNCLOSED
+
+thread 'actual' (64400033) panicked at src/lib.rs:27:5:
+R6_REAL_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+   Compiling astra_r6_review v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r6/fresh-crate)
+warning: ignoring -C extra-filename flag due to -o flag
+
+error[E0425]: cannot find function `r6_missing_call` in this scope
+ --> src/lib.rs:8:20
+  |
+8 | pub fn missing() { r6_missing_call(); }
+  |                    ^^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+warning: `astra_r6_review` (lib) generated 1 warning
+error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted

@@ -1,0 +1,316 @@
+[
+  {
+    "name": "ordinary",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/ordinary.raw",
+    "sha256": "879412fb4a7d3cdfb6ba2fdf363e048b7df71f16bfa2269be04fae274fc97499",
+    "seconds": 0.942425012588501
+  },
+  {
+    "name": "show",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib",
+      "--",
+      "--show-output",
+      "--test-threads=1"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/show.raw",
+    "sha256": "59761fe8d4fa570942400ecc1a26f215563032bc25f7502f98f9d5d29aeb1e66",
+    "seconds": 0.5928592681884766
+  },
+  {
+    "name": "doctest",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--doc"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/doctest.raw",
+    "sha256": "1e3d332e3d03ac518074fbc000af7cdc06012856af216694100e590b187837ea",
+    "seconds": 1.032759666442871
+  },
+  {
+    "name": "sequential",
+    "args": [
+      "sh",
+      "-c",
+      "cargo build --offline --features bad; cargo test --offline --lib -- --test-threads=1"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/sequential.raw",
+    "sha256": "87fb474d9ed7902bfa5e9309c91917c5e22112328578dc7d5ae0f587e186b1d5",
+    "seconds": 0.7874858379364014
+  },
+  {
+    "name": "coded-1",
+    "args": [
+      "cargo",
+      "check",
+      "--offline"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/coded-1.raw",
+    "sha256": "9c7fc902cc26af4dec341806a59647fb5d8bab145ab4f7930cd3e7b164e1f63a",
+    "seconds": 0.252918004989624
+  },
+  {
+    "name": "coded-20",
+    "args": [
+      "cargo",
+      "check",
+      "--offline"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/coded-20.raw",
+    "sha256": "fec20227fc875723317a7a97736e30771f9efe46ea156210f9213e572dc88d89",
+    "seconds": 0.3017160892486572
+  },
+  {
+    "name": "quoted-running",
+    "args": [
+      "cargo",
+      "build",
+      "--offline"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/quoted-running.raw",
+    "sha256": "6b0587d2d36247f6544a5c84265dde967f10e36afe340bcb45f6132a3a25bd1d",
+    "seconds": 0.14902901649475098
+  },
+  {
+    "name": "quoted-unit",
+    "args": [
+      "cargo",
+      "build",
+      "--offline"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/quoted-unit.raw",
+    "sha256": "aa0f2f1dd14e69bb26f532533ebd6e2761c485e6d68d53433e1df8b5f8d4d8c1",
+    "seconds": 0.16330289840698242
+  },
+  {
+    "name": "quoted-starting",
+    "args": [
+      "cargo",
+      "build",
+      "--offline"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/quoted-starting.raw",
+    "sha256": "4a323537754e3ae08628249ba1cdd8f5739f77bd36b431d1bd392f0445816bdf",
+    "seconds": 0.21754169464111328
+  },
+  {
+    "name": "quoted-summary",
+    "args": [
+      "cargo",
+      "build",
+      "--offline"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/quoted-summary.raw",
+    "sha256": "095b222a7d39120c96d3fd3dcad9473b20643668452c8e79e62c722a970c3ca2",
+    "seconds": 0.18505597114562988
+  },
+  {
+    "name": "exit-fail",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 9,
+    "expected": 9,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/exit-fail.raw",
+    "sha256": "9a7e122bbb2da90096a0eada981edef02480938140c9ae7a19a6ccf0c881e7cf",
+    "seconds": 0.6411902904510498
+  },
+  {
+    "name": "exit-pass",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 0,
+    "expected": 0,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/exit-pass.raw",
+    "sha256": "9bf3e1f0209108f764276c525f81147947078b00c53541c6578a0cd93461b621",
+    "seconds": 0.6325769424438477
+  },
+  {
+    "name": "init-stdout-0",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 0,
+    "expected": 0,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-stdout-0.raw",
+    "sha256": "13f30036837143ccb33b7dd83026611c63fcc963ff92fdf75d47f976ec5542b6",
+    "seconds": 0.5662829875946045
+  },
+  {
+    "name": "init-stdout-9",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 9,
+    "expected": 9,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-stdout-9.raw",
+    "sha256": "fdc2a2a82cb9082eebdf65ec6c188013040b020963710bbca6317cd8e7d91f5d",
+    "seconds": 0.48091912269592285
+  },
+  {
+    "name": "init-stderr-0",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 0,
+    "expected": 0,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-stderr-0.raw",
+    "sha256": "aba47418da1b8ec88dab0f4e1eae70a27c83f033ad2bba832b955cc79cd96c54",
+    "seconds": 0.6314561367034912
+  },
+  {
+    "name": "init-stderr-9",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 9,
+    "expected": 9,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-stderr-9.raw",
+    "sha256": "59cccd9eef744c4dab9ba6606dd0bb104c58e82d465ae18378ce483bb75d1189",
+    "seconds": 0.5111560821533203
+  },
+  {
+    "name": "init-kind-plain",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 9,
+    "expected": 9,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-kind-plain.raw",
+    "sha256": "c8f5b0e37e0c1845b2e2f0a3d3e06a6d4b48ae0c818ceb2bf12b1efb34e432c2",
+    "seconds": 0.4848899841308594
+  },
+  {
+    "name": "init-kind-warning",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 9,
+    "expected": 9,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-kind-warning.raw",
+    "sha256": "f575e214a1b4e1b18250fc14717f95b99333a3efa18c77a49b28eee6dd74aba9",
+    "seconds": 0.4819221496582031
+  },
+  {
+    "name": "init-kind-coded-warning",
+    "args": [
+      "cargo",
+      "test",
+      "--offline",
+      "--lib"
+    ],
+    "rc": 9,
+    "expected": 9,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-kind-coded-warning.raw",
+    "sha256": "8b8b4205d53ddd54d4f083d26528e7bc55256b9a242330e1a05b42c02a80e15c",
+    "seconds": 0.4870479106903076
+  },
+  {
+    "name": "init-mixed-real",
+    "args": [
+      "sh",
+      "-c",
+      "cargo check --offline --features bad; cargo test --offline --lib"
+    ],
+    "rc": 9,
+    "expected": 9,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/init-mixed-real.raw",
+    "sha256": "91f22d18629b9eaff16282ca3436399bbfa018747c4983d5eea8d387f7d8639e",
+    "seconds": 0.7107350826263428
+  },
+  {
+    "name": "build-script",
+    "args": [
+      "cargo",
+      "build",
+      "--offline"
+    ],
+    "rc": 101,
+    "expected": 101,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/build-script.raw",
+    "sha256": "2e4380e37d01557328b195ea1861f8339371933199186b4896951e17ad681298",
+    "seconds": 0.39832282066345215
+  },
+  {
+    "name": "warning",
+    "args": [
+      "cargo",
+      "build",
+      "--offline"
+    ],
+    "rc": 0,
+    "expected": 0,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/warning.raw",
+    "sha256": "6a3e5500a0bbaba53ce38fc77f5361da7fe04d8028089ede246023d82843b365",
+    "seconds": 0.23369693756103516
+  },
+  {
+    "name": "success",
+    "args": [
+      "cargo",
+      "build",
+      "--offline"
+    ],
+    "rc": 0,
+    "expected": 0,
+    "path": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/40-astra-r12/own-fresh/success.raw",
+    "sha256": "29bf9e7a879f8c30bb0961dba25a610ac260765e07cc32028d6c11866cf64ef8",
+    "seconds": 0.20906805992126465
+  }
+]

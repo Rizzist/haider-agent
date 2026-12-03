@@ -1,0 +1,101 @@
+   Compiling sol-r16-real v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/synthetic)
+    Finished `test` profile [unoptimized] target(s) in 0.31s
+     Running unittests src/lib.rs (target/debug/deps/sol_r16_real-bf8dea5e6fed82ab)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (34447130) panicked at src/lib.rs:25:5:
+REAL_REPAIR_MARKER run1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+     Running tests/second.rs (target/debug/deps/second-836a91ce512e7d23)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (34447139) panicked at tests/second.rs:1:23:
+SECOND_TARGET_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test second`
+   Doc-tests sol_r16_real
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `--lib`
+    `--test second`
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/deps/sol_r16_real-bf8dea5e6fed82ab)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (34447157) panicked at src/lib.rs:25:5:
+REAL_REPAIR_MARKER run2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+     Running tests/second.rs (target/debug/deps/second-836a91ce512e7d23)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+
+thread 'actual' (34447159) panicked at tests/second.rs:1:23:
+SECOND_TARGET_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test second`
+   Doc-tests sol_r16_real
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `--lib`
+    `--test second`

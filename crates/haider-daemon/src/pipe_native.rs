@@ -1396,7 +1396,7 @@ async fn retracted_prompt_nodes(
 }
 
 async fn prewarm_projector(
-    store: &SqliteStoreHandle,
+    store: &dyn StoreHandle,
     session_id: &SessionId,
     through_seq: u64,
 ) -> Result<TranscriptProjector, PipeNativeError> {
@@ -1404,16 +1404,18 @@ async fn prewarm_projector(
     let mut read_cursor = through_seq.saturating_sub(JOIN_PREWARM_ENVELOPES);
     while read_cursor < through_seq {
         let page = store
-            .read_reducer_page_for(
+            .read_reducer_page_through_for(
                 haider_platform::phase_trace::StoreReadCaller::NativePipe,
                 session_id,
                 read_cursor,
+                through_seq,
                 RECONCILE_PAGE_ENVELOPES,
                 RECONCILE_PAGE_BYTES,
                 PIPE_PROJECTION_PAYLOAD_KINDS,
             )
             .await
             .map_err(|error| PipeNativeError::store("journal join prewarm failed", error))?;
+        crate::sealed_read::observed(&page, through_seq);
         let mut advanced = false;
         for envelope in ordered_after(&page, read_cursor) {
             if envelope.seq > through_seq {

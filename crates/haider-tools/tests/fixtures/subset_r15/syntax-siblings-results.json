@@ -1,0 +1,487 @@
+{
+  "cases": 30,
+  "false_classes": [
+    {
+      "command": "printf '%s\\n' prefix{cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {cargo} test",
+      "shell_rc": 0,
+      "native_stdout": "{cargo}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {cargo.exe} test",
+      "shell_rc": 0,
+      "native_stdout": "{cargo.exe}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{/usr/bin/cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}/usr/bin/cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}/usr/bin/cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {/usr/bin/cargo} test",
+      "shell_rc": 0,
+      "native_stdout": "{/usr/bin/cargo}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{/opt/rust/cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/opt/rust/cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}/opt/rust/cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}/opt/rust/cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {/opt/rust/cargo.exe} test",
+      "shell_rc": 0,
+      "native_stdout": "{/opt/rust/cargo.exe}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {rustc} test",
+      "shell_rc": 0,
+      "native_stdout": "{rustc}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{/usr/bin/rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}/usr/bin/rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}/usr/bin/rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {/usr/bin/rustc} test",
+      "shell_rc": 0,
+      "native_stdout": "{/usr/bin/rustc}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    }
+  ],
+  "rows": [
+    {
+      "command": "printf '%s\\n' prefix{cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {cargo} test",
+      "shell_rc": 0,
+      "native_stdout": "{cargo}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' 'prefix{cargo' test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix\\{cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {cargo.exe} test",
+      "shell_rc": 0,
+      "native_stdout": "{cargo.exe}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' 'prefix{cargo.exe' test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix\\{cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{/usr/bin/cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}/usr/bin/cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}/usr/bin/cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {/usr/bin/cargo} test",
+      "shell_rc": 0,
+      "native_stdout": "{/usr/bin/cargo}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' 'prefix{/usr/bin/cargo' test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix\\{/usr/bin/cargo test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/cargo\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{/opt/rust/cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/opt/rust/cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}/opt/rust/cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}/opt/rust/cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Test",
+      "adapter": "Test",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {/opt/rust/cargo.exe} test",
+      "shell_rc": 0,
+      "native_stdout": "{/opt/rust/cargo.exe}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' 'prefix{/opt/rust/cargo.exe' test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/opt/rust/cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix\\{/opt/rust/cargo.exe test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/opt/rust/cargo.exe\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {rustc} test",
+      "shell_rc": 0,
+      "native_stdout": "{rustc}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' 'prefix{rustc' test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix\\{rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix{/usr/bin/rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix}/usr/bin/rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix}/usr/bin/rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' {/usr/bin/rustc} test",
+      "shell_rc": 0,
+      "native_stdout": "{/usr/bin/rustc}\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' 'prefix{/usr/bin/rustc' test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    },
+    {
+      "command": "printf '%s\\n' prefix\\{/usr/bin/rustc test",
+      "shell_rc": 0,
+      "native_stdout": "prefix{/usr/bin/rustc\ntest\n",
+      "native_stderr": "",
+      "expected": "Unknown",
+      "actual": "Unknown",
+      "adapter": "RustCompiler",
+      "provenance": "real native literal-argument command; production classifier/renderer with preserved native compiler output"
+    }
+  ]
+}

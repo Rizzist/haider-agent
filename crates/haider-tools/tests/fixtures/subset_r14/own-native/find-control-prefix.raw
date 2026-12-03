@@ -1,0 +1,6 @@
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+     Running runner.rs (target/debug/deps/custom-fdf8b6e31ec4b3ea)
+error[E0999]: R14_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_00.rs:99:1
+warning: R14_PRINTED_WARNING_00
+error[E0999]: R14_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails

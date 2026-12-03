@@ -116,7 +116,7 @@ fn paging_hint(
     use std::fmt::Write as _;
     let args = serde_json::json!({ "task_id": handle, "cursor": 0 });
     let mut hint = format!(
-        "[Shown above is a reduced view; the {captured_bytes}-byte secret-redacted capture is retained. Page it with task_output({args}); follow next_cursor until exhausted."
+        "[Shown above is a reduced view; the {captured_bytes}-byte secret-redacted capture is retained. Call list_tools({{\"filter\":\"task_output\"}}) first, then task_output({args}); follow next_cursor until exhausted."
     );
     if source_unavailable_bytes_at_least > 0 {
         let _ = write!(

@@ -1,0 +1,104 @@
+    Checking output_mixed_many_warnings v0.1.0 (/work/haiderharness/state/scratch/output-reducers-gen/mixed-many-warnings)
+warning: unused import: `std::fmt::Debug as UnusedDebug00`
+ --> src/main.rs:1:5
+  |
+1 | use std::fmt::Debug as UnusedDebug00;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `std::fmt::Debug as UnusedDebug01`
+ --> src/main.rs:2:5
+  |
+2 | use std::fmt::Debug as UnusedDebug01;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug02`
+ --> src/main.rs:3:5
+  |
+3 | use std::fmt::Debug as UnusedDebug02;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug03`
+ --> src/main.rs:4:5
+  |
+4 | use std::fmt::Debug as UnusedDebug03;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug04`
+ --> src/main.rs:5:5
+  |
+5 | use std::fmt::Debug as UnusedDebug04;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug05`
+ --> src/main.rs:6:5
+  |
+6 | use std::fmt::Debug as UnusedDebug05;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug06`
+ --> src/main.rs:7:5
+  |
+7 | use std::fmt::Debug as UnusedDebug06;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug07`
+ --> src/main.rs:8:5
+  |
+8 | use std::fmt::Debug as UnusedDebug07;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug08`
+ --> src/main.rs:9:5
+  |
+9 | use std::fmt::Debug as UnusedDebug08;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug09`
+  --> src/main.rs:10:5
+   |
+10 | use std::fmt::Debug as UnusedDebug09;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug10`
+  --> src/main.rs:11:5
+   |
+11 | use std::fmt::Debug as UnusedDebug10;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug11`
+  --> src/main.rs:12:5
+   |
+12 | use std::fmt::Debug as UnusedDebug11;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug12`
+  --> src/main.rs:13:5
+   |
+13 | use std::fmt::Debug as UnusedDebug12;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug13`
+  --> src/main.rs:14:5
+   |
+14 | use std::fmt::Debug as UnusedDebug13;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `std::fmt::Debug as UnusedDebug14`
+  --> src/main.rs:15:5
+   |
+15 | use std::fmt::Debug as UnusedDebug14;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0308]: mismatched types
+  --> src/main.rs:16:30
+   |
+16 | fn main() { let wrong: u32 = "mismatch"; println!("{wrong}"); }
+   |                        ---   ^^^^^^^^^^ expected `u32`, found `&str`
+   |                        |
+   |                        expected due to this
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `output_mixed_many_warnings` (bin "output_mixed_many_warnings") generated 15 warnings
+error: could not compile `output_mixed_many_warnings` (bin "output_mixed_many_warnings") due to 1 previous error; 15 warnings emitted

@@ -1,0 +1,1730 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling libc v0.2.189
+   Compiling cfg-if v1.0.4
+   Compiling syn v2.0.119
+   Compiling typenum v1.20.1
+   Compiling syn v3.0.3
+   Compiling jobserver v0.1.35
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.9
+   Compiling cc v1.4.0
+   Compiling itoa v1.0.18
+   Compiling version_check v0.9.5
+   Compiling generic-array v0.14.7
+   Compiling bytes v1.12.1
+   Compiling libm v0.2.16
+   Compiling autocfg v1.5.1
+   Compiling memchr v2.8.3
+   Compiling num-traits v0.2.19
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling cpufeatures v0.2.17
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde_derive v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling sha2 v0.10.9
+   Compiling blake3 v1.8.5
+   Compiling constant_time_eq v0.4.2
+   Compiling arrayref v0.3.9
+   Compiling arrayvec v0.7.8
+   Compiling rmp v0.8.15
+   Compiling rmp-serde v1.3.1
+   Compiling zeroize v1.9.0
+   Compiling bitflags v2.13.1
+   Compiling haider-protocol v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-protocol)
+   Compiling log v0.4.33
+   Compiling errno v0.3.14
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.2
+   Compiling allocator-api2 v0.2.21
+   Compiling signal-hook-registry v1.4.8
+   Compiling mio v1.2.2
+   Compiling synstructure v0.13.2
+   Compiling pkg-config v0.3.33
+   Compiling smallvec v1.15.2
+   Compiling hashbrown v0.17.1
+   Compiling zerofrom-derive v0.1.7
+   Compiling futures-core v0.3.33
+   Compiling zerofrom v0.1.8
+   Compiling yoke-derive v0.8.2
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.3
+   Compiling cmake v0.1.58
+   Compiling fs_extra v1.3.0
+   Compiling dunce v1.0.5
+   Compiling pin-project-lite v0.2.17
+   Compiling aws-lc-sys v0.43.0
+   Compiling displaydoc v0.2.6
+   Compiling zerovec-derive v0.11.3
+   Compiling once_cell v1.21.4
+   Compiling zerovec v0.11.6
+   Compiling tokio-macros v2.7.1
+   Compiling socket2 v0.6.5
+   Compiling aws-lc-rs v1.17.3
+   Compiling getrandom v0.3.4
+   Compiling tokio v1.53.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling http v1.4.2
+   Compiling futures-sink v0.3.33
+   Compiling tinystr v0.8.3
+   Compiling indexmap v2.14.0
+   Compiling litemap v0.8.2
+   Compiling writeable v0.6.3
+   Compiling slab v0.4.12
+   Compiling rustix v1.1.4
+   Compiling icu_locale_core v2.2.0
+   Compiling potential_utf v0.1.5
+   Compiling zerotrie v0.2.4
+   Compiling httparse v1.10.1
+   Compiling utf8_iter v1.0.4
+   Compiling icu_properties_data v2.2.0
+   Compiling untrusted v0.9.0
+   Compiling rustls v0.23.42
+   Compiling icu_normalizer_data v2.2.0
+   Compiling icu_collections v2.2.0
+   Compiling icu_provider v2.2.0
+   Compiling core-foundation-sys v0.8.7
+   Compiling futures-task v0.3.33
+   Compiling subtle v2.6.1
+   Compiling futures-util v0.3.33
+   Compiling http-body v1.1.0
+   Compiling tracing-core v0.1.36
+   Compiling tracing-attributes v0.1.31
+   Compiling percent-encoding v2.3.2
+   Compiling tracing v0.1.44
+   Compiling icu_normalizer v2.2.0
+   Compiling icu_properties v2.2.0
+   Compiling tokio-util v0.7.19
+   Compiling atomic-waker v1.1.2
+   Compiling tower-service v0.3.3
+   Compiling try-lock v0.2.5
+   Compiling fnv v1.0.7
+   Compiling h2 v0.4.15
+   Compiling want v0.3.1
+   Compiling idna_adapter v1.2.2
+   Compiling futures-channel v0.3.33
+   Compiling hyper v1.11.0
+   Compiling idna v1.1.0
+   Compiling form_urlencoded v1.2.2
+   Compiling security-framework-sys v2.17.0
+   Compiling core-foundation v0.10.1
+   Compiling sync_wrapper v1.0.2
+   Compiling ipnet v2.12.0
+   Compiling base64 v0.22.1
+   Compiling cfg_aliases v0.2.2
+   Compiling tower-layer v0.3.3
+   Compiling tower v0.5.3
+   Compiling nix v0.31.3
+   Compiling hyper-util v0.1.20
+   Compiling security-framework v3.7.0
+   Compiling url v2.5.8
+   Compiling tower-http v0.6.11
+   Compiling http-body-util v0.1.4
+   Compiling zerocopy v0.8.55
+   Compiling simd-adler32 v0.3.10
+   Compiling crc32fast v1.5.0
+   Compiling zerocopy-derive v0.8.55
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.8.9
+   Compiling flate2 v1.1.9
+   Compiling weezl v0.1.12
+   Compiling bytemuck_derive v1.11.0
+   Compiling bytemuck v1.25.2
+   Compiling getrandom v0.4.3
+   Compiling rand_core v0.10.1
+   Compiling zune-core v0.5.3
+   Compiling zune-jpeg v0.5.15
+   Compiling half v2.7.1
+   Compiling fdeflate v0.3.7
+   Compiling pxfm v0.1.30
+   Compiling fax v0.2.7
+   Compiling quick-error v2.0.1
+   Compiling tiff v0.11.3
+   Compiling moxcms v0.8.1
+   Compiling png v0.18.1
+   Compiling byteorder-lite v0.1.0
+   Compiling image v0.25.10
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling hex v0.4.3
+   Compiling async-trait v0.1.91
+   Compiling hashbrown v0.16.1
+   Compiling crossbeam-utils v0.8.22
+   Compiling crossbeam-epoch v0.9.20
+   Compiling crossbeam-deque v0.8.7
+   Compiling hybrid-array v0.4.14
+   Compiling crypto-common v0.2.2
+   Compiling unicode-width v0.2.2
+   Compiling inout v0.2.2
+   Compiling cmov v0.5.4
+   Compiling ctutils v0.4.2
+   Compiling block-buffer v0.12.1
+   Compiling cpufeatures v0.3.0
+   Compiling cpubits v0.1.1
+   Compiling cipher v0.5.2
+   Compiling universal-hash v0.6.1
+   Compiling polyval v0.7.3
+   Compiling ghash v0.6.0
+   Compiling ctr v0.10.1
+   Compiling aes v0.9.2
+   Compiling aead v0.6.1
+   Compiling aes-gcm v0.11.1
+   Compiling httpdate v1.0.3
+   Compiling haider-webextract v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-webextract)
+   Compiling haider-rpc v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-rpc)
+   Compiling rustls-webpki v0.103.13
+   Compiling tokio-rustls v0.26.4
+   Compiling hyper-rustls v0.27.9
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling reqwest v0.13.4
+   Compiling haider-platform v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-platform)
+   Compiling haider-accounts v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-accounts)
+   Compiling haider-provider v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-provider)
+   Compiling thiserror v2.0.19
+   Compiling thiserror-impl v2.0.19
+   Compiling unicode-segmentation v1.13.3
+   Compiling either v1.17.0
+   Compiling glob v0.3.4
+   Compiling clang-sys v1.9.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling rustversion v1.0.23
+   Compiling rand_core v0.9.5
+   Compiling block-padding v0.3.3
+   Compiling strsim v0.11.1
+   Compiling signal-hook v0.3.18
+   Compiling parking_lot_core v0.9.12
+   Compiling ident_case v1.0.1
+   Compiling regex-syntax v0.8.11
+   Compiling minimal-lexical v0.2.1
+   Compiling nom v7.1.3
+   Compiling regex-automata v0.4.18
+   Compiling darling_core v0.23.0
+   Compiling inout v0.1.4
+   Compiling libloading v0.8.9
+   Compiling num-conv v0.2.2
+   Compiling time-core v0.1.9
+   Compiling heck v0.5.0
+   Compiling bindgen v0.72.1
+   Compiling scopeguard v1.2.0
+   Compiling lock_api v0.4.14
+   Compiling itertools v0.13.0
+   Compiling strum_macros v0.28.0
+   Compiling time-macros v0.2.32
+   Compiling castaway v0.2.4
+   Compiling cipher v0.4.4
+   Compiling darling_macro v0.23.0
+   Compiling regex v1.13.1
+   Compiling cexpr v0.6.0
+   Compiling rand_chacha v0.9.0
+   Compiling itertools v0.14.0
+   Compiling num_threads v0.1.7
+   Compiling static_assertions v1.1.0
+   Compiling powerfmt v0.2.0
+   Compiling rustc-hash v2.1.3
+   Compiling objc2 v0.6.4
+   Compiling shlex v1.3.0
+   Compiling deranged v0.5.8
+   Compiling instability v0.3.12
+   Compiling ryu v1.0.23
+   Compiling tinyvec_macros v0.1.1
+   Compiling time v0.3.54
+   Compiling tinyvec v1.12.0
+   Compiling compact_str v0.9.1
+   Compiling unicode-truncate v2.0.1
+   Compiling rand v0.9.5
+   Compiling darling v0.23.0
+   Compiling parking_lot v0.12.5
+   Compiling signal-hook-mio v0.2.5
+   Compiling strum v0.28.0
+   Compiling convert_case v0.10.0
+   Compiling kasuari v0.4.12
+   Compiling lru v0.18.1
+   Compiling objc2-encode v4.1.0
+   Compiling indoc v2.0.7
+   Compiling critical-section v1.2.0
+   Compiling radium v0.7.0
+   Compiling rayon-core v1.13.0
+   Compiling ratatui-core v0.1.2
+   Compiling coreaudio-sys v0.2.18
+   Compiling derive_more-impl v2.1.1
+   Compiling unicode-normalization v0.1.25
+   Compiling chacha20 v0.10.1
+   Compiling tap v1.0.1
+   Compiling pom v1.1.0
+   Compiling ref-cast v1.0.26
+   Compiling by_address v1.2.1
+   Compiling rustix v0.38.44
+   Compiling palette v0.7.6
+   Compiling unicode-properties v0.1.4
+   Compiling unicode-bidi v0.3.18
+   Compiling litrs v1.0.0
+   Compiling stringprep v0.1.5
+   Compiling document-features v0.2.12
+   Compiling palette_derive v0.7.6
+   Compiling wyz v0.5.1
+   Compiling rand v0.10.2
+   Compiling derive_more v2.1.1
+   Compiling objc2-core-foundation v0.3.2
+   Compiling ecb v0.1.2
+   Compiling cbc v0.1.2
+   Compiling aes v0.8.4
+   Compiling safe_arch v0.9.3
+   Compiling line-clipping v0.3.7
+   Compiling md-5 v0.10.6
+   Compiling nom v8.0.0
+   Compiling ref-cast-impl v1.0.26
+   Compiling getrandom v0.2.17
+   Compiling encoding_rs v0.8.35
+   Compiling funty v2.0.0
+   Compiling rangemap v1.7.1
+   Compiling mockall_derive v0.13.1
+   Compiling fast-srgb8 v1.0.0
+   Compiling predicates-core v1.0.10
+   Compiling ttf-parser v0.25.1
+   Compiling lopdf v0.42.0
+   Compiling bitvec v1.1.1
+   Compiling rand_core v0.6.4
+   Compiling ratatui-widgets v0.3.2
+   Compiling wide v0.8.3
+   Compiling rayon v1.12.0
+   Compiling crossterm v0.29.0
+   Compiling type1-encoding-parser v0.1.1
+   Compiling adobe-cmap-parser v0.4.1
+   Compiling rand_xoshiro v0.7.0
+   Compiling webpki-roots v1.0.9
+   Compiling ordered-float v5.3.0
+   Compiling euclid v0.20.14
+   Compiling sha1 v0.10.7
+   Compiling postscript v0.14.1
+   Compiling anstyle v1.0.14
+   Compiling cff-parser v0.2.0
+   Compiling thiserror v1.0.69
+   Compiling zip v2.4.2
+   Compiling termtree v0.5.1
+   Compiling data-encoding v2.11.1
+   Compiling utf-8 v0.7.6
+   Compiling bitflags v1.3.2
+   Compiling bumpalo v3.20.3
+   Compiling cpal v0.15.3
+   Compiling zopfli v0.8.3
+   Compiling tungstenite v0.26.2
+   Compiling coreaudio-rs v0.11.3
+   Compiling predicates-tree v1.0.13
+   Compiling pdf-extract v0.12.0
+   Compiling predicates v3.1.4
+   Compiling quantette v0.5.1
+   Compiling webpki-roots v0.26.11
+   Compiling ratatui-crossterm v0.1.2
+   Compiling ratatui-macros v0.7.2
+   Compiling rand_chacha v0.3.1
+   Compiling objc2-core-graphics v0.3.2
+   Compiling objc2-foundation v0.3.2
+   Compiling fragile v2.1.0
+   Compiling thiserror-impl v1.0.69
+   Compiling mach2 v0.4.3
+   Compiling ratatui-image v11.0.6
+   Compiling vsimd v0.8.0
+   Compiling downcast v0.11.0
+   Compiling outref v0.5.2
+   Compiling termcolor v1.4.1
+   Compiling dasp_sample v0.11.0
+   Compiling simplelog v0.12.2
+   Compiling base64-simd v0.8.0
+   Compiling mockall v0.13.1
+   Compiling objc2-app-kit v0.3.2
+   Compiling icy_sixel v0.5.0
+   Compiling rand v0.8.7
+   Compiling ratatui v0.30.2
+   Compiling tokio-tungstenite v0.26.2
+   Compiling haider-pdf v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-pdf)
+   Compiling crossterm v0.28.1
+   Compiling self_cell v1.3.0
+   Compiling termbg v0.6.2
+   Compiling haider-stt v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-stt)
+   Compiling haider-client v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-client)
+   Compiling arboard v3.6.1
+   Compiling vcpkg v0.2.15
+   Compiling libsqlite3-sys v0.36.0
+   Compiling haider-tui v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-tui)
+   Compiling hashlink v0.11.1
+   Compiling aho-corasick v1.1.4
+   Compiling fallible-iterator v0.3.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling rusqlite v0.38.0
+   Compiling bstr v1.13.1
+   Compiling same-file v1.0.6
+   Compiling walkdir v2.5.0
+   Compiling globset v0.4.20
+   Compiling haider-store v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-store)
+   Compiling ignore v0.4.33
+   Compiling haider-tools v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-tools)
+   Compiling gethostname v1.1.0
+   Compiling x11rb-protocol v0.13.2
+   Compiling haider-core v0.0.972 (/work/haider/worktrees/973-usage-data/crates/haider-core)
+   Compiling x11rb v0.13.2
+    Finished `test` profile [unoptimized] target(s) in 3m 32s
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/haider_core-bd29c29beae11f40)
+
+running 121 tests
+test actor::actor_request_attempt_tests::automatic_rate_limit_retry_preserves_the_terminal_deadline_margin ... ok
+test actor::actor_context_economy_tests::context_accounting_reports_headroom_and_the_next_mode_specific_tier ... ok
+test actor::actor_request_attempt_tests::deadline_terminal_class_is_derived_from_provider_retry_state ... ok
+test actor::actor_context_economy_tests::structural_trim_keeps_an_image_bearing_exchange_whole ... ok
+test actor::actor_context_economy_tests::structural_trim_drops_only_old_complete_pairs_and_preserves_other_blocks ... ok
+test actor::actor_request_attempt_tests::promoted_terminal_fence_preserves_agent_input_between_human_messages ... ok
+test actor::actor_request_attempt_tests::provider_timeout_retry_requires_a_full_post_backoff_budget ... ok
+test actor::actor_context_economy_tests::structural_measurement_reports_comparable_before_and_after_estimates ... ok
+test actor::actor_request_attempt_tests::rejected_combined_append_does_not_publish_or_advance_state ... ok
+test actor::actor_request_attempt_tests::provider_view_and_request_attempt_share_one_ordered_append ... ok
+test actor::actor_request_attempt_tests::hard_request_checkpoint_and_named_terminal_share_one_atomic_append ... ok
+test actor::actor_request_attempt_tests::rejected_hard_request_checkpoint_exposes_neither_handle_nor_terminal ... ok
+test actor::actor_request_attempt_tests::terminal_fence_reports_an_unresolved_promotion_without_waiting ... ok
+test actor::actor_journalview_tests::journalview_admission_refusal_never_invents_a_physical_request ... ok
+test actor::actor_journalview_tests::recovered_child_settlement_keeps_its_source_request_before_next_provider_round ... ok
+test actor::actor_request_attempt_tests::no_boundary_post_stream_facts_share_one_ordered_append ... ok
+test actor::actor_tool_result_tests::envelope_shaped_command_output_and_file_contents_are_opaque ... ok
+test actor::actor_tool_result_tests::every_bounded_tool_truncation_gets_a_machine_marker_at_the_model_boundary ... ok
+test actor::actor_request_attempt_tests::production_request_path_batches_provider_view_with_attempt_facts ... ok
+test actor::actor_request_attempt_tests::rejected_request_boundary_publishes_neither_half_and_never_opens_provider ... ok
+test actor::actor_tool_result_tests::local_process_output_keeps_its_existing_model_adapter ... ok
+test actor::actor_tool_result_tests::declared_process_footer_changes_only_cost_and_preserves_omission_disclosures ... ok
+test actor::actor_tool_result_tests::process_without_exit_code_retains_terminal_failure_diagnosis ... ok
+test actor::actor_tool_result_tests::filesystem_model_result_drops_receipt_and_preserves_journal_effects ... ok
+test actor::actor_journalview_tests::narrative_items_keep_request_correlation_and_exact_live_journal_parity ... ok
+test actor::actor_tool_result_tests::process_model_envelope_is_output_and_only_nonzero_exit_with_journal_unchanged ... ok
+test actor::actor_tool_result_tests::profile_targeted_process_output_uses_the_same_model_only_cap ... ok
+test actor::actor_tool_result_tests::repaired_tool_name_preserves_declared_json_and_text_result_provenance ... ok
+test actor::actor_tool_result_tests::shell_text_cannot_forge_a_trusted_process_savings_detail ... ok
+test actor::actor_tool_result_tests::stale_read_digests_and_graph_receipt_fingerprints_stay_journal_only ... ok
+test actor::actor_tool_result_tests::remote_shell_output_is_compacted_only_for_the_model_boundary ... ok
+test actor::actor_tool_result_tests::escaping_heavy_output_uses_the_serialized_provider_projection_unit ... ok
+test actor::actor_tool_result_tests::numbered_file_pages_keep_the_entire_prefix_and_continuation_at_model_boundary ... ok
+test actor::actor_tool_result_tests::typed_filesystem_text_cannot_impersonate_trusted_process_savings ... ok
+test actor::actor_tool_result_tests::ssh_inventory_is_compacted_only_for_the_model_boundary ... ok
+test actor::actor_tool_result_tests::typed_process_savings_is_journal_only_and_recosted_for_model_output ... ok
+test actor::cu1_actor_tests::admission_validates_all_refs_without_caching_then_resolution_caches_only_budget ... ok
+test actor::cu1_actor_tests::completed_tool_arguments_reuse_one_parsed_value ... ok
+test actor::cu1_actor_tests::malformed_tool_argument_buffer_is_a_typed_provider_failure ... ok
+test actor::cu1_actor_tests::provider_timeout_presentation_maps_to_existing_timeout_error_code ... ok
+test actor::cu1_actor_tests::provider_rebind_epoch_reaches_real_cache_metadata_and_is_stable_between_turns ... ok
+test actor::cu1_actor_tests::root_workflow_rejects_a_forged_unadvertised_actor_tool ... ok
+test actor::actor_tool_result_tests::cursor_output_pages_survive_source_truncation_without_losing_their_middle ... ok
+test actor::cu1_actor_tests::standalone_mutable_tool_vectors_never_retain_cached_digests ... ok
+test actor::cu1_actor_tests::shared_pair_switch_retains_fallback_when_requested_web_tool_is_unauthorized ... ok
+test actor::cu1_actor_tests::transport_fault_classifier_is_narrow ... ok
+test actor::peer_prompt_tests::cross_session_provider_request_messages_golden ... ok
+test actor::cu1_actor_tests::unsupported_actor_without_reader_degrades_refs_before_provider_projection ... ok
+test actor::peer_prompt_tests::peer_message_appends_without_rewriting_the_cached_prefix ... ok
+test actor::actor_tool_result_tests::untruncated_oversize_results_are_projected_at_model_boundary ... ok
+test actor::peer_prompt_tests::peer_message_is_a_tail_block_with_an_explicit_untrusted_boundary ... ok
+test actor::cu1_actor_tests::reusable_cache_epoch_ignores_turn_tail_but_isolates_prefix_and_compaction ... ok
+test actor::tool_exposure::tests::capability_profile_fallback_reapplies_profile_and_durable_promotions ... ok
+test actor::actor_tool_result_tests::remote_model_output_keeps_nonzero_exit_and_bounds_after_envelope_removal ... ok
+test actor::tool_exposure::tests::broad_discovery_promotes_only_described_rows_with_honest_truncation ... ok
+test actor::tool_exposure::tests::default_delegation_does_not_restore_a_tool_removed_by_provider_refresh ... ok
+test actor::tool_exposure::tests::default_coding_surface_and_catalog_read_do_not_promote ... ok
+test actor::tool_exposure::tests::capability_profile_without_discovery_preserves_complete_restricted_catalog ... ok
+test actor::tool_exposure::tests::default_spawn_projection_keeps_unfamiliar_schemas_intact ... ok
+test actor::tool_exposure::tests::discovery_cannot_promote_outside_catalog_or_from_rejected_results ... ok
+test actor::tool_exposure::tests::capability_profiles_preserve_promotions_across_refresh_and_grant_narrowing ... ok
+test actor::tool_exposure::tests::default_spawn_preserves_required_contract_and_full_discovery ... ok
+test actor::actor_request_attempt_tests::tool_call_response_does_not_batch_usage_with_done ... ok
+test actor::tool_exposure::tests::durable_promotions_cannot_restore_a_disabled_tool_or_widen_a_new_pack ... ok
+test actor::tool_exposure::tests::owned_catalog_survives_provider_refresh_without_a_provider_base ... ok
+test actor::tool_exposure::tests::discovery_promotes_once_in_catalog_order_and_keeps_policy_byte_stable ... ok
+test actor::tool_exposure::tests::owned_provider_base_retains_fallback_across_enablement_and_refresh ... ok
+test actor::tool_exposure::tests::shell_discovery_never_recovers_process_exec_outside_the_installed_catalog ... ok
+test actor::usage_tests::cache_diagnostic_changed_system_is_first_differing_breakpoint ... ok
+test actor::tool_exposure::tests::task_outcome_is_initially_visible_only_when_granted ... ok
+test actor::usage_tests::cache_diagnostic_old_length_proves_grown_prefix_contains_previous_entry ... ok
+test actor::tool_exposure::tests::discovery_is_committed_before_the_next_request_advertises_it ... ok
+test actor::usage_tests::cache_diagnostic_planned_rewarm_is_distinct_from_unexpected_miss ... ok
+test actor::usage_tests::cache_diagnostic_stable_prefix_has_identical_keyed_breakpoints ... ok
+test actor::usage_tests::cache_diagnostic_records_never_contain_prompt_or_secret_content ... ok
+test actor::usage_tests::cumulative_usage_saturates_each_counter_without_failing_the_turn ... ok
+test actor::tool_exposure::tests::provider_refresh_and_fallback_preserve_the_discovery_tier ... ok
+test actor::usage_tests::cm2a_system_and_tool_digests_are_stable_across_append_only_history ... ok
+test actor::usage_tests::provider_retry_wake_discards_a_stale_notify_permit_between_events ... ok
+test actor::usage_tests::unbudgeted_provider_request_skips_projection_estimator ... ok
+test actor::webextract_token_harness_tests::measure_webextract_token_economics ... ignored, explicit token-economics measurement harness
+test actor::actor_journalview_tests::journalview_rebind_failure_closes_recovered_items_under_the_source_request ... ok
+test prompt_history::cache_bound_tests::body_cap_retains_the_compiled_terminal_projection ... ok
+test actor::actor_tool_result_tests::typed_filesystem_truncation_preserves_savings_and_first_send_replay_footer_bytes ... ok
+test actor::peer_prompt_tests::peer_list_model_view_compacts_without_rewriting_the_raw_journal_value ... ok
+test prompt_history::cache_bound_tests::session_limit_evicts_the_least_recently_touched_entry ... ok
+test actor::webextract_token_harness_tests::webextract_token_fixture_set_is_deterministic_and_meaningful ... ok
+test prompt_history::prompt_history_cache_tests::compacted_retraction_and_context_corruption_match_the_full_oracle ... ok
+test prompt_history::prompt_history_cache_tests::cached_tree_head_uses_the_revision_checked_terminal_projection ... ok
+test prompt_history::prompt_history_cache_tests::explicit_idle_eviction_drops_bodies_but_keeps_replay_correct ... ok
+test prompt_history::prompt_history_cache_tests::prompt_suffix_kind_matrix_covers_every_compiler_input_family ... ok
+test actor::webextract_token_harness_tests::js_shell_fixture_degrades_with_an_honest_marker ... ok
+test actor::tool_exposure::tests::spawn_projection_survives_owned_refresh_and_provider_fallback ... ok
+test prompt_history::prompt_history_cache_tests::idle_compaction_keeps_cross_run_prefix_and_replays_only_the_new_suffix ... ok
+test prompt_history::prompt_history_cache_tests::same_sequence_replacement_and_truncation_rebuild_from_journal_authority ... ok
+test prompt_history::prompt_history_cache_tests::advanced_boundary_revalidates_the_cached_terminal_event ... ok
+test prompt_history::prompt_history_cache_tests::retained_prefix_mutations_rebuild_from_journal_authority ... ok
+test prompt_history::prompt_history_cache_tests::terminal_projection_skips_irrelevant_rows_and_decodes_only_the_suffix ... ok
+test recovery::reducer_filter_tests::startup_recovery_reducer_matches_unfiltered_output ... ok
+test recovery::reducer_filter_tests::recovery_evidence_reducer_matches_unfiltered_output ... ok
+test prompt_history::prompt_history_cache_tests::retracted_prompt_is_excluded_from_cold_warm_compacted_and_evicted_history ... ok
+test turn_workspace::tests::cancelled_receipt_await_returns_without_observing_the_tree ... ok
+test turn_workspace::tests::complete_nonrepository_receipt_preserves_unchanged_preexisting_dirt ... ok
+test turn_workspace::tests::complete_receipt_detects_permission_changes ... ok
+test turn_workspace::tests::complete_receipt_detects_same_size_edit_and_orders_created_and_deleted_files ... ok
+test turn_workspace::tests::complete_receipt_excludes_linked_worktree_git_file_and_detects_type_changes ... ok
+test actor::webextract_token_harness_tests::table_heavy_fixture_is_markdown_and_beats_legacy_tokens ... ok
+test turn_workspace::tests::complete_receipt_ignores_content_restoration_timestamps ... ok
+test turn_workspace::tests::complete_receipt_hashes_symlink_targets_without_following_them ... ok
+test turn_workspace::tests::complete_receipt_missing_workspace_is_typed_error ... ok
+test turn_workspace::tests::complete_receipt_tracks_empty_directories_without_inventing_written_files ... ok
+test turn_workspace::tests::complete_receipt_includes_ignored_and_hidden_entries_and_excludes_git_metadata ... ok
+test turn_workspace::tests::receipt_worker_stops_between_file_chunks_on_cancellation ... ok
+test prompt_history::prompt_history_cache_tests::reply_arena_remains_canonical_across_history_page_boundaries ... ok
+test actor::actor_tool_result_tests::typed_large_tool_results_keep_legacy_model_prefix_suffix_cap_and_replay_bytes ... ok
+test sqlite_store::error_wave_tests::e5a_swallowed_profile_write_surfaces_stable_lost_id ... ok
+test sqlite_store::error_wave_tests::e5a_swallowed_store_write_still_surfaces_and_names_failed_id ... ok
+test sqlite_store::error_wave_tests::schema_zero_proof_is_open_scoped_and_generations_still_advance ... ok
+test actor::actor_context_economy_tests::structural_benchmark_reports_cumulative_estimated_savings_per_million ... ok
+test prompt_history::prompt_history_cache_tests::retained_value_trees_compact_to_the_terminal_projection ... ok
+test actor::usage_tests::cache_diagnostic_record_size_and_cpu_cost_are_bounded ... ok
+
+test result: ok. 120 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests/agent_spawn_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/agent_spawn_tests-b5933110625fc2f0)
+
+running 4 tests
+test public_spawn_recovery_read_failure_retains_child_cancellation_ownership ... ok
+test public_spawn_commits_one_child_result_without_a_parent_provider_request ... ok
+test public_spawn_obeys_parent_finalization_guard_without_provider_work ... ok
+test public_spawn_red_child_result_is_a_failed_operation_without_provider_work ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/deferred_tool_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/deferred_tool_tests-655fcdb6fa9b797a)
+
+running 3 tests
+test errored_child_is_a_red_report_and_parent_tool_result ... ok
+test toolshape_deferred_report_carries_original_digest_to_durable_result_and_model ... ok
+test waits_for_every_sibling_then_auto_continues_without_idle ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/delta_coalescing_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/delta_coalescing_tests-b74591df4b706e07)
+
+running 6 tests
+test coalesce_window_literal_is_fifty_milliseconds ... ok
+test interleaved_delta_kinds_flush_as_ordered_separate_envelopes ... ok
+test zero_window_restores_the_envelope_per_delta_cadence ... ok
+test contiguous_text_deltas_coalesce_into_one_envelope_before_completion ... ok
+test window_elapse_flushes_a_buffered_delta_without_a_semantic_boundary ... ok
+test timed_flush_publishes_the_delta_during_provider_silence ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
+
+     Running tests/e1_provider_failure_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/e1_provider_failure_tests-58336845e5fd7c9d)
+
+running 14 tests
+test e1e_permanent_connection_configuration_does_not_retry ... ok
+test e1c_quota_exhaustion_terminalizes_without_retry_budget ... ok
+test e1e_premature_eof_before_content_retries_and_recovers ... ok
+test e1b_refusal_only_is_visible_done_and_nonempty ... ok
+test e1b_normal_completion_has_no_refusal_row ... ok
+test e3b_oauth_expired_produces_relogin_card ... ok
+test e4b_continue_partial_primes_followup_exactly_once ... ok
+test e3a_quota_exhaustion_card_has_top_up_and_zero_retries ... ok
+test autonomous_partial_stream_preserves_output_without_human_wait ... ok
+test premature_eof_after_content_is_run_failed_not_input_required ... ok
+test e4a_midstream_failure_journals_incomplete_item_and_choice_card ... ok
+test e4a_midstream_failure_preserves_provider_explanation ... ok
+test recovered_autonomous_partial_stream_continues_without_waiting ... ok
+test e1a_actor_preserves_failed_and_successful_tool_status ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/graph_brief_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/graph_brief_tests-974c23afe7baa410)
+
+running 2 tests
+test graph_brief_is_volatile_but_stable_inside_its_turn_epoch ... ok
+test volatile_snapshot_refreshes_at_each_logical_request_boundary ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/idle_deadline_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/idle_deadline_tests-39c650417cccc67f)
+
+running 8 tests
+test genuine_request_timeout_retains_provider_timeout ... ok
+test progressing_stream_can_outlive_total_idle_budget ... ok
+test retryable_transport_failure_can_recover_before_idle_exhaustion ... ok
+test stop_fallback_wait_shares_idle_budget_and_preserves_fast_resolution ... ok
+test stall_after_progress_expires_from_last_frame_without_retrying_content ... ok
+test idle_exhaustion_interrupts_backoff_before_another_attempt ... ok
+test retries_share_idle_budget_and_retain_transport_cause ... ok
+test initial_response_open_stall_is_bounded_by_idle_budget ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/m4_retry_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/m4_retry_tests-933a902bcbf33178)
+
+running 11 tests
+test m4_backoff_schedule_is_a_pure_function_of_attempt ... ok
+test m4_retry_after_overrides_computed_backoff ... ok
+test m4_retryable_failure_retries_then_completes_with_visible_counter ... ok
+test m4_duplicate_and_distinct_wakes_coalesce_to_one_attempt ... ok
+test m4_non_retryable_error_is_immediate_errored_without_retrying ... ok
+test m4_deadline_expiry_in_backoff_is_bounded_provider_failure ... ok
+test m4_manual_wake_fires_next_attempt_without_natural_backoff_completion ... ok
+test m4_failure_after_committed_content_is_not_retried ... ok
+test m4_exhausted_retries_latch_errored_once ... ok
+test m4_old_event_cannot_wake_the_next_backoff_in_the_same_run ... ok
+test m4_natural_backoff_completion_racing_wake_never_double_fires ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/monitor_wake_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/monitor_wake_tests-8637932204bc126f)
+
+running 5 tests
+test two_monitor_wakes_back_to_back_wire_golden ... ok
+test monitor_wake_with_fully_redacted_payload_wire_golden ... ok
+test monitor_wake_with_pending_call_wire_golden ... ok
+test monitor_wake_keeps_completed_results_when_holding_a_later_call ... ok
+test monitor_wake_after_completed_registration_wire_golden ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/permission_required_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/permission_required_tests-c1e3402a9db5bdea)
+
+running 3 tests
+test recovered_approval_preserves_image_ref_and_resolves_it_for_continuation ... ok
+test tool_script_carrier_card_and_dispatch_preserve_redacted_raw_source ... ok
+test permission_menu_parks_in_permission_required_and_needs_committed_answer ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/plan_tool_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/plan_tool_tests-392570b91253df11)
+
+running 1 test
+test plan_journals_the_document_and_auto_accepts_without_parking ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/prompt_history_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/prompt_history_tests-976f34d27a0e9f44)
+
+running 43 tests
+test checkpoint_membership_detects_a_suffix_duplicate_node ... ok
+test current_run_recovery_keeps_every_durable_steer_message ... ok
+test crash_after_intent_never_half_substitutes_the_prompt ... ok
+test compaction_on_another_branch_does_not_invalidate_the_checkpoint ... ok
+test checkpoint_from_another_branch_is_rejected ... ok
+test cancelled_and_errored_runs_keep_their_committed_history ... ok
+test malformed_and_duplicate_user_command_origins_are_store_corruption ... ok
+test checkpoint_replays_a_late_envelope_for_a_covered_run ... ok
+test measure_cold_fold_after_several_compactions ... ignored, manual multi-compaction cold-cache timing probe
+test missing_compaction_artifact_is_store_corruption ... ok
+test malformed_context_savings_event_fails_closed_during_restart_replay ... ok
+test injected_agent_node_replays_as_a_separate_untrusted_user_message ... ok
+test old_peer_prompt_checkpoint_rebuilds_envelope_and_typed_agent_origin ... ok
+test named_forks_before_and_after_compaction_diverge ... ok
+test nested_lineage_uses_every_owner_ceiling_and_virgin_head ... ok
+test prompt_cache_does_not_seed_a_late_lossy_live_run_prefix ... ok
+test prompt_cache_extends_interleaved_agents_from_exact_heads ... ok
+test prompt_cache_matches_fresh_compile_after_append ... ok
+test idle_compaction_input_includes_completed_user_command_after_the_tree_head ... ok
+test cancelled_and_failed_user_commands_reach_later_context_in_their_exact_scope ... ok
+test compaction_split_is_always_a_clean_turn_boundary ... ok
+test prompt_cache_rebuilds_when_suffix_facts_revise_the_prefix ... ok
+test journal_keeps_full_tool_output_while_replay_builds_the_same_compact_model_view ... ok
+test branch_agent_and_nonterminal_history_are_excluded_structurally ... ok
+test session_without_compaction_folds_from_zero_without_a_checkpoint ... ok
+test same_event_log_compiles_to_byte_identical_message_bytes ... ok
+test provider_opaque_extension_rehydrates_for_a_terminal_prior_run ... ok
+test prompt_cache_requires_a_terminal_prefix_before_cross_run_extension ... ok
+test replacement_summary_source_never_contains_the_prior_summary ... ok
+test image_turn_moves_the_summary_boundary_back_and_stays_whole ... ok
+test task_facts_reach_the_next_turn_prompt_and_omit_is_the_off_switch ... ok
+test unreadable_checkpoint_falls_back_to_full_replay ... ok
+test tool_result_is_presented_after_its_completed_tool_call ... ok
+test user_command_and_output_reach_the_next_turn_as_one_labeled_record ... ok
+test tree_compilation_is_byte_identical_to_journal_rendering ... ok
+test structural_selection_replays_from_the_append_only_journal_after_restart ... ok
+test warm_compaction_epoch_invalidation_is_timeline_scoped ... ok
+test skill_turn_is_never_folded_into_a_summary ... ok
+test user_command_context_is_bounded_and_model_exec_is_not_reclassified ... ok
+test recent_context_window_stays_verbatim_after_the_summary_boundary ... ok
+test user_command_output_keeps_raw_delta_but_models_head_marker_and_failure_tail ... ok
+test peer_tool_images_survive_automatic_and_idle_compaction_boundaries ... ok
+test compaction_substitutes_summary_and_keeps_only_the_suffix ... ok
+
+test result: ok. 42 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/recovery_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/recovery_tests-4b8a82bb5712a37e)
+
+running 3 tests
+test recovery_event_ids_are_unambiguous_for_opaque_id_tuples ... ok
+test startup_reconciliation_is_durable_and_idempotent ... ok
+test e6a_crash_mid_effect_journals_unknown_and_exact_four_choice_card ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/request_input_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/request_input_tests-0f20b81aeca2bac0)
+
+running 11 tests
+test autonomous_request_input_checkpoint_resumes_after_restart_without_waiting ... ok
+test losing_menu_answer_is_rejected_while_the_followup_provider_hangs ... ok
+test invalid_choice_keeps_the_menu_open_for_a_later_valid_answer ... ok
+test cancellation_while_input_is_required_closes_the_tool_as_cancelled ... ok
+test provider_request_ceiling_preserves_a_typed_budget_continuation ... ok
+test autonomous_request_input_uses_only_its_declared_default ... ok
+test request_input_journals_menu_round_trip_and_returns_answer_as_tool_result ... ok
+test free_form_question_requires_and_returns_the_typed_value ... ok
+test autonomous_request_input_without_default_returns_typed_tool_result ... ok
+test branch_scoped_request_input_keeps_every_interaction_on_its_branch ... ok
+test committed_menu_event_wakes_waiter_without_reappending_resolution ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/retraction_actor_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/retraction_actor_tests-b04f5feeddc172f7)
+
+running 2 tests
+test retraction_wins_while_the_first_response_boundary_is_waiting_to_commit ... ok
+test retraction_cancellation_tie_discards_the_already_ready_first_delta ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/runtime_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/runtime_tests-6aa9f86d6b619256)
+
+running 101 tests
+test compaction_guard_uses_exact_fifteen_percent_and_hard_fit_laws ... ok
+test completed_tool_call_is_pending_execution ... ok
+test compaction_promotion_refuses_a_model_without_a_larger_known_window ... ok
+test budget_guard_pre_request_cancellation_never_opens_provider_or_errors ... ok
+test cancellation_interrupts_provider_stream_startup ... ok
+test cancellation_during_finish_item_close_wins_before_done ... ok
+test actually_down_route_waits_once_then_live_retry_never_opens_and_terminalizes ... ok
+test context_overflow_forces_one_compaction_and_only_one_retry ... ok
+test cancellation_mid_tool_completes_tool_as_cancelled_never_failed ... ok
+test feature_off_retains_post_compaction_hard_fit_error ... ok
+test finalization_failure_journals_top_level_workflow_unfinished_without_parking ... ok
+test actor_restarts_do_not_reuse_run_or_item_ids ... ok
+test footprint_is_exact_only_for_request_local_provider_usage ... ok
+test hanging_provider_can_always_be_cancelled ... ok
+test image_footprint_uses_fixed_vision_estimate_not_base64_length ... ok
+test forged_generic_image_ref_fails_before_any_tool_result_is_journaled ... ok
+test ineffective_compaction_without_promotion_errors_without_a_second_compaction ... ok
+test known_window_hard_fit_compacts_while_unknown_window_stays_disabled ... ok
+test full_turn_commits_exact_projected_sequence ... ok
+test ineffective_compaction_promotes_to_a_larger_same_provider_model ... ok
+test completed_tool_settlement_is_atomic_after_durable_running_tool ... ok
+test lifecycle_refused_tool_script_still_emits_one_carrier_pair ... ok
+test m2c_end_turn_defers_once_then_waits_for_committed_abandonment ... ok
+test live_route_failure_retries_to_never_opening_provider_without_route_wait ... ok
+test malformed_tool_json_is_durable_invalid_result_with_one_repair_continuation ... ok
+test malformed_frame_is_errored_with_typed_error ... ok
+test cancellation_wins_provider_retry_backoff_without_second_request ... ok
+test explicit_hosted_web_rejection_falls_back_locally_once_in_the_same_turn ... ok
+test native_pdf_footprint_counts_resolved_document_request_bytes ... ok
+test explicit_retry_after_is_respected_beyond_computed_jitter_ceiling ... ok
+test malformed_tool_result_replays_with_the_same_provider_safe_arguments ... ok
+test memory_store_allocates_and_reads_committed_sequences ... ok
+test max_tokens_continues_in_the_same_logical_run ... ok
+test max_tokens_continuation_rechecks_hard_fit_and_compacts_first ... ok
+test peer_nudges_and_promotions_keep_agent_provenance_at_provider_boundary ... ok
+test pause_turn_resends_the_paused_assistant_unchanged_and_journals_web_activity ... ok
+test output_savings_is_one_atomic_child_event_and_replay_uses_only_the_bounded_projection ... ok
+test non_object_tool_arguments_are_repairable_invalid_calls ... ok
+test provider_error_mid_tool_completes_failed_item_before_errored ... ok
+test persistent_401_refresh_terminates_in_errored_within_a_bound ... ok
+test provider_http_5xx_never_enters_route_wait ... ok
+test proactive_compaction_can_repeat_after_continuation_growth ... ok
+test provider_failure_commits_run_failed_and_errored_in_one_batch ... ok
+test provider_rebind_initial_rotation_is_durable_before_target_request ... ok
+test provider_opaque_state_is_journaled_and_replayed_on_tool_follow_up ... ok
+test provider_rebind_cannot_refund_or_drop_consumed_rotation_budget ... ok
+test recovered_malformed_tool_keeps_safe_arguments_and_consumed_repair_allowance ... ok
+test daemon_nudge_reaches_the_next_safe_provider_boundary_in_the_same_turn ... ok
+test fast_mode_structurally_trims_whole_stale_pairs_while_default_mode_does_not ... ok
+test recovered_tool_name_correction_survives_a_checkpoint ... ok
+test rejected_tool_settlement_batch_publishes_none_of_its_facts ... ok
+test repair_allowance_survives_restart_after_a_new_request_epoch ... ok
+test repair_recovery_read_failure_leaves_the_checkpoint_recoverable ... ok
+test repair_reset_store_failure_closes_pending_tools_without_dispatch ... ok
+test repeated_max_tokens_is_bounded_independently ... ok
+test request_budget_laws::capped_actor_counts_reused_provider_call_id_in_each_logical_request ... ok
+test request_budget_laws::capped_actor_preserves_typed_cap_and_progress_when_post_tree_is_unavailable ... ok
+test request_budget_laws::capped_actor_recovery_uses_original_durable_tree_receipt_and_prior_tool_progress ... ok
+test request_budget_laws::capped_actor_seals_untouched_tree_and_exact_partial_progress_with_hidden_baseline ... ok
+test request_budget_laws::default_budget_completes_fifty_three_logical_requests ... ok
+test request_budget_laws::default_request_budget_covers_the_reported_fifty_three_round_workload ... ok
+test request_budget_laws::hard_request_bound_preserves_typed_terminal_before_provider_rebind_refresh ... ok
+test request_budget_laws::hard_request_bound_restores_partial_text_and_tool_history_after_actor_restart ... ok
+test request_budget_laws::recovered_child_checkpoint_restores_budget_even_without_legacy_count ... ok
+test request_budget_laws::request_budget_ignores_transport_retries_at_the_soft_and_hard_bounds ... ok
+test request_budget_laws::soft_request_bound_is_once_typed_and_in_the_actual_model_request ... ok
+test request_budget_laws::unavailable_pre_turn_tree_allows_chat_and_preserves_cap_with_partial_progress ... ok
+test request_start_batches_thinking_with_cache_attempt_in_event_order ... ok
+test retry_after_above_respect_cap_terminalizes_retryable_exhaustion ... ok
+test reuse_gap_tracks_request_send_interval_across_long_tool_loop ... ok
+test rotation_is_once_pre_first_event_and_durable_before_the_alternate ... ok
+test link_drop_mid_stream_is_waiting_not_a_provider_fault ... ok
+test second_consecutive_malformed_tool_json_terminates_after_one_repair ... ok
+test soft_threshold_and_footprints_are_feature_gated ... ok
+test network_transport_break_mid_stream_waits_resumes_same_run_without_duplicate_transcript ... ok
+test network_break_after_tool_effect_replays_without_redispatch ... ok
+test soft_threshold_honors_eighty_five_percent_and_output_reserve ... ok
+test split_utf8_reassembles_in_completed_agent_message ... ok
+test submit_flood_is_bounded_and_cannot_starve_provider_progress ... ok
+test soft_threshold_preannounces_compacts_and_publishes_the_reset_before_provider ... ok
+test tool_image_footprint_uses_the_same_oldest_first_budget_as_the_request ... ok
+test tool_name_case_and_underscore_repair_is_reported_in_durable_and_live_result ... ok
+test cancellation_mid_stream_is_terminal_and_discards_later_events ... ok
+test tool_name_repair_does_not_resolve_ambiguous_or_unadvertised_names ... ok
+test tool_round_crossing_soft_threshold_compacts_before_the_next_request ... ok
+test tool_script_ceiling_refusal_emits_exactly_one_carrier_pair ... ok
+test tool_script_finalized_arguments_precede_preflight_failure ... ok
+test transport_error_after_first_event_is_typed_failure_not_input_required ... ok
+test toolshape_fatal_applied_effects_are_journaled_once_before_errored_and_replay ... ok
+test two_malformed_calls_in_one_response_terminate_without_a_repair_send ... ok
+test usage_batches_context_footprint_before_usage ... ok
+test valid_tool_call_resets_malformed_repair_allowance ... ok
+test subturn_without_a_tool_degrades_to_turn_end_delivery ... ok
+test subturn_holds_the_pending_tool_and_reprompts_before_dispatch ... ok
+test unknown_window_publishes_an_estimate_but_never_auto_compacts ... ok
+test recovered_route_wait_does_not_reissue_until_route_returns ... ok
+test recovered_route_wait_rebuilds_completed_and_open_text_in_event_order ... ok
+test recovered_route_wait_restores_completed_effect_without_redispatch ... ok
+test recovered_route_wait_restores_partial_tool_without_duplicate_dispatch ... ok
+test route_wait_deadline_keeps_wait_fact_and_never_reissues ... ok
+test provider_retry_classification_and_retry_after_survive_actor_boundary ... ok
+
+test result: ok. 101 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.08s
+
+     Running tests/session_metafork_prompt_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/session_metafork_prompt_tests-60de9b25e06eb98c)
+
+running 1 test
+test metafork_content_is_in_child_journal_but_not_child_prompt ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/smoke_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/smoke_tests-e1833667d406e101)
+
+running 1 test
+test crate_name_is_stable ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/sqlite_store_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/sqlite_store_tests-9c26741d23de669e)
+
+running 7 tests
+test real_store_profile_lock_is_exclusive_across_handles ... ok
+test explicit_close_drops_cached_statements_and_allows_immediate_reopen ... ok
+test real_store_is_a_durable_tool_result_cas_sink ... ok
+test real_store_reopen_replays_the_identical_envelope_bytes ... ok
+test durable_generation_prevents_same_millisecond_restart_id_collisions ... ok
+test append_completion_is_held_until_commit_and_precedes_broadcast ... ok
+test cache_request_attempt_sqlite_write_cost_is_measured ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/task_outcome_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/task_outcome_tests-4c1c41f9beeb4b7c)
+
+running 5 tests
+test free_text_failure_remains_done_without_a_task_outcome ... ok
+test failed_terminal_append_never_leaves_an_accepted_signal_or_done ... ok
+test typed_failure_acceptance_and_terminal_share_one_batch_and_stop_the_stream ... ok
+test task_outcome_rejects_a_signal_while_another_call_is_open ... ok
+test invalid_or_unadvertised_signals_are_rejected_without_selecting_a_terminal ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/todo_write_runtime_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/todo_write_runtime_tests-52cc584a053cb228)
+
+running 6 tests
+test born_finished_plan_closes_its_lifecycle_immediately ... ok
+test invalid_list_is_rejected_without_plan_facts_or_turn_failure ... ok
+test all_completed_write_commits_a_todos_node ... ok
+test two_writes_in_one_run_share_one_item_id_and_replace_the_list ... ok
+test an_unfinished_plan_does_not_leak_into_the_next_run ... ok
+test empty_list_is_a_noop_when_nothing_listed_and_a_clear_after_a_list ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/haider_protocol-7aa6533c8366e8dc)
+
+running 102 tests
+test context::tests::marker_overhead_is_preserved_as_a_negative_signed_net ... ok
+test cache::incremental_provider_view_tests::streamed_reply_with_an_unseeded_prefix_cannot_fall_back_to_a_full_pass ... ok
+test cache::incremental_provider_view_tests::per_delta_json_hash_matches_the_legacy_complete_canonical_bytes ... ok
+test error::tests::error_presentation_never_exposes_empty_public_copy ... ok
+test error::tests::haider_error_display_uses_its_message ... ok
+test context::tests::output_and_conversation_share_one_additive_estimated_stream ... ok
+test context::tests::authoritative_output_event_rejects_disagreeing_child_coordinates ... ok
+test error::tests::error_presentation_deserialize_rebounds_utf8_and_actions ... ok
+test error::tests::provider_timeout_budget_survives_the_durable_presentation_wire ... ok
+test error::tests::workflow_unfinished_has_stable_typed_wire_names ... ok
+test context_compaction::tests::context_compaction_scoped_payload_round_trips_with_explicit_count_units ... ok
+test cache::incremental_provider_view_tests::request_attempt_extensions_are_strict_while_legacy_cache_markers_still_decode ... ok
+test envelope::tests::provider_opaque_reply_range_round_trips_without_a_second_text_owner ... ok
+test graph::tests::back_edge_cannot_reopen_a_graph_that_never_received_external_input ... ok
+test graph::tests::evidence_normalization_is_bounded_and_fingerprint_stable ... ok
+test graph::tests::back_edge_reactivates_once_and_bounded_guard_records_the_next_rejection ... ok
+test graph::tests::convergence_gate_requires_a_stamp_or_an_inspectable_gate_rejection ... ok
+test graph::tests::activation_requires_typed_inputs_and_join_waits_for_every_branch ... ok
+test graph::tests::activation_ast_rechecks_node_inputs_and_merged_terminal_outputs ... ok
+test graph::tests::m2b_catalog_is_five_valid_immutable_templates ... ok
+test graph::tests::m2b_node_wire_and_ship_loop_digest_are_legacy_stable ... ok
+test graph::tests::m2d_legacy_single_graph_status_bytes_are_unchanged ... ok
+test graph::tests::legacy_start_retry_still_invalidates_nodes_without_stamped_dependencies ... ok
+test graph::tests::m2d_child_graphs_apply_epoch_and_dag_laws_independently ... ok
+test graph::tests::m2e_decision_gate_defaults_bare_and_requires_exact_triggers ... ok
+test graph::tests::m2e_child_templates_are_bounded_non_human_graphs ... ok
+test graph::tests::m2d_retrying_one_child_preserves_its_siblings_green_state ... ok
+test graph::tests::m2d_plan_reorder_cannot_retarget_an_existing_child ... ok
+test graph::tests::registered_loom_workflow_ref_resolves_only_with_registry_and_trigger ... ok
+test graph::tests::m2d_aggregate_requires_all_k_terminal_child_contracts ... ok
+test graph::tests::incremental_reduction_keeps_run_set_and_root_projection_coherent ... ok
+test graph::tests::m2b_malformed_dags_have_distinct_typed_rejections ... ok
+test graph::tests::template_digest_is_stable_and_brief_is_bounded ... ok
+test headless::tests::durable_terminal_classifier_preserves_blocked_cancellation_and_cause_precedence ... ok
+test graph::tests::m2e_child_attachment_is_not_a_cross_graph_edge ... ok
+test headless::tests::budget_decision_preserves_unknown_pricing_without_guessing ... ok
+test graph::tests::oversized_graph_brief_keeps_both_ends_with_a_machine_marker ... ok
+test headless::tests::budget_exhaustion_decodes_without_decision_detail ... ok
+test interaction::tests::autonomous_policy_auto_approves_haider_permission_gates ... ok
+test headless::tests::legacy_headless_spec_omits_direct_spawn_and_new_pin_round_trips ... ok
+test interaction::tests::autonomous_policy_keeps_external_and_non_permission_gates_fail_closed ... ok
+test interaction::tests::autonomous_policy_resolves_only_the_four_audited_gates ... ok
+test graph::tests::terminal_rejection_seals_waiting_sibling_activations ... ok
+test interaction::tests::interactive_policy_preserves_existing_waits ... ok
+test loom::tests::agent_type_digest_moves_with_identity ... ok
+test graph::tests::replay_reproduces_activation_order_and_rejects_an_order_mutation ... ok
+test loom::tests::compile_rejects_type_mismatch_and_unknown_agent_types ... ok
+test loom::tests::conditional_self_loop_lowers_to_the_immutable_graph_target ... ok
+test loom::tests::control_only_pipe_compiles_without_a_registry ... ok
+test loom::tests::dependencies_must_be_unique_earlier_nodes ... ok
+test loom::tests::control_join_is_identity_on_merged_input ... ok
+test loom::tests::digest_binds_resolved_type_signatures ... ok
+test loom::tests::digest_is_whitespace_insensitive_and_meaning_sensitive ... ok
+test loom::tests::explicit_join_rejects_missing_and_extra_input_operands ... ok
+test loom::tests::explicit_fork_join_compiles_and_type_checks_merged_inputs ... ok
+test loom::tests::parse_is_total_and_rejects_bad_lines_with_reasons ... ok
+test loom::tests::parse_rejects_duplicates_bounds_and_bad_headers ... ok
+test loom::tests::make_video_parses_and_compiles_onto_cg_vocabulary ... ok
+test mobile::tests::actions_use_their_exact_effect_classes ... ok
+test loom::tests::workflow_output_merges_all_terminal_branches ... ok
+test orchestration::tests::graph_rejects_non_dense_and_non_topological_slots ... ok
+test orchestration::tests::interaction_limits_pin_defaults_and_hard_caps ... ok
+test orchestration::tests::canonical_json_pins_key_and_escape_order ... ok
+test mobile::tests::mobile_wire_shapes_are_strict_and_snake_case ... ok
+test orchestration::tests::terminal_status_mapping_is_frozen ... ok
+test orchestration::tests::opaque_values_require_daemon_issued_provenance ... ok
+test orchestration::tests::strict_json_rejects_nested_duplicates_and_floats ... ok
+test peer::tests::cross_session_envelope_escapes_identity_and_body_and_never_trusts_approval ... ok
+test envelope::tests::chunked_json_and_messagepack_cover_every_reply_path_byte_for_byte ... ok
+test orchestration::tests::one_call_family_has_exact_typed_ports_and_settlement ... ok
+test orchestration::tests::producer_outputs_and_branch_coverage_fail_closed ... ok
+test orchestration::tests::two_coactive_calls_require_explicit_await_to_ask_ordering ... ok
+test peer::tests::legacy_peer_sender_decodes_and_agent_node_is_additive ... ok
+test pipe::tests::a_row_carrying_reasoning_is_never_marked_compat ... ok
+test pipe::tests::instruct_evidence_ledger_binds_type_content_and_ordered_parents ... ok
+test pipe::tests::filtered_sequence_gaps_preserve_the_unresolved_tool_fact_bound ... ok
+test pipe::tests::a_row_without_reasoning_keeps_its_compat_status ... ok
+test orchestration::tests::static_types_reject_invalid_builtin_in_unchosen_branch ... ok
+test pipe::tests::compaction_boundary_appears_only_when_the_turn_settles ... ok
+test pipe::tests::pipe_tool_result_status_wire_names_cover_the_daemon_set ... ok
+test pipe::tests::legacy_tool_node_recovers_rejected_status_from_completed_item ... ok
+test pipe::tests::hostile_pipe_lines_pin_the_five_way_projection_and_line_law ... ok
+test pipe::tests::multiple_compaction_passes_in_one_turn_emit_one_boundary ... ok
+test pipe::tests::reasoning_orphaned_by_a_non_assistant_row_never_attaches_later ... ok
+test pipe::tests::tool_result_status_decodes_unknown_future_values ... ok
+test pipe::tests::sealed_reasoning_reaches_the_assistant_row ... ok
+test pipe::tests::sidecar_rows_pin_branch_and_ordinal_identity ... ok
+test pipe::tests::peer_message_is_a_self_sufficient_non_user_pipe_row ... ok
+test pipe::tests::reasoning_deltas_are_never_carried ... ok
+test pipe::tests::type_tag_peek_is_exactly_the_full_decode_relevance ... ok
+test pipe::tests::unresolved_compaction_is_a_global_row_ordering_barrier ... ok
+test pipe::tests::sealed_reasoning_attaches_to_the_correct_interleaved_turn ... ok
+test reply::tests::legacy_json_and_messagepack_remain_string_scalars ... ok
+test reply::tests::ranges_share_append_only_chunks_and_keep_utf8_boundaries ... ok
+test reply::tests::transport_utf8_range_is_adopted_without_copying ... ok
+test pipe::tests::unresolved_reasoning_is_a_global_row_ordering_barrier ... ok
+test pipe::tests::waiting_and_retrying_are_self_sufficient_pipe_rows ... ok
+test session_fork::tests::future_session_fork_event_decodes_as_unknown ... ok
+test orchestration::tests::omit_inactive_accepts_only_recognized_bounded_map_lowering ... ok
+test envelope::tests::every_reply_path_matches_at_all_messagepack_string_headers ... ok
+test reply::tests::one_mib_reply_has_one_chunk_allocation_and_releases_with_last_handle ... ok
+test pipe::tests::instruct_evidence_accepts_and_rejects_every_frozen_size_boundary ... ok
+
+test result: ok. 102 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ceiling_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/ceiling_tests-b9fe352f5e599151)
+
+running 1 test
+test internal_ceiling_requires_typed_consistent_terminal_evidence ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compat_marker_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/compat_marker_tests-aa7846486548997b)
+
+running 2 tests
+test pre_item_journals_keep_their_exact_bytes ... ok
+test item_repeating_and_empty_assistant_rows_are_marked_compat ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/completion_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/completion_tests-d1699eeb04c4ef53)
+
+running 19 tests
+test explicit_watch_removal_dismisses_follow_up_but_timeout_does_not ... ok
+test independent_fork_cannot_wake_copied_obligations ... ok
+test failure_between_admission_and_delivery_is_retained_when_receipt_arrives_late ... ok
+test one_shot_delivery_and_source_removal_do_not_handle_follow_up ... ok
+test budget_and_provider_failures_park_without_clearing_obligation ... ok
+test native_run_retry_rebinds_the_obligation_and_counts_a_new_attempt ... ok
+test duplicate_receipts_and_duplicate_observation_cannot_reopen_handled_action ... ok
+test successful_turn_alone_leaves_multi_step_action_awaiting_receipt ... ok
+test stale_or_wrong_run_receipt_does_not_clear_the_current_attempt ... ok
+test additive_completion_journal_goldens_round_trip_json_and_messagepack ... ok
+test cancelled_wake_retains_the_obligation_until_explicit_dismissal ... ok
+test pending_admission_delivery_action_ack_crash_prefixes_replay ... ok
+test http_400_restart_resume_keeps_id_and_changes_consuming_attempt ... ok
+test answered_menu_follow_up_survives_failure_without_reopening_question ... ok
+test task_completion_is_visible_without_auto_admission ... ok
+test nonretryable_quota_parks_for_account_recovery_without_resetting_attempts ... ok
+test two_coalesced_wakes_in_one_busy_run_need_separate_receipts ... ok
+test task_follow_up_uses_the_consuming_branch_after_steer ... ok
+test typed_restart_interruption_rearms_but_provider_failure_stays_parked ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/context_accounting_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/context_accounting_tests-a67724fd608f326b)
+
+running 5 tests
+test output_then_conversation_savings_telescope_without_double_counting ... ok
+test ctx_era_conversation_event_without_layer_remains_decodable ... ok
+test legacy_context_footprint_without_accounting_remains_decodable ... ok
+test cumulative_savings_are_saturating_restart_coordinates_with_an_honest_unit ... ok
+test ctx_era_economy_decoder_ignores_output_child_without_choking ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/golden_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/golden_tests-e336db87a6210f62)
+
+running 62 tests
+test cm1_normalized_usage_fields_are_additive ... ok
+test credential_base_url_is_additive_optional_and_unknown_tolerant ... ok
+test finalized_arguments_decode_ignores_pre_feature_and_nonmatching_items ... ok
+test additive_permission_grant_resolved_event_shape ... ok
+test additive_permission_grant_needed_event_shape ... ok
+test golden_agent_messaged_fact ... ok
+test delivery_mode_subturn_round_trips_and_preserves_steer_default ... ok
+test deferred_approval_menu_is_explicitly_nonblocking_and_account_scoped ... ok
+test golden_additive_hook_fired_fact_and_unknown_kind_tolerance ... ok
+test golden_additive_task_facts_and_unknown_kind_tolerance ... ok
+test golden_agent_metrics_snapshot_fact ... ok
+test golden_context_footprint_exact_extension ... ok
+test additive_golden_convergence_graph_m2a_authority ... ok
+test golden_computer_effect_classes ... ok
+test golden_agent_family ... ok
+test golden_agent_spawned_handoff_coordinate_is_additive ... ok
+test golden_credentials ... ok
+test golden_computer_actions ... ok
+test golden_branch_created_fact ... ok
+test golden_hook_menu_answer_authority ... ok
+test golden_full_envelope ... ok
+test golden_attachments ... ok
+test golden_graph_human_confirm_menu ... ok
+test golden_gate_report_red ... ok
+test golden_image_bearing_tool_result_is_additive_and_legacy_decodes_empty ... ok
+test golden_harness_and_hooks ... ok
+test golden_hook_menu_coordinate_and_trust_revision_are_additive ... ok
+test golden_image_created_extension ... ok
+test golden_project_instructions_loaded_fact ... ok
+test golden_effect_phases ... ok
+test golden_convergence_graph_facts_and_old_decoder_tolerance ... ok
+test golden_run_retried_contract ... ok
+test golden_menu_permission ... ok
+test golden_menu_permission_file_review ... ok
+test golden_rpc_family ... ok
+test golden_error_presentation_contract ... ok
+test golden_session_idle_interrupted ... ok
+test golden_tool_inventory_snapshot ... ok
+test golden_session_config_effort_and_fast_facts ... ok
+test golden_session_renamed_fact ... ok
+test golden_usage_account_tagged ... ok
+test golden_run_states ... ok
+test golden_user_message_hook_event_projection ... ok
+test parked_never_terminal ... ok
+test oauth_wire_name_is_oauth ... ok
+test invalid_tool_call_repair_metadata_is_additive_and_round_trips ... ok
+test invalid_tool_call_data_has_a_typed_round_trip_without_changing_legacy_results ... ok
+test permission_required_chip_state_is_an_additive_wire_value ... ok
+test pre_w6_agent_manifest_decodes_without_task_label ... ok
+test raw_envelope_tolerates_unknown_payload ... ok
+test session_metadata_tuning_fields_are_additive_and_skip_defaults ... ok
+test structured_search_result_wire_is_additive_and_legacy_decodes ... ok
+test unknown_error_code_tolerated ... ok
+test unknown_fields_are_tolerated ... ok
+test golden_tree_nodes ... ok
+test golden_item_lifecycle ... ok
+test usage_report_fields_are_tolerant_and_additive ... ok
+test ship_loop_template_and_graph_brief_are_bounded_contracts ... ok
+test golden_user_message_queue_mode ... ok
+test golden_workspace_event_facts ... ok
+test golden_usage_report_v1 ... ok
+test golden_verify_verdicts ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/launch_origin_validation_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/launch_origin_validation_tests-2f80e9a37214c3e0)
+
+running 1 test
+test ingress_rejects_raw_arabic_letter_mark ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pipe_preview_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/pipe_preview_tests-cda9e1b656cca52e)
+
+running 2 tests
+test result_preview_is_bounded_and_absent_when_empty ... ok
+test args_preview_prefers_the_salient_argument_and_stays_bounded ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/request_budget_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/request_budget_tests-62567fc9ecf87707)
+
+running 3 tests
+test request_budget_defaults_allow_two_tranches_and_validate_order ... ok
+test legacy_run_budget_omits_request_policy_and_new_pin_roundtrips ... ok
+test request_budget_extension_retains_typed_coordinates_and_phase_specific_model_note ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/retraction_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/retraction_tests-b72dbcf85f4ba8ae)
+
+running 2 tests
+test nonempty_response_deltas_and_tool_start_close_the_edit_window ... ok
+test metadata_and_empty_deltas_keep_the_prompt_retractable ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/schema_changelog_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/schema_changelog_tests-0749bf2aab11de6a)
+
+running 2 tests
+test journalview_additions_are_documented_without_a_schema_bump ... ok
+test every_current_automation_kind_is_pinned_in_the_schema_changelog ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/smoke_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/smoke_tests-2ed22ba9bb634945)
+
+running 1 test
+test crate_name_is_stable ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/task_outcome_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/task_outcome_tests-fc6b103d713e23bf)
+
+running 1 test
+test task_outcome_terminal_metadata_is_additive_to_the_existing_state_carrier ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/toolshape_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/toolshape_tests-70ba27364d78fbe4)
+
+running 10 tests
+test final_marker_is_idempotent_and_counts_payload_bytes_before_separator ... ok
+test payload_text_does_not_strip_unverified_or_non_utf8_boundary_suffixes ... ok
+test legacy_result_and_event_are_byte_identical_with_additions_absent ... ok
+test fixture_write_golden_exposes_locked_effect_pointers_and_unchanged_text ... ok
+test all_effect_kinds_keep_receipt_order_instead_of_sorting_paths ... ok
+test raw_replay_keeps_unknown_additive_fields_at_every_toolshape_level ... ok
+test raw_tool_result_json_and_messagepack_live_replay_are_byte_identical ... ok
+test one_mib_stdout_golden_preserves_legacy_payload_and_pins_original_digest ... ok
+test old_decoder_ignores_additive_fields_and_root_only_metadata_decodes ... ok
+test digest_changes_when_only_discarded_original_bytes_change ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/transcript_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/transcript_tests-dd8c8d3f1c20b1b5)
+
+running 3 tests
+test transcript_omits_private_state_and_does_not_open_artifacts ... ok
+test transcript_pages_advance_over_omitted_events_and_keep_split_tool_results ... ok
+test transcript_output_is_bounded_with_a_resumable_cursor_and_unicode ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/typed_agent_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/typed_agent_tests-4cdb915c6cedac4f)
+
+running 4 tests
+test loom_type_derives_an_explicit_scoped_role_and_required_clis ... ok
+test install_job_progress_and_state_transitions_are_monotonic ... ok
+test install_jobs_reject_inconsistent_or_unbounded_progress ... ok
+test authored_shells_and_dispatchers_are_not_required_cli_contracts ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/workspace_jsonl_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/workspace_jsonl_tests-fc2ccaa1c004fec3)
+
+running 1 test
+test workspace_unavailable_notice_jsonl_golden ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/haider_provider-1d576358662e184a)
+
+running 298 tests
+test acp_tests::an_unknown_session_update_variant_decodes_to_the_catch_all ... ok
+test acp_tests::auth_method_without_a_type_field_defaults_to_agent_and_is_selectable ... ok
+test acp_tests::a_terminal_typed_oauth_personal_method_is_never_passed_to_authenticate ... ok
+test acp_tests::child_environment_strips_ambient_google_credentials_and_contains_exactly_the_expected_keys ... ok
+test acp_tests::every_stop_reason_maps_to_one_finish_reason ... ok
+test acp_tests::framer_reassembles_one_message_split_across_reads ... ok
+test acp_tests::framer_rejects_an_over_long_line_without_unbounded_buffering ... ok
+test acp_tests::framer_reports_malformed_json_as_a_recoverable_error_without_frame_content ... ok
+test acp_tests::capabilities_declare_agent_owned_tools_and_visible_thinking ... ok
+test acp_tests::framer_yields_every_message_coalesced_in_one_read ... ok
+test acp_tests::framer_skips_empty_and_whitespace_only_lines ... ok
+test acp_tests::a_grouped_model_select_option_is_flattened_in_wire_order ... ok
+test acp_tests::a_flat_model_select_option_publishes_the_session_catalog ... ok
+test acp_tests::authenticate_refuses_when_oauth_personal_is_not_advertised_and_names_advertised_ids ... ok
+test acp_tests::a_request_cancelled_rpc_error_is_a_cancellation_outcome_not_a_failure ... ok
+test acp_tests::cancellation_answers_pending_permission_requests_and_ends_with_one_terminal ... ok
+test acp_tests::outbound_frames_are_one_line_and_never_contain_an_embedded_newline ... ok
+test acp_tests::a_config_option_update_refreshes_the_cached_catalog ... ok
+test acp_tests::child_stdout_closing_mid_turn_produces_exactly_one_terminal_error ... ok
+test acp_tests::protocol_version_mismatch_is_refused_with_a_typed_error ... ok
+test acp_tests::selecting_a_model_without_a_selector_is_refused_rather_than_faked ... ok
+test acp_tests::agent_executed_tool_calls_surface_as_server_tool_events_never_local_tool_calls ... ok
+test acp_tests::no_model_selector_means_no_catalog_and_modes_are_never_models ... ok
+test acp_tests::selecting_a_non_current_model_writes_set_config_option_with_the_string_variant ... ok
+test acp_tests::the_default_handler_refuses_every_filesystem_and_terminal_request ... ok
+test acp_tests::the_provider_name_is_a_builtin_provider ... ok
+test acp_tests::the_stderr_tail_never_retains_an_oauth_url ... ok
+test acp_tests::happy_path_turn_streams_text_and_reasoning_then_one_finish ... ok
+test acp_tests::the_model_category_wins_over_an_option_merely_named_model ... ok
+test acp_tests::selecting_the_model_already_in_force_writes_no_frame ... ok
+test acp_tests::pending_request_bound_is_refused_with_a_typed_error ... ok
+test acp_tests::unknown_and_duplicate_response_ids_do_not_corrupt_the_pending_map ... ok
+test acp_tests::the_model_id_is_the_fallback_when_no_category_is_published ... ok
+test acp_tests::usage_update_does_not_produce_a_billing_usage_event ... ok
+test acp_tests::unknown_fields_categories_and_option_types_never_fail_the_catalog ... ok
+test acp_tests::unknown_session_update_variant_and_unknown_fields_are_ignored ... ok
+test anthropic_tests::anthropic_native_computer_model_table_is_documented_and_fail_closed ... ok
+test anthropic_tests::api_key_payload_keeps_plain_system_and_matches_oauth_outside_system ... ok
+test anthropic::oauth_cache_tests::oauth_real_model_uses_one_hour_cache_betas_without_changing_api_key ... ok
+test anthropic_tests::anthropic_oauth_subscription_is_bearer_beta_without_api_key_and_fixed_origin ... ok
+test anthropic_tests::api_key_system_only_marker_reports_actual_emission ... ok
+test anthropic_tests::cm1a_anthropic_separate_read_write_decode ... ok
+test anthropic_tests::anthropic_request_has_locked_correlation_headers_without_body_mutation ... ok
+test acp_tests::the_stderr_ring_bounds_a_child_that_never_emits_a_newline ... ok
+test anthropic_tests::cm2c_anthropic_cache_ttl_requires_long_gap_and_two_reads ... ok
+test anthropic_tests::anthropic_error_body_read_is_bounded_to_64kib ... ok
+test anthropic_tests::cm2f_unverified_anthropic_oauth_is_byte_exact_full_history ... ok
+test anthropic_tests::cm2b_anthropic_four_breakpoints_oauth_identity_first_golden ... ok
+test anthropic_tests::cm2g_anthropic_annotations_do_not_change_model_visible_content ... ok
+test anthropic_tests::cm2g_anthropic_api_key_system_text_and_signed_opaque_are_unchanged ... ok
+test anthropic_tests::cross_session_agent_http_request_body_golden ... ok
+test anthropic_tests::custom_anthropic_keyed_and_no_auth_headers_are_exact ... ok
+test anthropic_tests::fable_51_oauth_body_and_non_authorization_headers_golden ... ok
+test anthropic_tests::completed_anthropic_5xx_with_reset_body_keeps_http_status_not_network_class ... ok
+test anthropic_tests::effort_rides_output_config_and_never_thinking_or_sampling_params ... ok
+test anthropic_tests::cm2a_anthropic_final_wire_system_and_tool_digests_are_stable ... ok
+test anthropic_tests::fast_mode_sets_speed_body_and_comma_joined_beta_header ... ok
+test anthropic_tests::lb2_new_endpoint_refuses_non_mantle_url_shapes ... ok
+test anthropic_tests::lv1_vertex_golden_model_in_url_version_in_body_bearer_header ... ok
+test anthropic_tests::lb1_bedrock_mantle_golden_url_headers_body_and_sse ... ok
+test anthropic_tests::native_computer_advertisement_uses_latest_admitted_screenshot_and_replays_actions ... ok
+test anthropic_tests::native_computer_action_translation_covers_supported_anthropic_vocabulary ... ok
+test anthropic_tests::native_computer_beta_composes_with_fast_and_oauth_headers ... ok
+test anthropic_tests::anthropic_credential_client_ignores_inherited_proxy_environment ... ok
+test anthropic_tests::hanging_mid_turn_fixture_times_out_only_the_idle_chunk_await ... ok
+test anthropic_tests::fable_mythos_cache_emission_matches_prepared_and_fallback_wire ... ok
+test anthropic::cache_reuse_tests::oauth_cache_fake_checks_wire_headers_prefixes_and_invalidation ... ok
+test anthropic_tests::native_computer_beta_is_sent_on_bedrock_and_vertex_only_when_advertised ... ok
+test anthropic_tests::native_computer_replay_never_silently_drops_region ... ok
+test anthropic_tests::native_computer_initial_size_is_xga_and_generic_fallback_is_unchanged ... ok
+test anthropic_tests::single_render_cas_digests_match_legacy_whole_fragment_serialization ... ok
+test anthropic_tests::native_computer_sse_translates_action_envelope_before_dispatch ... ok
+test anthropic_tests::oauth_payload_opens_system_with_claude_code_identity_block ... ok
+test anthropic_tests::usage_lane_dimensions_are_adapter_owned_and_api_keys_omit_speed ... ok
+test anthropic_tests::vertex_base_url_shape_is_pinned_global_or_matching_regional ... ok
+test cache::tests::absent_telemetry_never_becomes_a_measured_zero ... ok
+test cache::tests::documented_minimums_are_provider_and_model_specific ... ok
+test anthropic_tests::user_command_record_reaches_anthropic_as_labeled_user_text ... ok
+test anthropic_tests::tool_schemas_drop_top_level_combinators_for_both_auth_modes ... ok
+test cache::tests::positive_provider_telemetry_proves_a_hit_without_a_known_minimum ... ok
+test cache::tests::present_zero_at_minimum_is_a_miss_but_shorter_is_below_minimum ... ok
+test cache::tests::fable_and_mythos_minor_cache_policy_is_strict_and_shared_by_verified_routes ... ok
+test cache::tests::undocumented_provider_or_model_minimum_stays_unknown ... ok
+test cache::tests::zero_with_unknown_minimum_stays_unavailable ... ok
+test cachemaxxing::planner::tests::below_minimum_and_unverified_openai_models_receive_no_markers ... ok
+test cachemaxxing::planner::tests::anthropic_uses_four_slots_without_entering_live_zone ... ok
+test cachemaxxing::planner::tests::deepseek_is_automatic_and_never_receives_markers ... ok
+test cachemaxxing::planner::tests::tool_call_and_result_are_an_atomic_boundary ... ok
+test cachemaxxing::planner::tests::tool_schema_cache_abi_has_golden_bytes ... ok
+test cachemaxxing::provider_view::tests::same_epoch_middle_mutation_fails_closed ... ok
+test cachemaxxing::telemetry::tests::incomplete_provider_telemetry_is_not_a_zero ... ok
+test cachemaxxing::telemetry::tests::lifecycle_writes_and_reads_stay_in_the_denominator ... ok
+test cachemaxxing::provider_view::tests::append_only_growth_and_declared_header_change_are_allowed ... ok
+test catalog_tests::catalog_without_a_credential_keeps_auth_headers_absent ... ok
+test catalog_tests::catalog_auth_mode_is_source_specific_and_existing_sources_are_identical ... ok
+test catalog_tests::custom_anthropic_discovery_uses_standard_keyed_models_get ... ok
+test catalog_tests::custom_catalog_discovery_uses_its_injected_resolver_for_the_request ... ok
+test catalog_tests::customprov_catalog_fixture_unreachable_and_404_are_actionable ... ok
+test catalog_tests::customprov_catalog_reflected_key_never_becomes_a_model_id ... ok
+test catalog_tests::grok_oauth_catalog_parses_proxy_model_metadata ... ok
+test catalog_tests::haider_code_catalog_source_never_sends_credentials ... ok
+test catalog_tests::invalid_gemini_catalog_header_is_sanitized ... ok
+test catalog_tests::wh3_deepseek_catalog_source_builds_fixed_models_get ... ok
+test catalog_tests::unpinned_compatible_catalog_still_discovers ... ok
+test e2_contract_tests::absolute_deadline_fires_while_blame_clocks_are_paused ... ok
+test e2_contract_tests::builtin_provider_roster_appends_google_antigravity_without_moving_a_name ... ok
+test e2_contract_tests::body_metadata_mirror_is_explicit_and_keeps_default_body_unchanged ... ok
+test e2_contract_tests::builtin_provider_roster_includes_both_xai_lanes ... ok
+test e2_contract_tests::e2a_provider_429_presentation_carries_retry_metadata_and_safe_explanation ... ok
+test e2_contract_tests::e2b_every_provider_error_kind_has_expected_presentation ... ok
+test e2_contract_tests::haider_code_plan_pricing_is_separate_from_token_rates ... ok
+test e2_contract_tests::heartbeat_bytes_cannot_keep_a_semantically_dead_stream_alive ... ok
+test e2_contract_tests::local_endpoints_never_trust_default_route_absence ... ok
+test e2_contract_tests::loopback_connection_refusal_without_negative_route_is_transport ... ok
+test e2_contract_tests::periodic_semantic_chunks_can_outlive_a_naive_total_timeout ... ok
+test e2_contract_tests::provider_request_identity_has_locked_shape_and_rejects_ambiguous_coordinates ... ok
+test catalog_tests::customprov_catalog_rejects_control_obfuscated_key_ids ... ok
+test e2_contract_tests::explicit_prewarm_uses_a_warmup_wire_identity ... ok
+test e2_contract_tests::turn_trace_transaction_ordinal_is_shared_by_batch_identity ... ok
+test effort_tests::anthropic_effort_clamp_falls_down_the_documented_ladder ... ok
+test e2_contract_tests::user_command_json_fields_cannot_forge_the_record_boundary ... ok
+test e2_contract_tests::streaming_tool_digest_matches_legacy_canonical_dom_bytes ... ok
+test effort_tests::anthropic_fast_gate_is_opus5_and_opus48_only ... ok
+test effort_tests::anthropic_static_ladders_match_the_documented_families ... ok
+test effort_tests::gemini_static_ladders_are_name_gated_to_3x ... ok
+test effort_tests::le_enterprise_model_names_resolve_their_family_rows ... ok
+test catalog_tests::custom_catalog_reports_unauthorized_invalid_body_and_empty_list ... ok
+test catalog_tests::customprov_catalog_fixture_success_preserves_order_and_advertised_default ... ok
+test gemini_tests::cache_diagnostic_gemini_hashes_current_wire_through_previous_history_length ... ok
+test gemini_tests::cm1b_cm1c_gemini_subset_and_missing_cache_telemetry ... ok
+test gemini_tests::cm2e_gemini_cached_content_create_reuse_and_delete_superseded ... ok
+test gemini_tests::cm2e_gemini_expired_resource_is_deleted_and_recreated ... ok
+test gemini_tests::cm2f_unknown_gemini_model_is_byte_exact_implicit_cache_fallback ... ok
+test gemini_tests::cm2e_gemini_switch_away_deletes_session_resource ... ok
+test gemini_tests::constructor_transport_config_disables_retries_and_pins_all_timeouts ... ok
+test gemini_tests::cm2g_gemini_cached_prefix_plus_suffix_equals_full_model_input ... ok
+test acp_tests::spawned_child_round_trips_initialize_and_is_reaped_without_an_orphan ... ok
+test gemini_tests::gemini_agent_input_never_coalesces_with_either_human_turn ... ok
+test gemini_tests::cm2g_gemini_cached_prefix_preserves_signed_parts_byte_exact ... ok
+test gemini_tests::cm2e_gemini_refreshes_when_cached_coverage_falls_below_eighty_percent ... ok
+test gemini_tests::gemini_cache_append_only_turn_reuses_one_resource ... ok
+test gemini_tests::gemini_explicit_cache_gate_uses_documented_model_minimums ... ok
+test gemini_tests::gemini_cache_reuse_checks_exact_headers_account_history_and_web_fallback ... ok
+test gemini_tests::hanging_mid_turn_fixture_times_out_only_the_idle_chunk_await ... ok
+test acp_tests::stderr_flood_does_not_block_stdout_progress_and_the_retained_tail_is_bounded ... ok
+test gemini_tests::retry_info_protobuf_durations_are_millisecond_exact_and_bounded ... ok
+test gemini_tests::private_or_special_dns_answers_fail_before_api_key_request_building ... ok
+test gemini_tests::synthesized_call_ids_are_deterministic_and_accept_a_history_offset ... ok
+test gemini_tests::gemini_request_has_locked_correlation_headers_without_body_mutation ... ok
+test gemini_tests::user_command_record_reaches_gemini_as_labeled_user_text ... ok
+test oauth_identity::tests::every_registered_oauth_provider_has_an_explicit_identity_source ... ok
+test oauth_identity::tests::oauth_token_debug_reports_presence_only ... ok
+test oauth_identity::tests::openai_nested_claims_are_informational_and_unverified ... ok
+test gemini_tests::x_goog_api_key_is_sensitive_and_request_consumes_fixed_origin_guard ... ok
+test oauth_identity::tests::public_claim_fields_are_control_stripped_and_bounded ... ok
+test openai::tests::alpha_search_request_body_is_golden ... ok
+test openai::tests::api_key_payload_keeps_max_output_tokens_and_no_lite_fields ... ok
+test openai::tests::assistant_history_replays_as_output_text ... ok
+test openai::tests::astra_cache_key_support_is_exact_and_preserves_account_epoch_isolation ... ok
+test openai::tests::azure_origin_predicate_and_constructor_agree_both_directions ... ok
+test openai::tests::changed_effort_provider_view_and_prompt_cache_keys_differ ... ok
+test openai::tests::cache_diagnostic_openai_hashes_current_wire_through_previous_history_length ... ok
+test openai::tests::changed_fast_mode_provider_view_and_prompt_cache_keys_differ ... ok
+test openai::tests::changed_max_tokens_provider_view_and_prompt_cache_keys_differ ... ok
+test openai::tests::changed_request_header_provider_view_and_prompt_cache_keys_differ ... ok
+test openai::tests::cm1b_cm1c_cm1d_openai_subset_availability_and_malformed_laws ... ok
+test openai::tests::changed_model_provider_view_and_prompt_cache_keys_differ ... ok
+test openai::tests::cm1b_kimi_top_level_cached_tokens_are_shape_driven ... ok
+test openai::tests::cm2d_gpt56_uses_explicit_breakpoints_before_the_volatile_suffix ... ok
+test openai::tests::cm2d_openai_prompt_cache_key_is_stable_and_domain_sensitive ... ok
+test openai::tests::changed_system_policy_provider_view_and_prompt_cache_keys_differ ... ok
+test openai::tests::cm2f_openai_lite_moves_instructions_to_input_and_omits_https_retention ... ok
+test openai::tests::cm2f_openai_oauth_omits_https_retention_and_is_separate_from_api_key ... ok
+test openai::tests::cm2f_unknown_compatible_endpoint_is_byte_exact_without_annotations ... ok
+test openai::tests::cm2g_kimi_cache_key_preserves_thinking_tools_and_arguments ... ok
+test openai::tests::cm2g_openai_cache_keys_do_not_change_model_visible_content ... ok
+test gemini_tests::gemini_credential_client_ignores_inherited_proxy_environment ... ok
+test openai::tests::codex_lite_payload_meets_the_subscription_contract ... ok
+test openai::tests::configured_endpoint_probe_rejects_remote_plain_http_with_guard_vocabulary ... ok
+test openai::tests::custom_openai_compatible_uses_v5_prompt_cache_prefix_partition ... ok
+test openai::tests::direct_deepseek_does_not_fall_back_to_openai_cache_details ... ok
+test openai::tests::different_account_provider_view_and_prompt_cache_keys_differ ... ok
+test openai::tests::configured_endpoint_probe_rejects_redirects ... ok
+test openai::tests::custom_no_auth_get_and_post_have_no_credential_headers ... ok
+test openai::tests::effective_request_budget_obeys_provider_and_run_deadlines ... ok
+test openai::tests::e1e_invalid_endpoint_is_permanent_connection_configuration ... ok
+test openai::tests::dropping_openai_stream_aborts_its_hanging_source ... ok
+test openai::tests::effort_merges_into_reasoning_preserving_the_lite_contract ... ok
+test openai::tests::exhausted_run_deadline_is_an_immediate_terminal_provider_timeout ... ok
+test openai::tests::generic_compatible_keeps_absent_cache_telemetry_absent ... ok
+test openai::tests::generic_compatible_reads_deepseek_hit_and_miss_usage ... ok
+test openai::tests::generic_compatible_reads_nested_openai_cache_usage ... ok
+test openai::tests::grok_oauth_402_and_426_are_actionable_version_gate_errors ... ok
+test openai::tests::exact_fork_provider_view_and_prompt_cache_keys_are_equal ... ok
+test openai::tests::haider_code_openai_usage_is_normalized ... ok
+test openai::tests::grok_oauth_proxy_request_pins_complete_header_contract ... ok
+test openai::tests::compatible_credential_client_ignores_inherited_proxy_environment ... ok
+test openai::tests::haider_code_reads_recorded_deepseek_cache_usage ... ok
+test openai::tests::haider_code_without_a_recognized_cache_shape_is_unavailable ... ok
+test openai::tests::haider_code_request_uses_fixed_chat_completions_bearer_and_model ... ok
+test openai::tests::hosted_web_search_declares_on_api_key_and_never_on_lite ... ok
+test openai::tests::empty_chunks_do_not_extend_operation_idle_deadline ... ok
+test openai::tests::hanging_openai_fixture_times_out_only_the_idle_chunk_await ... ok
+test openai::tests::ipv6_literal_compatible_base_url_is_classified_as_a_literal_not_a_hostname ... ok
+test openai::tests::hostile_probe_and_http_error_body_sources_are_bounded ... ok
+test openai::tests::kimi_capabilities_are_derived_only_from_catalog_flags ... ok
+test openai::tests::kimi_fixed_origin_allows_exact_chat_and_models_endpoints ... ok
+test openai::tests::hostname_resolution_rejects_every_forbidden_answer_before_bearer_construction ... ok
+test openai::tests::kimi_reasoning_effort_is_top_level_and_kimi_only ... ok
+test openai::tests::kimi_reads_recorded_openai_nested_cache_usage ... ok
+test openai::tests::kimi_requests_use_bearer_and_max_completion_tokens ... ok
+test openai::tests::lk3_custom_lan_hostname_resolution_matrix_pins_both_directions ... ok
+test openai::tests::lz1_azure_request_rides_api_key_header_and_deployment_model ... ok
+test openai::tests::m5_classifier_blocks_added_special_use_ranges_both_directions ... ok
+test openai::tests::malformed_kimi_top_level_cache_usage_does_not_fall_back ... ok
+test openai::tests::metadata_origin_guard_prevents_credential_bearing_request ... ok
+test openai::tests::native_computer_action_translation_covers_the_supported_openai_vocabulary ... ok
+test openai::tests::native_computer_call_decodes_preview_and_ga_batches_to_singular_actions ... ok
+test openai::tests::native_computer_negotiation_pins_preview_ga_generic_and_lite_shapes ... ok
+test openai::tests::native_computer_result_shaping_does_not_hide_denied_or_failed_actions ... ok
+test openai::tests::native_openai_declares_opt_in_metadata_support_but_compatibles_do_not ... ok
+test openai::tests::native_computer_results_group_under_provider_call_and_preserve_contract ... ok
+test openai::tests::non_reconciling_deepseek_cache_usage_is_unavailable_for_direct_and_proxy ... ok
+test openai::tests::one_prefix_byte_change_provider_view_key_differs ... ok
+test openai::tests::openai_http_errors_preserve_safe_provider_explanations ... ok
+test openai::tests::openai_prompt_cache_key_is_omitted_without_account_scope ... ok
+test openai::tests::native_openai_request_has_locked_correlation_headers_without_body_mutation ... ok
+test openai::tests::openai_oauth_subscription_is_codex_bearer_lite_and_fixed_origin ... ok
+test openai::tests::openai_prompt_cache_key_is_stable_across_turns_in_one_session ... ok
+test openai::tests::openai_silent_phase_default_contract_is_deliberate_ordered_and_bounded ... ok
+test openai::tests::openai_prompt_cache_key_shares_exact_prefixes_within_one_account ... ok
+test openai::tests::openai_stream_errors_preserve_enveloped_and_raw_explanations ... ok
+test openai::tests::partial_deepseek_cache_usage_is_unavailable_for_direct_and_proxy ... ok
+test openai::tests::pinned_compatible_capabilities_do_not_discover_models ... ok
+test openai::tests::openai_rendered_prefix_bytes_are_stable_across_turns ... ok
+test openai::tests::plain_http_hostname_requires_every_resolved_address_to_be_loopback ... ok
+test openai::tests::pinned_subscription_capabilities_use_cached_catalog_without_discovery ... ok
+test openai::tests::prepared_openai_cache_control_uses_the_provider_view_header_epoch ... ok
+test openai::tests::prompt_cache_key_is_omitted_when_cache_epoch_is_uncertain ... ok
+test openai::tests::prompt_cache_key_is_omitted_when_max_tokens_is_uncertain ... ok
+test openai::tests::prompt_cache_prefix_can_never_be_served_across_accounts ... ok
+test openai::tests::operation_idle_deadline_observes_raw_comments_before_decoding ... ok
+test openai::tests::prepared_openai_and_compatible_wire_bytes_match_legacy_final_render ... ok
+test openai::tests::response_open_budget_accepts_a_mock_upstream_that_opens_at_twenty_seconds ... ok
+test openai::tests::retry_requires_one_complete_provider_budget_after_the_margin ... ok
+test openai::tests::shared_provider_builder_pins_idle_h2_and_tcp_keep_alive ... ok
+test openai::tests::shorter_silent_phase_overrides_are_honored_for_every_openai_clock ... ok
+test openai::tests::response_open_budget_fails_typed_after_sixty_one_seconds ... ok
+test openai::tests::unrelated_session_prompt_cache_key_matches_when_provider_view_is_equal ... ok
+test openai::tests::user_command_record_reaches_both_openai_wires_as_labeled_user_text ... ok
+test openai::tests::validated_hostname_addresses_are_pinned_through_connection_establishment ... ok
+test openai::tests::routed_adapters_finalize_their_rendered_system_base_into_the_cache_route ... ok
+test openai::tests::wh2_deepseek_request_golden_uses_chat_completions_bearer_and_model ... ok
+test openai::tests::wh4_deepseek_cache_usage_maps_hit_and_miss_tokens ... ok
+test openai::tests::xai_cached_prompt_details_map_to_normalized_usage ... ok
+test openai::tests::haider953_openai_lite_cache_breakpoint_is_explicitly_gated ... ok
+test openai::tests::wh5_deepseek_reasoning_content_surfaces_as_reasoning ... ok
+test pricing::cache_minor_price_tests::fable_mythos_51_discount_does_not_leak_to_future_minor_releases ... ok
+test pricing::xai_tests::xai_base_tier_pricing_pins_all_seed_models ... ok
+test pricing::xai_tests::xai_cache_policy_is_api_lane_only ... ok
+test reply_binding_tests::legitimate_duplicate_marker_content_is_still_refused ... ok
+test reply_binding_tests::marker_like_substrings_do_not_create_false_ambiguity ... ok
+test reply_binding_tests::linear_index_matches_legacy_bytes_across_adversarial_templates ... ok
+test reply_binding_tests::matcher_carries_markers_across_every_chunk_and_utf8_boundary ... ok
+test reply_binding_tests::overlapping_and_duplicate_patterns_keep_refusal_semantics ... ok
+test usage::grok_billing_tests::grok_billing_parses_credits_legacy_and_omission_shapes ... ok
+test usage::grok_billing_tests::grok_meter_endpoint_pins_identity_url_and_floor ... ok
+test webfetch::retry_tests::client_reuse_key_changes_when_the_dns_pin_policy_changes ... ok
+test webfetch::retry_tests::idempotent_web_fetch_transient_failure_retries_exactly_once ... ok
+test webfetch::structured_reduction_tests::json_reduction_keeps_fields_without_wire_punctuation ... ok
+test openai::tests::xai_inference_uses_stable_opaque_cohort_cache_route ... ok
+test webfetch::structured_reduction_tests::xml_reduction_uses_readable_extraction ... ok
+test webfetch_tests::entity_decode_does_not_panic_on_multibyte_boundary ... ok
+test webfetch_tests::html_reduction_drops_script_style_nav_and_keeps_readable_structure ... ok
+test webfetch_tests::origin_matrix_allows_public_and_refuses_hostile_targets_both_directions ... ok
+test webfetch_tests::public_chain_refuses_a_downgrade_redirect_to_non_public ... ok
+test webfetch::retry_tests::unchanged_refetch_sends_both_validators_and_reuses_the_304_body ... ok
+test wire::cache_usage_tests::explicit_zero_cache_counters_stay_present_while_absent_stays_absent ... ok
+test wire::ordering_tests::message_delta_closes_signed_thinking_without_losing_replay_or_signature ... ok
+test wire::ordering_tests::message_delta_closes_text_and_preserves_cumulative_usage ... ok
+test wire::ordering_tests::message_delta_closes_tool_use_once_with_all_argument_fragments ... ok
+test wire::ordering_tests::message_delta_closes_unsigned_thinking_without_fabricating_a_signature ... ok
+test wire::ordering_tests::message_delta_finalizes_all_open_blocks_in_index_order ... ok
+test wire::ordering_tests::message_delta_keeps_native_computer_and_server_tool_json_validation ... ok
+test webfetch::retry_tests::scoped_fetch_refuses_hosts_outside_the_grant ... ok
+test wire::ordering_tests::message_delta_keeps_unparseable_frames_and_unterminated_streams_fail_closed ... ok
+test wire::ordering_tests::message_delta_normalizes_native_computer_input_before_ending_tool ... ok
+test wire::ordering_tests::message_delta_preserves_citation_text_and_sources ... ok
+test wire::ordering_tests::message_delta_preserves_truncated_tool_arguments_for_actor_validation ... ok
+test wire::ordering_tests::message_delta_rejects_late_content_and_unmatched_or_duplicate_stops ... ok
+test wire::ordering_tests::message_delta_implicit_stop_matches_existing_wire_goldens_at_chunk_boundaries ... ok
+test gemini_tests::gemini_prepared_arena_prefix_is_created_exactly_and_reused_by_content ... ok
+test openai::tests::large_compatible_reply_uses_segmented_cas_and_exact_final_wire ... ok
+test anthropic_tests::single_render_prepare_peaks_at_one_transient_prompt_view ... ok
+test gemini_tests::prepared_gemini_wire_bytes_match_legacy_final_render ... ok
+test webfetch_tests::html_reducer_is_bounded_on_adversarial_nested_drop_tags ... ok
+test anthropic_tests::cache_diagnostic_provider_prepare_added_cpu_cost_is_measured ... ok
+test anthropic_tests::prepared_anthropic_wire_bytes_match_legacy_final_render ... ok
+
+test result: ok. 298 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.59s
+
+     Running tests/anthropic_live_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/anthropic_live_tests-d634591511803f57)
+
+running 5 tests
+test live_anthropic_second_turn_reads_cached_prompt_prefix ... ignored, live Anthropic cache assertion; requires HAIDER_LIVE_PROVIDER_TESTS=1
+test live_anthropic_text_smoke_is_explicitly_gated ... ignored, live Anthropic smoke; requires HAIDER_LIVE_PROVIDER_TESTS=1
+test promote_sanitized_real_anthropic_captures ... ignored, promotes fixtures; requires both live and explicit promotion gates
+test text_capture_cannot_pass_the_image_gate ... ok
+test small_capture_cannot_pass_the_usage_heavy_gate ... ok
+
+test result: ok. 2 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/anthropic_provider_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/anthropic_provider_tests-9b765e89a15023bf)
+
+running 24 tests
+test constructor_transport_config_disables_retries_and_bounds_connects_and_chunk_idle ... ok
+test e1c_anthropic_billing_exhaustion_is_non_retryable_quota ... ok
+test event_name_and_data_type_mismatch_is_malformed ... ok
+test http_auth_permission_overload_and_server_failures_are_classified ... ok
+test explicit_hosted_web_tool_rejection_has_the_one_shot_fallback_discriminator ... ok
+test provider_catalog_declares_the_pdf_capability_split ... ok
+test provider_catalog_declares_the_vision_capability_split ... ok
+test context_exceeded_http_and_sse_fixtures_are_distinct_from_max_tokens ... ok
+test pause_turn_stop_reason_normalizes_to_a_continuation_finish ... ok
+test missing_image_data_is_a_typed_invalid_request ... ok
+test capability_table_is_model_specific_and_conservative_for_unknown_ids ... ok
+test image_bearing_tool_result_uses_native_nested_content_or_named_placeholder ... ok
+test provider_debug_never_exposes_resolved_secret ... ok
+test server_tool_facts_replay_verbatim_and_cited_text_dedups_normalized_history ... ok
+test request_payload_maps_system_tools_tool_results_and_a2_images ... ok
+test server_tool_blocks_and_cited_text_are_captured_verbatim_for_replay ... ok
+test search_error_object_and_success_list_decode_tolerantly ... ok
+test thinking_facts_replay_verbatim_in_order_and_normalized_reasoning_stays_rejected ... ok
+test unknown_future_sse_events_are_ignored_without_weakening_known_validation ... ok
+test web_tools_declaration_is_exact_and_absent_without_the_flag ... ok
+test signed_thinking_and_redacted_blocks_are_captured_for_replay ... ok
+test thinking_start_content_is_buffered_and_only_deltas_are_emitted ... ok
+test manifest_replays_every_declared_wire_fixture_in_either_promotion_state ... ok
+test native_pdf_enforces_anthropics_complete_request_size_limit ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
+
+     Running tests/catalog_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/catalog_tests-3a05bb9f8cd48bae)
+
+running 20 tests
+test anthropic_shape_parses_without_inventing_efforts ... ok
+test anthropic_context_window_is_always_none ... ok
+test codex_declared_context_window_is_preserved ... ok
+test display_name_falls_back_to_the_slug ... ok
+test deepseek_catalog_golden_preserves_only_discovered_model_facts ... ok
+test absent_codex_context_window_stays_none ... ok
+test endpoints_are_the_vendor_paths ... ok
+test catalog_parses_models_with_context_windows ... ok
+test codex_shape_parses_with_its_effort_ladder ... ok
+test haider_code_catalog_preserves_only_discovered_model_facts ... ok
+test legacy_catalog_rows_serialize_byte_identically ... ok
+test malformed_payloads_are_unavailable_not_substituted ... ok
+test malformed_openai_compatible_catalog_is_typed_and_not_substituted ... ok
+test custom_catalog_origin_policy_rejects_remote_http_before_fetch ... ok
+test openai_compatible_ids_are_models_without_invented_metadata ... ok
+test lk3_catalog_backstop_obeys_the_custom_lan_matrix ... ok
+test zero_codex_context_window_is_absent ... ok
+test the_openai_models_request_carries_client_version ... ok
+test models_catalog_parses_context_length_and_skips_anthropic_protocol ... ok
+test provider_visibility_and_priority_drive_the_picker ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fake_provider_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/fake_provider_tests-f171e6c172748b54)
+
+running 7 tests
+test fake_capabilities_are_explicit ... ok
+test dropping_an_owned_stream_aborts_its_producer ... ok
+test request_recording_can_be_disabled_for_process_measurements ... ok
+test split_utf8_is_reassembled_without_replacement_characters ... ok
+test malformed_frame_is_a_typed_stream_error ... ok
+test script_segments_are_consumed_one_request_at_a_time ... ok
+test json_fixture_drives_events_and_records_request ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/gemini_live_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/gemini_live_tests-2f6f41fc8adfdd9e)
+
+running 2 tests
+test live_gemini_text_smoke_is_explicitly_gated ... ignored, live Gemini smoke; requires HAIDER_LIVE_PROVIDER_TESTS=1
+test promote_sanitized_real_gemini_captures ... ignored, captures Gemini fixtures; requires live, promotion, and output-dir gates
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/gemini_provider_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/gemini_provider_tests-ebd89033e9e7a77d)
+
+running 18 tests
+test gemini_plain_text_frames_share_one_incrementally_hashed_arena ... ok
+test constructor_policy_and_fixture_eof_are_stable ... ok
+test e1c_gemini_billing_resource_exhausted_is_non_retryable_quota ... ok
+test http_errors_classify_typed_without_leaking_bodies ... ok
+test grounding_metadata_decodes_into_rows_and_sources_tolerantly ... ok
+test gemini_stream_decodes_text_reasoning_toolcall_usage_finish ... ok
+test gemini_opaque_roundtrips_and_foreign_provider_opaque_is_rejected ... ok
+test effort_injects_thinking_level_for_3x_models_only ... ok
+test capability_backstop_is_native_where_the_api_is_native ... ok
+test image_bearing_function_response_appends_inline_data_or_named_placeholder ... ok
+test provider_debug_never_exposes_resolved_secret ... ok
+test request_payload_maps_system_tools_results_and_inline_images ... ok
+test missing_or_ambiguous_call_id_to_name_mapping_is_rejected_locally ... ok
+test sparse_history_call_index_continues_past_the_greatest_not_the_count ... ok
+test web_builtins_declare_on_3x_beside_function_declarations_and_never_on_25 ... ok
+test synthesized_call_ids_are_deterministic_and_replay_maps_to_names ... ok
+test two_turn_tool_roundtrip_continuation_payload_is_stable ... ok
+test manifest_replays_every_declared_gemini_fixture_in_either_promotion_state ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/openai_live_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/openai_live_tests-06bccd31abf212f2)
+
+running 1 test
+test live_openai_responses_text_smoke_is_explicitly_gated ... ignored, live OpenAI smoke; requires HAIDER_LIVE_PROVIDER_TESTS=1
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/openai_provider_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/openai_provider_tests-e3a19d22bc7020cb)
+
+running 35 tests
+test chat_max_tokens_drops_partial_tool_call_before_actor_sees_it ... ok
+test context_exceeded_http_fixture_has_a_distinct_non_retryable_kind ... ok
+test e1c_openai_insufficient_quota_is_non_retryable_quota_exhausted ... ok
+test e1e_openai_empty_stream_is_retryable_stream_interruption ... ok
+test compatible_payload_uses_chat_completions_lingua_franca ... ok
+test api_key_request_keeps_top_level_instructions ... ok
+test codex_https_lite_request_leads_with_developer_instructions ... ok
+test compatible_base_url_and_fake_v1_models_response_produce_a_capability_doc ... ok
+test codex_https_lite_request_omits_prompt_cache_retention ... ok
+test codex_https_lite_request_keeps_prompt_cache_key ... ok
+test compatible_chat_orders_tool_then_user_image_or_named_placeholder ... ok
+test compatible_chat_fixture_maps_to_the_same_shared_stream_events ... ok
+test encrypted_reasoning_continuation_reconstructs_exact_next_responses_input ... ok
+test compatible_origin_policy_rejects_credential_ssrf_and_accepts_safe_origins ... ok
+test lk6_chat_stream_without_usage_still_completes ... ok
+test lk4_chat_stream_missing_done_sentinel_completes_on_eof ... ok
+test lk5_chat_stream_ignores_sse_comment_ping_lines ... ok
+test lk8_chat_finish_stop_with_tool_calls_still_completes_the_calls ... ok
+test lk7_chat_tool_calls_without_ids_synthesize_stable_per_index_ids ... ok
+test lk3_custom_origin_matrix_allows_rfc1918_and_keeps_metadata_and_public_http_blocked ... ok
+test lk9_chat_unknown_extra_fields_are_ignored ... ok
+test provider_debug_never_exposes_openai_secrets ... ok
+test openai_http_errors_are_typed_without_leaking_bodies ... ok
+test responses_payload_carries_daemon_extracted_pdf_as_plain_input_text ... ok
+test hosted_web_search_call_captures_verbatim_and_citations_surface_as_sources ... ok
+test native_capability_doc_is_model_specific ... ok
+test transport_config_disables_reqwest_retries_and_bounds_stream_waits ... ok
+test responses_image_result_is_an_immediately_following_input_image_or_placeholder ... ok
+test responses_payload_uses_native_input_tools_and_reasoning_summary ... ok
+test responses_max_tokens_drops_partial_tool_call_before_actor_sees_it ... ok
+test native_responses_fixture_maps_to_the_shared_stream_events ... ok
+test streamed_overloaded_error_is_retryable_overload ... ok
+test two_image_results_keep_each_image_message_adjacent_to_its_result ... ok
+test unknown_coded_overload_prose_classifies_retryable_overloaded ... ok
+test manifest_replays_every_declared_openai_fixture_with_provenance ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/prompt_cache_prefix_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/prompt_cache_prefix_tests-9346cf18a548f039)
+
+running 3 tests
+test anthropic_prefix_detector_reports_early_message_divergence ... ok
+test openai_compatible_append_only_turn_preserves_wire_prefix ... ok
+test anthropic_append_only_turn_preserves_wire_prefix_and_breakpoint_limit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/provider_error_detail_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/provider_error_detail_tests-e5856abb7d247331)
+
+running 8 tests
+test echoed_fixture_credentials_and_terminal_controls_are_not_public ... ok
+test redacted_diagnostics_preserve_whitespace_control_sanitization_and_utf8_bound ... ok
+test rejected_requests_keep_bounded_provider_diagnostics ... ok
+test quoted_value_paths_preserve_the_exact_utf8_bound ... ok
+test bearer_separators_share_closed_and_unquoted_value_boundaries ... ok
+test every_credential_in_compact_diagnostics_is_redacted ... ok
+test inline_authorization_schemes_redact_the_following_credential ... ok
+test credential_introductions_keep_unterminated_quote_ownership ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/public_catalog_drift.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/public_catalog_drift-e008c70c05da201e)
+
+running 2 tests
+test public_catalog_drift ... ignored, live public catalogs; scheduled nightly and explicit local proof
+test remote_catalog_definitions_cannot_supply_static_models ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/smoke_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/smoke_tests-8789688d11ce1efe)
+
+running 1 test
+test crate_name_is_stable ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tool_result_image_budget_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/tool_result_image_budget_tests-eddcca92fee0faf8)
+
+running 3 tests
+test byte_budget_drops_whole_oldest_images_until_both_limits_fit ... ok
+test count_budget_drops_the_oldest_prefix_and_keeps_durable_source_unchanged ... ok
+test same_result_cutoff_and_placeholder_labels_are_hard_bounded ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/usage_collector_tests.rs (/work/haiderharness/state/priv-targets/usage-data-repair2/debug/deps/usage_collector_tests-4bc4ab4c805f998c)
+
+running 21 tests
+test anthropic_meter_request_carries_the_required_header_values ... ok
+test endpoint_coordinates_headers_and_poll_floors_are_pinned ... ok
+test cm1e_anthropic_one_hour_write_premium_is_priced ... ok
+test cm1b_subset_pricing_does_not_double_count_openai_or_gemini_reads ... ok
+test cm1_model_registry_prices_gpt56_kimi_deepseek_and_explicit_storage ... ok
+test cm3b_registry_estimates_invalidated_prefix_rewarm_cost ... ok
+test custom_provider_model_slug_collision_stays_unpriced ... ok
+test normalize_utilization_accepts_both_scales_and_clamps ... ok
+test failures_are_typed_unavailable_never_a_fabricated_reading ... ok
+test anthropic_seven_day_only_is_a_valid_meter_reading ... ok
+test openai_reset_credit_details_publish_only_provider_fields ... ok
+test anthropic_fraction_fixture_reads_identically_to_the_percent_scale ... ok
+test kimi_fixture_reads_string_counters_and_names_rolling_windows ... ok
+test anthropic_live_fixture_normalizes_percent_scale_and_rfc3339_resets ... ok
+test openai_reset_credit_details_require_the_available_count_and_keep_absent_counters_absent ... ok
+test pricing_estimates_known_families_and_refuses_unknown_models ... ok
+test rfc3339_parser_is_exact_to_the_millisecond_and_total ... ok
+test openai_wham_fixture_yields_primary_secondary_and_named_extra_windows ... ok
+test openai_optional_window_matrix_keeps_every_window_that_exists ... FAILED
+test openai_live_redacted_shape_keeps_exact_weekly_window_and_reset_counts ... ok
+test openai_missing_duration_keeps_provider_window_name ... ok
+
+failures:
+
+---- openai_optional_window_matrix_keeps_every_window_that_exists stdout ----
+
+thread 'openai_optional_window_matrix_keeps_every_window_that_exists' (65399928) panicked at crates/haider-provider/tests/usage_collector_tests.rs:96:5:
+assertion `left == right` failed
+  left: "secondary"
+ right: "weekly"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    openai_optional_window_matrix_keeps_every_window_that_exists
+
+test result: FAILED. 20 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p haider-provider --test usage_collector_tests`

@@ -1,0 +1,2 @@
+# Native captures preserve their original LF/CRLF bytes.
+*.raw -text -diff -whitespace

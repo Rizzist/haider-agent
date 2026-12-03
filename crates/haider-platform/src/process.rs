@@ -11,6 +11,7 @@ use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub fn allocator_pressure_relief() -> usize {
+    let _phase = crate::phase_trace::scope(crate::phase_trace::Phase::AllocatorRelief);
     unsafe extern "C" {
         fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
     }
@@ -23,6 +24,7 @@ pub fn allocator_pressure_relief() -> usize {
 
 #[cfg(not(target_os = "macos"))]
 pub fn allocator_pressure_relief() -> usize {
+    let _phase = crate::phase_trace::scope(crate::phase_trace::Phase::AllocatorRelief);
     0
 }
 

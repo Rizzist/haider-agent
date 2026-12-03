@@ -1,0 +1,42 @@
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/r8_class_capture-3eb0d7022faa5a52)
+
+running 7 tests
+test a ... 
+thread 'a' (83506464) panicked at src/lib.rs:13:27:
+R8_A_REPORT
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test aa_result ... Error: "R8_RESULT_REPORT"
+FAILED
+test aaa_should - should panic ... FAILED
+test aaaa_last ... 
+thread 'aaaa_last' (83506467) panicked at src/lib.rs:16:38:
+R8_LAST_REPORT
+FAILED
+test z_pass ... R8_PASS_TEXT
+ok
+test z_result ... R8_RESULT_OK
+ok
+test zz_ignored ... ignored
+
+successes:
+
+successes:
+    z_pass
+    z_result
+
+failures:
+
+---- aaa_should stdout ----
+note: test did not panic as expected at src/lib.rs:15:48
+
+failures:
+    a
+    aa_result
+    aaa_should
+    aaaa_last
+
+test result: FAILED. 2 passed; 4 failed; 1 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

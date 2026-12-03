@@ -161,6 +161,19 @@ fn envelope_payload_kind(envelope: &RawEnvelope) -> &str {
     }
 }
 
+/// Row limit for one page of a sealed journal read.
+///
+/// A reader that has captured a durable head (`through_seq`) must not request
+/// rows a concurrent writer committed after that seal: they would be fetched
+/// and decoded only to be dropped. Journal sequences are contiguous, so the
+/// rows still admitted after `after_seq` are at most `through_seq - after_seq`.
+/// Later facts are read by the next reader that seals the newer head.
+#[must_use]
+pub fn sealed_read_limit(after_seq: u64, through_seq: u64, page_rows: usize) -> usize {
+    usize::try_from(through_seq.saturating_sub(after_seq))
+        .map_or(page_rows, |remaining| remaining.min(page_rows))
+}
+
 /// Durability port consumed by the runtime.
 ///
 /// The store assigns `seq` and `committed_at_ms` in place. Only after this
@@ -277,6 +290,57 @@ pub trait StoreHandle: Send + Sync {
         let _ = caller;
         self.read_reducer_page(session_id, since_seq, limit, byte_budget, payload_kinds)
             .await
+    }
+
+    /// Filtered page of a sealed reader: only rows in `(since_seq,
+    /// through_seq]`. Rows committed after the seal are neither fetched nor
+    /// decoded. Journal-only adapters scan their contiguous journal no further
+    /// than the seal.
+    #[allow(clippy::too_many_arguments)]
+    async fn read_reducer_page_through_for(
+        &self,
+        caller: haider_platform::phase_trace::StoreReadCaller,
+        session_id: &SessionId,
+        since_seq: u64,
+        through_seq: u64,
+        limit: usize,
+        byte_budget: usize,
+        payload_kinds: &'static [&'static str],
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        const SCAN_PAGE: usize = 256;
+        let mut selected = Vec::new();
+        let mut spent = 0_usize;
+        let mut cursor = since_seq;
+        while cursor < through_seq && selected.len() < limit {
+            let page = self
+                .read_for(
+                    caller,
+                    session_id,
+                    cursor,
+                    sealed_read_limit(cursor, through_seq, SCAN_PAGE),
+                )
+                .await?;
+            let Some(last) = page.last().map(|envelope| envelope.seq) else {
+                break;
+            };
+            cursor = last;
+            for envelope in page
+                .into_iter()
+                .filter(|envelope| envelope.seq <= through_seq)
+                .filter(|envelope| payload_kinds.contains(&envelope_payload_kind(envelope)))
+            {
+                let weight = envelope_weight_bytes(&envelope);
+                if !selected.is_empty() && spent.saturating_add(weight) > byte_budget {
+                    return Ok(selected);
+                }
+                spent = spent.saturating_add(weight);
+                selected.push(envelope);
+                if selected.len() >= limit || spent >= byte_budget {
+                    return Ok(selected);
+                }
+            }
+        }
+        Ok(selected)
     }
 
     /// Reads a filtered page together with a transactionally compatible

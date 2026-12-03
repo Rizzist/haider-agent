@@ -50,6 +50,113 @@ fn provider_view(seed: &str) -> (ProviderViewLedgerV1, Vec<ProviderViewBlobV1>) 
     (ledger, vec![system, tools, history])
 }
 
+/// MUTATION CHECK: removing the generation-local CAS hit path makes turn 100
+/// re-hash every distinct earlier history block instead of only its delta.
+#[test]
+fn provider_view_persist_hashes_only_new_history_blocks() {
+    let root = tempfile::tempdir().expect("profile");
+    let store = Store::open(root.path()).expect("store");
+    let session_id = SessionId::new("provider-view-unique-history-growth");
+    create_session(&store, &session_id);
+    let mut last = None;
+    let mut first_history = None;
+    for turn in 1..=101 {
+        let (mut ledger, _) = provider_view("growth");
+        let mut blobs = vec![
+            ProviderViewBlobV1::new(b"system-growth".to_vec()),
+            ProviderViewBlobV1::new(b"tools-growth".to_vec()),
+        ];
+        blobs.extend(
+            (1..=turn)
+                .map(|index| ProviderViewBlobV1::new(format!("history-{index}").into_bytes())),
+        );
+        ledger.history_blocks = blobs[2..].iter().map(|blob| blob.block.clone()).collect();
+        ledger.stable_history_end = turn;
+        ledger.current_user_start = turn;
+        ledger.boundaries.clear();
+        if turn == 1 {
+            first_history = ledger.history_blocks.first().cloned();
+        }
+        let _ = crate::cas::take_cas_verify_count_for_test();
+        let stored = store
+            .persist_provider_view(&session_id, ledger, blobs)
+            .expect("persist unique history request");
+        let verifies = crate::cas::take_cas_verify_count_for_test();
+        if matches!(turn, 10 | 100) {
+            assert!(
+                verifies <= 3,
+                "turn {turn} verified {verifies} historical CAS blocks"
+            );
+        }
+        last = Some(stored);
+    }
+    let first_history = first_history.expect("first history block");
+    let digest = first_history
+        .content_hash
+        .strip_prefix("blake3:")
+        .expect("content hash prefix");
+    let path = root
+        .path()
+        .join("provider-view-cas")
+        .join(&digest[..2])
+        .join(digest);
+    std::fs::write(&path, b"xxxxxxxxx").expect("same-length external corruption");
+    let stored = last.expect("latest indexed request");
+    assert_eq!(
+        store
+            .read_provider_view_block(&stored, &first_history)
+            .expect_err("replay must detect externally changed bytes")
+            .code,
+        ErrorCode::StoreCorrupt
+    );
+    assert_eq!(
+        store
+            .verify_provider_view(&stored)
+            .expect_err("explicit verification must re-hash indexed bytes")
+            .code,
+        ErrorCode::StoreCorrupt
+    );
+}
+
+#[test]
+fn indexed_provider_view_block_mutation_fails_before_new_index() {
+    for mutation in ["removed", "resized", "same-size-corrupt"] {
+        let root = tempfile::tempdir().expect("profile");
+        let store = Store::open(root.path()).expect("store");
+        let session_id = SessionId::new(format!("provider-view-{mutation}"));
+        create_session(&store, &session_id);
+        let (ledger, blobs) = provider_view(mutation);
+        let history = ledger.history_blocks[0].clone();
+        store
+            .persist_provider_view(&session_id, ledger, blobs)
+            .expect("first indexed view");
+        let digest = history
+            .content_hash
+            .strip_prefix("blake3:")
+            .expect("content hash prefix");
+        let path = root
+            .path()
+            .join("provider-view-cas")
+            .join(&digest[..2])
+            .join(digest);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        match mutation {
+            "removed" => std::fs::remove_file(&path).expect("remove indexed block"),
+            "resized" => std::fs::write(&path, b"x").expect("resize indexed block"),
+            _ => std::fs::write(&path, vec![b'x'; history.byte_len as usize])
+                .expect("corrupt indexed block without resizing"),
+        }
+        let (ledger, blobs) = provider_view(mutation);
+        assert_eq!(
+            store
+                .persist_provider_view(&session_id, ledger, blobs)
+                .expect_err("new index must not hide damaged earlier block")
+                .code,
+            ErrorCode::StoreCorrupt
+        );
+    }
+}
+
 #[test]
 fn segmented_reply_blob_hashes_persists_and_reads_exact_legacy_json() {
     let root = tempfile::tempdir().expect("profile");

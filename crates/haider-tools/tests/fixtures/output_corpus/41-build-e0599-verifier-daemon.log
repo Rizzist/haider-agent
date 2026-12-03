@@ -1,0 +1,17 @@
+   Compiling haider-protocol v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-protocol)
+   Compiling haider-accounts v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-accounts)
+   Compiling haider-provider v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-provider)
+   Compiling haider-tools v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-tools)
+   Compiling haider-store v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-store)
+   Compiling haider-rpc v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-rpc)
+   Compiling haider-client v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-client)
+   Compiling haider-core v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-core)
+   Compiling haider-daemon v0.0.972 (/work/haiderharness/state/priv-targets/accounts-verify-opus-src/crates/haider-daemon)
+error[E0599]: no method named `clone` found for struct `haider_accounts::OAuthTokenBundleV1` in the current scope
+     --> crates/haider-daemon/src/accounts_tests.rs:16785:23
+      |
+16785 |         let old = old.clone();
+      |                       ^^^^^ method not found in `haider_accounts::OAuthTokenBundleV1`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `haider-daemon` (lib test) due to 1 previous error

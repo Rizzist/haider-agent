@@ -739,8 +739,89 @@ fn cached_pack_for_test(
             lockdown_tools: lockdown_tools.as_deref(),
             registry_revision,
             mobile_use_active,
+            orchestration_child_tools: None,
         },
     )
+}
+
+/// Removing the child-tool scope from the key must fail: a narrower grant
+/// cannot reuse an earlier wrapper schema. Reuse is checked independently of
+/// the complete uncached definition/digest oracle, including web variants.
+#[test]
+fn scoped_orchestration_packs_reuse_only_the_same_child_tool_scope() {
+    fn inputs<'a>(
+        provider: &'a str,
+        state: &'a ProviderDerivedRequestState,
+        registry: &Arc<[ToolDefinition]>,
+        scope: Option<&'a [String]>,
+    ) -> TurnToolPackInputs<'a> {
+        TurnToolPackInputs {
+            provider_name: provider,
+            provider_request_state: state,
+            grant: ToolPackGrantSnapshot::new(None).expect("root grant"),
+            lockdown_tools: None,
+            registry_revision: Arc::clone(registry),
+            mobile_use_active: false,
+            orchestration_child_tools: scope,
+        }
+    }
+
+    let cache = StdMutex::new(TurnToolPackCache::new());
+    let registry = registered_provider_definitions();
+    for provider in ["fake", ANTHROPIC_PROVIDER_NAME] {
+        let (local_web_tool_names, provider_fallback_local_web_tool_names) =
+            provider_web_tool_names(provider, WebCapabilityDegrade::default());
+        let state = ProviderDerivedRequestState {
+            tool_result_images_supported: false,
+            local_web_tool_names,
+            provider_fallback_local_web_tool_names,
+        };
+        let unscoped = cached_turn_tool_packs(&cache, inputs(provider, &state, &registry, None));
+        let mut previous = unscoped;
+        for names in [
+            Vec::new(),
+            vec!["fs_read".to_owned()],
+            vec!["fs_read".to_owned(), "process_exec".to_owned()],
+        ] {
+            let actual =
+                cached_turn_tool_packs(&cache, inputs(provider, &state, &registry, Some(&names)));
+            let reused =
+                cached_turn_tool_packs(&cache, inputs(provider, &state, &registry, Some(&names)));
+            assert!(Arc::ptr_eq(&actual, &reused), "same scope reuses its pack");
+            assert!(!Arc::ptr_eq(&actual, &previous), "changed child-tool scope");
+            let oracle = scoped_orchestration_tool_packs(
+                &build_turn_tool_packs(&inputs(provider, &state, &registry, None)),
+                &names,
+            );
+            for (actual, expected) in [
+                (&actual.base, &oracle.base),
+                (&actual.current, &oracle.current),
+            ] {
+                assert_eq!(
+                    serde_json::to_value(actual.as_ref()).expect("cached definitions"),
+                    serde_json::to_value(expected.as_ref()).expect("uncached definitions")
+                );
+            }
+            assert_eq!(actual.current_digest, oracle.current_digest);
+            assert_eq!(actual.local_web_tool_names, oracle.local_web_tool_names);
+            let fallback = |pack: &SharedToolPacks| {
+                pack.fallback.as_ref().map(|(definitions, digest)| {
+                    serde_json::json!({"definitions": definitions.as_ref(), "digest": digest})
+                })
+            };
+            assert_eq!(fallback(&actual), fallback(&oracle));
+            assert_eq!(actual.variants.len(), oracle.variants.len());
+            for (key, (definitions, digest)) in actual.variants.iter() {
+                let (expected, expected_digest) = oracle.variants.get(key).expect("same variant");
+                assert_eq!(digest, expected_digest);
+                assert_eq!(
+                    serde_json::to_value(definitions.as_ref()).expect("cached variant"),
+                    serde_json::to_value(expected.as_ref()).expect("uncached variant")
+                );
+            }
+            previous = actual;
+        }
+    }
 }
 
 /// SECURITY MUTATION CHECK: remove the provider revision from the key.

@@ -1,0 +1,2 @@
+# Native output includes literal CRLF and trailing spaces. Preserve every byte.
+**/*.raw -text -whitespace

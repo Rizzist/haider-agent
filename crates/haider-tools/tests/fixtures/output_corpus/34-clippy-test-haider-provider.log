@@ -1,0 +1,53 @@
+   Compiling hybrid-array v0.4.14
+   Compiling mio v1.2.2
+   Compiling tokio v1.53.1
+   Compiling crypto-common v0.2.2
+   Compiling syn v3.0.3
+   Compiling hashbrown v0.17.1
+   Compiling futures-task v0.3.33
+   Compiling indexmap v2.14.0
+   Compiling futures-util v0.3.33
+   Compiling tokio-util v0.7.19
+   Compiling subtle v2.6.1
+   Compiling log v0.4.33
+   Compiling h2 v0.4.15
+   Compiling rustls v0.23.42
+   Compiling serde_derive v1.0.229
+   Compiling inout v0.2.2
+   Compiling futures-channel v0.3.33
+   Compiling ctutils v0.4.2
+   Compiling serde v1.0.229
+   Compiling hyper v1.11.0
+   Compiling block-buffer v0.12.1
+   Compiling nix v0.31.3
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.20
+   Compiling cipher v0.5.2
+   Compiling universal-hash v0.6.1
+   Compiling tokio-rustls v0.26.4
+   Compiling rustix v1.1.4
+   Compiling polyval v0.7.3
+   Compiling hyper-rustls v0.27.9
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling tower-http v0.6.11
+   Compiling reqwest v0.13.4
+   Compiling rmp-serde v1.3.1
+   Compiling ghash v0.6.0
+   Compiling aes v0.9.2
+   Compiling ctr v0.10.1
+   Compiling aead v0.6.1
+   Compiling aes-gcm v0.11.1
+   Compiling haider-platform v0.0.972 (/work/haider/worktrees/973-context-meter/crates/haider-platform)
+   Compiling haider-protocol v0.0.972 (/work/haider/worktrees/973-context-meter/crates/haider-protocol)
+   Compiling async-trait v0.1.91
+   Compiling haider-accounts v0.0.972 (/work/haider/worktrees/973-context-meter/crates/haider-accounts)
+   Compiling haider-provider v0.0.972 (/work/haider/worktrees/973-context-meter/crates/haider-provider)
+error: could not compile `haider-provider` (test "anthropic_live_tests")
+
+Caused by:
+  process didn't exit successfully: `rustc --crate-name anthropic_live_tests --edition=2024 crates/haider-provider/tests/anthropic_live_tests.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("test-support"))' -C metadata=fad6124dada25585 -C extra-filename=-c43f12de738e275c --out-dir /work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps --extern async_trait=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libasync_trait-afa2154a2cd833c9.dylib --extern base64=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libbase64-b7980f9af0bfd38e.rlib --extern blake3=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libblake3-2e47638004862e74.rlib --extern haider_accounts=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_accounts-bc6d106c4d7febb9.rlib --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_platform-380a799db2094916.rlib --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_protocol-06bbc2b4859b62a7.rlib --extern haider_provider=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_provider-9c097296beb7c26f.rlib --extern haider_webextract=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_webextract-0741433f61720019.rlib --extern httpdate=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhttpdate-d664c5695a03ddd2.rlib --extern reqwest=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libreqwest-db0338fdcefac9d2.rlib --extern rustls=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/librustls-c3321eae03ef691a.rlib --extern serde=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde-1e9c5403700115fe.rlib --extern serde_json=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde_json-47d03c381ac68b95.rlib --extern sha2=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libsha2-f6163a70a1bd3044.rlib --extern tokio=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtokio-abc1018f57071eb4.rlib --extern tracing=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtracing-c44b25a27cb005e1.rlib --extern unicode_width=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libunicode_width-2cf22dacc60a7273.rlib -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/aws-lc-sys-550c8789e6929e85/out` (signal: 15, SIGTERM: termination signal)
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `haider-provider` (lib test)
+
+Caused by:
+  process didn't exit successfully: `rustc --crate-name haider_provider --edition=2024 crates/haider-provider/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no '--warn=clippy::unwrap_used' --deny=unsafe_code '--allow=clippy::result_large_err' '--allow=clippy::large_enum_variant' '--warn=clippy::expect_used' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("test-support"))' -C metadata=877eb608a8675764 -C extra-filename=-abdb8643a620df85 --out-dir /work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps -C strip=debuginfo -L dependency=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps --extern async_trait=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libasync_trait-afa2154a2cd833c9.dylib --extern base64=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libbase64-b7980f9af0bfd38e.rlib --extern blake3=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libblake3-2e47638004862e74.rlib --extern haider_accounts=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_accounts-bc6d106c4d7febb9.rlib --extern haider_platform=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_platform-380a799db2094916.rlib --extern haider_protocol=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_protocol-06bbc2b4859b62a7.rlib --extern haider_webextract=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhaider_webextract-0741433f61720019.rlib --extern httpdate=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libhttpdate-d664c5695a03ddd2.rlib --extern reqwest=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libreqwest-db0338fdcefac9d2.rlib --extern rustls=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/librustls-c3321eae03ef691a.rlib --extern serde=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde-1e9c5403700115fe.rlib --extern serde_json=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libserde_json-47d03c381ac68b95.rlib --extern sha2=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libsha2-f6163a70a1bd3044.rlib --extern tokio=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtokio-abc1018f57071eb4.rlib --extern tracing=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libtracing-c44b25a27cb005e1.rlib --extern unicode_width=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/deps/libunicode_width-2cf22dacc60a7273.rlib -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/blake3-f05cdd8a0caa7d7c/out -L native=/work/haiderharness/state/priv-targets/context-meter-integrate/debug/build/aws-lc-sys-550c8789e6929e85/out` (signal: 15, SIGTERM: termination signal)

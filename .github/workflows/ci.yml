@@ -86,6 +86,9 @@ jobs:
       # cap and Cargo --no-fail-fast so every test binary gets a turn.
       - name: test (per-crate, collect all failures)
         run: bash scripts/ci-test.sh
+      - name: heavy output proofs
+        timeout-minutes: 40
+        run: bash scripts/test-output-heavy.sh
       - name: upload failing test logs
         if: failure()
         uses: actions/upload-artifact@v4

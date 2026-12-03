@@ -1,0 +1,12 @@
+error[E0502]: cannot borrow `values` as immutable because it is also borrowed as mutable
+ --> src/main.rs:4:17
+  |
+3 |     let first = &mut values[0];
+  |                      ------ mutable borrow occurs here
+4 |     let count = values.len();
+  |                 ^^^^^^ immutable borrow occurs here
+5 |     println!("{first} {count}");
+  |                ----- mutable borrow later used here
+
+For more information about this error, try `rustc --explain E0502`.
+error: could not compile `diag-borrow` (bin "diag-borrow") due to 1 previous error

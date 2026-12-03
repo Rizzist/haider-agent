@@ -2059,3 +2059,75 @@ async fn autobackground_full_shutdown_joins_completion_child_spawned_during_drai
         "parent and child fixture cleanup must settle"
     );
 }
+
+#[tokio::test]
+async fn autobackground_shell_commands_keep_wave_output_route() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (label, subcommand) in [
+        ("auto-shell-test", "test"),
+        ("auto-shell-compiler", "check"),
+        ("auto-shell-unknown", "unknown"),
+    ] {
+        let (_profile, workspace, store, hub, session, run, dispatcher) = fixture(label).await;
+        let program = workspace.path().join("cargo");
+        std::fs::write(&program, "#!/bin/sh\nprintf 'before\\n'\nwhile [ ! -f finish ]; do sleep 0.01; done\ni=1; while [ $i -le 80 ]; do printf 'error[E0308]: auto_%s\\n --> src/lib.rs:%s:59\\n' $i $i; i=$((i+1)); done\n").expect("controlled Cargo program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("executable Cargo program");
+        let command = format!("'{}' {subcommand}", program.display());
+        let receipt = TEST_OBSERVATION
+            .scope(
+                Duration::from_millis(25),
+                dispatch(
+                    &dispatcher,
+                    &run,
+                    label,
+                    "process_exec",
+                    serde_json::json!({"command":command}),
+                ),
+            )
+            .await;
+        assert_eq!(receipt["status"], "still_running");
+        let task = TaskId::new(receipt["task_id"].as_str().expect("task"));
+        let recorded_command = hub
+            .task_registry()
+            .get(&session, &task)
+            .expect("transferred task")
+            .command;
+        dispatcher.close().await.expect("foreground close");
+        std::fs::write(workspace.path().join("finish"), b"release").expect("release process");
+        let (_, completed) = wait_for_completed(&hub, &store, &session, &task).await;
+        let output = TaskFacade::new(hub.clone())
+            .task_output(&session, task.as_str(), Some(0))
+            .await
+            .expect("output");
+        let page: serde_json::Value = serde_json::from_str(&output.preview).expect("page");
+        let raw = page["chunk"]
+            .as_str()
+            .expect("complete fixture output")
+            .to_owned();
+        hub.shutdown().await.expect("shutdown");
+        store.close().await.expect("close store");
+
+        assert_eq!(
+            recorded_command, command,
+            "preserve the complete command at transfer"
+        );
+        assert_eq!(
+            completed.state,
+            TaskTerminalState::Completed { exit_code: Some(0) }
+        );
+        assert_eq!(completed.output_bytes, raw.len() as u64);
+        let digest = completed.output_digest.expect("completion digest");
+        assert_eq!(
+            digest,
+            haider_tools::task_completion_digest_for_command(&command, raw.as_bytes(), false)
+                .expect("expected digest")
+                .0
+        );
+        assert!(
+            !digest.lines().any(|line| line.starts_with("rust:")),
+            "{digest}"
+        );
+    }
+}

@@ -1,0 +1,35 @@
+   Compiling r22_header_close_probe v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/r22/cli/header-close-source)
+    Finished `test` profile [unoptimized] target(s) in 0.60s
+     Running unittests src/lib.rs (target/r22/cli/header-close-target/debug/deps/r22_header_close_probe-aee886e6cd2b804f)
+
+running 2 tests
+test a_first ... FAILED
+test b_second ... FAILED
+
+failures:
+
+---- a_first stdout ----
+left: "R22_UNCLOSED
+
+thread 'a_first' (77324182) panicked at src/lib.rs:4:5:
+R22_FIRST_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- b_second stdout ----
+"
+thread 'a_first' panicked at printed.rs:99:1:
+R22_PRINTED_FIRST
+
+---- b_second stdout ----
+
+thread 'b_second' (77324183) panicked at src/lib.rs:11:5:
+R22_SECOND_REPAIR
+
+
+failures:
+    a_first
+    b_second
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--lib`

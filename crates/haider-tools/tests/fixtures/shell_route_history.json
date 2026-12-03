@@ -1,0 +1,2066 @@
+[
+  {
+    "raw": "subset_r13/native-class/direct.raw",
+    "command": "cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "465e1376b9e26bf87047ec734447a65df0ddec602a634c2ebe667e0d5e2a3477"
+  },
+  {
+    "raw": "subset_r13/native-class/nice.raw",
+    "command": "nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab"
+  },
+  {
+    "raw": "subset_r13/native-class/nice-value.raw",
+    "command": "nice -n 5 cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/nice-absolute.raw",
+    "command": "/usr/bin/nice -n 5 cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/rustup.raw",
+    "command": "rustup run 1.95.0-aarch64-apple-darwin cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "d6d248b6f619e855490ea24212d3e8121118653940c3a6e2ed33843913c87a99"
+  },
+  {
+    "raw": "subset_r13/native-class/env-nice.raw",
+    "command": "env RUST_BACKTRACE=0 nice -n 5 cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "35f5c2e61e3689df6454132bea3b2df2c8264b15a902ce991ebfe7c01df60158"
+  },
+  {
+    "raw": "subset_r13/native-class/time-nice.raw",
+    "command": "time nice -n 5 cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "93068a826698a008f233136ac0a7ec5db97c1e3aafd96f70c30d1ad36ed4f910"
+  },
+  {
+    "raw": "subset_r13/native-class/command-nice.raw",
+    "command": "command nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/compound-nice.raw",
+    "command": "true && nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/subshell-nice.raw",
+    "command": "(nice cargo test --offline --test custom)",
+    "failed": true,
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab"
+  },
+  {
+    "raw": "subset_r13/native-class/pipeline-nice.raw",
+    "command": "nice cargo test --offline --test custom 2>&1 | cat",
+    "failed": false,
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab"
+  },
+  {
+    "raw": "subset_r13/native-class/nice-alias.raw",
+    "command": "nice cargo t --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/nice-bench.raw",
+    "command": "nice cargo bench --offline --bench custom",
+    "failed": true,
+    "sha256": "ee49f59efbd7ba23c2bdb98eb72b41a56c0964ef27e4a1871b17ede9b36096a5"
+  },
+  {
+    "raw": "subset_r13/native-class/nice-success.raw",
+    "command": "PROBE_EXIT=0 nice cargo test --offline --test custom",
+    "failed": false,
+    "sha256": "f9318d7466695407b4fd86608458ab7de7db39b9357d75c09847537d90eae38a"
+  },
+  {
+    "raw": "subset_r13/native-class/nice-mixed.raw",
+    "command": "cargo check --offline --features bad; nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "66789d7685e0a00a7cdfd565f677a2f1ff9ddbfc00db9a2932a2d912952f6f66"
+  },
+  {
+    "raw": "subset_r13/native-class/rustup-mixed.raw",
+    "command": "cargo check --offline --features bad; rustup run 1.95.0-aarch64-apple-darwin cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "3fe7ff72777014ce6f3adca9b243fe7a2c4090eeca08955eaa76f46618352d1f"
+  },
+  {
+    "raw": "subset_r13/native-class/quoted-substitution.raw",
+    "command": "printf \"%s\\n\" \"$(cargo test --offline --test custom 2>&1)\"",
+    "failed": false,
+    "sha256": "f73e7b77641bcfb57508f17e19a8f0d9d45dd270bb3133a5c36009d334e8a002"
+  },
+  {
+    "raw": "subset_r13/native-class/backtick-substitution.raw",
+    "command": "printf \"%s\\n\" \"`cargo test --offline --test custom 2>&1`\"",
+    "failed": false,
+    "sha256": "9e6182af35c150ca8a6fbbf16362af34941fc7eede10e44600a96f07d171283e"
+  },
+  {
+    "raw": "subset_r13/native-class/direct-no-run.raw",
+    "command": "cargo test --offline --no-run --features bad",
+    "failed": true,
+    "sha256": "19defcbdfaf008177f1eabb50695e56e738c90e8dd9ada816c5f2aefd568f3c2"
+  },
+  {
+    "raw": "subset_r13/native-class/env-direct.raw",
+    "command": "env RUST_BACKTRACE=0 cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/time-direct.raw",
+    "command": "time cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "75f8d7e1d539f08047f3cdb59a612e94e0605aef502cdb4f9c49e902ab3f3544"
+  },
+  {
+    "raw": "subset_r13/native-class/compound-direct.raw",
+    "command": "true && cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/subshell-direct.raw",
+    "command": "(cargo test --offline --test custom)",
+    "failed": true,
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab"
+  },
+  {
+    "raw": "subset_r13/native-class/pipeline-direct.raw",
+    "command": "cargo test --offline --test custom 2>&1 | cat",
+    "failed": false,
+    "sha256": "9e6182af35c150ca8a6fbbf16362af34941fc7eede10e44600a96f07d171283e"
+  },
+  {
+    "raw": "subset_r13/native-class/toolchain-direct.raw",
+    "command": "cargo +1.95.0-aarch64-apple-darwin test --offline --test custom",
+    "failed": true,
+    "sha256": "d01a6fd86a70299f412614d0847c807ba0fc2f66b8f9aaded3a2b965154a65e9"
+  },
+  {
+    "raw": "subset_r13/native-class/global-direct.raw",
+    "command": "cargo --color never --config build.jobs=2 test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/nohup.raw",
+    "command": "nohup cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b"
+  },
+  {
+    "raw": "subset_r13/native-class/caffeinate.raw",
+    "command": "caffeinate -i cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "9e6182af35c150ca8a6fbbf16362af34941fc7eede10e44600a96f07d171283e"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-running.raw",
+    "command": "printf '%s\\n' 'running 1 test'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "da4184836f8aa4ddd0411fba3ed358334a1d2428a00c53c661e3cc28a44d1a4c"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-summary.raw",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "1d6c7f2f39e3e70f6a3f890b22c2dd45603ea3a0e2f5ac8902430d36889fc53b"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-doc.raw",
+    "command": "printf '%s\\n' 'Doc-tests r13_class'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "3f5d258cc40eb27089bde1fd851be651df5a762a6c32452c13714ec93a57d044"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-nextest.raw",
+    "command": "printf '%s\\n' 'Starting 1 test across 1 binary'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "580002eaadd6e0216cba38aed146ded19c5747bdf4baa356b9ac61454e4a37c5"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-running-plural.raw",
+    "command": "printf '%s\\n' 'running 2 tests'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "8d92b7caf7b3e85db699a4fb89f75547fcdbd775d09c0883e8cd7c084b55ed03"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-doc-indented.raw",
+    "command": "printf '%s\\n' '   Doc-tests r13_class'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "04809e81220b392d283cae68f4abd01fc42be967776e89f19271a2d835b4b9fe"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-nextest-plural.raw",
+    "command": "printf '%s\\n' '    Starting 2 tests across 1 binary'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "2375d76f949ffe83543a87fbf351fe473c0f523cbbd92c858b23be75b7aa359a"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-stderr-running.raw",
+    "command": "printf '%s\\n' 'running 1 test' >&2; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "da4184836f8aa4ddd0411fba3ed358334a1d2428a00c53c661e3cc28a44d1a4c"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-after-running.raw",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'running 1 test'; exit 101",
+    "failed": true,
+    "sha256": "97d52ad759c4e8c74d11202fea2b131d649166debd5dec996eef71825fb38075"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-stderr-summary.raw",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;' >&2; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "1d6c7f2f39e3e70f6a3f890b22c2dd45603ea3a0e2f5ac8902430d36889fc53b"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-after-summary.raw",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; exit 101",
+    "failed": true,
+    "sha256": "90b0713e1366a46ba8550c3e7f1e3bdf614d1533d1e1279bbaedefff72ba61f0"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-stderr-doc.raw",
+    "command": "printf '%s\\n' 'Doc-tests r13_class' >&2; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "3f5d258cc40eb27089bde1fd851be651df5a762a6c32452c13714ec93a57d044"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-after-doc.raw",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'Doc-tests r13_class'; exit 101",
+    "failed": true,
+    "sha256": "e9e2912becc56e30385f7b5190ba328c6f1d09a91c64ede1730b06b52f133f04"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-stderr-nextest.raw",
+    "command": "printf '%s\\n' 'Starting 1 test across 1 binary' >&2; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "580002eaadd6e0216cba38aed146ded19c5747bdf4baa356b9ac61454e4a37c5"
+  },
+  {
+    "raw": "subset_r13/native-class/non-test-after-nextest.raw",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'Starting 1 test across 1 binary'; exit 101",
+    "failed": true,
+    "sha256": "50b93b7927f410b77a0975352a9d71935e8a5c6fae4efac325ce5d20719e974f"
+  },
+  {
+    "raw": "subset_r13/native-class/build-framing-running.raw",
+    "command": "cargo build --offline -q",
+    "failed": true,
+    "sha256": "dd7efc5ab7795baea5206257110db2ffb66a0b1e95e428b76598498183ec57ac"
+  },
+  {
+    "raw": "subset_r13/native-class/build-framing-summary.raw",
+    "command": "cargo build --offline -q",
+    "failed": true,
+    "sha256": "cb3a288c10a8c332d31be1c38f8e31790ac7f163f6f651ab5a5f942bfd0bd301"
+  },
+  {
+    "raw": "subset_r13/native-class/build-framing-doc.raw",
+    "command": "cargo build --offline -q",
+    "failed": true,
+    "sha256": "1b0d4b8976fea484efcd00126115b60b7e9bb85662b9a6f53eeb0ccb1d4e00ce"
+  },
+  {
+    "raw": "subset_r13/native-class/build-framing-nextest.raw",
+    "command": "cargo build --offline -q",
+    "failed": true,
+    "sha256": "b1bbb142a9c01cacae7f3bdf8413559e24a882c7132da5157daf721370f91664"
+  },
+  {
+    "raw": "subset_r13/native-class/build-framing-plain.raw",
+    "command": "cargo build --offline -q",
+    "failed": true,
+    "sha256": "66228cc112b80538d83d0f26375eec298c436b25a33806fbcbef1e51fcce3c02"
+  },
+  {
+    "raw": "subset_r14/own-native/direct.raw",
+    "command": "cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "d88484167b37c83e6858e253fdd1d9143b1edadc9ae353b4064b8611e0204a60"
+  },
+  {
+    "raw": "subset_r14/own-native/direct-prefix.raw",
+    "command": "cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "d7f810b67d821fb10bd48b43d32e708c9ca94bb0d949ad1ecac5fdb95c535409"
+  },
+  {
+    "raw": "subset_r14/own-native/direct-crlf.raw",
+    "command": "cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "77893b2523c6d767ee5adfac846258202d05e2c95efd34dcea6fc580fe14ff45"
+  },
+  {
+    "raw": "subset_r14/own-native/direct-prefix-crlf.raw",
+    "command": "cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "832f3c9515d4694b7762a4ae3b75fb513348540767383c3fc34474a1d688d515"
+  },
+  {
+    "raw": "subset_r14/own-native/nice.raw",
+    "command": "nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/nice-prefix.raw",
+    "command": "nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/nice-crlf.raw",
+    "command": "nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/nice-prefix-crlf.raw",
+    "command": "nice cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/echo-control.raw",
+    "command": "echo cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f"
+  },
+  {
+    "raw": "subset_r14/own-native/echo-control-crlf.raw",
+    "command": "echo cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "b7f8020d758740310a2dc37c1a8c442fca83940200d5a114892a760a3a78e8e9"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-grep.raw",
+    "command": "grep cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-grep-crlf.raw",
+    "command": "grep cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "b7f8020d758740310a2dc37c1a8c442fca83940200d5a114892a760a3a78e8e9"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-grep-framing.raw",
+    "command": "grep cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "3452c89e07827730e9b701e5c2a522c09bc85006c24d4e6237ccf1e518c52f18"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-grep-framing-crlf.raw",
+    "command": "grep cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "4343124437c0754dabe07dd39cd7fe8c3ce3895a746452e9bfaafe0a93171b1e"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-rg.raw",
+    "command": "rg cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-rg-crlf.raw",
+    "command": "rg cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "b7f8020d758740310a2dc37c1a8c442fca83940200d5a114892a760a3a78e8e9"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-compound.raw",
+    "command": "(grep cargo test) && cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-compound-crlf.raw",
+    "command": "(grep cargo test) && cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "b7f8020d758740310a2dc37c1a8c442fca83940200d5a114892a760a3a78e8e9"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-pipeline.raw",
+    "command": "grep cargo test | cat; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-pipeline-crlf.raw",
+    "command": "grep cargo test | cat; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "b7f8020d758740310a2dc37c1a8c442fca83940200d5a114892a760a3a78e8e9"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-shell.raw",
+    "command": "sh -c 'grep cargo test; cargo check --offline --features bad'",
+    "failed": true,
+    "sha256": "f557f8f28df7650bda24976d509b9de773f55a9213d5fc1035ad2915bc16b94f"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-shell-crlf.raw",
+    "command": "sh -c 'grep cargo test; cargo check --offline --features bad'",
+    "failed": true,
+    "sha256": "b7f8020d758740310a2dc37c1a8c442fca83940200d5a114892a760a3a78e8e9"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-ls.raw",
+    "command": "ls cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "e94d4d1abb74616b562a18416c16c89ea97e24cbcf8f380f98ab4fd84d132609"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-ls-crlf.raw",
+    "command": "ls cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "16574e025ffe0236a7cdd1c51301797f3076102624d41c89583f41483b740c88"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-wc.raw",
+    "command": "wc cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "0216f9ca45274f4b09bdedea3ad10a4e659a6b9db77f2592e87926fa76baa57e"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-wc-crlf.raw",
+    "command": "wc cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "1c23e860e1c0dae176cc9556f4fac9cb52045014ee5f487c6435e16acdbaff1d"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-head.raw",
+    "command": "head cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "dfa6ebfab74946a94e49b453ec6ac9366318adcb3289e7c69c71277198251c91"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-head-crlf.raw",
+    "command": "head cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "e92bb8cda1258825002bdd7bab1087061dbd95d73f0067de03711d0ade4439c5"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-file.raw",
+    "command": "file cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "3e43e325c03c63967113796b3da68ed6b673f3ec51949dd6679bc3d352bb1aed"
+  },
+  {
+    "raw": "subset_r14/own-native/literal-file-crlf.raw",
+    "command": "file cargo test; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "5f2ce27cc5ef9b0b44839b507668cd0fd94750ea8c76ab78f2e16793efdca4f1"
+  },
+  {
+    "raw": "subset_r14/own-native/find-echo.raw",
+    "command": "find ./echo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/find-echo-prefix.raw",
+    "command": "find ./echo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/find-echo-crlf.raw",
+    "command": "find ./echo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/find-echo-prefix-crlf.raw",
+    "command": "find ./echo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/script-echo.raw",
+    "command": "script -q echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-echo-prefix.raw",
+    "command": "script -q echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/script-echo-crlf.raw",
+    "command": "script -q echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-echo-prefix-crlf.raw",
+    "command": "script -q echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-echo.raw",
+    "command": "printf 'x\\n' | xargs -I echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-echo-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-echo-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-echo-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I echo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/find-printf.raw",
+    "command": "find ./printf -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/find-printf-prefix.raw",
+    "command": "find ./printf -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/find-printf-crlf.raw",
+    "command": "find ./printf -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/find-printf-prefix-crlf.raw",
+    "command": "find ./printf -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/script-printf.raw",
+    "command": "script -q printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-printf-prefix.raw",
+    "command": "script -q printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/script-printf-crlf.raw",
+    "command": "script -q printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-printf-prefix-crlf.raw",
+    "command": "script -q printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-printf.raw",
+    "command": "printf 'x\\n' | xargs -I printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-printf-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-printf-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-printf-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I printf cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cat.raw",
+    "command": "find ./cat -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cat-prefix.raw",
+    "command": "find ./cat -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cat-crlf.raw",
+    "command": "find ./cat -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cat-prefix-crlf.raw",
+    "command": "find ./cat -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cat.raw",
+    "command": "script -q cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cat-prefix.raw",
+    "command": "script -q cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cat-crlf.raw",
+    "command": "script -q cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cat-prefix-crlf.raw",
+    "command": "script -q cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-cat.raw",
+    "command": "printf 'x\\n' | xargs -I cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-cat-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-cat-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-cat-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I cat cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/find-sh.raw",
+    "command": "find ./sh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/find-sh-prefix.raw",
+    "command": "find ./sh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/find-sh-crlf.raw",
+    "command": "find ./sh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/find-sh-prefix-crlf.raw",
+    "command": "find ./sh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/script-sh.raw",
+    "command": "script -q sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e"
+  },
+  {
+    "raw": "subset_r14/own-native/script-sh-prefix.raw",
+    "command": "script -q sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "062a85e1e9d9761db3e04980155728552150a4d7ee5bcbc0569735aa1baee251"
+  },
+  {
+    "raw": "subset_r14/own-native/script-sh-crlf.raw",
+    "command": "script -q sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e"
+  },
+  {
+    "raw": "subset_r14/own-native/script-sh-prefix-crlf.raw",
+    "command": "script -q sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "062a85e1e9d9761db3e04980155728552150a4d7ee5bcbc0569735aa1baee251"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-sh.raw",
+    "command": "printf 'x\\n' | xargs -I sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-sh-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-sh-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-sh-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I sh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/find-bash.raw",
+    "command": "find ./bash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/find-bash-prefix.raw",
+    "command": "find ./bash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/find-bash-crlf.raw",
+    "command": "find ./bash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/find-bash-prefix-crlf.raw",
+    "command": "find ./bash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/script-bash.raw",
+    "command": "script -q bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-bash-prefix.raw",
+    "command": "script -q bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/script-bash-crlf.raw",
+    "command": "script -q bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-bash-prefix-crlf.raw",
+    "command": "script -q bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-bash.raw",
+    "command": "printf 'x\\n' | xargs -I bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-bash-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-bash-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-bash-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I bash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/find-zsh.raw",
+    "command": "find ./zsh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/find-zsh-prefix.raw",
+    "command": "find ./zsh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/find-zsh-crlf.raw",
+    "command": "find ./zsh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/find-zsh-prefix-crlf.raw",
+    "command": "find ./zsh -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/script-zsh.raw",
+    "command": "script -q zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-zsh-prefix.raw",
+    "command": "script -q zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/script-zsh-crlf.raw",
+    "command": "script -q zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-zsh-prefix-crlf.raw",
+    "command": "script -q zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-zsh.raw",
+    "command": "printf 'x\\n' | xargs -I zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-zsh-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-zsh-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-zsh-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I zsh cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/find-dash.raw",
+    "command": "find ./dash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/find-dash-prefix.raw",
+    "command": "find ./dash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/find-dash-crlf.raw",
+    "command": "find ./dash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/find-dash-prefix-crlf.raw",
+    "command": "find ./dash -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/script-dash.raw",
+    "command": "script -q dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e"
+  },
+  {
+    "raw": "subset_r14/own-native/script-dash-prefix.raw",
+    "command": "script -q dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "062a85e1e9d9761db3e04980155728552150a4d7ee5bcbc0569735aa1baee251"
+  },
+  {
+    "raw": "subset_r14/own-native/script-dash-crlf.raw",
+    "command": "script -q dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e"
+  },
+  {
+    "raw": "subset_r14/own-native/script-dash-prefix-crlf.raw",
+    "command": "script -q dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "062a85e1e9d9761db3e04980155728552150a4d7ee5bcbc0569735aa1baee251"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-dash.raw",
+    "command": "printf 'x\\n' | xargs -I dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-dash-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-dash-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-dash-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I dash cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0b99d1d318142bd4cf6e8bfe27d4d0854cd30f2aef83c0172c951cdc3687dbe6"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo-prefix.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo-crlf.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "5b80c04b9d50d83f77ff462c004f732900ae251dcfc7b945c246414fb0091613"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo-prefix-crlf.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo.raw",
+    "command": "script -q cargo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo-prefix.raw",
+    "command": "script -q cargo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo-crlf.raw",
+    "command": "script -q cargo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo-prefix-crlf.raw",
+    "command": "script -q cargo cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo.exe.raw",
+    "command": "find ./cargo.exe -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo.exe-prefix.raw",
+    "command": "find ./cargo.exe -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo.exe-crlf.raw",
+    "command": "find ./cargo.exe -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/find-cargo.exe-prefix-crlf.raw",
+    "command": "find ./cargo.exe -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo.exe.raw",
+    "command": "script -q cargo.exe cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo.exe-prefix.raw",
+    "command": "script -q cargo.exe cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo.exe-crlf.raw",
+    "command": "script -q cargo.exe cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "19c03a125698768d8fe08a73d958686d9c24e71f47ff8790b8ba96631eb1eb60"
+  },
+  {
+    "raw": "subset_r14/own-native/script-cargo.exe-prefix-crlf.raw",
+    "command": "script -q cargo.exe cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-native/find-control.raw",
+    "command": "find ./test -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/find-control-prefix.raw",
+    "command": "find ./test -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/find-control-crlf.raw",
+    "command": "find ./test -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/find-control-prefix-crlf.raw",
+    "command": "find ./test -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-control.raw",
+    "command": "printf 'x\\n' | xargs -I ITEM cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "74d721cc79828dbac8b6dd2e8f2a5b9973628d3886f3944aa77d6a6c1f9cd4c7"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-control-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I ITEM cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-control-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I ITEM cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4229233af99d35bc709ffe68db81979a4a36c6124a8d818ef11355082e09b3a"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-control-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I ITEM cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-native/script-control.raw",
+    "command": "script -q /dev/null cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e"
+  },
+  {
+    "raw": "subset_r14/own-native/script-control-prefix.raw",
+    "command": "script -q /dev/null cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "062a85e1e9d9761db3e04980155728552150a4d7ee5bcbc0569735aa1baee251"
+  },
+  {
+    "raw": "subset_r14/own-native/script-control-crlf.raw",
+    "command": "script -q /dev/null cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "943f60d0d560b5df76adcf5b2c8a8ea8678906d3718d942a5acbf947a6009c3e"
+  },
+  {
+    "raw": "subset_r14/own-native/script-control-prefix-crlf.raw",
+    "command": "script -q /dev/null cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "062a85e1e9d9761db3e04980155728552150a4d7ee5bcbc0569735aa1baee251"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-echo-compiler-framing.raw",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; printf 'x\\n' | xargs -I echo cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "2fa18b9d090ba786bf52a73d60ff61cf909cf8de6586d9e89362774282b493b8"
+  },
+  {
+    "raw": "subset_r14/own-native/xargs-echo-compiler-framing-crlf.raw",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; printf 'x\\n' | xargs -I echo cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "493956556e9ffb7a23df0a9e929407b2104e4245c6677f529f1cec9c13deda3d"
+  },
+  {
+    "raw": "subset_r14/own-more/compiler-framing-control.raw",
+    "command": "printf '%s\\n' 'cargo test' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "7e65f5e887db3b2f3dd6eb58bba1dbe6fa003cd5bdd77a0d50b9293f3564f49a"
+  },
+  {
+    "raw": "subset_r14/own-more/compiler-framing-control-crlf.raw",
+    "command": "printf '%s\\n' 'cargo test' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "07bf0b83b3d2bf4af458124e02bea0234a7682d203acf775f22f4ca4f9663f18"
+  },
+  {
+    "raw": "subset_r14/own-more/find-sudo.raw",
+    "command": "find ./sudo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "a107d92ba3ab822cde3996d56c6e31767804369dacc53c6247c3834c174c930e"
+  },
+  {
+    "raw": "subset_r14/own-more/find-sudo-prefix.raw",
+    "command": "find ./sudo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "b86933a68c70200b6fe364761b78e8b0ff2869663ecd15f094793e0f29e45264"
+  },
+  {
+    "raw": "subset_r14/own-more/find-sudo-crlf.raw",
+    "command": "find ./sudo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "8441a735191e0e3a847fecc42a5e8157beb46cb8cc7ead4f8ccb58168d4218fe"
+  },
+  {
+    "raw": "subset_r14/own-more/find-sudo-prefix-crlf.raw",
+    "command": "find ./sudo -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "2f78e5e20f6aa61a94a69a02a13ec6658441c4aa7be7651ca46f9bbc172fe4c1"
+  },
+  {
+    "raw": "subset_r14/own-more/find-timeout.raw",
+    "command": "find ./timeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "afa154944105e0435ac66569271a3687b9ac3e5192cf2294c266c800e6a2929f"
+  },
+  {
+    "raw": "subset_r14/own-more/find-timeout-prefix.raw",
+    "command": "find ./timeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "8decdeca9b29bbe6dfabda8b808af94ce0aa1ad0217ecffe98c88f6d7753b8df"
+  },
+  {
+    "raw": "subset_r14/own-more/find-timeout-crlf.raw",
+    "command": "find ./timeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "f7ebc5e0967b1b2a25baa75e29a3b09bd89abcf146f6e8f1e77e8f9ed936ac36"
+  },
+  {
+    "raw": "subset_r14/own-more/find-timeout-prefix-crlf.raw",
+    "command": "find ./timeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "7b8d46440d329b521018d3d036b4a98fa07d54ba304095fb4f889628c10b724c"
+  },
+  {
+    "raw": "subset_r14/own-more/find-gtimeout.raw",
+    "command": "find ./gtimeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "3d452e6535f18ebfb7102741edb75c843c058795203d30b21263beeaded0f01a"
+  },
+  {
+    "raw": "subset_r14/own-more/find-gtimeout-prefix.raw",
+    "command": "find ./gtimeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-more/find-gtimeout-crlf.raw",
+    "command": "find ./gtimeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "b0e4b8e67e7b3869483313c4d67c371944ba6d1e74a1d4101d6713f0d947debf"
+  },
+  {
+    "raw": "subset_r14/own-more/find-gtimeout-prefix-crlf.raw",
+    "command": "find ./gtimeout -prune -exec cargo test --offline --test custom \\;",
+    "failed": false,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-timeout.raw",
+    "command": "printf 'x\\n' | xargs -I timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "3d452e6535f18ebfb7102741edb75c843c058795203d30b21263beeaded0f01a"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-timeout-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-timeout-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b0e4b8e67e7b3869483313c4d67c371944ba6d1e74a1d4101d6713f0d947debf"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-timeout-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-gtimeout.raw",
+    "command": "printf 'x\\n' | xargs -I gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "3d452e6535f18ebfb7102741edb75c843c058795203d30b21263beeaded0f01a"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-gtimeout-prefix.raw",
+    "command": "printf 'x\\n' | xargs -I gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "0f2878f719a8ba45196130e59ccab91f9910593b8b3fd7015257c554903f0aca"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-gtimeout-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b0e4b8e67e7b3869483313c4d67c371944ba6d1e74a1d4101d6713f0d947debf"
+  },
+  {
+    "raw": "subset_r14/own-more/xargs-gtimeout-prefix-crlf.raw",
+    "command": "printf 'x\\n' | xargs -I gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "4e0dad982d98b58133741004a3eb35670d9d4e624ac2e7bc81eb47b2972b4bbf"
+  },
+  {
+    "raw": "subset_r14/own-more/script-timeout.raw",
+    "command": "script -q timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4c24eaef50f99295c4029ebd20ea885ab49f93861c563bab0ce0c46906e7d03"
+  },
+  {
+    "raw": "subset_r14/own-more/script-timeout-prefix.raw",
+    "command": "script -q timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-more/script-timeout-crlf.raw",
+    "command": "script -q timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4c24eaef50f99295c4029ebd20ea885ab49f93861c563bab0ce0c46906e7d03"
+  },
+  {
+    "raw": "subset_r14/own-more/script-timeout-prefix-crlf.raw",
+    "command": "script -q timeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-more/script-gtimeout.raw",
+    "command": "script -q gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4c24eaef50f99295c4029ebd20ea885ab49f93861c563bab0ce0c46906e7d03"
+  },
+  {
+    "raw": "subset_r14/own-more/script-gtimeout-prefix.raw",
+    "command": "script -q gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-more/script-gtimeout-crlf.raw",
+    "command": "script -q gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "b4c24eaef50f99295c4029ebd20ea885ab49f93861c563bab0ce0c46906e7d03"
+  },
+  {
+    "raw": "subset_r14/own-more/script-gtimeout-prefix-crlf.raw",
+    "command": "script -q gtimeout cargo test --offline --test custom",
+    "failed": true,
+    "sha256": "a7abdfb69cc8f8fc8fb43e8188d9655e65011b0e314d527557cd3d8b3d4f4f57"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-direct.raw",
+    "command": "cargo test --offline --lib",
+    "failed": true,
+    "sha256": "e0876488b397ec84c82381be00e0047495c52393a2ed59272a83d45916d88892"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-direct-prefix.raw",
+    "command": "cargo test --offline --lib",
+    "failed": true,
+    "sha256": "61ee21ffafa88d7ab2f4ee2248c5f732f08fb4f7b55706fd5f4a04132e524b8e"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-direct-crlf.raw",
+    "command": "cargo test --offline --lib",
+    "failed": true,
+    "sha256": "3ba2103aec76e8f2a1b9baebeb2d53446b8c126270899e37b691f8c25f68a5b1"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-direct-prefix-crlf.raw",
+    "command": "cargo test --offline --lib",
+    "failed": true,
+    "sha256": "068ae10e59c2a814420ff7b4a931ba4e247ec8e4def0fbd4d935cc8ed1f24d81"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-find-cargo.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --lib \\;",
+    "failed": false,
+    "sha256": "c8b0320276054f0360ec985bab865273a630bce9e866720c39d2381ea620115b"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-find-cargo-prefix.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --lib \\;",
+    "failed": false,
+    "sha256": "b79d2951177c187f92b71b1acc65015f9599ffb50f5c26ea52b842702429a011"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-find-cargo-crlf.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --lib \\;",
+    "failed": false,
+    "sha256": "6e74b56f89ac98878961cfe9c7beb03afd5eada8175c9860df6efea4106a17cb"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-find-cargo-prefix-crlf.raw",
+    "command": "find ./cargo -prune -exec cargo test --offline --lib \\;",
+    "failed": false,
+    "sha256": "b70ba339d5b5cfc4f75da30bfb753f00ab6c88b7e8823d3fdbe8ddc38714f81b"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-script-cargo.raw",
+    "command": "script -q cargo cargo test --offline --lib",
+    "failed": true,
+    "sha256": "9abbe1ef184ad36477bfa173cdbbaf24ca9a6b336fb130652b183468f39eafc1"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-script-cargo-prefix.raw",
+    "command": "script -q cargo cargo test --offline --lib",
+    "failed": true,
+    "sha256": "40481f8a81bdbc8315d533b14d2cad6af5f90c153fd9099b54f3e547e941eca4"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-script-cargo-crlf.raw",
+    "command": "script -q cargo cargo test --offline --lib",
+    "failed": true,
+    "sha256": "9abbe1ef184ad36477bfa173cdbbaf24ca9a6b336fb130652b183468f39eafc1"
+  },
+  {
+    "raw": "subset_r14/own-more/ordinary-script-cargo-prefix-crlf.raw",
+    "command": "script -q cargo cargo test --offline --lib",
+    "failed": true,
+    "sha256": "40481f8a81bdbc8315d533b14d2cad6af5f90c153fd9099b54f3e547e941eca4"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-open-attached.raw",
+    "command": "printf '%s\\n' prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-open-attached-and.raw",
+    "command": "printf '%s\\n' prefix{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-close-attached.raw",
+    "command": "printf '%s\\n' prefix}cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-close-attached-and.raw",
+    "command": "printf '%s\\n' prefix}cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-open-argument.raw",
+    "command": "printf '%s\\n' { cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-open-argument-and.raw",
+    "command": "printf '%s\\n' { cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-close-argument.raw",
+    "command": "printf '%s\\n' } cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-close-argument-and.raw",
+    "command": "printf '%s\\n' } cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-braces-both.raw",
+    "command": "printf '%s\\n' prefix{cargo test}; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-braces-both-and.raw",
+    "command": "printf '%s\\n' prefix{cargo test} && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-redirection.raw",
+    "command": "printf '%s\\n' example >out{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-redirection-and.raw",
+    "command": "printf '%s\\n' example >out{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-assignment.raw",
+    "command": "EXAMPLE=prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-env-value.raw",
+    "command": "env -u prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-nested.raw",
+    "command": "nice -n 0 env printf '%s\\n' prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-nested-and.raw",
+    "command": "nice -n 0 env printf '%s\\n' prefix{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-quoted-control.raw",
+    "command": "printf '%s\\n' 'prefix{cargo' test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-quoted-control-and.raw",
+    "command": "printf '%s\\n' 'prefix{cargo' test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-escaped-control.raw",
+    "command": "printf '%s\\n' prefix\\{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-escaped-control-and.raw",
+    "command": "printf '%s\\n' prefix\\{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-ordinary-control.raw",
+    "command": "printf '%s\\n' cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-ordinary-control-and.raw",
+    "command": "printf '%s\\n' cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-cargo-check-open.raw",
+    "command": "printf '%s\\n' prefix{cargo check; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "7cefffe8bf3ddbe425f1b4fa34a3687d3e41427ab58a4bc52f6512936abda0e3"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-cargo-check-close.raw",
+    "command": "printf '%s\\n' prefix}cargo check; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "0e2b819862d0e03ed5e9f2dd4cb8e4df6a23e564342faf319da1a3ebd8283e87"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-cargo-build-open.raw",
+    "command": "printf '%s\\n' prefix{cargo build; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "52b4b804b64d8c827e7b631fb0e8020e3678757156e9a688358c6390ef34a31d"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-cargo-build-close.raw",
+    "command": "printf '%s\\n' prefix}cargo build; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "26a308a20e2148ec9d257e70deeea8ad63e1165ec49f3c66652632ce5183a554"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-rustc-version-open.raw",
+    "command": "printf '%s\\n' prefix{rustc --version; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "db7b7208cfd7e81ba424014b4df831e6a9729106f78836b59635a44366dc4ed8"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-rustc-version-close.raw",
+    "command": "printf '%s\\n' prefix}rustc --version; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "27059715eddc0fa3dd1c229b55487ed5bcc483b5fd13c6a600ec2a9c43c3a526"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-case-cargo.raw",
+    "command": "case test in x) :;; cargo|test) printf '%s\\n' okay;; esac; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-case-rustc.raw",
+    "command": "case test in x) :;; rustc|test) printf '%s\\n' okay;; esac; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-function-cargo.raw",
+    "command": "cargo() { printf '%s\\n' defined-only; }; :; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-function-rustc.raw",
+    "command": "rustc() { printf '%s\\n' defined-only; }; :; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-real-group.raw",
+    "command": "{ printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo test --offline --test custom; }",
+    "failed": true,
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-real-subshell.raw",
+    "command": "(printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo test --offline --test custom)",
+    "failed": true,
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "raw": "subset_r15/brace-native/sh-real-compiler.raw",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-open-attached.raw",
+    "command": "printf '%s\\n' prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-open-attached-and.raw",
+    "command": "printf '%s\\n' prefix{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-close-attached.raw",
+    "command": "printf '%s\\n' prefix}cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-close-attached-and.raw",
+    "command": "printf '%s\\n' prefix}cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-open-argument.raw",
+    "command": "printf '%s\\n' { cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-open-argument-and.raw",
+    "command": "printf '%s\\n' { cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-close-argument.raw",
+    "command": "printf '%s\\n' } cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-close-argument-and.raw",
+    "command": "printf '%s\\n' } cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-braces-both.raw",
+    "command": "printf '%s\\n' prefix{cargo test}; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-braces-both-and.raw",
+    "command": "printf '%s\\n' prefix{cargo test} && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-redirection.raw",
+    "command": "printf '%s\\n' example >out{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-redirection-and.raw",
+    "command": "printf '%s\\n' example >out{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-assignment.raw",
+    "command": "EXAMPLE=prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-env-value.raw",
+    "command": "env -u prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-nested.raw",
+    "command": "nice -n 0 env printf '%s\\n' prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-nested-and.raw",
+    "command": "nice -n 0 env printf '%s\\n' prefix{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-quoted-control.raw",
+    "command": "printf '%s\\n' 'prefix{cargo' test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-quoted-control-and.raw",
+    "command": "printf '%s\\n' 'prefix{cargo' test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-escaped-control.raw",
+    "command": "printf '%s\\n' prefix\\{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-escaped-control-and.raw",
+    "command": "printf '%s\\n' prefix\\{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-ordinary-control.raw",
+    "command": "printf '%s\\n' cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-ordinary-control-and.raw",
+    "command": "printf '%s\\n' cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-cargo-check-open.raw",
+    "command": "printf '%s\\n' prefix{cargo check; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "f9fa7f46f7f08757008a3ac10fdc911138f162f38ea5346919f0995a6c3a8b8e"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-cargo-check-close.raw",
+    "command": "printf '%s\\n' prefix}cargo check; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "0e2b819862d0e03ed5e9f2dd4cb8e4df6a23e564342faf319da1a3ebd8283e87"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-cargo-build-open.raw",
+    "command": "printf '%s\\n' prefix{cargo build; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "52b4b804b64d8c827e7b631fb0e8020e3678757156e9a688358c6390ef34a31d"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-cargo-build-close.raw",
+    "command": "printf '%s\\n' prefix}cargo build; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "4d06c2d64640ddfad7d228a797e01de5bd43978969b87146290d74c44a7c708d"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-rustc-version-open.raw",
+    "command": "printf '%s\\n' prefix{rustc --version; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "db7b7208cfd7e81ba424014b4df831e6a9729106f78836b59635a44366dc4ed8"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-rustc-version-close.raw",
+    "command": "printf '%s\\n' prefix}rustc --version; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "27059715eddc0fa3dd1c229b55487ed5bcc483b5fd13c6a600ec2a9c43c3a526"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-case-cargo.raw",
+    "command": "case test in x) :;; cargo|test) printf '%s\\n' okay;; esac; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-case-rustc.raw",
+    "command": "case test in x) :;; rustc|test) printf '%s\\n' okay;; esac; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "26741cceb3df24bf422a1cc0d325fdfa53b22cf6cff06b2fc263677d24d3a48c"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-function-cargo.raw",
+    "command": "cargo() { printf '%s\\n' defined-only; }; :; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-function-rustc.raw",
+    "command": "rustc() { printf '%s\\n' defined-only; }; :; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "bc9797bdd50eaeaf5aa103745aa5f6515f5f118fdfddd208afa7288fd1e8152c"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-real-group.raw",
+    "command": "{ printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo test --offline --test custom; }",
+    "failed": true,
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-real-subshell.raw",
+    "command": "(printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo test --offline --test custom)",
+    "failed": true,
+    "sha256": "d608a49add6ccb7f1da4f7093eb0ae91725a95258eee61cae0097959ff90ef74"
+  },
+  {
+    "raw": "subset_r15/brace-native/bash-real-compiler.raw",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-open-attached.raw",
+    "command": "printf '%s\\n' prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-open-attached-and.raw",
+    "command": "printf '%s\\n' prefix{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-close-attached.raw",
+    "command": "printf '%s\\n' prefix}cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-close-attached-and.raw",
+    "command": "printf '%s\\n' prefix}cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-open-argument.raw",
+    "command": "printf '%s\\n' { cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-open-argument-and.raw",
+    "command": "printf '%s\\n' { cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-close-argument.raw",
+    "command": "printf '%s\\n' } cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-close-argument-and.raw",
+    "command": "printf '%s\\n' } cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-braces-both.raw",
+    "command": "printf '%s\\n' prefix{cargo test}; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-braces-both-and.raw",
+    "command": "printf '%s\\n' prefix{cargo test} && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-redirection.raw",
+    "command": "printf '%s\\n' example >out{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-redirection-and.raw",
+    "command": "printf '%s\\n' example >out{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-assignment.raw",
+    "command": "EXAMPLE=prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-env-value.raw",
+    "command": "env -u prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-nested.raw",
+    "command": "nice -n 0 env printf '%s\\n' prefix{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-nested-and.raw",
+    "command": "nice -n 0 env printf '%s\\n' prefix{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-quoted-control.raw",
+    "command": "printf '%s\\n' 'prefix{cargo' test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-quoted-control-and.raw",
+    "command": "printf '%s\\n' 'prefix{cargo' test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-escaped-control.raw",
+    "command": "printf '%s\\n' prefix\\{cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-escaped-control-and.raw",
+    "command": "printf '%s\\n' prefix\\{cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-ordinary-control.raw",
+    "command": "printf '%s\\n' cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-ordinary-control-and.raw",
+    "command": "printf '%s\\n' cargo test && printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-cargo-check-open.raw",
+    "command": "printf '%s\\n' prefix{cargo check; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "6e1bb2448a123e772a1042fa2a66b096d47f5b58b890d9f5b737ec33fc24fbea"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-cargo-check-close.raw",
+    "command": "printf '%s\\n' prefix}cargo check; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "0e2b819862d0e03ed5e9f2dd4cb8e4df6a23e564342faf319da1a3ebd8283e87"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-cargo-build-open.raw",
+    "command": "printf '%s\\n' prefix{cargo build; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "52b4b804b64d8c827e7b631fb0e8020e3678757156e9a688358c6390ef34a31d"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-cargo-build-close.raw",
+    "command": "printf '%s\\n' prefix}cargo build; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "4d06c2d64640ddfad7d228a797e01de5bd43978969b87146290d74c44a7c708d"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-rustc-version-open.raw",
+    "command": "printf '%s\\n' prefix{rustc --version; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "db7b7208cfd7e81ba424014b4df831e6a9729106f78836b59635a44366dc4ed8"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-rustc-version-close.raw",
+    "command": "printf '%s\\n' prefix}rustc --version; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "27059715eddc0fa3dd1c229b55487ed5bcc483b5fd13c6a600ec2a9c43c3a526"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-case-cargo.raw",
+    "command": "case test in x) :;; cargo|test) printf '%s\\n' okay;; esac; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-case-rustc.raw",
+    "command": "case test in x) :;; rustc|test) printf '%s\\n' okay;; esac; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-function-cargo.raw",
+    "command": "cargo() { printf '%s\\n' defined-only; }; :; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-function-rustc.raw",
+    "command": "rustc() { printf '%s\\n' defined-only; }; :; sh -c 'cargo test --offline --test custom'",
+    "failed": true,
+    "sha256": "bc9797bdd50eaeaf5aa103745aa5f6515f5f118fdfddd208afa7288fd1e8152c"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-real-group.raw",
+    "command": "{ printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo test --offline --test custom; }",
+    "failed": true,
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-real-subshell.raw",
+    "command": "(printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo test --offline --test custom)",
+    "failed": true,
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "raw": "subset_r15/brace-native/zsh-real-compiler.raw",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "failed": true,
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "raw": "subset_r15/large-compiler/direct.raw",
+    "command": "cargo check --offline",
+    "failed": true,
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4"
+  },
+  {
+    "raw": "subset_r15/large-compiler/nice.raw",
+    "command": "nice -n0 cargo check --offline",
+    "failed": true,
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4"
+  },
+  {
+    "raw": "subset_r15/large-compiler/env-s.raw",
+    "command": "env -S 'cargo check --offline'",
+    "failed": true,
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4"
+  },
+  {
+    "raw": "subset_r15/large-compiler/quoted-brace.raw",
+    "command": "printf '%s\\n' 'prefix{cargo' test 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+    "failed": true,
+    "sha256": "085b85b260a974041b4d565bbb0f540c394d61cb5082611e4e6672a06d74984e"
+  },
+  {
+    "raw": "subset_r15/large-compiler/literal-brace.raw",
+    "command": "printf '%s\\n' prefix{cargo test 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+    "failed": true,
+    "sha256": "085b85b260a974041b4d565bbb0f540c394d61cb5082611e4e6672a06d74984e"
+  }
+]

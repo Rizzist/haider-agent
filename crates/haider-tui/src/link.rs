@@ -258,10 +258,20 @@ async fn run_link(
     // envelope — the one with no later sequence to expose its hole — was
     // pure silence (review W3c3 P1-2).
     let mut lost_baseline = client.lost_events();
+    let mut loss_fence: Option<(u64, usize)> = None;
     watch_roster(&client, &replies).await;
     loop {
         let lost = client.lost_events();
-        if lost > lost_baseline {
+        // Preserve every frame queued before the observed loss. Waiting for
+        // the channel to become empty would let continuous traffic from a
+        // different attachment starve this notification. Freeze both the
+        // loss count and the queue length, then report after that finite FIFO
+        // prefix is forwarded. Later drops get their own prefix and report.
+        if loss_fence.is_none() && lost > lost_baseline {
+            loss_fence = Some((lost, events.len()));
+        }
+        if let Some((lost, 0)) = loss_fence {
+            loss_fence = None;
             let reply = LiveReply::EventsLost {
                 count: lost - lost_baseline,
             };
@@ -319,6 +329,9 @@ async fn run_link(
             }
             frame = events.recv() => match frame {
                 Some(frame) => {
+                    if let Some((_, remaining)) = loss_fence.as_mut() {
+                        *remaining = remaining.saturating_sub(1);
+                    }
                     for reply in map_frame(frame) {
                         if !deliver(
                             reply,
@@ -346,6 +359,7 @@ async fn run_link(
         // never be published as a live attachment. Replacing the channel
         // orphans the tasks still waiting on the old one.
         held.clear();
+        loss_fence = None;
         outstanding_attaches = 0;
         // The disconnect reattach replays everything from applied cursors;
         // deferred loss is subsumed by it.

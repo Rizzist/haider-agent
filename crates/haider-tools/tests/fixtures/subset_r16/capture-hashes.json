@@ -1,0 +1,1682 @@
+[
+  {
+    "path": "fresh-shell/bash-after-subshell-crlf.unix.raw",
+    "sha256": "e6a77e143e14d1fa8a02756a8b945cfc0a48ea9f19bfae14fad271e6eb1f0202"
+  },
+  {
+    "path": "fresh-shell/bash-after-subshell.unix.raw",
+    "sha256": "6d611655961c05cd6448acc14183b29fcb40e228a2ac943a900ea9a38b1dad37"
+  },
+  {
+    "path": "fresh-shell/bash-and-group-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/bash-and-group.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/bash-ansi-hex-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-ansi-hex.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-ansi-octal-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-ansi-octal.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-ansi-quote-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-ansi-quote.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-compiler-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-compiler.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-group-crlf.unix.raw",
+    "sha256": "327f455229c85c104775ac5ee12044a7b9507ab762ef16bb463901aabbd6de4e"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-group.unix.raw",
+    "sha256": "837c9bee8939462d318b6166488917c3448f2cab608ebdf06d60cd9bb358df90"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-redirect-compiler-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-redirect-compiler.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-redirect-rustc-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-redirect-rustc.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-redirect-test-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-redirect-test.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-rustc-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-rustc.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-test-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-assignment-test.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-brace-empty-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-brace-empty.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-brace-letter-crlf.unix.raw",
+    "sha256": "ea705890b275bca8a7ea4973a526ea8569143bd2da32516aac7f9babb9e1e05a"
+  },
+  {
+    "path": "fresh-shell/bash-brace-letter.unix.raw",
+    "sha256": "6553a028a17ac739cc975bbfcf847d681bf1df881f2586db687923cba0ba4d7e"
+  },
+  {
+    "path": "fresh-shell/bash-brace-list-crlf.unix.raw",
+    "sha256": "32fde1d0c037dca408fe511d6b48aac93a48d71fcb8c80cc2a5e2f0b96513584"
+  },
+  {
+    "path": "fresh-shell/bash-brace-list.unix.raw",
+    "sha256": "7c3b4d14594b4379fda1b17e494eda4d56b3e740a7d5aa762444a8805b4b5da3"
+  },
+  {
+    "path": "fresh-shell/bash-brace-nested-crlf.unix.raw",
+    "sha256": "6d85b821b47e19da7c4e201f00a43ddcf8a4cadab676bfaaacabea661b6a58aa"
+  },
+  {
+    "path": "fresh-shell/bash-brace-nested.unix.raw",
+    "sha256": "4cc087bcf25ac5987be79b7a12d274dad75bdd68cb27b183bfa57142bdbb4d03"
+  },
+  {
+    "path": "fresh-shell/bash-comment-crlf.unix.raw",
+    "sha256": "d5b292d614b145ed09160cbf540e9156352c0df5916255b6c6cf6347b958e805"
+  },
+  {
+    "path": "fresh-shell/bash-comment.unix.raw",
+    "sha256": "2f4b7ed0b0c3f78cb9e8b0dd9dfa3eb78b35dd120f0dce8f483d1a4a0fa7cc19"
+  },
+  {
+    "path": "fresh-shell/bash-continued-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-continued.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-direct-compiler-crlf.unix.raw",
+    "sha256": "e8222a75dc9a7e98fd29b070be858625caff0863c6f0f59e6f14a7926c026bdd"
+  },
+  {
+    "path": "fresh-shell/bash-direct-compiler.unix.raw",
+    "sha256": "80aba5947288c4413fa5bd20bd54e51ed0268d3c04ef751cd65eb33400c66d83"
+  },
+  {
+    "path": "fresh-shell/bash-direct-test-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-direct-test.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-double-negation-crlf.unix.raw",
+    "sha256": "ebafda214caad776df867272858064b7c8f09a6405907675134c15f42c1aa28c"
+  },
+  {
+    "path": "fresh-shell/bash-double-negation.unix.raw",
+    "sha256": "a758c0f8604dac46aec09d93b98d7871bc8ba56954ca73360aff2385f5655d6e"
+  },
+  {
+    "path": "fresh-shell/bash-double-semicolon-crlf.unix.raw",
+    "sha256": "135f9f0f3fb387bbb93b5a164f19e75a17888dda5799d23d24fa5674e447ef51"
+  },
+  {
+    "path": "fresh-shell/bash-double-semicolon.unix.raw",
+    "sha256": "841f3fbe91d22e87ffab7e0c5a475afaf76a14eb05c4315118512360c181044a"
+  },
+  {
+    "path": "fresh-shell/bash-empty-group-crlf.unix.raw",
+    "sha256": "ba0f4f9f33f29ad82f29ee0f85e167cd618adf65ecc316fdbb9b2b10c1015d12"
+  },
+  {
+    "path": "fresh-shell/bash-empty-group.unix.raw",
+    "sha256": "8cca47b848df4773a42d019d0fc5b3103f4ad87bab218d6c5d77b7c2f8a39e49"
+  },
+  {
+    "path": "fresh-shell/bash-empty-subshell-crlf.unix.raw",
+    "sha256": "8e31b2f3a90759ff97c6db88e9ab29a4f6c4c8259f848b4cddc21e4b10fa9dbc"
+  },
+  {
+    "path": "fresh-shell/bash-empty-subshell.unix.raw",
+    "sha256": "ea9e0fdc9118ad9109f244559c110a257e622777924f4f2f85b1dd620e09fc25"
+  },
+  {
+    "path": "fresh-shell/bash-env-ansi-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-env-ansi.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-env-brace-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-env-brace.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-escaped-bang-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-escaped-bang.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-fd-redirect-compiler-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-fd-redirect-compiler.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-fd-redirect-rustc-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-fd-redirect-rustc.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-fd-redirect-test-crlf.unix.raw",
+    "sha256": "e8222a75dc9a7e98fd29b070be858625caff0863c6f0f59e6f14a7926c026bdd"
+  },
+  {
+    "path": "fresh-shell/bash-fd-redirect-test.unix.raw",
+    "sha256": "80aba5947288c4413fa5bd20bd54e51ed0268d3c04ef751cd65eb33400c66d83"
+  },
+  {
+    "path": "fresh-shell/bash-glob-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-glob.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-heredoc-crlf.unix.raw",
+    "sha256": "a842992e770dde637797db0676deab7265bf07c7d2c84080b461b7ec468d307f"
+  },
+  {
+    "path": "fresh-shell/bash-heredoc.unix.raw",
+    "sha256": "b439ace160786282e6ecbb9ed20e88cc76e47079c562fbd9644a12e04a89d5ae"
+  },
+  {
+    "path": "fresh-shell/bash-leading-pipe-crlf.unix.raw",
+    "sha256": "435c55b484449740263bf7c92d4b54ff3c78e8ce648b63a699c48150e4cd4b8a"
+  },
+  {
+    "path": "fresh-shell/bash-leading-pipe.unix.raw",
+    "sha256": "f52c536f3578df8b4689e03f2435b26c0890f3f1f94ab15ffdeee8989a0e77af"
+  },
+  {
+    "path": "fresh-shell/bash-literal-range-crlf.unix.raw",
+    "sha256": "9845dd6cfa84229e43e9a8ae684d95e949ef7ef1b7d3123d4e2144c25419bdec"
+  },
+  {
+    "path": "fresh-shell/bash-literal-range.unix.raw",
+    "sha256": "ad785927883ffefb6900b753062cab0001f2f9947935cc7f489bf5e71f0fa66f"
+  },
+  {
+    "path": "fresh-shell/bash-localized-quote-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-localized-quote.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-missing-redirect-crlf.unix.raw",
+    "sha256": "98b9532b68bd24e2f1d36d9049d7e8947e45eb9b727d37ed268d9edb89465d5d"
+  },
+  {
+    "path": "fresh-shell/bash-missing-redirect.unix.raw",
+    "sha256": "3063f381e96eced8bdca1361759b11c0ebab69c80b89f0907ebd7cf79298905e"
+  },
+  {
+    "path": "fresh-shell/bash-multi-assignment-compiler-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-multi-assignment-compiler.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-multi-assignment-rustc-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-multi-assignment-rustc.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-multi-assignment-test-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-multi-assignment-test.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-negated-assignment-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-negated-assignment.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-negated-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-negated.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-or-subshell-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-or-subshell.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-parameter-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-parameter.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-pipeline-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-pipeline.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-assignment-crlf.unix.raw",
+    "sha256": "05f93f65d824bbbaae22c13e8feaea4a8883c58b70f10c18eba689ddd117b995"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-assignment.unix.raw",
+    "sha256": "4c58e312f8debc19193d34e923e537f4fe5f615636e7b86504b7305f088aa400"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-bang-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-bang.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-brace-crlf.unix.raw",
+    "sha256": "853889601d393641f83caaa01247dca6fdb23229b7323ddafd3796e70945e486"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-brace.unix.raw",
+    "sha256": "0a330d0e6862a29b6a061a3dc56d876c634fc00c5ca7815af303d4c94b8fdcb0"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-value-compiler-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-value-compiler.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-value-rustc-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-value-rustc.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-value-test-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-quoted-value-test.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-real-brace-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-real-brace.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-real-nested-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/bash-real-nested.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-assignment-compiler-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-assignment-compiler.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-assignment-rustc-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-assignment-rustc.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-assignment-test-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-assignment-test.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-compiler-crlf.unix.raw",
+    "sha256": "774cfbe94a3c05c8a66e55da6b323329c9622058427913b38767f2e05453152f"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-compiler.unix.raw",
+    "sha256": "6f02dff1b89ff3e5fdef4c0d916a165f04da45edc8e6b1c36908ce13ff358af3"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-rustc-crlf.unix.raw",
+    "sha256": "db5a234c141b7ffe5fda8f3dd53eb432f4b6328ea23503d7c416d258cb76b49b"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-rustc.unix.raw",
+    "sha256": "875baf887d3e485aec7a1baaa9f8d1a5e0ba358d188c7ad15342e33cab07693a"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-test-crlf.unix.raw",
+    "sha256": "99befc6ee6f4ab6f56d24eec0b82b9434c8f2893dea015c980007725102b511f"
+  },
+  {
+    "path": "fresh-shell/bash-redirect-test.unix.raw",
+    "sha256": "107b6bf13c9d157430e6898d0d619844fb562b2807212765895c228eb7e56839"
+  },
+  {
+    "path": "fresh-shell/bash-unfinished-and-crlf.unix.raw",
+    "sha256": "e64d274610395898bc3ad43926f5552f498d4ae150ea1ee9cbbd2ebe30c1ef70"
+  },
+  {
+    "path": "fresh-shell/bash-unfinished-and.unix.raw",
+    "sha256": "f00884eb15f6f3691849ef2daf1b813ee7836a6afe8dcde4d9c3af6066fa0476"
+  },
+  {
+    "path": "fresh-shell/bash-wrapper-ansi-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-wrapper-ansi.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/bash-wrapper-brace-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/bash-wrapper-brace.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-after-subshell-crlf.unix.raw",
+    "sha256": "d39a563323f834faec0cedaab7a4d0ced65d2a26fcd23aff451881f0469441d7"
+  },
+  {
+    "path": "fresh-shell/sh-after-subshell.unix.raw",
+    "sha256": "bc0d95b1816b8d56ea074703ed2444fbbcd61f4e51c5b273c5d184947345d631"
+  },
+  {
+    "path": "fresh-shell/sh-and-group-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-and-group.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-ansi-hex-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-ansi-hex.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-ansi-octal-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-ansi-octal.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-ansi-quote-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-ansi-quote.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-compiler-crlf.unix.raw",
+    "sha256": "d206ebd6e54aa2a817682684b7d1507e1c88a99ba5462c3e79f69031dc1040ad"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-compiler.unix.raw",
+    "sha256": "8d3126ad4cf2765391de6d1cc23e156c2abd93a966e66d72e051c5ed71b8bd7c"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-group-crlf.unix.raw",
+    "sha256": "aab07f73cea55b325a76077b0d6929c358c0bb26aaf0012fa29dcc5ffd3f1570"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-group.unix.raw",
+    "sha256": "51b43ab70c0aa35cef828f383aae038531d72c9df6855fbc49db85903ebe4e1e"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-redirect-compiler-crlf.unix.raw",
+    "sha256": "5efda98fd19a638e8c431ab28064fd2b124fc2c60cec8a994b48a6e116ddcec0"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-redirect-compiler.unix.raw",
+    "sha256": "90e3836c5176b65dbb045ef5e044c5b2771882c9f686b6670a6db40ebd5c56e3"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-redirect-rustc-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-redirect-rustc.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-redirect-test-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-redirect-test.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-rustc-crlf.unix.raw",
+    "sha256": "5efda98fd19a638e8c431ab28064fd2b124fc2c60cec8a994b48a6e116ddcec0"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-rustc.unix.raw",
+    "sha256": "90e3836c5176b65dbb045ef5e044c5b2771882c9f686b6670a6db40ebd5c56e3"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-test-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-assignment-test.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-brace-empty-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-brace-empty.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-brace-letter-crlf.unix.raw",
+    "sha256": "7053bd6cf65b0d133fbfc2de1464bcd71de8f4a8b394736b179864059291eec7"
+  },
+  {
+    "path": "fresh-shell/sh-brace-letter.unix.raw",
+    "sha256": "c08a66605fde76ccce7b92ecee7a3ef044666adceb5149f6e0c25a9b968a0f9b"
+  },
+  {
+    "path": "fresh-shell/sh-brace-list-crlf.unix.raw",
+    "sha256": "32fde1d0c037dca408fe511d6b48aac93a48d71fcb8c80cc2a5e2f0b96513584"
+  },
+  {
+    "path": "fresh-shell/sh-brace-list.unix.raw",
+    "sha256": "7c3b4d14594b4379fda1b17e494eda4d56b3e740a7d5aa762444a8805b4b5da3"
+  },
+  {
+    "path": "fresh-shell/sh-brace-nested-crlf.unix.raw",
+    "sha256": "6d85b821b47e19da7c4e201f00a43ddcf8a4cadab676bfaaacabea661b6a58aa"
+  },
+  {
+    "path": "fresh-shell/sh-brace-nested.unix.raw",
+    "sha256": "4cc087bcf25ac5987be79b7a12d274dad75bdd68cb27b183bfa57142bdbb4d03"
+  },
+  {
+    "path": "fresh-shell/sh-comment-crlf.unix.raw",
+    "sha256": "d5b292d614b145ed09160cbf540e9156352c0df5916255b6c6cf6347b958e805"
+  },
+  {
+    "path": "fresh-shell/sh-comment.unix.raw",
+    "sha256": "2f4b7ed0b0c3f78cb9e8b0dd9dfa3eb78b35dd120f0dce8f483d1a4a0fa7cc19"
+  },
+  {
+    "path": "fresh-shell/sh-continued-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-continued.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-direct-compiler-crlf.unix.raw",
+    "sha256": "e8222a75dc9a7e98fd29b070be858625caff0863c6f0f59e6f14a7926c026bdd"
+  },
+  {
+    "path": "fresh-shell/sh-direct-compiler.unix.raw",
+    "sha256": "80aba5947288c4413fa5bd20bd54e51ed0268d3c04ef751cd65eb33400c66d83"
+  },
+  {
+    "path": "fresh-shell/sh-direct-test-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-direct-test.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-double-negation-crlf.unix.raw",
+    "sha256": "d5336ddf312417b96f83e94a9fb01c9bc35f961d4f935e95a6b1f6dc0ab74ef0"
+  },
+  {
+    "path": "fresh-shell/sh-double-negation.unix.raw",
+    "sha256": "a88406d6b4c286545d868bbb71f324d12ef93e6eaf9b95b70889f90760335c5e"
+  },
+  {
+    "path": "fresh-shell/sh-double-semicolon-crlf.unix.raw",
+    "sha256": "563e5378e4a808b2a59d69685b5cb209945652dd3b2fd1e2665373601921bbf3"
+  },
+  {
+    "path": "fresh-shell/sh-double-semicolon.unix.raw",
+    "sha256": "eabafdaecd4f029d3bde85b2b32a5acd8bc3d360624e0a896af39a2d9f670761"
+  },
+  {
+    "path": "fresh-shell/sh-empty-group-crlf.unix.raw",
+    "sha256": "2c9d881dd14ffba4a3811540825e7ac4d632da8631da2e87551f5073a357a979"
+  },
+  {
+    "path": "fresh-shell/sh-empty-group.unix.raw",
+    "sha256": "a0fa0ed3d0924fd08d0fced4746a84ace308cb9d9424fa82b1010c73c733d929"
+  },
+  {
+    "path": "fresh-shell/sh-empty-subshell-crlf.unix.raw",
+    "sha256": "b56e50871e08f5c5777ba5a05db450556332a83b9dee9c4cf30eb85f11754e98"
+  },
+  {
+    "path": "fresh-shell/sh-empty-subshell.unix.raw",
+    "sha256": "b8a38636ba11d6fa7cbcd39bdaf292099814db35b1aeda01d2ae8ecdf58c6649"
+  },
+  {
+    "path": "fresh-shell/sh-env-ansi-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-env-ansi.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-env-brace-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-env-brace.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-escaped-bang-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-escaped-bang.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-fd-redirect-compiler-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-fd-redirect-compiler.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-fd-redirect-rustc-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-fd-redirect-rustc.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-fd-redirect-test-crlf.unix.raw",
+    "sha256": "e8222a75dc9a7e98fd29b070be858625caff0863c6f0f59e6f14a7926c026bdd"
+  },
+  {
+    "path": "fresh-shell/sh-fd-redirect-test.unix.raw",
+    "sha256": "80aba5947288c4413fa5bd20bd54e51ed0268d3c04ef751cd65eb33400c66d83"
+  },
+  {
+    "path": "fresh-shell/sh-glob-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-glob.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-heredoc-crlf.unix.raw",
+    "sha256": "a842992e770dde637797db0676deab7265bf07c7d2c84080b461b7ec468d307f"
+  },
+  {
+    "path": "fresh-shell/sh-heredoc.unix.raw",
+    "sha256": "b439ace160786282e6ecbb9ed20e88cc76e47079c562fbd9644a12e04a89d5ae"
+  },
+  {
+    "path": "fresh-shell/sh-leading-pipe-crlf.unix.raw",
+    "sha256": "421544734e26c9f3464376c5173bb7f26a3161f53ae1529d1dcf590b8bd9054a"
+  },
+  {
+    "path": "fresh-shell/sh-leading-pipe.unix.raw",
+    "sha256": "0b02cdfb59512cbf2a80d57e02f82434c473887f1283754662ee00389762ab98"
+  },
+  {
+    "path": "fresh-shell/sh-literal-range-crlf.unix.raw",
+    "sha256": "9845dd6cfa84229e43e9a8ae684d95e949ef7ef1b7d3123d4e2144c25419bdec"
+  },
+  {
+    "path": "fresh-shell/sh-literal-range.unix.raw",
+    "sha256": "ad785927883ffefb6900b753062cab0001f2f9947935cc7f489bf5e71f0fa66f"
+  },
+  {
+    "path": "fresh-shell/sh-localized-quote-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-localized-quote.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-missing-redirect-crlf.unix.raw",
+    "sha256": "cff5f0b446f9316008f7c1f0dd26825d2d12374b0f033ea693cdfe5025d3fe63"
+  },
+  {
+    "path": "fresh-shell/sh-missing-redirect.unix.raw",
+    "sha256": "9b5fe5f638e8252c038484a5a92b5c312bd7bba8875f1d506841ea809d175615"
+  },
+  {
+    "path": "fresh-shell/sh-multi-assignment-compiler-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-multi-assignment-compiler.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-multi-assignment-rustc-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-multi-assignment-rustc.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-multi-assignment-test-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-multi-assignment-test.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-negated-assignment-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-negated-assignment.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-negated-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-negated.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-or-subshell-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-or-subshell.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-parameter-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-parameter.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-pipeline-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-pipeline.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-assignment-crlf.unix.raw",
+    "sha256": "032e50d54b5148bbca903ce0d2e5c4d37ed4e86a73659e8a8ce8f2e1a5a32dcb"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-assignment.unix.raw",
+    "sha256": "e2f6247fde0cfff9eb2ecaec9e2799c0d11a4c4ac1f48c1946c20424af854d0e"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-bang-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-bang.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-brace-crlf.unix.raw",
+    "sha256": "853889601d393641f83caaa01247dca6fdb23229b7323ddafd3796e70945e486"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-brace.unix.raw",
+    "sha256": "0a330d0e6862a29b6a061a3dc56d876c634fc00c5ca7815af303d4c94b8fdcb0"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-value-compiler-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-value-compiler.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-value-rustc-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-value-rustc.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-value-test-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-quoted-value-test.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-real-brace-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-real-brace.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-real-nested-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/sh-real-nested.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-assignment-compiler-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-assignment-compiler.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-assignment-rustc-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-assignment-rustc.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-assignment-test-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-assignment-test.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-compiler-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-compiler.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-rustc-crlf.unix.raw",
+    "sha256": "bb85b246051c0b0c5c40362d27363dac4e091acc2e4127090f3017bdf1aa57d8"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-rustc.unix.raw",
+    "sha256": "21555ceb97272a627a87a306e8128c4b00c154ec763dd35e635f8de9f2f5822d"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-test-crlf.unix.raw",
+    "sha256": "c8b1c6c45aa0980ddd6e3937ae9f70ee722d5ecef861adb6b2c34b023828a967"
+  },
+  {
+    "path": "fresh-shell/sh-redirect-test.unix.raw",
+    "sha256": "e4306f112b45d8afd72628f05c92d0c78c4ec787d983b13c0d1874768757da8f"
+  },
+  {
+    "path": "fresh-shell/sh-unfinished-and-crlf.unix.raw",
+    "sha256": "b837b9efe28ab42fedabc4e84d1869323a64b47d0a3ab462e6c48b89b99b9523"
+  },
+  {
+    "path": "fresh-shell/sh-unfinished-and.unix.raw",
+    "sha256": "ad931764daae0737338637ae36715b9d3493721aabe02db79f8e5b0230fa9d82"
+  },
+  {
+    "path": "fresh-shell/sh-wrapper-ansi-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-wrapper-ansi.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/sh-wrapper-brace-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/sh-wrapper-brace.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-after-subshell-crlf.unix.raw",
+    "sha256": "409a902d09c8dc923906b8f86f88eef5beeb8662dfee2bb9c6d3140c2e22de4d"
+  },
+  {
+    "path": "fresh-shell/zsh-after-subshell.unix.raw",
+    "sha256": "8ab7a4e26341cd939b31fcf3a7cb5f5d898e48de4b87068c4e0cd523f981b253"
+  },
+  {
+    "path": "fresh-shell/zsh-and-group-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-and-group.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-ansi-hex-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-ansi-hex.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-ansi-octal-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/zsh-ansi-octal.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/zsh-ansi-quote-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-ansi-quote.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-compiler-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-compiler.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-group-crlf.unix.raw",
+    "sha256": "632de9aee6b7aa98f6907eed2941daae42b1f3afaf4ac2b503654767052bb813"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-group.unix.raw",
+    "sha256": "a13d605359f7a0c59e39d0d78f94c0a26e11e5e0b0765cb3559f207c1a382e9f"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-redirect-compiler-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-redirect-compiler.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-redirect-rustc-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-redirect-rustc.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-redirect-test-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-redirect-test.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-rustc-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-rustc.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-test-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-assignment-test.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-empty-crlf.unix.raw",
+    "sha256": "9a2cb86d64ab3ba3b5744d051f6c660d0d7f476f4c843e5c13e18f1b1c8b5d5c"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-empty.unix.raw",
+    "sha256": "8bedb98cddaa5148753cf4606733ad9788fc3b505fa90f0e7039b6a0ea0efcaf"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-letter-crlf.unix.raw",
+    "sha256": "7053bd6cf65b0d133fbfc2de1464bcd71de8f4a8b394736b179864059291eec7"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-letter.unix.raw",
+    "sha256": "c08a66605fde76ccce7b92ecee7a3ef044666adceb5149f6e0c25a9b968a0f9b"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-list-crlf.unix.raw",
+    "sha256": "32fde1d0c037dca408fe511d6b48aac93a48d71fcb8c80cc2a5e2f0b96513584"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-list.unix.raw",
+    "sha256": "7c3b4d14594b4379fda1b17e494eda4d56b3e740a7d5aa762444a8805b4b5da3"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-nested-crlf.unix.raw",
+    "sha256": "6d85b821b47e19da7c4e201f00a43ddcf8a4cadab676bfaaacabea661b6a58aa"
+  },
+  {
+    "path": "fresh-shell/zsh-brace-nested.unix.raw",
+    "sha256": "4cc087bcf25ac5987be79b7a12d274dad75bdd68cb27b183bfa57142bdbb4d03"
+  },
+  {
+    "path": "fresh-shell/zsh-comment-crlf.unix.raw",
+    "sha256": "e9a16d18f0b9818a6f7fc0f40c30c299ab30f367e43b267823506ae2f908daaa"
+  },
+  {
+    "path": "fresh-shell/zsh-comment.unix.raw",
+    "sha256": "ff9a8d71909c1c28390aac53f4e07d796991d921a27826c25dc93521c41fcfad"
+  },
+  {
+    "path": "fresh-shell/zsh-continued-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/zsh-continued.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/zsh-direct-compiler-crlf.unix.raw",
+    "sha256": "e8222a75dc9a7e98fd29b070be858625caff0863c6f0f59e6f14a7926c026bdd"
+  },
+  {
+    "path": "fresh-shell/zsh-direct-compiler.unix.raw",
+    "sha256": "80aba5947288c4413fa5bd20bd54e51ed0268d3c04ef751cd65eb33400c66d83"
+  },
+  {
+    "path": "fresh-shell/zsh-direct-test-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/zsh-direct-test.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/zsh-double-negation-crlf.unix.raw",
+    "sha256": "a90f040d7f4c3995f7d2129865bb3313fdf6400edb2b4af5b911b7f89753c5aa"
+  },
+  {
+    "path": "fresh-shell/zsh-double-negation.unix.raw",
+    "sha256": "e8bce98e27a37380e6e1b8a2edfc1df2f368f21da5187071f70e28d272bd1837"
+  },
+  {
+    "path": "fresh-shell/zsh-double-semicolon-crlf.unix.raw",
+    "sha256": "a8be2455eb92253b9081f61bffd001b881ac87db2e6003a56920601506f8dfd4"
+  },
+  {
+    "path": "fresh-shell/zsh-double-semicolon.unix.raw",
+    "sha256": "370a96ecbbaf40df89624292856960f0a9d391b13cee3b0b02f351812759af0d"
+  },
+  {
+    "path": "fresh-shell/zsh-empty-group-crlf.unix.raw",
+    "sha256": "4c9571199f3afa03d158e2887f8dd7ee047dea1f344ba62558a796d401f60408"
+  },
+  {
+    "path": "fresh-shell/zsh-empty-group.unix.raw",
+    "sha256": "2ee8f6155b12c6eb6224f3540a8fd811d51f40632b7843dafb93b180ba360630"
+  },
+  {
+    "path": "fresh-shell/zsh-empty-subshell-crlf.unix.raw",
+    "sha256": "4c9571199f3afa03d158e2887f8dd7ee047dea1f344ba62558a796d401f60408"
+  },
+  {
+    "path": "fresh-shell/zsh-empty-subshell.unix.raw",
+    "sha256": "2ee8f6155b12c6eb6224f3540a8fd811d51f40632b7843dafb93b180ba360630"
+  },
+  {
+    "path": "fresh-shell/zsh-env-ansi-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-env-ansi.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-env-brace-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/zsh-env-brace.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/zsh-escaped-bang-crlf.unix.raw",
+    "sha256": "6058015b4a32e7c89afe35ba2ce0b15ac46e4bcaa600a51e378dc07dff39103c"
+  },
+  {
+    "path": "fresh-shell/zsh-escaped-bang.unix.raw",
+    "sha256": "14d21b009f2d6a925664cb3f9dac276fbf6980182fd84ec9f1cce623f3a6e0d2"
+  },
+  {
+    "path": "fresh-shell/zsh-fd-redirect-compiler-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-fd-redirect-compiler.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-fd-redirect-rustc-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-fd-redirect-rustc.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-fd-redirect-test-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-fd-redirect-test.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-glob-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/zsh-glob.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/zsh-heredoc-crlf.unix.raw",
+    "sha256": "1bd32194dda676998756087f36d6d91745a10d861b0aed80afac82904fa36e93"
+  },
+  {
+    "path": "fresh-shell/zsh-heredoc.unix.raw",
+    "sha256": "3e96c038dc37f5fc22bc08315280c7e9852ba364b4c8f37b02fffe30b0fd9f7f"
+  },
+  {
+    "path": "fresh-shell/zsh-leading-pipe-crlf.unix.raw",
+    "sha256": "0b0ecc0b65d89e6272e048be60b0d710f1de07aa1e1fba7859e8544faedc272d"
+  },
+  {
+    "path": "fresh-shell/zsh-leading-pipe.unix.raw",
+    "sha256": "4513cf6ea018d213cbb62f0ee0efb70735cd77316668deb58183b48aeb142fa7"
+  },
+  {
+    "path": "fresh-shell/zsh-literal-range-crlf.unix.raw",
+    "sha256": "486d00b9ab6a08a319637eec9a0ac25fbbb6557c3c4c05dad544c111e226a7f2"
+  },
+  {
+    "path": "fresh-shell/zsh-literal-range.unix.raw",
+    "sha256": "5d3c2781b7838438ec002d203a82876c130e0ef6fa175a51030efdf2e1830b2f"
+  },
+  {
+    "path": "fresh-shell/zsh-localized-quote-crlf.unix.raw",
+    "sha256": "3c8b20df5b658028a2d4a9407aacf0ab325e0fcc7b46f01cbc6b6cf3acffcea0"
+  },
+  {
+    "path": "fresh-shell/zsh-localized-quote.unix.raw",
+    "sha256": "19923ca168f6ea2ef6bd20089ed1f3e82f8ba78e61700077a9a62de9566d66a2"
+  },
+  {
+    "path": "fresh-shell/zsh-missing-redirect-crlf.unix.raw",
+    "sha256": "341d240582a8132f6c43f33c35e6e5d896c1c95c217c2ba247f0510f385a1e06"
+  },
+  {
+    "path": "fresh-shell/zsh-missing-redirect.unix.raw",
+    "sha256": "c0391ac96f8f05f4b2f365057fa0f33020ed7ee10cd8aa4c7ffc740188b3a1d0"
+  },
+  {
+    "path": "fresh-shell/zsh-multi-assignment-compiler-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-multi-assignment-compiler.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-multi-assignment-rustc-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-multi-assignment-rustc.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-multi-assignment-test-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-multi-assignment-test.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-negated-assignment-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-negated-assignment.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-negated-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-negated.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-or-subshell-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/zsh-or-subshell.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell/zsh-parameter-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-parameter.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-pipeline-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-pipeline.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-assignment-crlf.unix.raw",
+    "sha256": "61518a109e7c8949c44e5b6742404278d9dde7241c4dc6abcb1dc78aa2bd6d59"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-assignment.unix.raw",
+    "sha256": "f095316b3bdff6d2ef6043a9bfc086afaed9e06fc09611982b754dd97bf09d43"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-bang-crlf.unix.raw",
+    "sha256": "6058015b4a32e7c89afe35ba2ce0b15ac46e4bcaa600a51e378dc07dff39103c"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-bang.unix.raw",
+    "sha256": "14d21b009f2d6a925664cb3f9dac276fbf6980182fd84ec9f1cce623f3a6e0d2"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-brace-crlf.unix.raw",
+    "sha256": "6ed8f7abca34f1123c0d2107f0273809e94b863fd301050dabe1b813bac250e1"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-brace.unix.raw",
+    "sha256": "5d4943210cbed386c5376969fcd92daf515c2910bebd5bfaa3ccb9a6100e912b"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-value-compiler-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-value-compiler.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-value-rustc-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-value-rustc.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-value-test-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-quoted-value-test.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-real-brace-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-real-brace.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-real-nested-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-real-nested.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-assignment-compiler-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-assignment-compiler.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-assignment-rustc-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-assignment-rustc.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-assignment-test-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-assignment-test.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-compiler-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-compiler.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-rustc-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-rustc.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-test-crlf.unix.raw",
+    "sha256": "36a313e0e5fc1aac04bd48c53dc98be091c26684d2aab05263502dd6b706e314"
+  },
+  {
+    "path": "fresh-shell/zsh-redirect-test.unix.raw",
+    "sha256": "9955299b7bab88cd7f43e81f5744194a5613129b967e4d62ecd26f67fe942cd3"
+  },
+  {
+    "path": "fresh-shell/zsh-unfinished-and-crlf.unix.raw",
+    "sha256": "2802b55eabee2f30270902983e4f8fbf802792289eeae62052a6365a93f92e54"
+  },
+  {
+    "path": "fresh-shell/zsh-unfinished-and.unix.raw",
+    "sha256": "5544c1218d0675c9d00e08206e266c944cbd735cae0b650583501682522713b0"
+  },
+  {
+    "path": "fresh-shell/zsh-wrapper-ansi-crlf.unix.raw",
+    "sha256": "915a372b651f5dea1a71b9326d1712e3596d6356b44478ebc527c8bda2b23d4c"
+  },
+  {
+    "path": "fresh-shell/zsh-wrapper-ansi.unix.raw",
+    "sha256": "23f566443faa4967fd87a4a10350fcc478e191ec95264b2362e809c2a46435bb"
+  },
+  {
+    "path": "fresh-shell/zsh-wrapper-brace-crlf.unix.raw",
+    "sha256": "ca909136499118dd04f967029fc76a388e3840512700792ad3fc64b3081b691c"
+  },
+  {
+    "path": "fresh-shell/zsh-wrapper-brace.unix.raw",
+    "sha256": "32f108fc58140a717cf482df283fee5f3a7b3305779c82ccdb18005fc13dc450"
+  },
+  {
+    "path": "fresh-shell-commands.unix.json",
+    "sha256": "8a127d38491f4eab8e3baca8b61b5c6a8a05dc26548ad2ac34813f9313ea8d9c"
+  },
+  {
+    "path": "fresh-shell-extra/bash-brace-list-valid-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/bash-brace-list-valid.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/bash-brace-nested-valid-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/bash-brace-nested-valid.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/bash-class-glob-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/bash-class-glob.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/bash-escaped-control-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/bash-escaped-control.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/bash-literal-braces-control-crlf.unix.raw",
+    "sha256": "2843c07a2dc9289293462adaa9a231180bb1681b1dc7081318394a26b1eb3135"
+  },
+  {
+    "path": "fresh-shell-extra/bash-literal-braces-control.unix.raw",
+    "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048"
+  },
+  {
+    "path": "fresh-shell-extra/bash-quoted-variable-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/bash-quoted-variable.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/bash-single-quote-control-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/bash-single-quote-control.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/sh-brace-list-valid-crlf.unix.raw",
+    "sha256": "53521e4a29a624d71fa9b765e9c44a7a33cf35fb869a46dba0046b2dd7ec5d12"
+  },
+  {
+    "path": "fresh-shell-extra/sh-brace-list-valid.unix.raw",
+    "sha256": "98fa1eed72435d0bb1a03a8d8962e477f5a3c1c967dbe5f4310c795ff2470af2"
+  },
+  {
+    "path": "fresh-shell-extra/sh-brace-nested-valid-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/sh-brace-nested-valid.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/sh-class-glob-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/sh-class-glob.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/sh-escaped-control-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/sh-escaped-control.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/sh-literal-braces-control-crlf.unix.raw",
+    "sha256": "2843c07a2dc9289293462adaa9a231180bb1681b1dc7081318394a26b1eb3135"
+  },
+  {
+    "path": "fresh-shell-extra/sh-literal-braces-control.unix.raw",
+    "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048"
+  },
+  {
+    "path": "fresh-shell-extra/sh-quoted-variable-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/sh-quoted-variable.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/sh-single-quote-control-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/sh-single-quote-control.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-brace-list-valid-crlf.unix.raw",
+    "sha256": "85f62df00674db9c77a061992df6ce42a18829f8b55a27a44bc8f4467285bb33"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-brace-list-valid.unix.raw",
+    "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-brace-nested-valid-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-brace-nested-valid.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-class-glob-crlf.unix.raw",
+    "sha256": "85f62df00674db9c77a061992df6ce42a18829f8b55a27a44bc8f4467285bb33"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-class-glob.unix.raw",
+    "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-escaped-control-crlf.unix.raw",
+    "sha256": "85f62df00674db9c77a061992df6ce42a18829f8b55a27a44bc8f4467285bb33"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-escaped-control.unix.raw",
+    "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-literal-braces-control-crlf.unix.raw",
+    "sha256": "2843c07a2dc9289293462adaa9a231180bb1681b1dc7081318394a26b1eb3135"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-literal-braces-control.unix.raw",
+    "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-quoted-variable-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-quoted-variable.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-single-quote-control-crlf.unix.raw",
+    "sha256": "128ca04fbb6ea38cfea119163c1fb5b7b640b1b284b66ea5e800df469a18154e"
+  },
+  {
+    "path": "fresh-shell-extra/zsh-single-quote-control.unix.raw",
+    "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be"
+  },
+  {
+    "path": "fresh-shell-extra-commands.unix.json",
+    "sha256": "c06471b6719d37541663acec4c2d527ffa099fcb7944fd08cbf68c305109569d"
+  },
+  {
+    "path": "fresh-shell-extra-results.unix.json",
+    "sha256": "95e907c9e34a018ec18bd360edaad4f1032374209e549f4edf0784983fef62db"
+  },
+  {
+    "path": "fresh-shell-results.unix.json",
+    "sha256": "2037793dd93d1a56ee0044fe5962a306f9d056174e403318bd8c284efbde18a0"
+  },
+  {
+    "path": "large-syntax/assignment.unix.raw",
+    "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970"
+  },
+  {
+    "path": "large-syntax/double-negation.unix.raw",
+    "sha256": "c87387afd9f7f20ded8be46261ac3689d61e9bdc249cbe1b3c133b7bdbb78c47"
+  },
+  {
+    "path": "large-syntax/missing-command.unix.raw",
+    "sha256": "588b5260059bdbda30f2a00367a1c1e2401a7ae3560e360d67c5bbf37107e2ff"
+  },
+  {
+    "path": "large-syntax/quoted-control.unix.raw",
+    "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970"
+  },
+  {
+    "path": "large-syntax/redirection.unix.raw",
+    "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970"
+  },
+  {
+    "path": "large-syntax-commands.unix.json",
+    "sha256": "9e11dbda0e8bc39b6e0c38b53072a8845ab548215524af0228de2c251ee9542d"
+  },
+  {
+    "path": "large-syntax-results.unix.json",
+    "sha256": "5b51fd0df96467911e4e044953922bb42b6c050de9a5281b8bf0f8e26b6d756d"
+  },
+  {
+    "path": "shell-matrix-results.unix.json",
+    "sha256": "a2dfdb5b4951f9e953a20527e6bb98fef05ca4f7223b4d69929f67abac62793b"
+  }
+]

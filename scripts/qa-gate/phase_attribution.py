@@ -15,14 +15,18 @@ from typing import Any
 ENV = "HAIDER_PHASE_TRACE_DIR"
 # Specific work overrides enclosing transport/tool waits. Schema v2 added the
 # CAS phases/counters; v3 adds the store residual split and content-free page
-# counters; v4 adds a frozen caller family to page records. The reader remains
+# counters; v4 adds a frozen caller family to store-read records. The reader remains
 # compatible with all earlier trace schemas.
 PHASES = (
     "client_control", "turn_control", "turn_setup", "lockdown_bind_activate", "store_access",
     "submit", "rpc", "tool_dispatch", "completion_render", "spawn",
     "runtime_init", "socket_handshake", "directory_prep", "store_open",
-    "capability_catalog", "provider_assembly", "stream_decode",
-    "store_other", "store_journal", "projection_digest", "store_query_point",
+    "capability_catalog", "tool_catalog", "lockdown_snapshot", "provider_selection", "provider_assembly", "provider_view_compile",
+    "provider_view_request", "prompt_history_replay", "stream_decode",
+    "run_status", "store_other", "observe_admission", "allocator_relief",
+    "event_encode", "event_decode", "store_hook_dispatch", "store_reply_projection", "store_run_journal", "store_projection_checkpoint",
+    "store_idle_settlement", "store_memory_release",
+    "store_journal", "projection_digest", "store_query_point",
     "store_receipt_attempt", "store_provider_view", "store_query_replay",
     "store_query_reducer", "store_event_decode",
     "store_owner_lock_wait", "store_connection_lock_wait",
@@ -51,7 +55,9 @@ STORE_CALLERS = (
     "hook_projection", "foreground_capture", "delegation", "completion", "tasks",
     "monitor", "peer_delivery", "cache_policy", "accounts", "evidence",
 )
-CALLER_PHASES = ("store_query_replay", "store_query_reducer", "store_event_decode")
+CALLER_PHASES = (
+    "store_query_replay", "store_query_reducer", "store_query_point", "store_event_decode",
+)
 
 
 class PhaseTraceError(ValueError):

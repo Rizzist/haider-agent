@@ -1,0 +1,19 @@
+   Compiling sol-r16-owner-report v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r16/owner-report-source-doctest-missing-panic-large)
+    Finished `test` profile [unoptimized] target(s) in 0.58s
+   Doc-tests sol_r16_owner_report
+
+running 1 test
+test src/lib.rs - example (line 1) - should panic ... FAILED
+
+failures:
+
+---- src/lib.rs - example (line 1) stdout ----
+note: test did not panic as expected at src/lib.rs:1:0
+
+failures:
+    src/lib.rs - example (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+all doctests ran in 0.60s; merged doctests compilation took 0.56s
+error: doctest failed, to rerun pass `--doc`

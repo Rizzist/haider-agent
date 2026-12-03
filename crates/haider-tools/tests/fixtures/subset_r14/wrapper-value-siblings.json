@@ -1,0 +1,532 @@
+[
+  {
+    "command": "printf x | xargs -I env cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./env -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q env cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./env cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I command cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./command -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q command cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./command cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I exec cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./exec -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q exec cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./exec cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I sudo cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./sudo -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q sudo cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./sudo cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I time cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./time -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q time cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./time cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I timeout cargo test",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./timeout -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q timeout cargo test",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./timeout cargo test",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I gtimeout cargo test",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./gtimeout -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q gtimeout cargo test",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./gtimeout cargo test",
+    "expected": "Test",
+    "actual": "Unknown",
+    "adapter": "RustCompiler",
+    "headers": [
+      "rust: 40 errors (parsed; rustc total unknown), 41 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 41 warnings (warning cap 10: 2 listed by location, 39 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 39 warning bodies omitted"
+    ],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I rustc cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./rustc -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q rustc cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./rustc cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I rustc.exe cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./rustc.exe -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q rustc.exe cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./rustc.exe cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I if cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./if -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q if cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./if cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I then cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./then -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q then cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./then cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I elif cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./elif -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q elif cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./elif cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I while cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./while -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q while cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./while cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I until cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./until -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q until cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./until cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I do cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./do -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q do cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./do cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "printf x | xargs -I ! cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "find ./! -prune -exec cargo test \\;",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "script -q ! cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  },
+  {
+    "command": "flock ./! cargo test",
+    "expected": "Test",
+    "actual": "Test",
+    "adapter": "Test",
+    "headers": [],
+    "provenance": "production classifier/reducer with preserved native output; source-derived command semantics"
+  }
+]

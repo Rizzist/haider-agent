@@ -1,0 +1,228 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s
+     Running unittests src/lib.rs (target-fix1/debug/deps/haider_client-0a789b3beb0e198c)
+
+running 112 tests
+test client::tests::client_health_watch_is_event_primary_with_a_typed_repair_deadline ... ok
+test client::tests::resident_binding_event_overflow_disconnects_for_baseline_recovery ... ok
+test graph::tests::absent_workflow_instance_feature_omits_fence_instead_of_fabricating_one ... ok
+test headless::tests::account_selection_requires_the_daemon_contract ... ok
+test client::tests::coalesced_json_welcome_and_msgpack_frame_switches_at_frame_boundary ... ok
+test headless::tests::empty_replay_buffer_is_lazy_even_when_read_or_cleared ... ok
+test headless::tests::journalview_private_summary_does_not_replace_the_live_response ... ok
+test headless::tests::durable_request_deadline_reason_wins_terminal_race_as_timeout ... ok
+test headless::tests::memory_and_forced_spool_ledgers_serialize_to_identical_bytes ... ok
+test headless::tests::pdf_loader_page_and_byte_caps_are_typed_presentations ... ok
+test headless::tests::pending_second_interrupt_is_consumed_before_terminal_drain ... ok
+test headless::tests::resume_accepts_terminal_soft_and_hard_checkpoints_and_checks_scope ... ok
+test headless::tests::resume_inherits_budgets_and_applies_only_explicit_new_caps ... ok
+test headless::tests::resume_rejects_active_and_nonbudget_sources ... ok
+test headless::tests::stream_without_result_ledger_forwards_once_and_returns_an_empty_ledger ... ok
+test headless::tests::submit_builder_selects_hook_trust_without_changing_ordinary_turns ... ok
+test headless::tests::terminal_kind_vocabulary_is_distinct_and_provider_timeout_stays_provider_owned ... ok
+test headless::tests::threshold_spill_moves_the_complete_prefix_and_preserves_order ... ok
+test headless::tests::pdf_loader_accepts_case_insensitive_extension_and_records_pages ... ok
+test hijri_tests::before_epoch_is_an_explicit_error ... ok
+test hijri_tests::epoch_is_first_of_muharram_year_one ... ok
+test hijri_tests::invalid_gregorian_dates_are_rejected ... ok
+test hijri_tests::labels_are_ascii_zero_padded ... ok
+test hijri_tests::leap_cycle_matches_civil_table ... ok
+test hijri_tests::month_twelve_length_follows_leap_years ... ok
+test hijri_tests::pinned_neighbor_conversions ... ok
+test hijri_tests::pinned_reference_conversion ... ok
+test hijri_tests::rollover_at_month_boundary ... ok
+test hijri_tests::supported_range_ends_after_ah_9999 ... ok
+test hijri_tests::two_full_cycles_are_consecutive_and_round_trip ... ok
+test launch_origin::tests::canonical_path_beneath_symlinked_own_home_stays_home_relative ... ok
+test launch_origin::tests::control_and_bidi_characters_are_escaped ... ok
+test launch_origin::tests::distinct_paths_stay_distinct_after_escaping ... ok
+test launch_origin::tests::non_home_absolute_paths_stay_absolute ... ok
+test launch_origin::tests::other_user_homes_are_masked ... ok
+test launch_origin::tests::over_limit_display_is_rejected_not_truncated ... ok
+test launch_origin::tests::own_home_becomes_tilde ... ok
+test launch_origin::tests::sibling_user_prefix_is_not_own_home ... ok
+test launch_origin::tests::unavailable_when_no_path_captured ... ok
+test launch_origin::tests::wire_kind_vocabulary_is_pinned ... ok
+test lockdown_tests::feature_absence_makes_lockdown_helpers_absent ... ok
+test lockdown_tests::typed_status_and_quota_responses_do_not_parse_prose ... ok
+test observe::tests::waiting_for_route_is_not_a_settled_observe_state ... ok
+test payload_identity::tests::identity_crosses_read_boundaries_and_rejects_other_versions ... ok
+test peer_tests::feature_absence_makes_the_peer_surface_absent_without_an_error ... ok
+test peer_tests::idle_notice_preserves_typed_non_live_refusal ... ok
+test peer_tests::legacy_sender_is_refused_before_delivery_options_can_be_ignored ... ok
+test peer_tests::received_and_delivery_frames_map_to_typed_subscription_events ... ok
+test peer_tests::typed_peer_responses_preserve_contract_fields ... ok
+test permission::tests::open_settings_request_accepts_no_url ... ok
+test profile::profile_tests::capture_reads_userprofile_from_a_scrubbed_environment ... ok
+test profile::profile_tests::default_home_store_dir_is_preserved ... ok
+test profile::profile_tests::endpoint_stays_inside_the_resolved_runtime_directory ... ok
+test profile::profile_tests::explicit_profile_dir_precedes_every_home_variable ... ok
+test profile::profile_tests::home_remains_authoritative_and_userprofile_is_ignored_on_unix ... ok
+test profile::profile_tests::malformed_profile_config_is_loud ... ok
+test profile::profile_tests::missing_store_dir_and_home_is_a_typed_error ... ok
+test profile::profile_tests::model_precedence_is_env_then_config_then_packaged ... ok
+test profile::profile_tests::non_private_and_missing_xdg_rejections_are_reported ... ok
+test profile::profile_tests::overlong_explicit_runtime_root_fails_with_typed_path_budget ... ok
+test profile::profile_tests::overlong_homes_share_only_the_private_root_not_the_profile_scope ... ok
+test profile::profile_tests::overlong_private_xdg_falls_back_to_an_isolated_short_runtime ... ok
+test profile::profile_tests::private_home_contains_store_runtime_and_endpoint ... ok
+test profile::profile_tests::profile_id_is_deterministic_and_path_scoped ... ok
+test profile::profile_tests::runtime_dir_honors_private_xdg_then_private_tmpdir ... ok
+test profile::profile_tests::runtime_dir_refuses_a_non_private_tmpdir_and_falls_back ... ok
+test profile::profile_tests::runtime_dir_uses_a_verified_prefix_tmp_when_tmpdir_is_unavailable ... ok
+test profile::profile_tests::runtime_override_is_a_root_and_never_collapses_profiles ... ok
+test profile_lock::tests::lock_probe_never_creates_a_profile_or_changes_owner_diagnostics ... ok
+test headless::tests::timed_out_owned_daemon_reap_terminates_and_reaps_the_process_group ... ok
+test provider_rounds::tests::journalview_legacy_and_unknown_events_preserve_raw_without_invented_rounds ... ok
+test provider_rounds::tests::journalview_retry_cancellation_and_stream_failure_have_honest_causes ... ok
+test provider_rounds::tests::journalview_retry_completion_does_not_duplicate_an_earlier_requests_text ... ok
+test provider_rounds::tests::journalview_unsuccessful_summary_finish_keeps_text_incomplete ... ok
+test retraction::tests::too_late_fallback_retains_run_and_command_across_retries ... ok
+test retraction::tests::untyped_error_never_cancels_or_restores_a_prompt ... ok
+test session_fork_tests::invalid_cut_refusal_stays_typed ... ok
+test session_fork_tests::journal_projection_reports_only_session_prompts_with_durable_sequences ... ok
+test session_fork_tests::legacy_fork_response_is_refused_rather_than_fabricated_into_a_draft ... ok
+test session_fork_tests::prompt_fork_needs_both_feature_tokens ... ok
+test session_fork_tests::prompt_fork_receipt_preserves_typed_attachment_blocks ... ok
+test shell_registry_tests::all_shell_event_frames_map_without_parallel_taxonomy ... ok
+test shell_registry_tests::shell_registry_surface_obeys_feature_absence_law ... ok
+test shell_tests::typed_shell_request_and_cancel_preserve_exact_coordinates ... ok
+test shell_tests::typed_shell_response_requires_cancel_coordinate_and_preserves_daemon_errors ... ok
+test spawn::tests::genuine_lost_race_keeps_the_loser_reap_wait ... ok
+test spawn::tests::own_healthy_child_skips_the_one_second_loser_grace ... ok
+test ssh_profiles_tests::public_list_response_cannot_carry_auth_material ... ok
+test ssh_profiles_tests::ssh_profiles_surface_obeys_feature_absence_law ... ok
+test workspace::tests::base_precedence_env_config_profile_store ... ok
+test workspace::tests::ci_environment_makes_implicit_interactive_default_cwd ... ok
+test workspace::tests::config_mode_applies_to_headless_as_explicit_opt_in ... ok
+test workspace::tests::dated_mode_overrides_project_detection ... ok
+test workspace::tests::dated_plan_is_resolvable_without_creation ... ok
+test workspace::tests::day_rollover_changes_new_plans_only ... ok
+test workspace::tests::env_and_config_bases_reject_parent_components ... ok
+test workspace::tests::git_indirection_file_and_bare_repo_and_marker_are_detected ... ok
+test workspace::tests::headless_default_keeps_cwd ... ok
+test workspace::tests::leaf_collision_retries_with_fresh_id ... ok
+test workspace::tests::materialised_then_empty_leaf_remains_by_specification ... ok
+test workspace::tests::materialize_daily_root_creates_only_the_carveout ... ok
+test workspace::tests::materialize_daily_root_rejects_symlinked_organizing_ancestor ... ok
+test workspace::tests::materialize_leaf_is_first_write_only_and_private ... ok
+test workspace::tests::materialize_without_base_is_a_visible_error ... ok
+test workspace::tests::no_write_session_leaves_zero_filesystem_residue ... ok
+test workspace::tests::relative_explicit_workspace_resolves_against_launch_cwd ... ok
+test workspace::tests::reopened_allocation_leaf_is_preserved_not_nested ... ok
+test workspace::tests::same_day_sessions_get_distinct_leaves_under_one_daily_root ... ok
+test workspace::tests::selector_precedence_and_conflicts ... ok
+test workspace::tests::vcs_root_is_never_hijacked_and_subdir_scope_is_kept ... ok
+test workspace::tests::workspace_config_parses_and_rejects ... ok
+test provider_rounds::tests::journalview_large_delta_projection_uses_shared_arena_and_replays_identically ... ok
+
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+     Running tests/client_tests.rs (target-fix1/debug/deps/client_tests-2c241228376fdff2)
+
+running 20 tests
+test authenticated_daemon_candidate_is_not_treated_as_a_race_loser ... ok
+test answered_pings_keep_the_connection_alive_on_paused_time ... ok
+test connect_retains_kernel_authenticated_peer_credentials ... ok
+test fatal_protocol_error_frame_fails_pending_requests ... ok
+test live_but_old_daemon_is_diagnosed_and_never_killed ... ok
+test no_wire_overlap_is_a_fatal_mismatch_and_never_spawns ... ok
+test one_shot_connection_arms_neither_events_nor_heartbeat ... ok
+test peer_idle_feature_absence_sends_no_request ... ok
+test peer_idle_wait_outlives_request_timeout_and_services_keepalive ... ok
+test profile_mismatch_is_fatal ... ok
+test racing_launcher_never_owns_the_other_launchers_winner ... ok
+test request_after_observed_disconnect_resolves_with_the_typed_reason ... ok
+test request_disconnect_check_sits_inside_the_pending_lock ... ok
+test responses_correlate_by_request_id_even_out_of_order ... ok
+test silent_server_trips_the_pong_deadline_on_paused_time ... ok
+
+running 1 test
+test closed_handshake_is_retried_only_after_a_spawnable_failure_authorizes_a_candidate ... ok
+test unanswered_request_reaches_typed_continuous_deadline ... ok
+test unnegotiated_prompt_fork_is_missing_feature_and_sends_nothing ... ok
+test user_command_feature_failure_sends_zero_rpc_requests ... ok
+test spawned_daemon_inherits_no_descriptors_beyond_stdio ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.52s
+
+test spawned_daemon_inherits_no_descriptors_beyond_stdio ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+
+     Running tests/headless_run_tests.rs (target-fix1/debug/deps/headless_run_tests-f31c58402a080ba8)
+
+running 35 tests
+test account_only_bootstrap_uses_that_accounts_daemon_default_model ... ok
+test adjacent_store_failure_and_errored_terminal_return_without_hanging ... ok
+test budget_feature_is_required_before_session_mutation ... ok
+test blocked_output_does_not_delay_wall_clock_cancellation ... ok
+test cancel_response_loss_replays_then_retries_same_command_at_current_generation ... ok
+test competing_permission_resolution_is_fail_closed_and_cancelled ... ok
+test configured_provider_model_selector_reaches_create_as_bare_wire_id ... ok
+test control_attach_precedes_submit_and_pre_response_events_correlate ... ok
+test daemon_resolved_default_without_published_model_is_typed ... ok
+test duplicate_and_gap_replay_is_lossless_under_output_backpressure ... ok
+test flagless_bootstrap_creates_on_active_provider_and_published_default_model ... ok
+test flagless_bootstrap_without_active_account_is_typed ... ok
+test headless_attach_uploads_then_submits_with_durable_identity ... ok
+test headless_binary_upload_disconnect_retries_snapshot_then_resumes_durable_submit ... ok
+test headless_pin_feature_is_required_before_session_mutation ... ok
+test initial_headless_tuning_is_part_of_atomic_create ... ok
+test lagged_pressure_recovers_every_durable_sequence ... ok
+test nonpermission_input_and_unknown_effect_cancel_with_typed_reasons ... ok
+test ordinary_submit_preserves_typed_unknown_and_closed_session_errors ... ok
+test override_and_read_only_features_are_required_only_when_used ... ok
+test parked_waiting_does_not_end_run_and_natural_cancelled_is_distinct ... ok
+test permission_answer_response_loss_replays_then_retries_current_generation ... ok
+test permission_menu_selects_typed_allow_once_and_continues_to_done ... ok
+test preacceptance_response_wait_obeys_wall_clock_timeout ... ok
+test confirmed_cancel_disconnect_replays_terminal_within_grace ... ok
+test read_only_feature_is_required_before_session_mutation ... ok
+test resume_budget_checkpoint_submits_new_turn_in_original_session ... ok
+test run_scoped_hook_trust_requires_only_the_additive_hooks_feature ... ok
+test submit_response_loss_reconnects_buffers_replay_and_retries_same_command ... ok
+test timeout_sends_one_cancel_and_remains_timeout_after_cancelled_terminal ... ok
+test unconfirmed_cancellation_cannot_be_reported_as_timeout ... ok
+test r2_05_attach_then_start_are_ordered_separate_requests_with_receipts ... ok
+test withheld_submit_response_is_recovered_and_durably_cancelled ... ok
+test workflow_unfinished_survives_the_durable_headless_projection ... ok
+test withheld_recovery_barrier_cannot_defeat_run_and_grace_deadlines ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
+
+     Running tests/observe_tests.rs (target-fix1/debug/deps/observe_tests-ad6a64f6fa744aa9)
+
+running 8 tests
+test fleet_reads_return_typed_feature_and_unknown_session_errors ... ok
+test descendant_view_feature_negotiation_never_fabricates_live_lineage ... ok
+test follow_all_repairs_a_dropped_roster_delta_by_rearming_the_watch ... ok
+test one_shot_status_is_exactly_one_scalar_rpc ... ok
+test permanent_daemon_loss_ends_the_watch_stream_with_a_typed_error ... ok
+test replay_overflow_during_attach_is_detected_and_resumed ... ok
+test watch_recovers_exactly_after_gap_and_forwards_additive_raw_envelopes ... ok
+test follow_all_discovers_through_one_persistent_session_list_watch ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
+
+     Running tests/session_submit_tests.rs (target-fix1/debug/deps/session_submit_tests-975ebc304c384dcf)
+
+running 1 test
+test three_turns_keep_native_session_and_journal_with_distinct_runs ... FAILED
+
+failures:
+
+---- three_turns_keep_native_session_and_journal_with_distinct_runs stdout ----
+
+thread 'three_turns_keep_native_session_and_journal_with_distinct_runs' (31270829) panicked at crates/haider-client/tests/session_submit_tests.rs:28:5:
+assertion `left == right` failed: prebuild haider-daemond before running this real-daemon integration test
+  left: Err(NotPresent)
+ right: Ok("1")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    three_turns_keep_native_session_and_journal_with_distinct_runs
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p haider-client --test session_submit_tests`
