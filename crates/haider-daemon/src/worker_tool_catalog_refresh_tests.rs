@@ -83,10 +83,22 @@ fn catalog_config(
     let warmed = pack();
     let reused = pack();
     assert!(Arc::ptr_eq(&warmed, &reused), "warm turn tool cache");
-    config.install_shared_tool_packs((*reused).clone(), &state);
-    let catalog = Arc::new(OrchestrationToolCatalog::new(&children));
-    config.tool_catalog_projection = Some(catalog.clone());
-    config.enable_tool_discovery_with_profile(profile, promoted);
+    let catalog = Arc::new(OrchestrationToolCatalog::empty());
+    install_turn_tool_catalog(
+        &mut config,
+        catalog.clone(),
+        &cache,
+        TurnToolPackInputs {
+            provider_name: "fake",
+            provider_request_state: &state,
+            grant: ToolPackGrantSnapshot::new(grant).expect("grant"),
+            lockdown_tools: lockdown,
+            registry_revision: factory.shared_definitions(),
+            mobile_use_active: false,
+            orchestration_child_tools: Some(&children),
+        },
+        Some((profile, promoted)),
+    );
     (config, catalog)
 }
 
@@ -715,11 +727,8 @@ async fn discovery_refreshes_nested_catalog_without_a_broker_dispatcher() {
     for dispatcher in [None, Some(unavailable)] {
         let (mut config, _) =
             catalog_config(ToolCapabilityProfile::HeadlessCoding, None, None, &[]);
-        let children = OrchestrationToolCatalog::child_names(config.tool_definitions());
-        config.tool_catalog_projection = Some(tool_catalog_projection_for_turn(
-            dispatcher.as_ref(),
-            &children,
-        ));
+        config.tool_catalog_projection =
+            Some(tool_catalog_projection_for_turn(dispatcher.as_ref()));
         let provider = Arc::new(FakeProvider::new(vec![
             FakeStep::EmitToolCall {
                 call_id: "rootless-discovery".into(),
@@ -783,4 +792,481 @@ async fn discovery_refreshes_nested_catalog_without_a_broker_dispatcher() {
         handle.stop().await.expect("stop");
         task.await.expect("join");
     }
+}
+
+/// The ordinary and delegated-child paths share the production installer. A
+/// warmed turn clones every initial view and installs admission once, without
+/// projecting or activating either a full or reduced catalog. Discovery builds
+/// one new turn-local projection and leaves the cached starting view untouched.
+async fn cache_hit_catalog_setup(grant: Option<Grant>) {
+    let cache = turn_tool_pack_cache();
+    // Retain a unique registry identity so parallel tests cannot evict or warm
+    // this fixture's entry accidentally.
+    let registry: Arc<[ToolDefinition]> =
+        registered_provider_definitions().as_ref().to_vec().into();
+    let state = ProviderDerivedRequestState::default();
+    let factory = ConfiguredToolExposureFactory {
+        inner: Arc::new(BrokerToolFactory),
+        names: Some(Vec::new()),
+        profile: Some(ToolCapabilityProfile::HeadlessCoding),
+    };
+    let children = orchestration_entry_child_tools(
+        &factory,
+        ToolCapabilityProfile::HeadlessCoding,
+        grant.as_ref(),
+        None,
+        &[],
+        false,
+    );
+    let setup = |catalog: Arc<OrchestrationToolCatalog>| {
+        let mut config = HarnessConfig::for_session(
+            SessionId::new("cached-turn-catalog"),
+            DeviceId::new("cached-turn-catalog"),
+            0,
+            1,
+        );
+        install_turn_tool_catalog(
+            &mut config,
+            catalog,
+            cache,
+            TurnToolPackInputs {
+                provider_name: "fake",
+                provider_request_state: &state,
+                grant: ToolPackGrantSnapshot::new(grant.as_ref()).expect("grant"),
+                lockdown_tools: None,
+                registry_revision: Arc::clone(&registry),
+                mobile_use_active: false,
+                orchestration_child_tools: Some(&children),
+            },
+            Some((ToolCapabilityProfile::HeadlessCoding, Vec::new())),
+        );
+        config
+    };
+    let first_catalog = Arc::new(OrchestrationToolCatalog::empty());
+    let first = setup(Arc::clone(&first_catalog));
+    let initial_tools = first.shared_tool_definitions();
+    let initial_snapshot = first_catalog.snapshot();
+    assert!(
+        initial_snapshot.wrappers.contains_key("fs_read"),
+        "cached admission installed"
+    );
+    assert!(!initial_snapshot.wrappers.contains_key("todo_write"));
+    TOOL_CATALOG_SNAPSHOT_BUILDS.with(|builds| builds.set(0));
+    let catalog = Arc::new(OrchestrationToolCatalog::empty());
+    let config = setup(Arc::clone(&catalog));
+    assert!(
+        Arc::ptr_eq(&initial_tools, &config.shared_tool_definitions()),
+        "cache hit reuses definitions and compactor view"
+    );
+    assert!(
+        Arc::ptr_eq(&initial_snapshot, &catalog.snapshot()),
+        "cache hit installs immutable admission snapshot"
+    );
+    assert_eq!(
+        catalog.builds.load(Ordering::Relaxed),
+        0,
+        "cache hit builds zero catalogs"
+    );
+    assert_eq!(
+        catalog.activations.load(Ordering::Relaxed),
+        0,
+        "cache hit activates zero catalogs"
+    );
+    assert_eq!(
+        config.canonical_tool_pack_digest(),
+        first.canonical_tool_pack_digest()
+    );
+    assert_eq!(
+        TOOL_CATALOG_SNAPSHOT_BUILDS.with(std::cell::Cell::get),
+        0,
+        "cache hit calls the snapshot builder zero times, including dispatcher construction"
+    );
+    let provider = Arc::new(FakeProvider::new(vec![
+        FakeStep::EmitToolCall {
+            call_id: "cached-discovery".into(),
+            name: "list_tools".into(),
+            args: serde_json::json!({"filter":"todo_write,tool_script"}),
+        },
+        FakeStep::Finish {
+            reason: FinishReason::ToolUse,
+        },
+        FakeStep::Finish {
+            reason: FinishReason::EndTurn,
+        },
+    ]));
+    let (actor, handle) = HarnessActor::new(
+        config,
+        provider.clone(),
+        Arc::new(haider_core::MemoryStore::new()),
+    );
+    let task = tokio::spawn(actor.run());
+    let outcome = handle
+        .submit_turn(haider_core::SubmitTurn::new("discover cached catalog"))
+        .await
+        .expect("submit")
+        .wait()
+        .await
+        .expect("done");
+    assert_eq!(outcome.state, RunState::Done);
+    assert_eq!(
+        catalog.builds.load(Ordering::Relaxed),
+        1,
+        "discovery builds exactly one turn-local projection"
+    );
+    assert_eq!(
+        catalog.activations.load(Ordering::Relaxed),
+        1,
+        "discovery publishes once"
+    );
+    assert_eq!(
+        TOOL_CATALOG_SNAPSHOT_BUILDS.with(std::cell::Cell::get),
+        1,
+        "discovery calls the snapshot builder exactly once"
+    );
+    assert!(catalog.snapshot().wrappers.contains_key("todo_write"));
+    assert!(wrapper_names(&provider.requests()[1].tools).contains("todo_write"));
+    assert!(!catalog.snapshot().wrappers.contains_key("task_outcome"));
+    handle.stop().await.expect("stop");
+    task.await.expect("join");
+    TOOL_CATALOG_SNAPSHOT_BUILDS.with(|builds| builds.set(0));
+    let next_catalog = Arc::new(OrchestrationToolCatalog::empty());
+    let next = setup(Arc::clone(&next_catalog));
+    assert!(
+        Arc::ptr_eq(&initial_tools, &next.shared_tool_definitions()),
+        "discovery preserves cached definitions"
+    );
+    assert!(
+        Arc::ptr_eq(&initial_snapshot, &next_catalog.snapshot()),
+        "discovery preserves cached admission"
+    );
+    assert!(
+        !next_catalog.snapshot().wrappers.contains_key("todo_write"),
+        "cached admission unchanged after discovery"
+    );
+    assert!(!initial_tools.iter().any(|tool| tool.name == "todo_write"));
+    assert_eq!(next_catalog.builds.load(Ordering::Relaxed), 0);
+    assert_eq!(next_catalog.activations.load(Ordering::Relaxed), 0);
+    let provider = Arc::new(FakeProvider::new(vec![FakeStep::Finish {
+        reason: FinishReason::EndTurn,
+    }]));
+    let (actor, handle) =
+        HarnessActor::new(next, provider, Arc::new(haider_core::MemoryStore::new()));
+    let task = tokio::spawn(actor.run());
+    let outcome = handle
+        .submit_turn(haider_core::SubmitTurn::new("no discovery"))
+        .await
+        .expect("submit")
+        .wait()
+        .await
+        .expect("done");
+    assert_eq!(outcome.state, RunState::Done);
+    assert_eq!(
+        next_catalog.builds.load(Ordering::Relaxed),
+        0,
+        "complete cache-hit turn builds zero catalogs"
+    );
+    assert_eq!(
+        next_catalog.activations.load(Ordering::Relaxed),
+        0,
+        "complete cache-hit turn activates zero catalogs"
+    );
+    assert_eq!(
+        TOOL_CATALOG_SNAPSHOT_BUILDS.with(std::cell::Cell::get),
+        0,
+        "a complete cache-hit turn never constructs a snapshot"
+    );
+    handle.stop().await.expect("stop");
+    task.await.expect("join");
+}
+
+#[tokio::test]
+async fn cache_hit_turn_installs_catalog_without_building_or_activating() {
+    cache_hit_catalog_setup(None).await;
+}
+
+#[tokio::test]
+async fn cache_hit_delegated_child_installs_catalog_without_building_or_activating() {
+    let grant = Grant {
+        tools: vec![
+            "list_tools".into(),
+            "tool_script".into(),
+            "fs_read".into(),
+            "todo_write".into(),
+            "task_outcome".into(),
+        ],
+        effect_ceiling: vec![EffectClass::FsRead],
+    };
+    cache_hit_catalog_setup(Some(grant)).await;
+}
+
+#[test]
+fn cached_catalog_presentations_preserve_non_bindable_discoveries() {
+    let cache = StdMutex::new(TurnToolPackCache::new());
+    let registry = registered_provider_definitions();
+    let state = ProviderDerivedRequestState::default();
+    let factory = ConfiguredToolExposureFactory {
+        inner: Arc::new(BrokerToolFactory),
+        names: Some(Vec::new()),
+        profile: Some(ToolCapabilityProfile::HeadlessCoding),
+    };
+    let children = orchestration_entry_child_tools(
+        &factory,
+        ToolCapabilityProfile::HeadlessCoding,
+        None,
+        None,
+        &[],
+        false,
+    );
+    let setup = |promoted: Vec<String>| {
+        let catalog = Arc::new(OrchestrationToolCatalog::empty());
+        let mut config = HarnessConfig::for_session(
+            SessionId::new("presentation"),
+            DeviceId::new("presentation"),
+            0,
+            1,
+        );
+        install_turn_tool_catalog(
+            &mut config,
+            catalog.clone(),
+            &cache,
+            TurnToolPackInputs {
+                provider_name: "fake",
+                provider_request_state: &state,
+                grant: ToolPackGrantSnapshot::new(None).expect("root"),
+                lockdown_tools: None,
+                registry_revision: registry.clone(),
+                mobile_use_active: false,
+                orchestration_child_tools: Some(&children),
+            },
+            Some((ToolCapabilityProfile::HeadlessCoding, promoted)),
+        );
+        assert_eq!(catalog.builds.load(Ordering::Relaxed), 0);
+        assert_eq!(catalog.activations.load(Ordering::Relaxed), 0);
+        config
+    };
+    let initial = setup(Vec::new());
+    let promoted = setup(vec!["task_outcome".into(), "spawn_subagent".into()]);
+    assert!(
+        !initial
+            .tool_definitions()
+            .iter()
+            .any(|tool| tool.name == "task_outcome")
+    );
+    assert!(
+        promoted
+            .tool_definitions()
+            .iter()
+            .any(|tool| tool.name == "task_outcome")
+    );
+    let spawn = |config: &HarnessConfig| {
+        config
+            .tool_definitions()
+            .iter()
+            .find(|tool| tool.name == "spawn_subagent")
+            .expect("spawn")
+            .input_schema
+            .clone()
+    };
+    assert_ne!(
+        spawn(&initial),
+        spawn(&promoted),
+        "optional delegation fields retain their presentation"
+    );
+    let repeated = setup(vec![
+        "spawn_subagent".into(),
+        "task_outcome".into(),
+        "task_outcome".into(),
+    ]);
+    assert!(
+        Arc::ptr_eq(
+            &promoted.shared_tool_definitions(),
+            &repeated.shared_tool_definitions()
+        ),
+        "presentation cache normalizes discovery order and duplicates"
+    );
+    assert_eq!(
+        cache.lock().expect("cache").packs.len(),
+        1,
+        "pack key unchanged by non-bindable tools"
+    );
+    assert!(Arc::ptr_eq(
+        &initial.shared_tool_definitions(),
+        &setup(Vec::new()).shared_tool_definitions()
+    ));
+}
+
+#[test]
+fn cached_starting_catalog_matches_direct_projection_for_each_profile_and_provider() {
+    let cache = StdMutex::new(TurnToolPackCache::new());
+    for provider in ["fake", ANTHROPIC_PROVIDER_NAME] {
+        let (local_web_tool_names, provider_fallback_local_web_tool_names) =
+            provider_web_tool_names(provider, WebCapabilityDegrade::default());
+        let state = ProviderDerivedRequestState {
+            tool_result_images_supported: false,
+            local_web_tool_names,
+            provider_fallback_local_web_tool_names,
+        };
+        for profile in [
+            ToolCapabilityProfile::Coding,
+            ToolCapabilityProfile::HeadlessCoding,
+            ToolCapabilityProfile::Inspection,
+            ToolCapabilityProfile::Automation,
+            ToolCapabilityProfile::Discovery,
+        ] {
+            let factory = ConfiguredToolExposureFactory {
+                inner: Arc::new(BrokerToolFactory),
+                names: Some(Vec::new()),
+                profile: Some(profile),
+            };
+            for names in [
+                vec![],
+                vec!["todo_write", "task_outcome", "tool_script"],
+                vec!["web_fetch", "web_search", "spawn_subagent", "tool_script"],
+            ] {
+                let promoted = names.into_iter().map(str::to_owned).collect::<Vec<_>>();
+                let children = orchestration_entry_child_tools(
+                    &factory, profile, None, None, &promoted, false,
+                );
+                let inputs = || TurnToolPackInputs {
+                    provider_name: provider,
+                    provider_request_state: &state,
+                    grant: ToolPackGrantSnapshot::new(None).expect("root"),
+                    lockdown_tools: None,
+                    registry_revision: registered_provider_definitions(),
+                    mobile_use_active: false,
+                    orchestration_child_tools: Some(&children),
+                };
+                let make_config = || {
+                    HarnessConfig::for_session(
+                        SessionId::new("catalog-parity"),
+                        DeviceId::new("catalog-parity"),
+                        0,
+                        1,
+                    )
+                };
+                let catalog = Arc::new(OrchestrationToolCatalog::empty());
+                let mut actual = make_config();
+                install_turn_tool_catalog(
+                    &mut actual,
+                    catalog.clone(),
+                    &cache,
+                    inputs(),
+                    Some((profile, promoted.clone())),
+                );
+                let reference_catalog = Arc::new(OrchestrationToolCatalog::empty());
+                let mut reference = make_config();
+                reference.tool_catalog_projection = Some(reference_catalog.clone());
+                reference.install_shared_tool_packs(build_turn_tool_packs(&inputs()), &state);
+                reference.enable_tool_discovery_with_profile(profile, promoted);
+                assert_eq!(
+                    actual.tool_definitions(),
+                    reference.tool_definitions(),
+                    "{provider} {profile:?}"
+                );
+                assert_eq!(
+                    actual.canonical_tool_pack_digest(),
+                    reference.canonical_tool_pack_digest()
+                );
+                assert_eq!(
+                    catalog.snapshot().catalog_digest,
+                    reference_catalog.snapshot().catalog_digest
+                );
+                assert_eq!(
+                    catalog.snapshot().wrappers.keys().collect::<BTreeSet<_>>(),
+                    reference_catalog
+                        .snapshot()
+                        .wrappers
+                        .keys()
+                        .collect::<BTreeSet<_>>()
+                );
+                assert_eq!(catalog.builds.load(Ordering::Relaxed), 0);
+                assert_eq!(catalog.activations.load(Ordering::Relaxed), 0);
+            }
+        }
+    }
+}
+
+fn cached_catalog_eviction(grant: Option<&Grant>) {
+    let cache = StdMutex::new(TurnToolPackCache::new());
+    let state = ProviderDerivedRequestState::default();
+    let registry = registered_provider_definitions();
+    let factory = ConfiguredToolExposureFactory {
+        inner: Arc::new(BrokerToolFactory),
+        names: Some(Vec::new()),
+        profile: Some(ToolCapabilityProfile::HeadlessCoding),
+    };
+    let children = orchestration_entry_child_tools(
+        &factory,
+        ToolCapabilityProfile::HeadlessCoding,
+        grant,
+        None,
+        &[],
+        false,
+    );
+    let inputs = || TurnToolPackInputs {
+        provider_name: "fake",
+        provider_request_state: &state,
+        grant: ToolPackGrantSnapshot::new(grant).expect("grant"),
+        lockdown_tools: None,
+        registry_revision: registry.clone(),
+        mobile_use_active: false,
+        orchestration_child_tools: Some(&children),
+    };
+    let first = cached_turn_tool_catalog(&cache, inputs());
+    let discovery = Some((ToolCapabilityProfile::HeadlessCoding, Vec::new()));
+    let expected = first.starting_catalog(discovery.clone());
+    let entry = cached_turn_tool_catalog(&cache, inputs());
+    assert!(Arc::ptr_eq(&first, &entry));
+    let mut warm =
+        HarnessConfig::for_session(SessionId::new("eviction"), DeviceId::new("eviction"), 0, 1);
+    let initial = Arc::new(OrchestrationToolCatalog::empty());
+    warm.tool_catalog_projection = Some(initial.clone());
+    warm.install_prepared_tool_catalog((*entry.packs).clone(), &state, &expected);
+    let expected_tools = warm.shared_tool_definitions();
+    let expected_snapshot = initial.snapshot();
+    // Simulate another turn evicting this entry after lookup but before use.
+    {
+        let mut cache = cache.lock().expect("cache");
+        cache.packs.clear();
+        cache.insertion_order.clear();
+    }
+    TOOL_CATALOG_SNAPSHOT_BUILDS.with(|builds| builds.set(0));
+    let catalog = Arc::new(OrchestrationToolCatalog::empty());
+    let mut config =
+        HarnessConfig::for_session(SessionId::new("evicted"), DeviceId::new("evicted"), 0, 1);
+    install_cached_turn_tool_catalog(&mut config, catalog.clone(), &entry, &state, discovery);
+    assert!(
+        Arc::ptr_eq(&expected_tools, &config.shared_tool_definitions()),
+        "eviction retains cached definitions"
+    );
+    assert!(
+        Arc::ptr_eq(&expected_snapshot, &catalog.snapshot()),
+        "eviction retains cached admission"
+    );
+    assert_eq!(
+        TOOL_CATALOG_SNAPSHOT_BUILDS.with(std::cell::Cell::get),
+        0,
+        "eviction after a hit builds zero snapshots"
+    );
+    assert_eq!(catalog.builds.load(Ordering::Relaxed), 0);
+    assert_eq!(catalog.activations.load(Ordering::Relaxed), 0);
+    assert!(
+        cache.lock().expect("cache").packs.is_empty(),
+        "installation does not repopulate an evicted entry"
+    );
+}
+
+#[test]
+fn cache_hit_catalog_survives_eviction_before_install() {
+    cached_catalog_eviction(None);
+    cached_catalog_eviction(Some(&Grant {
+        tools: vec![
+            "list_tools".into(),
+            "tool_script".into(),
+            "fs_read".into(),
+            "todo_write".into(),
+            "task_outcome".into(),
+        ],
+        effect_ceiling: vec![EffectClass::FsRead],
+    }));
 }

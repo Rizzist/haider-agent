@@ -10210,31 +10210,29 @@ async fn start_turn(
     let provider_grant_snapshot = ToolPackGrantSnapshot::new(provider_grant)?;
     let provider_grant_scope = provider_grant_snapshot.cache_scope_digest()?;
     let tool_registry_revision = dependencies.tool_factory.shared_definitions();
-    let shared_tool_packs = cached_turn_tool_packs(
-        turn_tool_pack_cache(),
-        TurnToolPackInputs {
-            provider_name: &resolved.provider_name,
-            provider_request_state: &provider_request_state,
-            grant: provider_grant_snapshot,
-            lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
-            registry_revision: tool_registry_revision,
-            mobile_use_active,
-            orchestration_child_tools: Some(&orchestration_child_tools),
-        },
-    );
-    config.tool_catalog_projection = Some(tool_catalog_projection_for_turn(
-        dispatcher.as_ref(),
-        &orchestration_child_tools,
-    ));
-    config.install_shared_tool_packs((*shared_tool_packs).clone(), &provider_request_state);
-    if let Some(configured) = initial_tool_exposure_for_turn(
+    let inputs = TurnToolPackInputs {
+        provider_name: &resolved.provider_name,
+        provider_request_state: &provider_request_state,
+        grant: provider_grant_snapshot,
+        lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
+        registry_revision: tool_registry_revision,
+        mobile_use_active,
+        orchestration_child_tools: Some(&orchestration_child_tools),
+    };
+    let discovery = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
         provider_grant,
         lockdown.is_some(),
         promoted_tools,
-    ) {
-        config.enable_tool_discovery_with_profile(tool_profile, configured);
-    }
+    )
+    .map(|configured| (tool_profile, configured));
+    install_turn_tool_catalog(
+        &mut config,
+        tool_catalog_projection_for_turn(dispatcher.as_ref()),
+        turn_tool_pack_cache(),
+        inputs,
+        discovery,
+    );
     // Cache prefix law: common policy is the complete system prompt; native
     // semantics follow in the advertised schemas. Session/task/identity state
     // follows as a volatile user message, after providers have rendered the
@@ -15178,8 +15176,65 @@ struct TurnToolPackCacheKey {
 
 const TURN_TOOL_PACK_CACHE_CAPACITY: usize = 128;
 
+type ToolCatalogPresentations = VecDeque<(
+    ToolCatalogPresentation,
+    Arc<haider_core::PreparedToolCatalog>,
+)>;
+
+struct CachedTurnToolCatalog {
+    packs: Arc<SharedToolPacks>,
+    projection: Arc<OrchestrationCatalogProjection>,
+    presentations: StdMutex<ToolCatalogPresentations>,
+}
+
+impl CachedTurnToolCatalog {
+    fn starting_catalog(
+        &self,
+        discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+    ) -> Arc<haider_core::PreparedToolCatalog> {
+        let presentation = ToolCatalogPresentation::new(&discovery);
+        let mut presentations = self
+            .presentations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, catalog)) = presentations.iter().find(|(key, _)| key == &presentation) {
+            Arc::clone(catalog)
+        } else {
+            let snapshot: Arc<dyn haider_core::ToolCatalogSnapshot> = self.projection.clone();
+            let catalog = Arc::new(haider_core::PreparedToolCatalog::new(
+                &self.packs,
+                discovery,
+                snapshot,
+            ));
+            if presentations.len() == 8 {
+                presentations.pop_front();
+            }
+            presentations.push_back((presentation, Arc::clone(&catalog)));
+            catalog
+        }
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct ToolCatalogPresentation {
+    profile: Option<ToolCapabilityProfile>,
+    promoted: BTreeSet<String>,
+}
+
+impl ToolCatalogPresentation {
+    fn new(discovery: &Option<(ToolCapabilityProfile, Vec<String>)>) -> Self {
+        Self {
+            profile: discovery.as_ref().map(|(profile, _)| *profile),
+            promoted: discovery
+                .as_ref()
+                .map(|(_, names)| names.iter().cloned().collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 struct TurnToolPackCache {
-    packs: HashMap<TurnToolPackCacheKey, Arc<SharedToolPacks>>,
+    packs: HashMap<TurnToolPackCacheKey, Arc<CachedTurnToolCatalog>>,
     insertion_order: VecDeque<TurnToolPackCacheKey>,
 }
 
@@ -15191,7 +15246,7 @@ impl TurnToolPackCache {
         }
     }
 
-    fn get(&self, key: &TurnToolPackCacheKey) -> Option<Arc<SharedToolPacks>> {
+    fn get(&self, key: &TurnToolPackCacheKey) -> Option<Arc<CachedTurnToolCatalog>> {
         self.packs.get(key).map(Arc::clone)
     }
 
@@ -15199,7 +15254,7 @@ impl TurnToolPackCache {
         &mut self,
         key: TurnToolPackCacheKey,
         packs: Arc<SharedToolPacks>,
-    ) -> Arc<SharedToolPacks> {
+    ) -> Arc<CachedTurnToolCatalog> {
         if let Some(existing) = self.packs.get(&key) {
             return Arc::clone(existing);
         }
@@ -15211,9 +15266,65 @@ impl TurnToolPackCache {
             self.packs.remove(&evicted);
         }
         self.insertion_order.push_back(key.clone());
-        self.packs.insert(key, Arc::clone(&packs));
-        packs
+        let children = OrchestrationToolCatalog::child_names(&packs.current);
+        let children = children
+            .into_iter()
+            .filter(|name| {
+                key.orchestration_child_tools
+                    .as_ref()
+                    .is_none_or(|names| names.contains(name))
+            })
+            .collect::<Vec<_>>();
+        let projection = Arc::new(OrchestrationCatalogProjection {
+            definition: packs
+                .current
+                .iter()
+                .find(|tool| tool.name == "tool_script")
+                .cloned()
+                .unwrap_or_else(|| {
+                    tool_script_definition_for_names(registered_tools(), Some(&children))
+                }),
+            snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
+            children,
+        });
+        let entry = Arc::new(CachedTurnToolCatalog {
+            packs,
+            projection,
+            presentations: StdMutex::new(VecDeque::new()),
+        });
+        self.packs.insert(key, Arc::clone(&entry));
+        entry
     }
+}
+
+/// The pack key and its 128-entry bound are unchanged. Each entry also owns
+/// immutable admission state and up to eight initial presentations. Presentation
+/// names are separate because non-bindable tools and optional delegation fields
+/// do not change the child-tool key. Discovery never reads or writes this cache.
+fn install_turn_tool_catalog(
+    config: &mut HarnessConfig,
+    projection: Arc<dyn haider_core::ToolCatalogProjection>,
+    cache: &StdMutex<TurnToolPackCache>,
+    inputs: TurnToolPackInputs<'_>,
+    discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+) {
+    let state = inputs.provider_request_state;
+    let entry = cached_turn_tool_catalog(cache, inputs);
+    // Retain packs and projection together through installation. Eviction from
+    // the bounded map cannot turn this hit into a reconstruction or lose state.
+    install_cached_turn_tool_catalog(config, projection, &entry, state, discovery);
+}
+
+fn install_cached_turn_tool_catalog(
+    config: &mut HarnessConfig,
+    projection: Arc<dyn haider_core::ToolCatalogProjection>,
+    entry: &CachedTurnToolCatalog,
+    state: &ProviderDerivedRequestState,
+    discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+) {
+    let catalog = entry.starting_catalog(discovery);
+    config.tool_catalog_projection = Some(projection);
+    config.install_prepared_tool_catalog((*entry.packs).clone(), state, &catalog);
 }
 
 fn turn_tool_pack_cache() -> &'static StdMutex<TurnToolPackCache> {
@@ -15698,7 +15809,14 @@ fn orchestration_catalog_digest_for_names(
     format!("blake3:{}", hasher.finalize().to_hex())
 }
 
+#[cfg(test)]
+thread_local! {
+    static TOOL_CATALOG_SNAPSHOT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn orchestration_wrapper_snapshot(child_tools: &[String]) -> crate::orchestration::WrapperSnapshot {
+    #[cfg(test)]
+    TOOL_CATALOG_SNAPSHOT_BUILDS.with(|builds| builds.set(builds.get() + 1));
     let entries = registered_tools();
     crate::orchestration::WrapperSnapshot {
         catalog_digest: orchestration_catalog_digest_for_names(entries, Some(child_tools)),
@@ -15727,32 +15845,106 @@ fn orchestration_wrapper_snapshot(child_tools: &[String]) -> crate::orchestratio
 
 #[derive(Debug)]
 struct OrchestrationToolCatalog {
-    active: StdMutex<Arc<crate::orchestration::WrapperSnapshot>>,
+    active: StdMutex<Option<Arc<crate::orchestration::WrapperSnapshot>>>,
+    initial_children: Vec<String>,
+    prepared: StdMutex<Vec<PreparedOrchestrationCatalog>>,
+    #[cfg(test)]
+    builds: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    activations: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(Debug)]
+struct PreparedOrchestrationCatalog {
+    projection: Arc<OrchestrationCatalogProjection>,
+    definitions: Vec<Arc<[ToolDefinition]>>,
+}
+
+/// Shared by cached packs and turn-local views; discovery never mutates it.
+#[derive(Debug)]
+struct OrchestrationCatalogProjection {
+    children: Vec<String>,
+    definition: ToolDefinition,
+    snapshot: Arc<crate::orchestration::WrapperSnapshot>,
+}
+
+impl haider_core::ToolCatalogSnapshot for OrchestrationCatalogProjection {
+    fn into_any(self: Arc<Self>) -> Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
 }
 
 fn tool_catalog_projection_for_turn(
     dispatcher: Option<&Arc<dyn ToolDispatcher>>,
-    initial_children: &[String],
 ) -> Arc<dyn haider_core::ToolCatalogProjection> {
     dispatcher
         .and_then(|dispatcher| dispatcher.tool_catalog_projection())
-        .unwrap_or_else(|| Arc::new(OrchestrationToolCatalog::new(initial_children)))
+        .unwrap_or_else(|| Arc::new(OrchestrationToolCatalog::empty()))
 }
 
 impl OrchestrationToolCatalog {
+    fn empty() -> Self {
+        Self::new(&[])
+    }
+
     fn new(child_tools: &[String]) -> Self {
         Self {
-            active: StdMutex::new(Arc::new(orchestration_wrapper_snapshot(child_tools))),
+            active: StdMutex::new(None),
+            initial_children: child_tools.to_vec(),
+            prepared: StdMutex::new(Vec::new()),
+            #[cfg(test)]
+            builds: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            activations: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
+    fn with_prepared<T>(
+        &self,
+        children: Vec<String>,
+        use_catalog: impl FnOnce(&mut PreparedOrchestrationCatalog) -> T,
+    ) -> T {
+        let mut prepared = self
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(catalog) = prepared
+            .iter_mut()
+            .find(|catalog| catalog.projection.children == children)
+        {
+            return use_catalog(catalog);
+        }
+        #[cfg(test)]
+        self.builds.fetch_add(1, Ordering::Relaxed);
+        let mut catalog = PreparedOrchestrationCatalog {
+            definitions: Vec::new(),
+            projection: Arc::new(OrchestrationCatalogProjection {
+                definition: tool_script_definition_for_names(registered_tools(), Some(&children)),
+                snapshot: Arc::new(orchestration_wrapper_snapshot(&children)),
+                children,
+            }),
+        };
+        let result = use_catalog(&mut catalog);
+        // Only turn-local state; bounded independently of discovery call count.
+        if prepared.len() == 8 {
+            prepared.remove(0);
+        }
+        prepared.push(catalog);
+        result
+    }
+
     fn snapshot(&self) -> Arc<crate::orchestration::WrapperSnapshot> {
-        Arc::clone(
-            &self
-                .active
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(active.get_or_insert_with(|| {
+            // Direct broker construction retains its initial ceiling. Ordinary
+            // turn setup installs the cached snapshot before any admission.
+            #[cfg(test)]
+            self.builds.fetch_add(1, Ordering::Relaxed);
+            Arc::new(orchestration_wrapper_snapshot(&self.initial_children))
+        }))
     }
 
     fn child_names(exposed: &[ToolDefinition]) -> Vec<String> {
@@ -15773,27 +15965,71 @@ impl haider_core::ToolCatalogProjection for OrchestrationToolCatalog {
         authorized: &[ToolDefinition],
         exposed: &[ToolDefinition],
     ) -> Arc<[ToolDefinition]> {
-        let children = Self::child_names(exposed);
-        let definition = tool_script_definition_for_names(registered_tools(), Some(&children));
-        authorized
-            .iter()
-            .map(|tool| {
-                if tool.name == "tool_script" {
-                    definition.clone()
-                } else {
-                    tool.clone()
-                }
-            })
-            .collect::<Vec<_>>()
-            .into()
+        self.with_prepared(Self::child_names(exposed), |catalog| {
+            if let Some(definitions) = catalog.definitions.iter().find(|definitions| {
+                definitions.len() == authorized.len()
+                    && definitions.iter().zip(authorized).all(|(projected, tool)| {
+                        projected.name == tool.name
+                            && (tool.name == "tool_script" || projected == tool)
+                    })
+            }) {
+                return Arc::clone(definitions);
+            }
+            let definitions: Arc<[ToolDefinition]> = authorized
+                .iter()
+                .map(|tool| {
+                    if tool.name == "tool_script" {
+                        catalog.projection.definition.clone()
+                    } else {
+                        tool.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .into();
+            if catalog.definitions.len() == 8 {
+                catalog.definitions.remove(0);
+            }
+            catalog.definitions.push(Arc::clone(&definitions));
+            definitions
+        })
     }
 
     fn activate(&self, exposed: &[ToolDefinition]) {
-        let snapshot = orchestration_wrapper_snapshot(&Self::child_names(exposed));
+        #[cfg(test)]
+        self.activations.fetch_add(1, Ordering::Relaxed);
+        let snapshot = self.with_prepared(Self::child_names(exposed), |catalog| {
+            Arc::clone(&catalog.projection.snapshot)
+        });
         *self
             .active
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(snapshot);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(snapshot);
+    }
+
+    fn install(
+        &self,
+        snapshot: &Arc<dyn haider_core::ToolCatalogSnapshot>,
+        authorized: Arc<[ToolDefinition]>,
+    ) {
+        let Ok(projection) = Arc::clone(snapshot)
+            .into_any()
+            .downcast::<OrchestrationCatalogProjection>()
+        else {
+            unreachable!("tool catalog snapshot belongs to its projection implementation")
+        };
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Arc::clone(&projection.snapshot));
+        *self
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            vec![PreparedOrchestrationCatalog {
+                projection,
+                definitions: vec![authorized],
+            }];
     }
 }
 
@@ -15973,8 +16209,18 @@ fn scoped_orchestration_tool_packs(
 ) -> SharedToolPacks {
     let _phase =
         haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
-    let definition = tool_script_definition_for_names(registered_tools(), Some(child_tools));
-    let replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
+    let mut scoped_definitions = HashMap::new();
+    let mut replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
+        let children = child_tools
+            .iter()
+            .filter(|name| definitions.iter().any(|tool| &tool.name == *name))
+            .cloned()
+            .collect::<Vec<_>>();
+        let definition = scoped_definitions
+            .entry(children)
+            .or_insert_with_key(|children| {
+                tool_script_definition_for_names(registered_tools(), Some(children))
+            });
         definitions
             .iter()
             .map(|candidate| {
@@ -17133,10 +17379,18 @@ impl TurnToolPackInputs<'_> {
     }
 }
 
+#[cfg(test)]
 fn cached_turn_tool_packs(
     cache: &StdMutex<TurnToolPackCache>,
     inputs: TurnToolPackInputs<'_>,
 ) -> Arc<SharedToolPacks> {
+    Arc::clone(&cached_turn_tool_catalog(cache, inputs).packs)
+}
+
+fn cached_turn_tool_catalog(
+    cache: &StdMutex<TurnToolPackCache>,
+    inputs: TurnToolPackInputs<'_>,
+) -> Arc<CachedTurnToolCatalog> {
     let key = inputs.cache_key();
     {
         let cache = cache

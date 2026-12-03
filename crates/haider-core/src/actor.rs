@@ -41,7 +41,9 @@ mod peer_prompt_tests;
 
 #[path = "tool_exposure.rs"]
 mod tool_exposure;
-pub use tool_exposure::{ToolCapabilityProfile, ToolCatalogProjection};
+pub use tool_exposure::{
+    PreparedToolCatalog, ToolCapabilityProfile, ToolCatalogProjection, ToolCatalogSnapshot,
+};
 
 #[path = "task_outcome.rs"]
 mod task_outcome;
@@ -3121,6 +3123,15 @@ impl HarnessConfig {
         packs: SharedToolPacks,
         state: &ProviderDerivedRequestState,
     ) {
+        self.install_shared_tool_packs_unprojected(packs, state);
+        self.refresh_tool_exposure();
+    }
+
+    fn install_shared_tool_packs_unprojected(
+        &mut self,
+        packs: SharedToolPacks,
+        state: &ProviderDerivedRequestState,
+    ) {
         let SharedToolPacks {
             base,
             local_web_tool_names,
@@ -3142,7 +3153,6 @@ impl HarnessConfig {
         self.shared_provider_tool_fallback_tools = fallback_tools;
         self.provider_tool_fallback_digest = fallback_digest;
         self.tool_result_images_supported = state.tool_result_images_supported;
-        self.refresh_tool_exposure();
     }
 
     /// Returns the active definitions without materializing an immutable pack.

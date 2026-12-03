@@ -1,11 +1,17 @@
 //! Session tool discovery changes presentation, never the authorized catalog.
 
 use super::*;
+use std::any::Any;
 use std::collections::BTreeSet;
 
-/// Nested tool schemas must use the same authorized, exposed names as their
-/// execution snapshot. Projection is pure so fallback packs can be prepared
-/// without publishing them as the active dispatch catalog.
+/// Opaque immutable admission state owned by the catalog implementation.
+/// The core retains it alongside the matching definitions, never edits it.
+pub trait ToolCatalogSnapshot: Any + Send + Sync + std::fmt::Debug {
+    fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
+}
+
+/// Nested tool schemas and admission share the authorized, exposed names.
+/// Projection is pure so fallback preparation cannot publish active admission.
 pub trait ToolCatalogProjection: Send + Sync + std::fmt::Debug {
     fn project(
         &self,
@@ -14,6 +20,98 @@ pub trait ToolCatalogProjection: Send + Sync + std::fmt::Debug {
     ) -> Arc<[ToolDefinition]>;
 
     fn activate(&self, exposed: &[ToolDefinition]);
+
+    /// Install already-prepared admission state without constructing a catalog.
+    fn install(&self, snapshot: &Arc<dyn ToolCatalogSnapshot>, authorized: Arc<[ToolDefinition]>);
+}
+
+/// One immutable starting presentation of a scoped tool pack. The full
+/// authorization snapshots remain available for discovery and provider changes.
+#[derive(Debug, Clone)]
+pub struct PreparedToolCatalog {
+    exposure: Option<ToolExposure>,
+    current: Arc<[ToolDefinition]>,
+    digest: String,
+    fallback: Option<(Arc<[ToolDefinition]>, String)>,
+    snapshot: Arc<dyn ToolCatalogSnapshot>,
+}
+
+impl PreparedToolCatalog {
+    /// Packs already contain the scoped nested schemas. Select the starting
+    /// presentation directly; neither full-catalog activation nor reprojection
+    /// is needed before enabling discovery.
+    pub fn new(
+        packs: &SharedToolPacks,
+        discovery: Option<(ToolCapabilityProfile, Vec<String>)>,
+        snapshot: Arc<dyn ToolCatalogSnapshot>,
+    ) -> Self {
+        let exposure = discovery.map(|(profile, promoted)| ToolExposure {
+            profile,
+            promoted: promoted.into_iter().collect(),
+            current: Arc::clone(&packs.current),
+            fallback: packs.fallback.as_ref().map(|(tools, _)| Arc::clone(tools)),
+        });
+        let current = exposure.as_ref().map_or_else(
+            || Arc::clone(&packs.current),
+            |exposure| exposure.select(&packs.current),
+        );
+        let digest = exposure.as_ref().map_or_else(
+            || packs.current_digest.clone(),
+            |_| canonical_tool_definitions_digest(&current),
+        );
+        let fallback = packs.fallback.as_ref().map(|(tools, digest)| {
+            exposure.as_ref().map_or_else(
+                || (Arc::clone(tools), digest.clone()),
+                |exposure| {
+                    let tools = exposure.select(tools);
+                    let digest = canonical_tool_definitions_digest(&tools);
+                    (tools, digest)
+                },
+            )
+        });
+        Self {
+            exposure,
+            current,
+            digest,
+            fallback,
+            snapshot,
+        }
+    }
+}
+
+impl HarnessConfig {
+    /// Install cached definitions, discovery ceiling, digest, compactor view and
+    /// admission snapshot together. Cache-hit turn setup only clones handles.
+    pub fn install_prepared_tool_catalog(
+        &mut self,
+        packs: SharedToolPacks,
+        state: &ProviderDerivedRequestState,
+        catalog: &PreparedToolCatalog,
+    ) {
+        self.install_shared_tool_packs_unprojected(packs, state);
+        self.tool_exposure = catalog.exposure.clone();
+        self.enforce_advertised_tool_ceiling |= catalog.exposure.is_some();
+        self.shared_tools = Some(Arc::clone(&catalog.current));
+        self.tool_pack_digest = Some(catalog.digest.clone());
+        let (fallback, digest) = catalog.fallback.clone().unzip();
+        self.shared_provider_tool_fallback_tools = fallback;
+        self.provider_tool_fallback_digest = digest;
+        if let Some(projection) = &self.tool_catalog_projection {
+            let authorized = catalog.exposure.as_ref().map_or_else(
+                || Arc::clone(&catalog.current),
+                |exposure| Arc::clone(&exposure.current),
+            );
+            projection.install(&catalog.snapshot, authorized);
+        }
+        if let Some(compactor) = &self.context_compactor
+            && let Some(updated) = compactor.with_tool_definitions(Arc::clone(&catalog.current))
+        {
+            self.context_compactor = Some(updated);
+        }
+        if let Some(boundaries) = &mut self.usage_scope.cache_boundaries {
+            boundaries.tool_pack = catalog.digest.clone();
+        }
+    }
 }
 
 const CODING_TOOLS: &[&str] = &[
