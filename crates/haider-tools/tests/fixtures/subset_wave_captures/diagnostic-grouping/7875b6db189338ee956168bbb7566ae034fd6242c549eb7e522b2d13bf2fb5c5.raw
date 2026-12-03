@@ -1,0 +1,16 @@
+error: outer first
+       error[E0308]: shared literal
+ --> main.rs:1:1
+  |
+1 | compile_error!(include_str!("one.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: outer second
+       error[E0308]: shared literal
+ --> main.rs:2:1
+  |
+2 | compile_error!(include_str!("two.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 2 previous errors
+

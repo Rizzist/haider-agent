@@ -1,0 +1,13 @@
+   Compiling r11_extended_output v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/extended-crate)
+    Finished `test` profile [unoptimized] target(s) in 0.48s
+     Running unittests src/lib.rs (target/debug/deps/r11_extended_output-06280c3df7bcf596)
+
+running 1 test
+
+error[E0999]: R11_PRINTED_CODE
+ --> printed.rs:99:1
+error: test failed, to rerun pass `--lib`
+
+Caused by:
+  process didn't exit successfully: `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r11/extended-crate/target/debug/deps/r11_extended_output-06280c3df7bcf596 --test-threads=1 --quiet` (exit status: 9)
+note: test exited abnormally; to see the full output pass --no-capture to the harness.

@@ -107,6 +107,19 @@ pub(crate) fn cargo_diagnostic(line: &str) -> Option<Diagnostic> {
     })
 }
 
+pub(crate) fn has_ambiguous_json(input: &str) -> bool {
+    input.lines().any(|line| {
+        let Some(event) = diagnostic_event(line) else {
+            return false;
+        };
+        compiler_message(&event).is_some()
+            && matches!(
+                crate::rust_diagnostic_numbers::signature(line, &event),
+                Some(crate::rust_diagnostic_numbers::Signature::Ambiguous)
+            )
+    })
+}
+
 // The capture has already been redacted, but JSON escapes can hide a
 // known token shape until decoding. Classify each decoded string before it
 // can enter a cause key or a displayed field. Keep non-secret control text

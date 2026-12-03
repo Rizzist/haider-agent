@@ -1,0 +1,22 @@
+[
+  {
+    "path": "expansion-word-0.raw",
+    "sha256": "4c5af02a8f4657c656f9757014aa1739985514ca3e893b77d1d2b87b8ca6dfc9"
+  },
+  {
+    "path": "expansion-word-1.raw",
+    "sha256": "6347e2f3f0ecc42b7fb624fef27489284aa97f28020101feeb0a5cac39ff0a33"
+  },
+  {
+    "path": "expansion-word-2.raw",
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  },
+  {
+    "path": "expansion-word-3.raw",
+    "sha256": "0dc1675be2ab62ffbd4667b6e0b444b175e8c12afdd90b2ea4026edf36f1f28a"
+  },
+  {
+    "path": "expansion-words.unix.json",
+    "sha256": "00f01182513c1d6957692fa7d28c1d9ad3d984cc2090074194fc115cc7d9e45c"
+  }
+]

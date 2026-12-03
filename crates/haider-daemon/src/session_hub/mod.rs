@@ -65,6 +65,7 @@
 //!   proves INVARIANTs 1/2 and owns same-generation lease fencing.
 //! - `replay.rs` — the per-attachment delivery pipeline; owns the pacing law
 //!   and the unknown-id rule.
+//! - `provider_selection.rs` — sealed incremental provider selection and historical run reduction.
 //! - `rpc.rs` — [`HubConnection`]'s request surface: policy checks, receipt
 //!   orchestration, wire error mapping.
 //!
@@ -84,6 +85,12 @@
 //! transports over this seam, not new semantics. In-process workers join
 //! through [`HubStoreHandle::register_harness`] and retain that same
 //! constrained handle as their only `StoreHandle`.
+
+mod provider_selection;
+#[cfg(test)]
+mod provider_selection_tests;
+#[cfg(test)]
+use provider_selection::ProviderSelectionFold;
 
 #[cfg(test)]
 #[path = "../session_hub_private_tests.rs"]
@@ -117,8 +124,10 @@ mod actor;
 mod android_shell;
 mod close;
 mod descendant_stream;
+pub(crate) mod lockdown_save;
 mod replay;
 pub(crate) mod rpc;
+mod shutdown;
 #[cfg(test)]
 pub(crate) use rpc::pdf_delivery_for_provider;
 
@@ -129,6 +138,49 @@ pub(crate) async fn open_retention_test_hub(
     let store = SqliteStoreHandle::open(path).await?;
     let hub = SessionHub::new(store.clone(), SessionHubConfig::default())?;
     Ok((store, hub))
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+fn lockdown_crash_checkpoint(stage: &str) {
+    if std::env::var("HAIDER_LOCKDOWN_CRASH_STAGE").ok().as_deref() == Some(stage) {
+        if let Some(marker) = std::env::var_os("HAIDER_LOCKDOWN_CRASH_MARKER") {
+            std::fs::write(marker, stage).expect("record injected crash stage");
+        }
+        std::process::abort();
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+fn assert_lockdown_durable_before_publish(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    run_id: &RunId,
+    provider: &str,
+    policy: crate::auto_hermetic::ProviderLockdownPolicy,
+) {
+    if std::env::var_os("HAIDER_LOCKDOWN_ASSERT_DURABLE_BEFORE_PUBLISH").is_none() {
+        return;
+    }
+    let active = crate::lockdown::global()
+        .expect("lockdown manager")
+        .active_session_binding(
+            hub.inner.store.cached_profile_installation_id(),
+            session_id.as_str(),
+        )
+        .expect("durable active binding");
+    let (lockdown, auto_hermetic) = policy.binding_bits();
+    assert_eq!(
+        active,
+        Some((
+            run_id.as_str().to_owned(),
+            provider.to_owned(),
+            lockdown,
+            auto_hermetic,
+        )),
+        "memory publication must follow the Full-durable binding"
+    );
 }
 
 use crate::DaemonError;
@@ -949,6 +1001,7 @@ pub(crate) struct ResolvedRouteCommitProbe {
     pub pair_switch_release: tokio::sync::Notify,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ActiveRunOutputPairSnapshot {
     pub resolved_model: Option<String>,
     pub model_catalog_key: Option<String>,
@@ -993,6 +1046,7 @@ impl ActiveRunOutputPairSnapshot {
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum RunOutputPairChange {
     SwitchPrepared {
         run_id: RunId,
@@ -1089,7 +1143,12 @@ struct HubInner {
     session_close_tasks: Mutex<Vec<JoinHandle<()>>>,
     idle_release_tasks: Mutex<HashMap<SessionId, IdleReleaseTask>>,
     close_admission_stopped: AtomicBool,
+    /// Only one full drain may move hub owners into local join guards.
+    shutdown_serial: tokio::sync::Mutex<()>,
     actor_tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// Already-dispatched provider resets finish before their owning actors
+    /// receive Stop. Admission closes under this registry's lock at drain.
+    usage_reset_tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Wakes the daemon-wide shell fan-out actor before shutdown joins the
     /// hub-owned task set. The registry sender itself lives in `HubInner`, so
     /// dropping the hub cannot close that actor's broadcast receiver first.
@@ -1142,7 +1201,7 @@ struct HubInner {
     /// reservation.
     attachment_slots: Mutex<AttachmentSlots>,
     draining: AtomicBool,
-    /// Set ONLY when a cancelled (deadline-forced) shutdown drops its future.
+    /// Set when shutdown forces the task cohort or its future is cancelled.
     /// Actors check it after every command receive: a task abort cannot
     /// interrupt an actor resuming from a synchronous boundary, and without
     /// this fence it would start one more store append that nothing will
@@ -1173,6 +1232,7 @@ struct HubInner {
     /// roster channel is only a coalescing wake carrying the dirty session.
     commit_projection: Arc<CommitProjection>,
     observe_digests: Arc<rpc::ObserveDigestCache>,
+    selection_readers: provider_selection::SelectionReaders,
     roster_publications: broadcast::Sender<SessionId>,
     completion_publications: broadcast::Sender<SessionId>,
     /// Coalescing wake after a committed Loom registry event. Watchers always
@@ -1201,6 +1261,7 @@ struct HubInner {
     /// acceptance first, but wait on `lockdown_turn_bound` instead of deriving
     /// authority from a mutable management snapshot.
     lockdown_turns: Mutex<HashMap<(SessionId, RunId), LockdownTurnBinding>>,
+    lockdown_saves: Arc<lockdown_save::SaveOwners>,
     /// Wakes hook dispatch after the worker publishes the resolved-account
     /// ceiling. `Notify` is paired with a check-before-wait loop so a binding
     /// committed just before subscription cannot be missed.
@@ -1260,6 +1321,7 @@ struct ResidentBindingState {
 }
 
 pub(super) struct CommitProjection {
+    lockdown_saves: Arc<lockdown_save::SaveOwners>,
     hooks: Arc<Mutex<Option<crate::hooks::WeakHookService>>>,
     observe_digests: Arc<rpc::ObserveDigestCache>,
     warm_journal_projections: Arc<WarmJournalProjectionCache>,
@@ -1270,6 +1332,15 @@ pub(super) struct CommitProjection {
 
 impl CommitProjection {
     pub(super) fn observe_committed(&self, envelopes: &[RawEnvelope]) {
+        for envelope in envelopes {
+            if let Some(run_id) = envelope.run_id.as_ref()
+                && let Ok(EventPayload::RunState(state)) = envelope.payload.decode_event()
+                && (state.is_terminal() || state == RunState::Cancelling)
+            {
+                self.lockdown_saves
+                    .fence(Some(&envelope.session_id), Some(run_id));
+            }
+        }
         self.warm_journal_projections.observe_committed(envelopes);
         self.observe_digests.observe_committed(envelopes);
         if let Ok(installed) = self.hooks.lock()
@@ -1846,10 +1917,17 @@ struct RecoveredMenuCoordinate {
 
 struct RegisteredWorker {
     lease_id: WorkerLeaseId,
+    settings_save_live: Arc<AtomicBool>,
     harness: Option<HarnessHandle>,
     /// Nonblocking notification only; the durable journal is the cancellation
     /// lag buffer. Replacement swaps this sender in actor order.
     cancellation_wake: Option<watch::Sender<u64>>,
+}
+
+impl Drop for RegisteredWorker {
+    fn drop(&mut self) {
+        self.settings_save_live.store(false, Ordering::Release);
+    }
 }
 
 /// Lease-fenced, session-scoped store surface handed to a worker (R1).
@@ -1869,6 +1947,7 @@ pub struct HubStoreHandle {
     session_id: SessionId,
     worker_generation: u64,
     lease_id: WorkerLeaseId,
+    settings_save_live: Arc<AtomicBool>,
 }
 
 /// Hub-level attachment metadata (§5.6): who owns the attachment and with
@@ -2041,6 +2120,13 @@ enum ActorCommand {
         command: GraphFinalizationCommand,
         completed: oneshot::Sender<Result<GraphFinalizationOutcome, HaiderError>>,
     },
+    RecordTaskCompletion {
+        completion: RawEnvelope,
+        process: Option<ProcessSignalCommand>,
+        steer: Option<TurnAcceptCommand>,
+        completed:
+            oneshot::Sender<Result<haider_protocol::task::TaskCompletionCommit, HaiderError>>,
+    },
     RecordProcessSignal {
         command: ProcessSignalCommand,
         completed: oneshot::Sender<Result<ProcessSignalOutcome, HaiderError>>,
@@ -2150,6 +2236,7 @@ enum ActorCommand {
     },
     AcquireWorkerLease {
         lease_id: WorkerLeaseId,
+        settings_save_live: Arc<AtomicBool>,
         cancellation_wake: Option<watch::Sender<u64>>,
         completed: oneshot::Sender<()>,
     },
@@ -2222,6 +2309,12 @@ pub struct HubConnection {
     accounts_watch: Mutex<Option<JoinHandle<()>>>,
     /// One ticker serves a bounded set of per-session volatile watches.
     surface_watch: Mutex<Option<SurfaceWatchState>>,
+    /// Content state of acknowledged input injections not yet reflected by
+    /// the owner's surface publication. Preserves Set→Submit ordering.
+    spend_injection_shadow: Mutex<HashMap<SessionId, (String, u64, bool)>>,
+    /// Folded open-menu state at a journal head. Empty Submit injections
+    /// read only newly appended events after the first replay.
+    spend_menu_cache: Mutex<HashMap<SessionId, SpendMenuSnapshot>>,
     /// One required-delivery, cursor-replayable monitor stream. A new
     /// `monitor.watch` replaces the prior registration on this connection.
     monitor_watch: Mutex<Option<MonitorWatchState>>,
@@ -2242,6 +2335,12 @@ pub struct HubConnection {
     /// independently tear down) the caller's live identity.
     identity_lease: Arc<ConnectionIdentityLease>,
     closed: AtomicBool,
+}
+
+#[derive(Clone, Default)]
+struct SpendMenuSnapshot {
+    head: u64,
+    open: Vec<(MenuId, bool)>,
 }
 
 struct MonitorWatchState {
@@ -2337,6 +2436,11 @@ pub enum SessionHubError {
     Delivery,
     Task(String),
     InvalidConfig(String),
+    SettingsSaveSuperseded {
+        session_id: SessionId,
+        run_id: RunId,
+        generation: u64,
+    },
 }
 
 #[derive(Debug)]
@@ -2367,6 +2471,14 @@ impl fmt::Display for SessionHubError {
             Self::Store(error) => write!(formatter, "session store failed: {error:?}"),
             Self::Delivery => formatter.write_str("connection outbox refused a frame"),
             Self::Task(message) | Self::InvalidConfig(message) => formatter.write_str(message),
+            Self::SettingsSaveSuperseded {
+                session_id,
+                run_id,
+                generation,
+            } => write!(
+                formatter,
+                "settings save {session_id}/{run_id} generation {generation} no longer owns activation"
+            ),
         }
     }
 }
@@ -2525,9 +2637,9 @@ impl SessionHub {
             .compact_session_history(session_id)
             .await;
         let turn_setup_entries = inner.turn_setup_reductions.remove_session(session_id).await;
-        let observe_bytes = inner
-            .observe_digests
-            .remove_ready_at_head(session_id, idle_seq);
+        // Keep the bounded summary fold across idle turns. Dropping it here
+        // makes the next roster reader replay historical rows; the cache's
+        // entry/byte limits remain responsible for pressure eviction.
         if let Err(error) = inner.store.release_memory().await {
             tracing::debug!(
                 session_id = %session_id,
@@ -2548,7 +2660,6 @@ impl SessionHub {
             idle_seq,
             prompt_bytes,
             turn_setup_entries,
-            observe_bytes,
             allocator_bytes,
             "released journal-reconstructible idle session state"
         );
@@ -2618,7 +2729,9 @@ impl SessionHub {
         let hooks = Arc::new(Mutex::new(None));
         let observe_digests = Arc::new(rpc::ObserveDigestCache::default());
         let warm_journal_projections = Arc::new(WarmJournalProjectionCache::default());
+        let lockdown_saves = Arc::new(lockdown_save::SaveOwners::default());
         let commit_projection = Arc::new(CommitProjection {
+            lockdown_saves: Arc::clone(&lockdown_saves),
             hooks: Arc::clone(&hooks),
             observe_digests: Arc::clone(&observe_digests),
             warm_journal_projections: Arc::clone(&warm_journal_projections),
@@ -2652,7 +2765,9 @@ impl SessionHub {
             session_close_tasks: Mutex::new(Vec::new()),
             idle_release_tasks: Mutex::new(HashMap::new()),
             close_admission_stopped: AtomicBool::new(false),
+            shutdown_serial: tokio::sync::Mutex::new(()),
             actor_tasks: Mutex::new(Vec::new()),
+            usage_reset_tasks: Mutex::new(Vec::new()),
             shell_registry_events_cancel,
             typed_install_serial: Arc::new(tokio::sync::Mutex::new(())),
             stop_operations: tokio::sync::Mutex::new(()),
@@ -2686,6 +2801,7 @@ impl SessionHub {
             hooks,
             commit_projection,
             observe_digests,
+            selection_readers: provider_selection::SelectionReaders::default(),
             roster_publications,
             completion_publications,
             loom_registry_publications,
@@ -2695,6 +2811,7 @@ impl SessionHub {
             monitors: crate::monitor::MonitorService::default(),
             web_degrade: Mutex::new(HashMap::new()),
             lockdown_turns: Mutex::new(HashMap::new()),
+            lockdown_saves,
             lockdown_turn_bound: Notify::new(),
             prompt_history: PromptHistoryCache::default(),
             turn_setup_reductions: TurnSetupReductionCache::default(),
@@ -3103,6 +3220,7 @@ impl SessionHub {
     /// replayed child manifests can supply an already-frozen parent ceiling.
     /// A later exact auto-hermetic proposal may only narrow an older ordinary
     /// lockdown binding; no proposal can widen a bound run.
+    #[cfg(test)]
     pub(crate) fn bind_lockdown_turn(
         &self,
         session_id: &SessionId,
@@ -3110,19 +3228,40 @@ impl SessionHub {
         provider: &str,
         proposed_policy: crate::auto_hermetic::ProviderLockdownPolicy,
     ) -> Result<crate::auto_hermetic::ProviderLockdownPolicy, SessionHubError> {
+        let save = self.begin_lockdown_save(session_id, run_id)?;
+        self.bind_lockdown_turn_owned(
+            session_id,
+            run_id,
+            provider,
+            proposed_policy,
+            &save.permit(),
+        )
+    }
+
+    pub(crate) fn bind_lockdown_turn_owned(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+        provider: &str,
+        proposed_policy: crate::auto_hermetic::ProviderLockdownPolicy,
+        save: &lockdown_save::SavePermit,
+    ) -> Result<crate::auto_hermetic::ProviderLockdownPolicy, SessionHubError> {
+        save.ensure_for(session_id, run_id)?;
+        save.commit(|| {
         let (proposed_lockdown, proposed_auto_hermetic) = proposed_policy.binding_bits();
         let durable = match crate::lockdown::global() {
             Ok(manager) => {
                 let profile_id = self.inner.store.cached_profile_installation_id();
                 Some(
                     manager
-                        .bind_turn(
+                        .bind_turn_if_current(
                             profile_id,
                             session_id.as_str(),
                             run_id.as_str(),
                             provider,
                             proposed_lockdown,
                             proposed_auto_hermetic,
+                            save,
                         )
                         .map_err(|error| SessionHubError::Task(error.to_string()))?,
                 )
@@ -3141,6 +3280,7 @@ impl SessionHub {
         });
         let policy =
             crate::auto_hermetic::ProviderLockdownPolicy::from_binding(lockdown, auto_hermetic);
+        save.publish(|| {
         let mut turns = lock(&self.inner.lockdown_turns)?;
         let key = (session_id.clone(), run_id.clone());
         if let Some(binding) = turns.get_mut(&key) {
@@ -3159,6 +3299,8 @@ impl SessionHub {
         turns.insert(key, LockdownTurnBinding { provider, policy });
         self.inner.lockdown_turn_bound.notify_waiters();
         Ok(policy)
+        })
+        })
     }
 
     /// Waits for the worker's resolved-account ceiling without allowing the
@@ -3174,11 +3316,17 @@ impl SessionHub {
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let notified = self.inner.lockdown_turn_bound.notified();
-            if let Some(binding) = self.bound_lockdown_run(session_id, run_id)? {
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let binding = self.bound_lockdown_run_blocking(session_id, run_id).await?;
+            if let Some(binding) = binding {
                 return Ok(Some(binding));
             }
-            if tokio::time::timeout_at(deadline, notified).await.is_err() {
-                return self.bound_lockdown_run(session_id, run_id);
+            if tokio::time::timeout_at(deadline, notified.as_mut())
+                .await
+                .is_err()
+            {
+                return self.bound_lockdown_run_blocking(session_id, run_id).await;
             }
         }
     }
@@ -3228,79 +3376,164 @@ impl SessionHub {
         }))
     }
 
+    pub(crate) async fn bound_lockdown_run_blocking(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> Result<Option<(String, crate::auto_hermetic::ProviderLockdownPolicy)>, SessionHubError>
+    {
+        let hub = self.clone();
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        crate::lockdown::on_blocking_pool_result(move || {
+            hub.bound_lockdown_run(&session_id, &run_id)
+        })
+        .await
+        .map_err(|error| SessionHubError::Task(format!("lockdown binding task failed: {error}")))?
+    }
+
     /// Marks the run whose boundary is now executing as the direct-control
     /// ceiling for this session. Durable per-run bindings remain available
     /// for crash recovery, while the live map sheds older completed/queued
     /// snapshots so a later Full boundary can restore Full direct controls.
+    pub(crate) fn begin_lockdown_save(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> Result<lockdown_save::SaveGuard, SessionHubError> {
+        self.inner.lockdown_saves.begin(
+            self.inner.store.cached_profile_installation_id(),
+            session_id,
+            run_id,
+        )
+    }
+
+    #[cfg(test)]
     pub(crate) fn activate_lockdown_turn(
         &self,
         session_id: &SessionId,
         run_id: &RunId,
     ) -> Result<(), SessionHubError> {
-        match crate::lockdown::global() {
-            Ok(manager) => {
-                let profile_id = self.inner.store.cached_profile_installation_id();
-                manager
-                    .activate_turn(profile_id, session_id.as_str(), run_id.as_str())
-                    .map_err(|error| SessionHubError::Task(error.to_string()))?;
+        let save = self.begin_lockdown_save(session_id, run_id)?;
+        self.activate_lockdown_turn_owned(session_id, run_id, &save.permit())
+    }
+
+    pub(crate) fn activate_lockdown_turn_owned(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+        save: &lockdown_save::SavePermit,
+    ) -> Result<(), SessionHubError> {
+        save.ensure_for(session_id, run_id)?;
+        save.commit(|| {
+            match crate::lockdown::global() {
+                Ok(manager) => {
+                    let profile_id = self.inner.store.cached_profile_installation_id();
+                    manager
+                        .activate_turn_if_current(
+                            profile_id,
+                            session_id.as_str(),
+                            run_id.as_str(),
+                            save,
+                        )
+                        .map_err(|error| SessionHubError::Task(error.to_string()))?;
+                }
+                #[cfg(test)]
+                Err(_) => {}
+                #[cfg(not(test))]
+                Err(error) => return Err(SessionHubError::Task(error.to_string())),
             }
-            #[cfg(test)]
-            Err(_) => {}
-            #[cfg(not(test))]
-            Err(error) => return Err(SessionHubError::Task(error.to_string())),
-        }
-        let key = (session_id.clone(), run_id.clone());
-        let mut turns = lock(&self.inner.lockdown_turns)?;
-        if !turns.contains_key(&key) {
-            return Err(SessionHubError::Task(format!(
-                "lockdown turn {session_id}/{run_id} was activated before it was bound"
-            )));
-        }
-        turns.retain(|candidate, _| candidate.0 != *session_id || candidate == &key);
-        Ok(())
+            save.ensure_current()?;
+            save.publish(|| {
+                let key = (session_id.clone(), run_id.clone());
+                let mut turns = lock(&self.inner.lockdown_turns)?;
+                if !turns.contains_key(&key) {
+                    return Err(SessionHubError::Task(format!(
+                        "lockdown turn {session_id}/{run_id} was activated before it was bound"
+                    )));
+                }
+                turns.retain(|candidate, _| candidate.0 != *session_id || candidate == &key);
+                Ok(())
+            })
+        })
     }
 
     /// Freezes and activates the turn with one durable ledger replacement.
     /// Publishing the in-memory view happens only after that replacement, so
     /// a worker cannot observe or execute an unenforced active boundary.
+    #[cfg(test)]
     pub(crate) fn bind_activate_lockdown_turn(
         &self,
         session_id: &SessionId,
         run_id: &RunId,
         provider: &str,
-        proposed_policy: crate::auto_hermetic::ProviderLockdownPolicy,
+        policy: crate::auto_hermetic::ProviderLockdownPolicy,
     ) -> Result<crate::auto_hermetic::ProviderLockdownPolicy, SessionHubError> {
-        let (proposed_lockdown, proposed_auto_hermetic) = proposed_policy.binding_bits();
-        let durable = match crate::lockdown::global() {
-            Ok(manager) => {
-                let profile_id = self.inner.store.cached_profile_installation_id();
-                Some(
-                    manager
-                        .bind_and_activate_turn(
-                            profile_id,
-                            session_id.as_str(),
-                            run_id.as_str(),
-                            provider,
-                            proposed_lockdown,
-                            proposed_auto_hermetic,
-                        )
-                        .map_err(|error| SessionHubError::Task(error.to_string()))?,
+        let save = self.begin_lockdown_save(session_id, run_id)?;
+        self.bind_activate_lockdown_turn_owned(session_id, run_id, provider, policy, &save.permit())
+    }
+
+    pub(crate) fn bind_activate_lockdown_turn_owned(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+        provider: &str,
+        proposed_policy: crate::auto_hermetic::ProviderLockdownPolicy,
+        save: &lockdown_save::SavePermit,
+    ) -> Result<crate::auto_hermetic::ProviderLockdownPolicy, SessionHubError> {
+        save.ensure_for(session_id, run_id)?;
+        save.commit(|| {
+            let (proposed_lockdown, proposed_auto_hermetic) = proposed_policy.binding_bits();
+            let durable = match crate::lockdown::global() {
+                Ok(manager) => {
+                    let profile_id = self.inner.store.cached_profile_installation_id();
+                    Some(
+                        manager
+                            .bind_and_activate_turn_if_current(
+                                profile_id,
+                                session_id.as_str(),
+                                run_id.as_str(),
+                                provider,
+                                proposed_lockdown,
+                                proposed_auto_hermetic,
+                                save,
+                            )
+                            .map_err(|error| SessionHubError::Task(error.to_string()))?,
+                    )
+                }
+                #[cfg(test)]
+                Err(_) => None,
+                #[cfg(not(test))]
+                Err(error) => return Err(SessionHubError::Task(error.to_string())),
+            };
+            let (provider, lockdown, auto_hermetic) = durable.unwrap_or_else(|| {
+                (
+                    provider.to_owned(),
+                    proposed_lockdown,
+                    proposed_auto_hermetic,
                 )
-            }
+            });
             #[cfg(test)]
-            Err(_) => None,
-            #[cfg(not(test))]
-            Err(error) => return Err(SessionHubError::Task(error.to_string())),
-        };
-        let (provider, lockdown, auto_hermetic) = durable.unwrap_or_else(|| {
-            (
-                provider.to_owned(),
-                proposed_lockdown,
-                proposed_auto_hermetic,
-            )
-        });
-        let policy =
-            crate::auto_hermetic::ProviderLockdownPolicy::from_binding(lockdown, auto_hermetic);
+            lockdown_crash_checkpoint("after_durable_before_publish");
+            let policy =
+                crate::auto_hermetic::ProviderLockdownPolicy::from_binding(lockdown, auto_hermetic);
+            save.ensure_current()?;
+            save.publish(|| {
+                self.publish_active_lockdown_turn(session_id, run_id, provider, policy)
+            })?;
+            #[cfg(test)]
+            lockdown_crash_checkpoint("after_publish_before_execute");
+            Ok(policy)
+        })
+    }
+
+    fn publish_active_lockdown_turn(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+        provider: String,
+        policy: crate::auto_hermetic::ProviderLockdownPolicy,
+    ) -> Result<(), SessionHubError> {
         let key = (session_id.clone(), run_id.clone());
         let mut turns = lock(&self.inner.lockdown_turns)?;
         if let Some(binding) = turns.get(&key)
@@ -3311,10 +3544,12 @@ impl SessionHub {
                 binding.provider
             )));
         }
+        #[cfg(test)]
+        assert_lockdown_durable_before_publish(self, session_id, run_id, &provider, policy);
         turns.retain(|candidate, _| candidate.0 != *session_id || candidate == &key);
         turns.insert(key, LockdownTurnBinding { provider, policy });
         self.inner.lockdown_turn_bound.notify_waiters();
-        Ok(policy)
+        Ok(())
     }
 
     /// Last provider ceiling that actually governed this session. Direct
@@ -3354,6 +3589,20 @@ impl SessionHub {
             #[cfg(not(test))]
             Err(error) => Err(SessionHubError::Task(error.to_string())),
         }
+    }
+
+    pub(crate) async fn bound_session_lockdown_blocking(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<(String, crate::auto_hermetic::ProviderLockdownPolicy)>, SessionHubError>
+    {
+        let hub = self.clone();
+        let session_id = session_id.clone();
+        crate::lockdown::on_blocking_pool_result(move || hub.bound_session_lockdown(&session_id))
+            .await
+            .map_err(|error| {
+                SessionHubError::Task(format!("lockdown binding task failed: {error}"))
+            })?
     }
 
     /// W-B: latches "anthropic server web tools 400ed" for this session —
@@ -4751,11 +5000,23 @@ impl SessionHub {
             return Ok(None);
         }
         let end_seq = head.min(after_seq.saturating_add(limit as u64));
-        let envelopes = self
-            .inner
-            .store
-            .read_for(caller, session_id, after_seq, limit)
-            .await?
+        let envelopes = crate::sealed_read::read(
+            &self.inner.store,
+            caller,
+            session_id,
+            after_seq,
+            end_seq,
+            limit,
+        )
+        .await?;
+        #[cfg(test)]
+        if matches!(
+            caller,
+            haider_platform::phase_trace::StoreReadCaller::SessionHubRpc
+        ) {
+            self.inner.observe_digests.note_rpc_rows(envelopes.len());
+        }
+        let envelopes = envelopes
             .into_iter()
             .take_while(|envelope| envelope.seq <= end_seq)
             .collect();
@@ -4772,6 +5033,124 @@ impl SessionHub {
         self.inner
             .store
             .read_for(caller, session_id, since_seq, limit)
+            .await
+    }
+
+    pub(crate) async fn task_adoption_facts(
+        &self,
+        session: &SessionId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner.store.task_adoption_facts(session).await
+    }
+
+    pub(crate) async fn task_started_fact(
+        &self,
+        session: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Option<RawEnvelope>, HaiderError> {
+        self.inner.store.task_started_fact(session, task).await
+    }
+
+    pub(crate) async fn task_terminal_facts(
+        &self,
+        session: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner.store.task_terminal_facts(session, task).await
+    }
+
+    pub(crate) async fn task_active_run(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<(RunId, Option<BranchId>)>, HaiderError> {
+        self.inner.store.task_active_run(session).await
+    }
+
+    pub(crate) async fn delegation_active_run(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<(RunId, RunState)>, HaiderError> {
+        self.inner.store.delegation_active_run(session).await
+    }
+
+    pub(crate) async fn delegation_events_by_ids(
+        &self,
+        session: &SessionId,
+        event_ids: Vec<EventId>,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .delegation_events_by_ids(session, event_ids)
+            .await
+    }
+
+    pub(crate) async fn delegation_headless_configurations(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .delegation_headless_configurations(session, run)
+            .await
+    }
+
+    pub(crate) async fn delegation_parent_start_ms(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+    ) -> Result<Option<u64>, HaiderError> {
+        self.inner
+            .store
+            .delegation_parent_start_ms(session, run)
+            .await
+    }
+
+    pub(crate) async fn delegation_run_state(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+    ) -> Result<Option<RunState>, HaiderError> {
+        self.inner.store.run_state(session, run).await
+    }
+
+    pub(crate) async fn delegation_live_run_heads(
+        &self,
+        session: &SessionId,
+    ) -> Result<Vec<haider_store::SessionLiveRunHead>, HaiderError> {
+        self.inner.store.live_run_heads(session).await
+    }
+
+    pub(crate) async fn delegation_stop_run_ids(
+        &self,
+        session: &SessionId,
+    ) -> Result<Vec<RunId>, HaiderError> {
+        self.inner.store.stop_run_ids(session).await
+    }
+
+    pub(crate) async fn delegation_run_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .delegation_run_events(session, run, since_seq, limit)
+            .await
+    }
+
+    pub(crate) async fn run_budget_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.inner
+            .store
+            .run_budget_events(session_id, run_id, since_seq, limit)
             .await
     }
 
@@ -4963,6 +5342,8 @@ impl SessionHub {
             roster_watch: Mutex::new(None),
             accounts_watch: Mutex::new(None),
             surface_watch: Mutex::new(None),
+            spend_injection_shadow: Mutex::new(HashMap::new()),
+            spend_menu_cache: Mutex::new(HashMap::new()),
             monitor_watch: Mutex::new(None),
             loom_registry_watch: Mutex::new(None),
             loom_registry_watch_serial: tokio::sync::Mutex::new(()),
@@ -5002,6 +5383,42 @@ impl SessionHub {
             .actor_for(first.session_id.clone())
             .await
             .map_err(hub_error_as_store)?;
+        self.append_with_actor(actor, envelopes).await
+    }
+
+    /// Only a supervised reset task may use this drain exception. It was
+    /// registered before the drain fence and may finish through its existing
+    /// actor; no new actor or external work is admitted.
+    async fn append_usage_reset_terminal(
+        &self,
+        envelopes: &mut [RawEnvelope],
+    ) -> Result<haider_core::CommittedRange, HaiderError> {
+        let Some(first) = envelopes.first() else {
+            return Err(HaiderError::new(
+                ErrorCode::InvalidArgument,
+                "cannot append an empty envelope batch",
+                false,
+            ));
+        };
+        let actor = self
+            .existing_actor(&first.session_id)
+            .map_err(hub_error_as_store)?
+            .ok_or_else(hub_closed_store_error)?;
+        self.append_with_actor(actor, envelopes).await
+    }
+
+    async fn append_with_actor(
+        &self,
+        actor: SessionActorHandle,
+        envelopes: &mut [RawEnvelope],
+    ) -> Result<haider_core::CommittedRange, HaiderError> {
+        let first = envelopes.first().ok_or_else(|| {
+            HaiderError::new(
+                ErrorCode::InvalidArgument,
+                "cannot append an empty envelope batch",
+                false,
+            )
+        })?;
         let (completed, result) = oneshot::channel();
         actor
             .commands
@@ -5973,6 +6390,48 @@ impl SessionHub {
             .map_err(Into::into)
     }
 
+    /// Publishes owned task evidence before its optional completion notice.
+    pub(crate) async fn record_task_completion(
+        &self,
+        completion: RawEnvelope,
+        process: Option<ProcessSignalCommand>,
+        steer: Option<TurnAcceptCommand>,
+    ) -> Result<haider_protocol::task::TaskCompletionCommit, SessionHubError> {
+        // Already-owned tasks keep their existing actor during drain, just
+        // like leased workers. Reopen idle actors only while admission is open.
+        let actor = match self.existing_actor(&completion.session_id)? {
+            Some(actor) if !actor.commands.is_closed() => actor,
+            _ => self.actor_for(completion.session_id.clone()).await?,
+        };
+        let (completed, result) = oneshot::channel();
+        actor
+            .commands
+            .send(ActorCommand::RecordTaskCompletion {
+                completion,
+                process,
+                steer,
+                completed,
+            })
+            .await
+            .map_err(|_| SessionHubError::Closed)?;
+        result
+            .await
+            .map_err(|_| SessionHubError::Closed)?
+            .map_err(Into::into)
+    }
+
+    pub(crate) async fn wake_task_completion(
+        &self,
+        session: &SessionId,
+        wake: haider_protocol::task::TaskCompletionWake,
+        notice: String,
+    ) -> Result<(), HaiderError> {
+        self.worker_manager()
+            .map_err(hub_error_as_store)?
+            .nudge(session.clone(), wake.run_id, wake.accepted_seq, notice)
+            .await
+    }
+
     /// Records a result from an already-leased worker, including its final
     /// capture during drain. Keep reaching that worker's existing actor while
     /// actor_for fences external admission and new leases.
@@ -6434,11 +6893,13 @@ impl SessionHub {
             return Ok(None);
         };
         let lease_id = WorkerLeaseId(random_id("drain-worker-lease")?);
+        let settings_save_live = Arc::new(AtomicBool::new(true));
         let (completed, response) = oneshot::channel();
         actor
             .commands
             .send(ActorCommand::AcquireWorkerLease {
                 lease_id: lease_id.clone(),
+                settings_save_live: Arc::clone(&settings_save_live),
                 cancellation_wake: None,
                 completed,
             })
@@ -6450,6 +6911,7 @@ impl SessionHub {
             session_id,
             worker_generation: self.inner.store.worker_generation(),
             lease_id,
+            settings_save_live,
         }))
     }
 
@@ -6463,6 +6925,9 @@ impl SessionHub {
     /// The journal remains the authority: resident-worker count and volatile
     /// actor state are deliberately insufficient for a shutdown decision.
     pub(crate) async fn daemon_is_durably_quiescent(&self) -> Result<bool, SessionHubError> {
+        if self.has_live_background_tasks() {
+            return Ok(false);
+        }
         // The service is recovered before the listener starts; its outbox
         // tracks durable pending sends. Admission and recipient tasks
         // hold permits across journal commits, transport and terminal removal,
@@ -6479,6 +6944,10 @@ impl SessionHub {
             }
         }
         Ok(true)
+    }
+
+    pub(crate) fn has_live_background_tasks(&self) -> bool {
+        self.task_registry().has_owned_work()
     }
 
     /// Active durable monitors are background work just like non-terminal
@@ -6636,6 +7105,9 @@ impl SessionHub {
         hooks: Option<&crate::hooks::HookService>,
     ) -> Result<(), HaiderError> {
         let metadata = self.deletion_metadata_if_eligible(session_id).await?;
+        let _deletion_save_guard = self
+            .begin_lockdown_save(session_id, &RunId::new("session-delete"))
+            .map_err(hub_error_as_store)?;
         let actor = lock(&self.inner.actors)
             .map_err(hub_error_as_store)?
             .get(session_id)
@@ -6832,15 +7304,29 @@ impl SessionHub {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|(candidate, _), _| candidate != session_id);
-        if let Ok(manager) = crate::lockdown::global() {
-            let profile_id = self.inner.store.cached_profile_installation_id();
-            if let Err(error) = manager.remove_session_bindings(profile_id, session_id.as_str()) {
-                tracing::warn!(
-                    session_id = %session_id,
-                    ?error,
-                    "durable session deletion committed but lockdown shell cleanup failed"
-                );
-            }
+        let profile_id = self.inner.store.cached_profile_installation_id().to_owned();
+        let removed_session_id = session_id.as_str().to_owned();
+        let cleanup_guard = self
+            .begin_lockdown_save(session_id, &RunId::new("session-delete"))
+            .map_err(hub_error_as_store)?;
+        let cleanup_save = cleanup_guard.permit();
+        if let Err(error) = crate::lockdown::on_blocking_pool_result(move || {
+            cleanup_save.commit(|| match crate::lockdown::global() {
+                Ok(manager) => manager
+                    .remove_session_bindings(&profile_id, &removed_session_id)
+                    .map_err(|error| SessionHubError::Task(error.to_string())),
+                Err(_) => Ok(()),
+            })
+        })
+        .await
+        .map_err(|error| SessionHubError::Task(error.to_string()))
+        .and_then(|result| result)
+        {
+            tracing::warn!(
+                session_id = %session_id,
+                ?error,
+                "durable session deletion committed but lockdown shell cleanup failed"
+            );
         }
         if let Some(hooks) = hooks {
             hooks.session_deleted(session_id.clone()).await;
@@ -6883,717 +7369,6 @@ impl SessionHub {
                 }
             }
         }
-    }
-
-    /// Reads the pair fixed for this run, with its subsequent automatic
-    /// switches and explicit rebinds. Ordinary selections never alter it.
-    pub(crate) async fn run_output_pair(
-        &self,
-        session_id: &SessionId,
-        run_id: &RunId,
-    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
-        self.read_run_output_pair(session_id, Some(run_id)).await
-    }
-
-    pub(crate) async fn active_run_output_pair(
-        &self,
-        session_id: &SessionId,
-    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
-        self.read_run_output_pair(session_id, None).await
-    }
-
-    async fn read_run_output_pair(
-        &self,
-        session_id: &SessionId,
-        requested_run: Option<&RunId>,
-    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
-        use haider_protocol::session::RunOutputPairPinnedV1;
-        let mut cursor = 0;
-        let mut states = HashMap::<RunId, RunState>::new();
-        let mut branches = HashMap::<RunId, Option<BranchId>>::new();
-        let mut admitted = HashMap::<RunId, u64>::new();
-        let mut started = HashMap::<RunId, u64>::new();
-        let mut specs = HashMap::new();
-        let mut pairs = HashMap::<RunId, ActiveRunOutputPairSnapshot>::new();
-        let mut pinned_at = HashMap::<RunId, u64>::new();
-        let mut terminal_at = HashMap::<RunId, u64>::new();
-        let mut first_pin_at = HashMap::<RunId, u64>::new();
-        let mut epoch_origins = HashMap::<u64, (u64, bool)>::new();
-        // Keep pair-changing facts in order so legacy runs can be seeded
-        // before the same reduction used by newly pinned runs.
-        let mut changes = Vec::new();
-        let automatic_runs = self
-            .inner
-            .store
-            .automatic_run_switches(session_id.clone())
-            .await?;
-        loop {
-            let page = self
-                .inner
-                .store
-                .read_for(
-                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
-                    session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            let count = page.len();
-            for event in page {
-                cursor = event.seq;
-                if let Some(selected) =
-                    haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
-                    && let Some(epoch) = selected.selection_epoch
-                {
-                    epoch_origins
-                        .entry(epoch)
-                        .or_insert((event.seq, !selected.route_only));
-                }
-                if let Some(rebound) =
-                    haider_protocol::session::SessionProviderRebound::from_payload_value(
-                        &event.payload,
-                    )
-                {
-                    if let Some(epoch) = rebound.selection_epoch {
-                        epoch_origins.entry(epoch).or_insert((event.seq, false));
-                    }
-                    let route = event
-                        .payload
-                        .get("route_snapshot")
-                        .cloned()
-                        .map(serde_json::from_value)
-                        .transpose()
-                        .map_err(|error| {
-                            HaiderError::new(
-                                ErrorCode::StoreCorrupt,
-                                format!("invalid rebind snapshot: {error}"),
-                                false,
-                            )
-                        })?;
-                    changes.push((
-                        event.seq,
-                        RunOutputPairChange::Rebind {
-                            rebound: Box::new(rebound),
-                            route,
-                        },
-                    ));
-                }
-                // Legacy automatic receipts prove the run owner. Ordinary
-                // selections with equal coordinates do not enter this map.
-                if event.run_id.is_none()
-                    && let Some(run_id) = automatic_runs.get(&event.seq)
-                    && let Some(selected) =
-                        haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
-                {
-                    changes.push((
-                        event.seq,
-                        RunOutputPairChange::SwitchPrepared {
-                            run_id: run_id.clone(),
-                            model_catalog_key: selected.model_catalog_key,
-                            output_budget: None,
-                            provider: selected.provider,
-                            model: selected.model,
-                            rebind_seq: None,
-                            resolved_alias: None,
-                        },
-                    ));
-                }
-                if let Some(run_id) = event.run_id.as_ref()
-                    && let Some(rebind_seq) = event
-                        .payload
-                        .get("automatic_rebind_seq")
-                        .and_then(serde_json::Value::as_u64)
-                    && let Some(selected) =
-                        haider_protocol::session::ModelSelected::from_payload_value(&event.payload)
-                {
-                    changes.push((
-                        event.seq,
-                        RunOutputPairChange::SwitchPrepared {
-                            run_id: run_id.clone(),
-                            model_catalog_key: selected.model_catalog_key,
-                            output_budget: event
-                                .payload
-                                .get("automatic_output_budget")
-                                .cloned()
-                                .map(serde_json::from_value)
-                                .transpose()
-                                .map_err(|error| {
-                                    HaiderError::new(
-                                        ErrorCode::StoreCorrupt,
-                                        format!("invalid prepared output budget: {error}"),
-                                        false,
-                                    )
-                                })?,
-                            provider: selected.provider,
-                            model: selected.model,
-                            rebind_seq: Some(rebind_seq),
-                            resolved_alias: event
-                                .payload
-                                .get("automatic_resolved_alias")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_owned),
-                        },
-                    ));
-                }
-                let Some(run_id) = event.run_id.as_ref() else {
-                    continue;
-                };
-                if let Some(
-                    haider_protocol::headless::HeadlessRunEventPayload::HeadlessRunConfigured(spec),
-                ) = haider_protocol::headless::HeadlessRunEventPayload::from_payload_value(
-                    &event.payload,
-                ) {
-                    specs.entry(run_id.clone()).or_insert(spec);
-                }
-                if let Ok(EventPayload::RunState(state)) = event.payload.decode_event() {
-                    branches
-                        .entry(run_id.clone())
-                        .or_insert_with(|| event.branch_id.clone());
-                    if matches!(state, RunState::Queued) {
-                        admitted.entry(run_id.clone()).or_insert(event.seq);
-                    } else {
-                        started.entry(run_id.clone()).or_insert(event.seq);
-                    }
-                    if state.is_terminal() {
-                        terminal_at.insert(run_id.clone(), event.seq);
-                    }
-                    states.insert(run_id.clone(), state);
-                }
-                if let Ok(EventPayload::Item(ItemEvent::Completed {
-                    item: TurnItem::Extension { kind, data },
-                    ..
-                })) = event.payload.decode_event()
-                {
-                    if kind == RunOutputPairPinnedV1::KIND {
-                        let pin: RunOutputPairPinnedV1 =
-                            serde_json::from_value(data).map_err(|error| {
-                                HaiderError::new(
-                                    ErrorCode::StoreCorrupt,
-                                    format!("invalid run output pair: {error}"),
-                                    false,
-                                )
-                            })?;
-                        first_pin_at.entry(run_id.clone()).or_insert(event.seq);
-                        let complete_pin = pin.route_snapshot.is_some();
-                        if !complete_pin
-                            && started.get(run_id).is_some_and(|start| *start < event.seq)
-                            && let Some(epoch) = pin
-                                .provider_route
-                                .as_ref()
-                                .and_then(|route| route.selection_epoch)
-                        {
-                            changes.push((
-                                event.seq,
-                                RunOutputPairChange::LegacyCheckpoint {
-                                    run_id: run_id.clone(),
-                                    selection_epoch: epoch,
-                                },
-                            ));
-                        }
-                        // The first complete pin is authoritative. An upgrade
-                        // may repair an older pin, but another checkpoint must
-                        // never replace a complete run boundary.
-                        if pairs
-                            .get(run_id)
-                            .is_none_or(|pair| !pair.complete_pin && complete_pin)
-                        {
-                            pinned_at.insert(run_id.clone(), event.seq);
-                            pairs.insert(
-                                run_id.clone(),
-                                ActiveRunOutputPairSnapshot {
-                                    branch_id: event.branch_id.clone(),
-                                    durably_pinned: true,
-                                    complete_pin,
-                                    latest_rebind_seq: 0,
-                                    run_id: run_id.clone(),
-                                    provider: pin.provider,
-                                    resolved_model: pin.resolved_model,
-                                    model_catalog_key: pin.model_catalog_key,
-                                    model: pin.model,
-                                    max_tokens: pin.max_tokens,
-                                    source: Some(pin.source),
-                                    route_snapshot: pin
-                                        .route_snapshot
-                                        .map(haider_store::RunOutputRouteHistory::known)
-                                        .or_else(|| {
-                                            pin.provider_route.map(
-                                                haider_store::RunOutputRouteHistory::legacy_pin,
-                                            )
-                                        })
-                                        .unwrap_or_else(
-                                            haider_store::RunOutputRouteHistory::missing,
-                                        ),
-                                },
-                            );
-                        }
-                    } else if kind
-                        == haider_protocol::session::RunOutputProviderRouteV1::RESOLVED_KIND
-                        || kind == haider_protocol::session::RunOutputRouteSnapshotV1::RESOLVED_KIND
-                    {
-                        let provider = data
-                            .get("provider")
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::to_owned);
-                        let model = data
-                            .get("model")
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::to_owned);
-                        let route: haider_protocol::session::RunOutputRouteSnapshotV1 = if kind
-                            == haider_protocol::session::RunOutputProviderRouteV1::RESOLVED_KIND
-                        {
-                            serde_json::from_value::<
-                                haider_protocol::session::RunOutputProviderRouteV1,
-                            >(data)
-                            .map(Into::into)
-                        } else {
-                            serde_json::from_value(data)
-                        }
-                        .map_err(|error| {
-                            HaiderError::new(
-                                ErrorCode::StoreCorrupt,
-                                format!("invalid run output route: {error}"),
-                                false,
-                            )
-                        })?;
-                        if let Some(epoch) = route.selection_epoch {
-                            epoch_origins.entry(epoch).or_insert((event.seq, false));
-                        }
-                        changes.push((
-                            event.seq,
-                            RunOutputPairChange::Route {
-                                run_id: run_id.clone(),
-                                provider,
-                                model,
-                                route,
-                            },
-                        ));
-                    } else if kind == "run_worker_pickup_v1" {
-                        started.entry(run_id.clone()).or_insert(event.seq);
-                    } else if kind == "provider_pair_switch_v1"
-                        && let Some(model) =
-                            data.get("to_model").and_then(serde_json::Value::as_str)
-                        && let Some(provider) =
-                            data.get("to_provider").and_then(serde_json::Value::as_str)
-                    {
-                        changes.push((
-                            event.seq,
-                            RunOutputPairChange::Switch {
-                                run_id: run_id.clone(),
-                                provider: provider.to_owned(),
-                                model: model.to_owned(),
-                                model_catalog_key: data
-                                    .get("model_catalog_key")
-                                    .and_then(serde_json::Value::as_str)
-                                    .map(str::to_owned),
-                                output_budget: data
-                                    .get("output_budget")
-                                    .cloned()
-                                    .map(serde_json::from_value)
-                                    .transpose()
-                                    .map_err(|error| {
-                                        HaiderError::new(
-                                            ErrorCode::StoreCorrupt,
-                                            format!("invalid automatic output budget: {error}"),
-                                            false,
-                                        )
-                                    })?,
-                                source_rebind_seq: data
-                                    .get("source_rebind_seq")
-                                    .and_then(serde_json::Value::as_u64),
-                                selection_seq: data
-                                    .get("selection_seq")
-                                    .and_then(serde_json::Value::as_u64),
-                                resolved_alias: data
-                                    .get("resolved_alias")
-                                    .and_then(serde_json::Value::as_str)
-                                    .map(str::to_owned),
-                            },
-                        ));
-                    }
-                }
-            }
-            if count < 256 {
-                break;
-            }
-        }
-        let active = started
-            .iter()
-            .filter(|(run_id, _)| {
-                states
-                    .get(*run_id)
-                    .is_some_and(|state| !state.is_terminal())
-            })
-            .max_by_key(|(_, seq)| *seq)
-            .map(|(run_id, _)| run_id);
-        let Some(target) = requested_run.or(active) else {
-            return Ok(None);
-        };
-        pairs.retain(|run_id, _| run_id == target);
-        let route_boundary = if specs.contains_key(target) {
-            admitted.get(target).copied()
-        } else {
-            match (started.get(target), first_pin_at.get(target)) {
-                (Some(start), Some(pin)) => Some((*start).min(*pin)),
-                (Some(start), None) => Some(*start),
-                (None, pin) => pin.copied(),
-            }
-        };
-        // Old recovery writers added their first pin after the run had
-        // already started. That checkpoint cannot move the route boundary
-        // past intervening next-turn selections, even if coordinates match.
-        if pairs.get(target).is_some_and(|pair| !pair.complete_pin)
-            && started
-                .get(target)
-                .zip(pinned_at.get(target))
-                .is_some_and(|(start, pin)| start < pin)
-        {
-            pairs.remove(target);
-            pinned_at.remove(target);
-        }
-        // Compatibility with journals written before the durable pin existed.
-        // Only headless specs use admission; native legacy runs use start.
-        let mut legacy_boundaries = started.clone();
-        for run_id in specs.keys() {
-            if let Some(seq) = admitted.get(run_id) {
-                legacy_boundaries.entry(run_id.clone()).or_insert(*seq);
-            }
-        }
-        for (run_id, seq) in &pinned_at {
-            legacy_boundaries.entry(run_id.clone()).or_insert(*seq);
-        }
-        legacy_boundaries.retain(|run_id, _| run_id == target);
-        for (run_id, start_seq) in &legacy_boundaries {
-            if pairs
-                .get(run_id)
-                .is_some_and(|pair| pair.route_snapshot.is_complete())
-            {
-                continue;
-            }
-            let spec = specs.get(run_id);
-            let seq = if let Some(pin) = pinned_at.get(run_id) {
-                *pin
-            } else if spec.is_some() {
-                admitted.get(run_id).copied().unwrap_or(*start_seq)
-            } else {
-                *start_seq
-            };
-            if let Some(snapshot) = self
-                .inner
-                .store
-                .session_output_pair_at(session_id.clone(), seq)
-                .await?
-            {
-                if let Some(pair) = pairs.get_mut(run_id) {
-                    if snapshot.provider == pair.provider {
-                        let mut history = snapshot.route;
-                        history.overlay(pair.route_snapshot.clone());
-                        pair.route_snapshot = history;
-                    }
-                    continue;
-                }
-                pinned_at.insert(run_id.clone(), seq);
-                let route = if spec.is_some_and(|spec| spec.provider != snapshot.provider) {
-                    haider_store::RunOutputRouteHistory::missing()
-                } else {
-                    snapshot.route
-                };
-                pairs.insert(
-                    run_id.clone(),
-                    ActiveRunOutputPairSnapshot {
-                        branch_id: branches.get(run_id).cloned().flatten(),
-                        durably_pinned: false,
-                        complete_pin: false,
-                        latest_rebind_seq: 0,
-                        run_id: run_id.clone(),
-                        provider: spec.map_or(snapshot.provider, |spec| spec.provider.clone()),
-                        resolved_model: spec
-                            .map_or(snapshot.resolved_model, |spec| spec.resolved_model.clone()),
-                        model_catalog_key: spec.map_or(snapshot.model_catalog_key, |spec| {
-                            spec.model_catalog_key.clone()
-                        }),
-                        model: spec.map_or(snapshot.model, |spec| spec.model.clone()),
-                        max_tokens: spec.map_or(snapshot.max_tokens, |spec| spec.max_output_tokens),
-                        source: snapshot.source,
-                        route_snapshot: route,
-                    },
-                );
-            } else if !pairs.contains_key(run_id) {
-                return Err(haider_protocol::session::run_route_history_unavailable(
-                    "run has no historical creation metadata",
-                ));
-            }
-        }
-        let mut prepared = haider_store::RunOutputSwitchOwnership::default();
-        let mut last_active_rebind = 0;
-        let mut latest_rebind_seq = 0;
-        let mut legacy_checkpoint_tainted = false;
-        for (seq, change) in changes {
-            match change {
-                RunOutputPairChange::SwitchPrepared {
-                    run_id,
-                    provider,
-                    model,
-                    rebind_seq,
-                    resolved_alias,
-                    model_catalog_key,
-                    output_budget,
-                } => {
-                    let rebind_seq = rebind_seq.unwrap_or(latest_rebind_seq);
-                    // Installing the target and its served-account witness is
-                    // part of the selection transaction. A subsequent rebind
-                    // must validate this model and own its replacement route,
-                    // even while Core is awaiting cache-transition bookkeeping.
-                    if rebind_seq == latest_rebind_seq
-                        && pinned_at.get(&run_id).is_some_and(|pin| *pin < seq)
-                        && terminal_at.get(&run_id).is_none_or(|end| *end >= seq)
-                        && let Some(pair) = pairs.get_mut(&run_id)
-                    {
-                        if pair.provider != provider {
-                            pair.route_snapshot.clear_selectors();
-                        }
-                        pair.provider.clone_from(&provider);
-                        pair.model.clone_from(&model);
-                        pair.resolved_model = None;
-                        pair.model_catalog_key = model_catalog_key;
-                        if let Some(budget) = output_budget {
-                            pair.max_tokens = budget.max_tokens;
-                            pair.source = Some(budget.source);
-                        }
-                        pair.route_snapshot
-                            .record_switch_observation(resolved_alias);
-                    }
-                    prepared.prepare(seq, &run_id, &provider, &model, rebind_seq);
-                }
-                RunOutputPairChange::LegacyCheckpoint {
-                    run_id,
-                    selection_epoch,
-                } => {
-                    if pinned_at.get(&run_id).is_some_and(|pin| *pin < seq)
-                        && terminal_at.get(&run_id).is_none_or(|end| *end >= seq)
-                        && let Some(pair) = pairs.get(&run_id)
-                    {
-                        // Compare at the checkpoint, after earlier owned
-                        // switches/rebinds, rather than against today's route.
-                        legacy_checkpoint_tainted =
-                            !pair.route_snapshot.epoch_matches(Some(selection_epoch));
-                    }
-                }
-                RunOutputPairChange::Switch {
-                    run_id,
-                    provider,
-                    model,
-                    resolved_alias,
-                    selection_seq,
-                    source_rebind_seq,
-                    model_catalog_key,
-                    output_budget,
-                } => {
-                    if pinned_at.get(&run_id).is_none_or(|pin| *pin >= seq)
-                        || terminal_at.get(&run_id).is_some_and(|end| *end < seq)
-                    {
-                        continue;
-                    }
-                    let reference = source_rebind_seq.map_or(
-                        haider_store::RunOutputSwitchReference::Selection(selection_seq),
-                        haider_store::RunOutputSwitchReference::Generation,
-                    );
-                    let owned = prepared.allows(
-                        reference,
-                        &run_id,
-                        &provider,
-                        Some(&model),
-                        latest_rebind_seq,
-                        last_active_rebind != 0,
-                    );
-                    if !owned {
-                        continue;
-                    }
-                    if let Some(pair) = pairs.get_mut(&run_id) {
-                        if pair.provider != provider {
-                            pair.route_snapshot.clear_selectors();
-                        }
-                        pair.provider = provider;
-                        pair.model = model;
-                        pair.resolved_model = None;
-                        pair.model_catalog_key = model_catalog_key;
-                        if let Some(budget) = output_budget {
-                            pair.max_tokens = budget.max_tokens;
-                            pair.source = Some(budget.source);
-                        }
-                        pair.route_snapshot
-                            .record_switch_observation(resolved_alias);
-                    }
-                }
-                RunOutputPairChange::Route {
-                    run_id,
-                    provider,
-                    model,
-                    route,
-                } => {
-                    if pinned_at.get(&run_id).is_none_or(|pin| *pin >= seq)
-                        || terminal_at.get(&run_id).is_some_and(|end| *end < seq)
-                    {
-                        continue;
-                    }
-                    if let Some(pair) = pairs.get_mut(&run_id)
-                        && provider
-                            .as_ref()
-                            .is_none_or(|provider| provider == &pair.provider)
-                        && model.as_ref().is_none_or(|model| {
-                            model == &pair.model || model == pair.model_coordinate()
-                        })
-                        && (pair
-                            .route_snapshot
-                            .matches_rebind(route.rebind_id.as_deref())
-                            || (pair.route_snapshot.rebind_unknown()
-                                && provider.is_some()
-                                && model.is_some()))
-                    {
-                        let borrowed_epoch = route
-                            .selection_epoch
-                            .and_then(|epoch| epoch_origins.get(&epoch))
-                            .is_some_and(|(origin, ordinary)| {
-                                *ordinary
-                                    && route_boundary.is_some_and(|boundary| *origin > boundary)
-                            })
-                            && !pair.route_snapshot.epoch_matches(route.selection_epoch);
-                        if !borrowed_epoch {
-                            let unscoped_legacy = provider.is_none() || model.is_none();
-                            pair.route_snapshot.record_resolution(
-                                route,
-                                legacy_checkpoint_tainted && unscoped_legacy,
-                            );
-                        }
-                    }
-                }
-                RunOutputPairChange::Rebind { rebound, route } => {
-                    latest_rebind_seq = seq;
-                    if route_boundary.is_some_and(|boundary| seq > boundary)
-                        && terminal_at.get(target).is_none_or(|end| *end >= seq)
-                    {
-                        last_active_rebind = seq;
-                    }
-                    if !pairs.keys().any(|run_id| {
-                        pinned_at.get(run_id).is_some_and(|pin| *pin < seq)
-                            && terminal_at.get(run_id).is_none_or(|end| *end >= seq)
-                    }) {
-                        continue;
-                    }
-                    let route = if let Some(route) = route {
-                        haider_store::RunOutputRouteHistory::known(route)
-                    } else {
-                        self.inner
-                            .store
-                            .session_output_pair_at(session_id.clone(), seq)
-                            .await?
-                            .map(|snapshot| snapshot.route)
-                            .unwrap_or_else(haider_store::RunOutputRouteHistory::missing)
-                    };
-                    for (run_id, pair) in &mut pairs {
-                        if pinned_at.get(run_id).is_none_or(|pin| *pin >= seq)
-                            || terminal_at.get(run_id).is_some_and(|end| *end < seq)
-                        {
-                            continue;
-                        }
-                        last_active_rebind = seq;
-                        pair.provider.clone_from(&rebound.provider);
-                        pair.route_snapshot = route.clone();
-                        legacy_checkpoint_tainted = false;
-                        if let Some(active) = rebound
-                            .active_output_budget
-                            .as_ref()
-                            .filter(|active| active.run_id == *run_id && active.model == pair.model)
-                        {
-                            pair.max_tokens = active.budget.max_tokens;
-                            pair.source = Some(active.budget.source);
-                        } else if pair.durably_pinned || specs.contains_key(run_id) {
-                            if !pair.durably_pinned
-                                && specs.contains_key(run_id)
-                                && started.get(run_id).is_some_and(|start| *start < seq)
-                            {
-                                // Before admission pins, an active headless rebind
-                                // replaced the spec's budget. Recover that change
-                                // from its own fact or history, never today's row.
-                                if let Some(budget) = rebound.output_budget {
-                                    pair.max_tokens = budget.max_tokens;
-                                    pair.source = Some(budget.source);
-                                } else {
-                                    let historical = self
-                                        .inner
-                                        .store
-                                        .session_output_pair_at(session_id.clone(), seq)
-                                        .await?
-                                        .ok_or_else(|| {
-                                            haider_protocol::session::run_route_history_unavailable(
-                                                "legacy headless rebind has no historical budget",
-                                            )
-                                        })?;
-                                    pair.max_tokens = historical.max_tokens;
-                                    pair.source = historical.source;
-                                }
-                            }
-                            // Queued headless specs are already pinned even though
-                            // they have no active record in this rebind receipt.
-                            if let Some(mut view) = self
-                                .accounts()
-                                .map_err(|error| {
-                                    HaiderError::new(ErrorCode::Internal, error.to_string(), false)
-                                })?
-                                .and_then(|accounts| accounts.management.read())
-                            {
-                                view.scope_catalog_for_account(
-                                    &pair.provider,
-                                    rebound.account.as_deref(),
-                                );
-                                let authority = crate::model_select::ModelSelectionAuthority::new(
-                                    self.creatable_providers().map_err(|error| {
-                                        HaiderError::new(
-                                            ErrorCode::Internal,
-                                            error.to_string(),
-                                            false,
-                                        )
-                                    })?,
-                                    Some(view.providers),
-                                );
-                                let selection = authority
-                                    .validate_selection_with_status(
-                                        &pair.provider,
-                                        Some(&pair.provider),
-                                        &pair.model,
-                                    )
-                                    .map_err(|refusal| {
-                                        HaiderError::new(
-                                            ErrorCode::InvalidArgument,
-                                            format!(
-                                                "recovered provider rebind rejected the active model: {}",
-                                                refusal.message()
-                                            ),
-                                            false,
-                                        )
-                                    })?;
-                                let budget = haider_protocol::output_budget::SessionOutputBudgetSourceV1::classify(pair.source, pair.max_tokens)
-                                    .apply(selection.max_output_tokens, selection.explicit_max_output_tokens);
-                                pair.max_tokens = budget.max_tokens;
-                                pair.source = Some(budget.source);
-                            }
-                        } else if let Some(budget) = rebound.output_budget {
-                            pair.max_tokens = budget.max_tokens;
-                            pair.source = Some(budget.source);
-                        }
-                    }
-                }
-            }
-        }
-        for pair in pairs.values_mut() {
-            pair.latest_rebind_seq = latest_rebind_seq;
-        }
-        let pair = pairs.remove(target);
-        if requested_run.is_some()
-            && let Some(pair) = pair.as_ref()
-        {
-            pair.route_snapshot.require_snapshot()?;
-        }
-        Ok(pair)
     }
 
     /// One per-session total order for native workflow selection and the
@@ -7744,11 +7519,13 @@ impl SessionHub {
     ) -> Result<HubStoreHandle, SessionHubError> {
         let actor = self.actor_for(session_id.clone()).await?;
         let lease_id = WorkerLeaseId(random_id("worker-lease")?);
+        let settings_save_live = Arc::new(AtomicBool::new(true));
         let (completed, response) = oneshot::channel();
         actor
             .commands
             .send(ActorCommand::AcquireWorkerLease {
                 lease_id: lease_id.clone(),
+                settings_save_live: Arc::clone(&settings_save_live),
                 cancellation_wake,
                 completed,
             })
@@ -7760,6 +7537,7 @@ impl SessionHub {
             session_id,
             worker_generation: self.inner.store.worker_generation(),
             lease_id,
+            settings_save_live,
         })
     }
 
@@ -8756,182 +8534,6 @@ impl SessionHub {
             peer.begin_draining();
         }
     }
-
-    /// Begins drain with §6.6's bounded checkpoint grace: new work is
-    /// rejected, but commands that already reached their actor complete
-    /// their persist AND publish to still-registered attachments, and the
-    /// replay tasks stream those final committed envelopes into the
-    /// connection sinks before winding down. Only then is attachment
-    /// ownership swept. The enclosing barrier deadline bounds the whole
-    /// grace: cancelling this future aborts every owned task through the
-    /// abort-on-drop guards (the forced path).
-    ///
-    /// After this method returns, no hub-OWNED task retains the store. One
-    /// ledgered exception can outlive it: an already-started blocking store
-    /// operation — read, append, or menu CAS, which all share the
-    /// `spawn_blocking` adapter — cannot be cancelled and may finish on the
-    /// blocking pool afterwards (OPTIMIZATIONS, rider item 6).
-    ///
-    /// FORCED-PATH LAW: on the forced path an append/CAS may therefore
-    /// COMMIT WITHOUT PUBLICATION. That is safe by seq-resume (R9/R11): the
-    /// client's next attach replays from its applied cursor and receives the
-    /// committed-unpublished envelope then. The forced path is allowed to be
-    /// lossy on PUBLICATION, never on durability.
-    ///
-    /// DELIVERED-OR-FORCED LAW: replay tasks report terminal suffix status
-    /// into this join. Any failure to read the durable suffix or enqueue its
-    /// final marker is recorded and returns [`SessionHubShutdownOutcome::Forced`];
-    /// it can never be mistaken for a graceful join.
-    pub async fn shutdown(&self) -> Result<SessionHubShutdownOutcome, SessionHubError> {
-        // Serialize task registration with drain admission. Existing close
-        // barriers still need the actor and worker registries below.
-        let close_tasks = {
-            let mut tasks = lock(&self.inner.session_close_tasks)?;
-            self.inner
-                .close_admission_stopped
-                .store(true, Ordering::Release);
-            std::mem::take(&mut *tasks)
-        };
-        let mut close_tasks = OwnedTasks::new(close_tasks, Arc::clone(&self.inner.force_stop));
-        for outcome in close_tasks.join_all().await {
-            outcome.map_err(|error| {
-                SessionHubError::Task(format!("session close task failed: {error}"))
-            })?;
-        }
-        self.inner
-            .monitors
-            .shutdown()
-            .await
-            .map_err(|error| SessionHubError::Task(error.to_string()))?;
-        // W-A fence law: background tasks die with the daemon. The kill
-        // ladders run BEFORE the drain flag so completion facts can still
-        // journal; anything unsettled is reaped by next-start adoption.
-        self.shutdown_background_tasks().await;
-        self.begin_draining();
-        if let Ok(peer) = self.peer_service() {
-            peer.shutdown().await;
-        }
-        // Install the abort-on-drop guards (each raises the forced-stop
-        // fence before aborting — see OwnedTasks) plus the standalone fence
-        // backstop, all before the first await. If the global drain deadline
-        // cancels this future, no hub task is detached and no actor starts
-        // another store command.
-        let replay_tasks = std::mem::take(&mut *lock(&self.inner.replay_tasks)?)
-            .into_values()
-            .map(|replay| replay.task)
-            .collect();
-        let mut replay_tasks = OwnedTasks::new(replay_tasks, Arc::clone(&self.inner.force_stop));
-        let actors = {
-            let mut actors = lock(&self.inner.actors)?;
-            actors.drain().map(|(_, actor)| actor).collect::<Vec<_>>()
-        };
-        let session_actor_tasks = std::mem::take(&mut *lock(&self.inner.session_actor_tasks)?)
-            .into_values()
-            .collect::<Vec<_>>();
-        let mut session_actor_tasks =
-            OwnedTasks::new(session_actor_tasks, Arc::clone(&self.inner.force_stop));
-        let actor_tasks = std::mem::take(&mut *lock(&self.inner.actor_tasks)?);
-        let mut actor_tasks = OwnedTasks::new(actor_tasks, Arc::clone(&self.inner.force_stop));
-        let idle_release_tasks = std::mem::take(&mut *lock(&self.inner.idle_release_tasks)?);
-        let idle_handles = idle_release_tasks
-            .into_values()
-            .map(|idle| {
-                idle.head.send_replace(None);
-                idle.task
-            })
-            .collect();
-        let mut idle_release_tasks =
-            OwnedTasks::new(idle_handles, Arc::clone(&self.inner.force_stop));
-        let append_commit_task = lock(&self.inner.append_commit_task)?.take();
-        let mut append_commit_task = OwnedTasks::new(
-            append_commit_task.into_iter().collect(),
-            Arc::clone(&self.inner.force_stop),
-        );
-        // Backstop: dropped-without-disarm covers any cancellation window the
-        // task guards cannot see (declared LAST so it drops FIRST).
-        let mut forced = ForcedStopGuard {
-            fence: Arc::clone(&self.inner.force_stop),
-            armed: true,
-        };
-        self.inner.observer.observe(HubObservation::ShutdownGuarded);
-        // GRACE ORDER (P1-3): actors first, gracefully. `Stop` queues behind
-        // whatever already reached each actor, so an append or CAS inside its
-        // store await commits AND publishes to receivers that are still
-        // registered — never to orphaned senders. New commands were already
-        // rejected at every hub seam by the draining flag.
-        for actor in actors {
-            let _ = actor.commands.send(ActorCommand::Stop).await;
-        }
-        let _ = session_actor_tasks.join_all().await;
-        let _ = actor_tasks.join_all().await;
-        let _ = idle_release_tasks.join_all().await;
-        self.inner.append_committer.shutdown().await;
-        let append_outcomes = append_commit_task.join_all().await;
-        if append_outcomes.iter().any(Result::is_err) {
-            return Err(SessionHubError::Task(
-                "append group-commit task failed during shutdown".into(),
-            ));
-        }
-        self.inner
-            .observer
-            .observe(HubObservation::ShutdownActorsStopped);
-        // Actor death drops every catch-up sender; each replay task drains
-        // what was already buffered, streams it into its sink, and exits on
-        // the closed channel. Join WITHOUT aborting so those final committed
-        // envelopes reach the connection outboxes (§6.6's final-broadcast
-        // grace; the write side runs under the connection drain deadline).
-        let replay_outcomes = replay_tasks.join_all().await;
-        let mut outcome = SessionHubShutdownOutcome::Graceful;
-        let mut join_failure = None;
-        for replay_outcome in replay_outcomes {
-            match replay_outcome {
-                Ok(ReplayCompletion::Complete) => {}
-                Ok(ReplayCompletion::FinalSuffixFailed(failure)) => {
-                    tracing::error!(
-                        stage = failure.stage,
-                        error = %failure.message,
-                        "final attachment suffix was not delivered during shutdown; forcing outcome"
-                    );
-                    outcome = SessionHubShutdownOutcome::Forced;
-                }
-                Err(error) => {
-                    tracing::error!(
-                        error = ?error,
-                        "attachment replay task failed while shutdown was joining it"
-                    );
-                    join_failure.get_or_insert_with(|| {
-                        SessionHubError::Task(format!(
-                            "attachment replay task failed during shutdown: {error}"
-                        ))
-                    });
-                }
-            }
-        }
-        let owners = {
-            let mut owners = lock(&self.inner.attachments)?;
-            owners.drain().collect::<Vec<_>>()
-        };
-        let descendant_owners = {
-            let mut owners = lock(&self.inner.descendant_attachments)?;
-            owners.drain().collect::<Vec<_>>()
-        };
-        // The drained owners bypass `take_attachment`; clear their admission
-        // ledger wholesale (no new reservation is admitted while draining).
-        *lock(&self.inner.attachment_slots)? = AttachmentSlots::default();
-        for (_, owner) in &owners {
-            let _ = owner.cancel.send(true);
-        }
-        for (_, owner) in &descendant_owners {
-            let _ = owner.cancel.send(true);
-        }
-        // Every task joined in order, so the abort fence stays down even when
-        // a recorded suffix failure makes the reported outcome Forced.
-        forced.armed = false;
-        match join_failure {
-            Some(error) => Err(error),
-            None => Ok(outcome),
-        }
-    }
 }
 
 pub(super) fn peer_event_allowed(subscribers: &HashSet<String>, connection_id: &str) -> bool {
@@ -8981,11 +8583,15 @@ impl StoreHandle for HubStoreHandle {
         limit: usize,
     ) -> Result<Vec<RawEnvelope>, HaiderError> {
         self.ensure_session(session_id)?;
-        self.hub
+        let page = self
+            .hub
             .inner
             .store
             .read(session_id, since_seq, limit)
-            .await
+            .await?;
+        #[cfg(test)]
+        crate::worker::count_worker_nudge_read(page.len());
+        Ok(page)
     }
 
     async fn read_for(
@@ -8996,11 +8602,15 @@ impl StoreHandle for HubStoreHandle {
         limit: usize,
     ) -> Result<Vec<RawEnvelope>, HaiderError> {
         self.ensure_session(session_id)?;
-        self.hub
+        let page = self
+            .hub
             .inner
             .store
             .read_for(caller, session_id, since_seq, limit)
-            .await
+            .await?;
+        #[cfg(test)]
+        crate::worker::count_worker_nudge_read(page.len());
+        Ok(page)
     }
 
     async fn read_reducer_page(
@@ -9235,6 +8845,73 @@ fn inject_test_done_append_failure(envelopes: &[RawEnvelope]) -> bool {
 }
 
 impl HubStoreHandle {
+    pub(crate) async fn run_effect_events(
+        &self,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_effect_events(&self.session_id, run_id, since_seq, limit)
+            .await
+    }
+
+    pub(crate) async fn run_user_command_events(
+        &self,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_user_command_events(&self.session_id, run_id, since_seq, limit)
+            .await
+    }
+
+    pub(crate) async fn run_queue_events(
+        &self,
+        run_id: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_queue_events(&self.session_id, run_id, since_seq, limit)
+            .await
+    }
+
+    pub(crate) async fn live_run_heads(
+        &self,
+    ) -> Result<Vec<haider_store::SessionLiveRunHead>, HaiderError> {
+        self.hub.inner.store.live_run_heads(&self.session_id).await
+    }
+
+    pub(crate) async fn run_state(&self, run_id: &RunId) -> Result<Option<RunState>, HaiderError> {
+        self.hub
+            .inner
+            .store
+            .run_state(&self.session_id, run_id)
+            .await
+    }
+
+    /// Admission shares the actor's lease lifetime. A delayed metadata read
+    /// cannot let a replaced worker register a new save over its successor.
+    pub(crate) fn begin_lockdown_save(
+        &self,
+        run_id: &RunId,
+    ) -> Result<lockdown_save::SaveGuard, SessionHubError> {
+        self.hub.inner.lockdown_saves.begin_for_worker(
+            self.hub.inner.store.cached_profile_installation_id(),
+            &self.session_id,
+            run_id,
+            Arc::clone(&self.settings_save_live),
+        )
+    }
+
     async fn append_owned_inner(
         &self,
         expected_head: Option<u64>,

@@ -34,7 +34,7 @@ use haider_store::{
     QueueConsumeCommand, QueueConsumeOutcome, QueuePromoteCommand, QueuePromoteOutcome,
     QueuePromotePreview, QueueRemoveCommand, QueueRemoveOutcome, QueueSnapshot, RunRetryCommand,
     RunRetryOutcome, SessionCreateCommand, SessionCreateOutcome, SessionForkCommand,
-    SessionForkOutcome, SessionLaunchOriginCommand, SessionLaunchOriginOutcome,
+    SessionForkOutcome, SessionLaunchOriginCommand, SessionLaunchOriginOutcome, SessionLiveRunHead,
     SessionProjectionCheckpoint, SessionPromptForkCommand, SessionRecencyKey, SessionRecencyRow,
     SessionRenameCommand, SessionRenameOutcome, SessionSeenCommand, SessionSeenOutcome,
     SessionSelectModelCommand, SessionSelectModelOutcome, ShellExecAcceptCommand,
@@ -291,6 +291,18 @@ impl SqliteStoreHandle {
         .await
     }
 
+    pub async fn usage_meter_samples_range(
+        &self,
+        through_date: String,
+        days: u16,
+    ) -> Result<Vec<haider_protocol::usage::UsageHistoryMeterSampleV1>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.usage_meter_samples_range(&through_date, days))
+        })
+        .await
+    }
+
     pub async fn append_usage_meter_sample(
         &self,
         sample: haider_protocol::usage::UsageHistoryMeterSampleV1,
@@ -307,6 +319,216 @@ impl SqliteStoreHandle {
     pub async fn session_ids(&self) -> Result<Vec<SessionId>, HaiderError> {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || owner.with_store(Store::session_ids)).await
+    }
+
+    pub async fn headless_run_events(
+        &self,
+        run_id: &haider_protocol::ids::RunId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let run_id = run_id.clone();
+        run_blocking(move || owner.with_store(|store| store.headless_run_events(&run_id))).await
+    }
+
+    pub async fn run_budget_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner
+                .with_store(|store| store.run_budget_events(&session_id, &run_id, since_seq, limit))
+        })
+        .await
+    }
+
+    pub async fn run_effect_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner
+                .with_store(|store| store.run_effect_events(&session_id, &run_id, since_seq, limit))
+        })
+        .await
+    }
+
+    pub async fn run_user_command_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.run_user_command_events(&session_id, &run_id, since_seq, limit)
+            })
+        })
+        .await
+    }
+
+    pub async fn run_queue_events(
+        &self,
+        session_id: &SessionId,
+        run_id: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.run_queue_events(&session_id, &run_id, since_seq, limit))
+        })
+        .await
+    }
+
+    pub async fn task_adoption_facts(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.task_adoption_facts(&session_id))).await
+    }
+
+    pub async fn task_started_fact(
+        &self,
+        session_id: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Option<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let task = task.clone();
+        run_blocking(move || owner.with_store(|store| store.task_started_fact(&session_id, &task)))
+            .await
+    }
+
+    pub async fn task_terminal_facts(
+        &self,
+        session_id: &SessionId,
+        task: &haider_protocol::ids::TaskId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let task = task.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.task_terminal_facts(&session_id, &task))
+        })
+        .await
+    }
+
+    pub async fn task_active_run(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<
+        Option<(
+            haider_protocol::ids::RunId,
+            Option<haider_protocol::ids::BranchId>,
+        )>,
+        HaiderError,
+    > {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.task_active_run(&session_id))).await
+    }
+
+    pub async fn delegation_active_run(
+        &self,
+        session: &SessionId,
+    ) -> Result<
+        Option<(
+            haider_protocol::ids::RunId,
+            haider_protocol::state::RunState,
+        )>,
+        HaiderError,
+    > {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        run_blocking(move || owner.with_store(|store| store.delegation_active_run(&session))).await
+    }
+
+    pub async fn delegation_events_by_ids(
+        &self,
+        session: &SessionId,
+        event_ids: Vec<haider_protocol::ids::EventId>,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_events_by_ids(&session, &event_ids))
+        })
+        .await
+    }
+
+    pub async fn delegation_headless_configurations(
+        &self,
+        session: &SessionId,
+        run: &haider_protocol::ids::RunId,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        let run = run.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_headless_configurations(&session, &run))
+        })
+        .await
+    }
+
+    pub async fn delegation_parent_start_ms(
+        &self,
+        session: &SessionId,
+        run: &haider_protocol::ids::RunId,
+    ) -> Result<Option<u64>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        let run = run.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_parent_start_ms(&session, &run))
+        })
+        .await
+    }
+
+    pub async fn delegation_run_events(
+        &self,
+        session: &SessionId,
+        run: &haider_protocol::ids::RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session = session.clone();
+        let run = run.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.delegation_run_events(&session, &run, since_seq, limit))
+        })
+        .await
+    }
+
+    /// Reads head-fenced attach facts without an observe-cache replay.
+    pub async fn session_read_snapshot(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<haider_store::SessionReadSnapshot>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.session_read_snapshot(&session_id)))
+            .await
     }
 
     /// Returns one durable most-recent-first page using the store's indexed
@@ -416,6 +638,40 @@ impl SqliteStoreHandle {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || {
             owner.with_store(|store| store.persist_context_economy(&session_id, &economy))
+        })
+        .await
+    }
+
+    /// Loads only checked nonterminal run heads for a live supervisor.
+    pub async fn live_run_heads(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<SessionLiveRunHead>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.session_live_run_heads(&session_id)))
+            .await
+    }
+
+    /// Captures the explicit run identities of an operator's stop intent.
+    pub async fn stop_run_ids(&self, session_id: &SessionId) -> Result<Vec<RunId>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || owner.with_store(|store| store.session_stop_run_ids(&session_id)))
+            .await
+    }
+
+    /// Loads one named durable run state without decoding terminal history.
+    pub async fn run_state(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> Result<Option<haider_protocol::state::RunState>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        let run_id = run_id.clone();
+        run_blocking(move || {
+            owner.with_store(|store| store.session_run_state(&session_id, &run_id))
         })
         .await
     }
@@ -730,6 +986,35 @@ impl SqliteStoreHandle {
         run_blocking(move || owner.with_store(|store| store.record_process_signal(&command))).await
     }
 
+    /// Publishes task evidence and optional completion steer in one transaction.
+    pub async fn record_task_completion(
+        &self,
+        completion: RawEnvelope,
+        process: Option<ProcessSignalCommand>,
+        steer: Option<TurnAcceptCommand>,
+    ) -> Result<haider_protocol::task::TaskCompletionCommit, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.record_task_completion(&completion, process.as_ref(), steer.as_ref())
+            })
+        })
+        .await
+    }
+
+    /// Commits a transferred task's completion and process signal together.
+    pub async fn record_task_process_completion(
+        &self,
+        command: ProcessSignalCommand,
+        completion: RawEnvelope,
+    ) -> Result<ProcessSignalOutcome, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.record_task_process_completion(&command, &completion))
+        })
+        .await
+    }
+
     /// Preflights a durable session-create receipt before workspace I/O.
     pub async fn session_create_receipt(
         &self,
@@ -780,6 +1065,18 @@ impl SqliteStoreHandle {
         let owner = Arc::clone(&self.owner);
         run_blocking(move || owner.with_store(|store| store.automatic_run_switches(&session_id)))
             .await
+    }
+
+    pub async fn automatic_run_switches_after(
+        &self,
+        session_id: SessionId,
+        after_seq: u64,
+    ) -> Result<std::collections::BTreeMap<u64, RunId>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        run_blocking(move || {
+            owner.with_store(|store| store.automatic_run_switches_after(&session_id, after_seq))
+        })
+        .await
     }
 
     pub async fn session_output_pair_at(
@@ -3268,6 +3565,34 @@ impl StoreHandle for SqliteStoreHandle {
                     caller,
                     &session_id,
                     since_seq,
+                    limit,
+                    byte_budget,
+                    payload_kinds,
+                )
+            })
+        })
+        .await
+    }
+
+    async fn read_reducer_page_through_for(
+        &self,
+        caller: haider_platform::phase_trace::StoreReadCaller,
+        session_id: &SessionId,
+        since_seq: u64,
+        through_seq: u64,
+        limit: usize,
+        byte_budget: usize,
+        payload_kinds: &'static [&'static str],
+    ) -> Result<Vec<RawEnvelope>, HaiderError> {
+        let owner = Arc::clone(&self.owner);
+        let session_id = session_id.clone();
+        run_blocking(move || {
+            owner.with_store(|store| {
+                store.read_reducer_page_through_for(
+                    caller,
+                    &session_id,
+                    since_seq,
+                    through_seq,
                     limit,
                     byte_budget,
                     payload_kinds,

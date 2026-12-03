@@ -168,6 +168,24 @@ than borrowing the current session. Later turns resolve their own selections.
 These remain existing Extension items with additive JSON fields, decodable
 by the schema-33 wave base.
 
+### v0.0.973 — foreground execution can continue as a task
+
+Local desktop `process_exec` and direct `!` commands that exceed the 60-second
+foreground wait transfer in place to existing background tasks; `test_run`
+uses a 600-second observation window. The tool-result preview additively gains
+`status: still_running`, `state: running` and `task_id`. No persisted enum or RPC
+method is added. The existing task lifecycle supplies output, exit status,
+completion notices, cancellation and restart orphan recovery. Short commands
+keep the current result shape; `wall_timeout_ms: 0` means no hard deadline. The existing
+terminal process-signal fact still appears at actual exit, with the complete
+transcript digest and original run/effect identity.
+
+`timeout_ms` opts into a hard foreground wall. Script process steps follow
+explicit script walls; omitted script/child/no-progress time walls do not kill
+productive work. SSH and Android shells use a documented 600-second interim
+wall until task transfer is implemented. See the foreground-commands section
+of `docs/jsonl-run-contract-v1.md` for output bounds and stop semantics.
+
 ### v0.0.973 — subagent activity on fleet nodes
 
 `FleetNodeWire` (`session.fleet`, `haider agent list --json`) gains two
@@ -988,6 +1006,30 @@ forward-compatibility behavior.
   terminal discriminator remains `cancellation`; no new terminal kind is added.
   All these fields are durable and replay byte-for-byte; `schema_version`
   remains 1. Unknown supplemental payloads retain the raw-envelope law.
+
+### v0.0.973 — usage reset inventory and deferred approval
+
+- `usage.report` account rows add optional `reset_credits` and
+  `previous_resets`; unavailable meters add optional `retry_at_ms`. Provider
+  reset history and exact device-journal observations have explicit source
+  labels. Missing fields remain absent.
+- Internal effect class `usage_reset_apply` and menu kind `deferred_approval` park a
+  finite-resource action without changing the run to a blocked state. The
+  menu answer remains the human authorization fact; terminal provider status
+  rides the existing `item:extension` carrier as
+  `usage_reset_apply_result_v1`.
+- New reset intents write the released `credential_access` class plus additive
+  `effect_origin: usage_reset_apply`. Deferred menus write the released `choice`
+  kind plus additive `deferred_approval` coordinates in the kind object. Current
+  readers restore the dedicated types; same-schema older recovery readers can
+  decode both carriers. Earlier native reset/menu records remain readable by
+  current readers. Ordinary effects and menus retain their existing encoding.
+- Direct tool inventory effects and remembered-grant class objects use the
+  same released-class mapping with additive origin metadata, so older strict
+  inventory readers can decode them while current readers retain typed classes.
+- Additive feature `usage_reset_apply_v1` gates RPC `usage.reset_apply`.
+  Initial RPC and agent-tool results are typed `approval_pending` receipts.
+  `schema_version` remains 1.
 
 ### v0.0.973 — client-requested session activity
 

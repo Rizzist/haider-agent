@@ -1,0 +1,102 @@
+running 48 tests
+test a ... FAILED
+test b ... FAILED
+test c ... FAILED
+test d ... FAILED
+test e ... FAILED
+test f ... FAILED
+test g ... FAILED
+test h ... FAILED
+test i ... FAILED
+test j ... FAILED
+test k ... FAILED
+test l ... FAILED
+test m ... FAILED
+test n ... FAILED
+test o ... FAILED
+test p ... FAILED
+test q ... FAILED
+test r ... FAILED
+test s ... FAILED
+test t ... FAILED
+test u ... FAILED
+test v ... FAILED
+test w ... FAILED
+test x ... FAILED
+test y ... FAILED
+test z ... FAILED
+test A ... FAILED
+test B ... FAILED
+test C ... FAILED
+test D ... FAILED
+test E ... FAILED
+test F ... FAILED
+test G ... FAILED
+test H ... FAILED
+test I ... FAILED
+test J ... FAILED
+test K ... FAILED
+test L ... FAILED
+test M ... FAILED
+test N ... FAILED
+test O ... FAILED
+test P ... FAILED
+test Q ... FAILED
+test R ... FAILED
+test S ... FAILED
+test T ... FAILED
+test U ... FAILED
+test V ... FAILED
+failures:
+---- a stdout ----
+
+failures:
+    a
+    b
+    c
+    d
+    e
+    f
+    g
+    h
+    i
+    j
+    k
+    l
+    m
+    n
+    o
+    p
+    q
+    r
+    s
+    t
+    u
+    v
+    w
+    x
+    y
+    z
+    A
+    B
+    C
+    D
+    E
+    F
+    G
+    H
+    I
+    J
+    K
+    L
+    M
+    N
+    O
+    P
+    Q
+    R
+    S
+    T
+    U
+    V
+test result: FAILED. 0 passed; 48 failed; 0 ignored;

@@ -9,15 +9,17 @@
 //! sessions (AHRB row 63): its only capture pointer is the deterministic
 //! conversation-local `cap:<call_id>` alias.
 
+use crate::output_text::OutputText;
 use crate::process::capture_paging_hint;
-use crate::shell::{PROCESS_INLINE_RETENTION_BYTES, strip_ansi};
-use haider_protocol::context::elide_text_head_tail;
+use crate::shell::{
+    PROCESS_INLINE_RETENTION_BYTES, mark_text_elision_with_provider_budget, strip_ansi,
+};
+use haider_protocol::context::{elide_text_head_tail, provider_request_text_projection_bytes};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
-/// Wall-clock limit for one foreground `test_run` invocation. Real suites
-/// routinely exceed the 60-second `process_exec` default; the point of the
+/// Foreground observation window for one `test_run` invocation. Real suites
+/// routinely exceed the 60-second `process_exec` observation window; the point of the
 /// affordance is one call per run.
 pub const TEST_RUN_WALL_TIMEOUT_SECS: u64 = 600;
 /// Combined-output termination threshold for `test_run`. Verbose suite logs
@@ -31,13 +33,13 @@ pub const TEST_RUN_UNKNOWN_TAIL_MAX_BYTES: usize = 2 * 1024;
 /// Cap on individually listed failing tests; the capture holds the rest.
 pub const TEST_RUN_MAX_LISTED_FAILURES: usize = 50;
 
-/// The `test_run` execution bounds: `process_exec` defaults with the wall and
-/// output limits above. Same broker, same policy, same capture pipeline.
+/// The `test_run` execution bounds: no default hard deadline and the wider
+/// output limit above. Same broker, same policy, same capture pipeline.
 #[must_use]
 pub fn test_run_process_bounds() -> crate::ProcessBounds {
     crate::ProcessBounds {
         max_output_bytes: TEST_RUN_MAX_OUTPUT_BYTES,
-        wall_timeout: std::time::Duration::from_secs(TEST_RUN_WALL_TIMEOUT_SECS),
+        wall_timeout: std::time::Duration::MAX,
         ..Default::default()
     }
 }
@@ -109,11 +111,12 @@ impl TestRunSummary {
 }
 
 pub(crate) struct ParsedTestOutput {
+    pub(crate) failure_details: Vec<crate::output_text::OutputText>,
+    pub(crate) failure_statuses: Vec<OutputText>,
+    pub(crate) failure_headers: Vec<OutputText>,
     pub(crate) counts: Option<TestCounts>,
     pub(crate) failures: Vec<TestFailure>,
-    // Cargo-only presentation context; no persisted or public format change.
     pub(crate) failure_binaries: Vec<Option<String>>,
-    // Shared framing for counting and both Rust presentation scanners.
     pub(crate) detail_lines: Vec<bool>,
     pub(crate) failure_name_lines: Vec<bool>,
 }
@@ -157,9 +160,8 @@ pub fn summarize_test_output(output: &str) -> TestRunSummary {
     let stripped = strip_ansi(output);
     for spec in TEST_OUTPUT_PARSERS {
         if (spec.detect)(&stripped)
-            && let Some(mut parsed) = (spec.parse)(&stripped)
+            && let Some(parsed) = (spec.parse)(&stripped)
         {
-            add_public_failure_context(&mut parsed);
             return TestRunSummary {
                 format: spec.format,
                 counts: parsed.counts,
@@ -170,1028 +172,145 @@ pub fn summarize_test_output(output: &str) -> TestRunSummary {
     TestRunSummary::unknown()
 }
 
-// Context belongs in public summaries, not in the parser's stdout data.
-// Keeping it separate prevents identity-only entries from outranking real
-// bodies and keeps quoted copies of a binary header intact.
-fn add_public_failure_context(parsed: &mut ParsedTestOutput) {
-    for (failure, binary) in parsed.failures.iter_mut().zip(&parsed.failure_binaries) {
-        if let Some(binary) = binary {
-            failure.detail = format!("{binary}\n{}", failure.detail);
-        }
-    }
-}
-
 // ---------------------------------------------------------------- cargo test
 
 fn detect_cargo(output: &str) -> bool {
-    let mut after_failures = false;
     output.lines().any(|line| {
         line.starts_with("test result: ") || line.trim_start().starts_with("test result: ")
-    }) || (!detect_other_test_format(output)
-        && output.lines().any(|line| {
-            if line == "failures:" {
-                after_failures = true;
-            } else if after_failures && !line.trim().is_empty() {
-                after_failures = false;
-                return cargo_failure_name(line).is_some();
-            }
-            false
-        }))
-}
-
-fn detect_other_test_format(output: &str) -> bool {
-    TEST_OUTPUT_PARSERS
-        .iter()
-        .skip(1)
-        .any(|spec| (spec.detect)(output))
-}
-
-fn cargo_detail_name(line: &str) -> Option<&str> {
-    let inner = line.strip_prefix("---- ")?.strip_suffix(" ----")?;
-    Some(match inner.rsplit_once(' ') {
-        Some((name, "stdout" | "stderr")) => name,
-        _ => inner,
     })
-}
-
-fn cargo_failure_name(line: &str) -> Option<&str> {
-    let name = line.strip_prefix("    ")?;
-    (!name.trim().is_empty()).then_some(name)
-}
-
-// These candidates only disambiguate native names from interleaved status
-// prefixes. Shared detail/list framing still decides ownership and counts.
-#[derive(Default)]
-struct CargoStatusNames<'a> {
-    names: HashSet<&'a str>,
-    lengths: HashSet<usize>,
-}
-
-impl<'a> CargoStatusNames<'a> {
-    fn new(lines: &[&'a str], headers: &[bool], name_lines: &[bool]) -> Self {
-        let names: HashSet<_> = lines
-            .iter()
-            .enumerate()
-            .filter_map(|(n, line)| {
-                if headers[n] {
-                    cargo_detail_name(line)
-                } else if name_lines[n] {
-                    cargo_failure_name(line)
-                } else {
-                    None
-                }
-            })
-            .map(failure_key)
-            .collect();
-        let lengths = names.iter().map(|name| name.len()).collect();
-        Self { names, lengths }
-    }
-
-    fn status_name<'b>(&self, mut name: &'b str) -> &'b str {
-        loop {
-            let key = failure_key(name);
-            // Avoid hashing long unrelated prefixes at every delimiter.
-            if self.lengths.contains(&key.len()) && self.names.contains(key) {
-                return name;
-            }
-            let Some((_, suffix)) = name.split_once(" ... test ") else {
-                return name;
-            };
-            name = suffix;
-        }
-    }
-}
-
-fn cargo_name_lines(
-    lines: &[&str],
-    detail_lines: &[bool],
-    status_names: &CargoStatusNames<'_>,
-) -> Vec<bool> {
-    let mut names = vec![false; lines.len()];
-    let mut in_names = false;
-    let mut known = HashSet::new();
-    for (n, line) in lines.iter().copied().enumerate() {
-        if detail_lines.get(n).is_some_and(|owned| *owned) {
-            continue;
-        }
-        if line == "failures:" {
-            in_names = true;
-            continue;
-        }
-        if in_names && let Some(name) = cargo_failure_name(line) {
-            let doctest = name
-                .rsplit_once(" (line ")
-                .and_then(|(_, line)| line.strip_suffix(')'))
-                .is_some_and(|line| !line.is_empty() && line.bytes().all(|ch| ch.is_ascii_digit()));
-            // Cargo's next binary header has five leading spaces. A known
-            // identity or doctest path still owns that spelling in a list.
-            if !line.starts_with("     Running ") || known.contains(failure_key(name)) || doctest {
-                names[n] = true;
-                continue;
-            }
-        }
-        if !line.trim().is_empty() {
-            in_names = false;
-        }
-        if let Some(name) = line
-            .strip_prefix("test ")
-            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-        {
-            known.insert(failure_key(status_names.status_name(name)));
-        } else if line.trim_start().starts_with("Running ")
-            || line.trim_start().starts_with("Doc-tests ")
-            || line.starts_with("test result: ")
-        {
-            known.clear();
-        }
-    }
-    names
-}
-
-fn failure_key(name: &str) -> &str {
-    name.strip_suffix(" - should panic").unwrap_or(name)
-}
-
-fn cargo_panic_names(line: &str) -> impl Iterator<Item = &str> {
-    let rest = line.strip_prefix("thread '").unwrap_or("");
-    rest.match_indices('\'').filter_map(move |(name_end, _)| {
-        let after = &rest[name_end + 1..];
-        if after.starts_with(" panicked at ") {
-            return Some(&rest[..name_end]);
-        }
-        // Newer Rust includes the numeric thread ID after the closing quote.
-        // Apostrophes within the name are data, including in doctest paths.
-        if let Some(pid) = after.strip_prefix(" (")
-            && let Some(end) = pid.find(|ch: char| !ch.is_ascii_digit())
-            && end > 0
-            && pid[end..].starts_with(") panicked at ")
-        {
-            return Some(&rest[..name_end]);
-        }
-        None
-    })
-}
-
-pub(crate) fn cargo_panic_matches(line: &str, owner: &str) -> bool {
-    cargo_panic_names(line).any(|name| failure_key(name) == failure_key(owner))
-}
-
-#[derive(Default)]
-pub(crate) struct CargoValueQuoteState {
-    pub(crate) quoted: bool,
-    raw_hashes: Option<usize>,
-    awaiting_value: bool,
-    containers: Vec<char>,
-}
-
-impl CargoValueQuoteState {
-    pub(crate) fn has_pending_value(&self) -> bool {
-        self.awaiting_value || !self.containers.is_empty()
-    }
-
-    pub(crate) fn value_label<'a>(&self, line: &'a str) -> Option<&'a str> {
-        if self.quoted || !self.containers.is_empty() {
-            return None;
-        }
-        let trimmed = line.trim_start();
-        trimmed
-            .strip_prefix("left:")
-            .or_else(|| trimmed.strip_prefix("right:"))
-    }
-}
-
-// Character Debug values may contain quotes or container delimiters. Consume
-// the complete character before interpreting those bytes as value structure.
-fn cargo_character_value_len(value: &str) -> Option<usize> {
-    let value = value.strip_prefix('\'')?;
-    let first = value.chars().next()?;
-    let end = if first == '\\' {
-        match value.as_bytes().get(1)? {
-            b'u' => {
-                let digits = value.strip_prefix("\\u{")?;
-                let end = digits.find(|ch: char| !ch.is_ascii_hexdigit() && ch != '_')?;
-                if end == 0 || digits.as_bytes().get(end) != Some(&b'}') {
-                    return None;
-                }
-                end + 4
-            }
-            b'x' => {
-                if !value
-                    .as_bytes()
-                    .get(2..4)?
-                    .iter()
-                    .all(u8::is_ascii_hexdigit)
-                {
-                    return None;
-                }
-                4
-            }
-            b'n' | b'r' | b't' | b'0' | b'\\' | b'\'' | b'"' => 2,
-            _ => return None,
-        }
-    } else {
-        first.len_utf8()
-    };
-    value.get(end..)?.starts_with('\'').then_some(end + 2)
-}
-
-fn cargo_raw_value_hashes(before_quote: &str) -> Option<usize> {
-    let prefix = before_quote.trim_end_matches('#');
-    let before_r = prefix.strip_suffix('r')?;
-    let before_prefix = before_r.strip_suffix(['b', 'c']).unwrap_or(before_r);
-    if before_prefix.ends_with(|ch: char| ch.is_alphanumeric() || ch == '_') {
-        return None;
-    }
-    Some(before_quote.len() - prefix.len())
-}
-
-pub(crate) fn cargo_value_quote_state(line: &str, state: &mut CargoValueQuoteState) {
-    let trimmed = line.trim_start();
-    let label_value = state.value_label(line);
-    let deferred_value = state.has_pending_value() && !trimmed.is_empty();
-    if !trimmed.is_empty() {
-        state.awaiting_value = false;
-    }
-    if state.quoted || label_value.is_some() || deferred_value {
-        let mut escaped = false;
-        let mut character_end = 0;
-        for (n, ch) in line.char_indices() {
-            if n < character_end {
-                continue;
-            }
-            if !state.quoted {
-                if ch == '\''
-                    && let Some(len) = cargo_character_value_len(&line[n..])
-                {
-                    character_end = n + len;
-                    escaped = false;
-                    continue;
-                }
-                match ch {
-                    '(' => state.containers.push(')'),
-                    '[' => state.containers.push(']'),
-                    '{' => state.containers.push('}'),
-                    ')' | ']' | '}' => {
-                        if state.containers.last() == Some(&ch) {
-                            state.containers.pop();
-                        } else {
-                            state.containers.clear();
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if ch == '"' {
-                if let Some(hashes) = state.raw_hashes {
-                    // Raw values can contain lone quotes and backslashes.
-                    // Only their matching quote/hash terminator closes them.
-                    if line
-                        .get(n + 1..n + 1 + hashes)
-                        .is_some_and(|suffix| suffix.bytes().all(|ch| ch == b'#'))
-                    {
-                        state.quoted = false;
-                        state.raw_hashes = None;
-                    }
-                } else if !escaped {
-                    state.quoted = !state.quoted;
-                    if state.quoted {
-                        state.raw_hashes = cargo_raw_value_hashes(&line[..n]);
-                    }
-                }
-            }
-            escaped = ch == '\\' && !escaped;
-        }
-    }
-    if label_value.is_some_and(|value| value.trim().is_empty()) {
-        state.awaiting_value = true;
-    }
-}
-
-fn cargo_running_count(line: &str) -> Option<u64> {
-    line.strip_prefix("running ")
-        .and_then(|rest| {
-            rest.strip_suffix(" tests")
-                .or_else(|| rest.strip_suffix(" test"))
-        })
-        .filter(|count| !count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit()))
-        .and_then(|count| count.parse().ok())
-}
-
-pub(crate) fn cargo_suite_start(line: &str) -> bool {
-    cargo_running_count(line).is_some()
-}
-
-pub(crate) fn cargo_suite_launch(line: &str) -> bool {
-    line.strip_prefix("Running ")
-        .and_then(|rest| rest.strip_suffix(')'))
-        .and_then(|rest| rest.rsplit_once(" ("))
-        .is_some_and(|(source, binary)| !source.trim().is_empty() && !binary.trim().is_empty())
-        || line
-            .strip_prefix("Doc-tests ")
-            .is_some_and(|name| !name.trim().is_empty())
-}
-
-fn cargo_suite_boundary(line: &str) -> bool {
-    let line = line.trim_start();
-    line.starts_with("Running ")
-        || line.starts_with("Doc-tests ")
-        || cargo_running_count(line).is_some()
-}
-
-fn cargo_summary_counts(line: &str) -> Option<TestCounts> {
-    let rest = line.trim_start().strip_prefix("test result: ")?;
-    let (_verdict, tallies) = rest.split_once(". ")?;
-    let mut counts = TestCounts::default();
-    let mut fields = 0;
-    for part in tallies.split(';') {
-        let mut words = part.split_whitespace();
-        let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
-            continue;
-        };
-        match words.next() {
-            Some("passed") => {
-                counts.passed = count;
-                fields |= 1;
-            }
-            Some("failed") => {
-                counts.failed = count;
-                fields |= 2;
-            }
-            Some("ignored") => {
-                counts.ignored = count;
-                fields |= 4;
-            }
-            _ => {}
-        }
-    }
-    (fields == 7).then_some(counts)
-}
-
-#[derive(Clone, Copy, Default)]
-enum CargoAbortTrailer {
-    #[default]
-    None,
-    Rerun,
-    Cause,
-    Exited,
-}
-
-impl CargoAbortTrailer {
-    fn observe(&mut self, line: &str) {
-        *self = match (*self, line) {
-            (_, line)
-                if line.starts_with("error: test failed, ")
-                    || line.starts_with("error: doctest failed, ") =>
-            {
-                Self::Rerun
-            }
-            (Self::Rerun, "Caused by:") => Self::Cause,
-            (Self::Cause, line)
-                if line
-                    .trim_start()
-                    .starts_with("process didn't exit successfully: ") =>
-            {
-                Self::Exited
-            }
-            (state, line) if line.trim().is_empty() => state,
-            _ => Self::None,
-        };
-    }
-}
-
-/// Libtest stdout is unescaped data. A delimiter alone is not a boundary:
-/// a closing list must be followed by a summary, next suite, or capture's end and
-/// corroborate the outer failures. Other detail headers must belong to that
-/// inventory. An abort trailer can end a binary only when its owner does not
-/// resume before the next detail header. Printed Cargo banners are still data.
-/// Assertion strings can contain even corroborated delimiters.
-fn cargo_detail_lines(
-    lines: &[&str],
-    status_names: &CargoStatusNames<'_>,
-) -> (Vec<bool>, Vec<bool>) {
-    let possible_names = cargo_name_lines(lines, &[], status_names);
-    let mut returning_footers = vec![false; lines.len()];
-    let mut introduced_positions: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut unmatched_panics: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut scope_starts = vec![0; lines.len()];
-    let mut scope_start = 0;
-    let mut independent_headers = vec![false; lines.len()];
-    let mut panic_owners = vec![None; lines.len()];
-    let mut after_summary = false;
-    let mut pending_summary = None;
-    let mut scope_summary = None;
-    let mut preceding_detail = None;
-    let mut preceding_diagnostic = false;
-    for (n, line) in lines.iter().enumerate() {
-        let suite_start = !possible_names[n] && cargo_suite_boundary(line);
-        if suite_start {
-            scope_start = n;
-        }
-        scope_starts[n] = scope_start;
-        if *line == "failures:" {
-            returning_footers[n] = after_summary;
-        }
-        if !possible_names[n] && cargo_summary_counts(line).is_some() {
-            after_summary = true;
-            pending_summary = Some(n);
-        } else if !possible_names[n]
-            && (suite_start || line.starts_with("test ") || cargo_detail_name(line).is_some())
-        {
-            after_summary = false;
-            if suite_start {
-                pending_summary = None;
-                scope_summary = None;
-                preceding_detail = None;
-                preceding_diagnostic = false;
-            } else if let Some(name) = cargo_detail_name(line) {
-                let key = failure_key(name);
-                // A printed footer and repeated header cannot complete an
-                // owner whose failure diagnostic has not appeared yet.
-                let pending_owner = pending_summary.is_some()
-                    && !preceding_diagnostic
-                    && preceding_detail.is_some_and(|(_, owner, _)| owner == key);
-                if !pending_owner {
-                    introduced_positions.entry(key).or_default().push(n);
-                }
-                if let Some(summary) = pending_summary.take()
-                    && !pending_owner
-                {
-                    independent_headers[n] = true;
-                    scope_summary = Some(summary);
-                }
-                preceding_detail = Some((n, key, scope_summary));
-                preceding_diagnostic = false;
-            } else if let Some(name) = line
-                .strip_prefix("test ")
-                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-            {
-                introduced_positions
-                    .entry(failure_key(status_names.status_name(name)))
-                    .or_default()
-                    .push(n);
-            }
-        }
-        panic_owners[n] = preceding_detail;
-        for name in cargo_panic_names(line) {
-            let name = failure_key(name);
-            if preceding_detail.is_some_and(|(_, owner, _)| {
-                owner == name || name == "main" && owner.contains(" (line ")
-            }) {
-                preceding_diagnostic = true;
-            }
-            if preceding_detail.is_none_or(|(_, owner, _)| owner != name) {
-                unmatched_panics.entry(name).or_default().push(n);
-            }
-        }
-        if preceding_detail.is_some()
-            && (line.trim_start().starts_with("Error:")
-                || line.contains("test did not panic as expected"))
-        {
-            preceding_diagnostic = true;
-        }
-    }
-    let mut following_detail = vec![lines.len(); lines.len()];
-    let mut next_detail = lines.len();
-    let mut following_panic = vec![None; lines.len()];
-    let mut following_header = vec![None; lines.len()];
-    let mut following_boundary = vec![lines.len(); lines.len()];
-    let mut following_cargo_boundary = vec![lines.len(); lines.len()];
-    let mut panic_positions: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut next_panic = None;
-    let mut next_header = None;
-    let mut next_boundary = lines.len();
-    let mut next_cargo_boundary = lines.len();
-    for (n, line) in lines.iter().enumerate().rev() {
-        following_detail[n] = next_detail;
-        if cargo_detail_name(line).is_some() {
-            next_detail = n;
-        }
-        following_panic[n] = next_panic;
-        following_header[n] = next_header;
-        following_boundary[n] = next_boundary;
-        following_cargo_boundary[n] = next_cargo_boundary;
-        let trimmed = line.trim_start();
-        let cargo_boundary = !possible_names[n] && cargo_suite_boundary(trimmed);
-        if cargo_boundary || independent_headers[n] {
-            next_panic = None;
-            next_header = None;
-            next_boundary = n;
-            if cargo_boundary {
-                next_cargo_boundary = n;
-            }
-        } else if let Some(name) = cargo_detail_name(line) {
-            next_header = Some(failure_key(name));
-        } else if cargo_panic_names(line).next().is_some() {
-            next_panic = Some(*line);
-            for name in cargo_panic_names(line) {
-                panic_positions
-                    .entry(failure_key(name))
-                    .or_default()
-                    .push(n);
-            }
-        }
-    }
-    for positions in panic_positions.values_mut() {
-        positions.reverse();
-    }
-    let has_later_panic = |name: &str, start: usize, end: usize| {
-        panic_positions.get(name).is_some_and(|positions| {
-            positions
-                .get(positions.partition_point(|position| *position <= start))
-                .is_some_and(|position| {
-                    // A matching detail after a completed earlier suite can
-                    // own this panic even when its Cargo banner was lost.
-                    // Printed sibling headers without that match cannot
-                    // detach the still-pending outer panic from its owner.
-                    *position < end
-                        && !panic_owners[*position].is_some_and(|(header, owner, summary)| {
-                            header > start
-                                && owner == name
-                                && summary.is_some_and(|summary| summary > start)
-                        })
-                })
-        })
-    };
-    let mut lists = Vec::new();
-    for (start, line) in lines.iter().enumerate() {
-        if *line != "failures:" {
-            continue;
-        }
-        let mut end = start + 1;
-        while end < lines.len() && lines[end].trim().is_empty() {
-            end += 1;
-        }
-        let mut names = HashSet::new();
-        while end < lines.len() {
-            let Some(name) = cargo_failure_name(lines[end]) else {
-                break;
-            };
-            names.insert(failure_key(name));
-            end += 1;
-        }
-        while end < lines.len() && lines[end].trim().is_empty() {
-            end += 1;
-        }
-        let matching_summary = end < lines.len()
-            && lines[end]
-                .strip_prefix("test result: FAILED. ")
-                .is_some_and(|tallies| {
-                    tallies.split(';').any(|field| {
-                        field
-                            .trim()
-                            .strip_suffix(" failed")
-                            .and_then(|count| count.parse::<usize>().ok())
-                            .is_some_and(|count| count >= names.len())
-                    })
-                });
-        let following_suite =
-            end < lines.len() && !possible_names[end] && cargo_suite_boundary(lines[end]);
-        if !names.is_empty()
-            && (end == lines.len() || matching_summary || following_suite)
-            && !names
-                .iter()
-                .any(|name| has_later_panic(name, start, following_cargo_boundary[start]))
-            && following_header[start].is_none_or(|header| !names.contains(header))
-        {
-            lists.push((start, names));
-        }
-    }
-    let mut owned = vec![false; lines.len()];
-    let mut headers = vec![false; lines.len()];
-    let mut expected = HashSet::new();
-    let mut owner = None;
-    let mut owner_diagnostic = false;
-    let mut closing = None;
-    let mut quoted_value = CargoValueQuoteState::default();
-    let mut abort_trailer = CargoAbortTrailer::default();
-    let list_has_name = |start: usize, name: &str| {
-        lists
-            .binary_search_by_key(&start, |(start, _)| *start)
-            .ok()
-            .is_some_and(|n| lists[n].1.contains(name))
-    };
-    let returning_lists: Vec<_> = lists
-        .iter()
-        .enumerate()
-        .filter_map(|(n, (start, names))| {
-            // A printed partial suite need not reach its own summary. A
-            // still-unmatched named panic corroborates its owner's returning
-            // list inside this Cargo scope, even before any inner tally.
-            let owner_panic = names.iter().any(|name| {
-                unmatched_panics.get(name).is_some_and(|positions| {
-                    positions
-                        .get(positions.partition_point(|position| *position < scope_starts[*start]))
-                        .is_some_and(|position| *position < *start)
-                })
-            });
-            (returning_footers[*start] || owner_panic).then_some(n)
-        })
-        .collect();
-    let closing_list = |after: usize, expected: &HashSet<&str>| {
-        let next = lists.partition_point(|(start, _)| *start <= after);
-        let first = next
-            + lists[next..]
-                .iter()
-                .position(|(_, names)| expected.is_subset(names))?;
-        let start = lists[first].0;
-        // A returning list can corroborate the still-open owner only until
-        // that name is introduced again. Do not borrow a later real binary's
-        // footer, even when its own output also prints Cargo transcripts.
-        let introduced = expected
-            .iter()
-            .filter_map(|name| {
-                let positions = introduced_positions.get(name)?;
-                positions
-                    .get(positions.partition_point(|position| *position <= start))
-                    .copied()
-            })
-            .min()
-            .unwrap_or(lines.len());
-        let selected = if expected.is_empty() {
-            // Bootstrap native-name corroboration from the nearest scope;
-            // no owner exists yet to justify a returning-footer search.
-            first
-        } else {
-            let next_return = returning_lists.partition_point(|n| lists[*n].0 <= start);
-            returning_lists[next_return..]
-                .iter()
-                .copied()
-                .take_while(|n| lists[*n].0 < introduced)
-                .filter(|n| expected.is_subset(&lists[*n].1))
-                .last()
-                .unwrap_or(first)
-        };
-        let boundary = following_boundary[lists[selected].0];
-        let scope_end = lists.partition_point(|(start, _)| following_boundary[*start] <= boundary);
-        let owner_end = lists.partition_point(|(start, _)| *start < introduced);
-        Some(
-            lists[selected..scope_end.min(owner_end)]
-                .iter()
-                .rfind(|(_, names)| expected.is_subset(names))
-                .map_or(lists[selected].0, |(start, _)| *start),
-        )
-    };
-    for (n, line) in lines.iter().enumerate() {
-        if owner.is_some()
-            && !quoted_value.quoted
-            && matches!(abort_trailer, CargoAbortTrailer::Exited)
-            && (following_detail[n] < closing.unwrap_or(lines.len())
-                || owner_diagnostic && closing.is_none())
-            && owner.is_none_or(|name| {
-                let Some(next_detail) = lines.get(following_detail[n]) else {
-                    return true;
-                };
-                let end = if cargo_detail_name(next_detail)
-                    .is_some_and(|next| failure_key(next) == name)
-                {
-                    // A printed repeated header cannot complete an owner
-                    // whose own failure has not appeared yet.
-                    if !owner_diagnostic {
-                        return false;
-                    }
-                    following_detail[n]
-                } else {
-                    let introduced = introduced_positions
-                        .get(name)
-                        .and_then(|positions| {
-                            positions.get(positions.partition_point(|position| *position <= n))
-                        })
-                        .copied()
-                        .unwrap_or(lines.len());
-                    closing.unwrap_or(lines.len()).min(introduced)
-                };
-                !has_later_panic(name, n, end)
-            })
-            && !possible_names[n]
-            && (line.trim_start().starts_with("Running ")
-                || line.trim_start().starts_with("Doc-tests "))
-        {
-            // A killed test binary cannot print its final list or tally.
-            // Its Cargo trailer corroborates this next suite independently
-            // of the previous inventory, including equal test names.
-            owner = None;
-            closing = None;
-            expected.clear();
-            abort_trailer = CargoAbortTrailer::default();
-            quoted_value = CargoValueQuoteState::default();
-        }
-        if owner.is_some() && quoted_value.quoted && closing == Some(n) {
-            closing = closing_list(n, &expected);
-        }
-        if owner.is_some() && !quoted_value.quoted && closing == Some(n) {
-            owner = None;
-            closing = None;
-            abort_trailer = CargoAbortTrailer::default();
-        }
-        if !quoted_value.quoted
-            && let Some(name) = cargo_detail_name(line)
-        {
-            let key = failure_key(name);
-            let corroborated = expected.contains(key)
-                || closing.is_some_and(|end| list_has_name(end, key))
-                // The preliminary legacy-prefix pass may have shortened a
-                // native name. Its suite's final list still corroborates the
-                // full header, including subsequent binaries' native names.
-                || (closing.is_none()
-                    && key.contains(" ... test ")
-                    && closing_list(n, &HashSet::new())
-                        .is_some_and(|end| list_has_name(end, key)));
-            if owner.is_none()
-                || (owner != Some(key)
-                    && corroborated
-                    // Printed sibling headers and panics remain the current
-                    // test's output when its own panic still follows.
-                    && owner.is_none_or(|name| {
-                        !has_later_panic(name, n, closing.unwrap_or(following_boundary[n]))
-                    })
-                    && following_panic[n].is_none_or(|panic| {
-                        // A Result error or should_panic failure may have no
-                        // named panic. The next detail's panic belongs there.
-                        let belongs_to_next_header = following_header[n]
-                            .is_some_and(|next| next != key && cargo_panic_matches(panic, next));
-                        cargo_panic_matches(panic, key)
-                            || belongs_to_next_header
-                            || cargo_panic_names(panic)
-                                .all(|name| !expected.contains(failure_key(name)))
-                    })
-                    && n > 0
-                    && lines[n - 1].trim().is_empty())
-            {
-                if !expected.contains(key)
-                    && let Some((_, suffix)) = key.rsplit_once(" ... test ")
-                {
-                    // Replace the preliminary shortened spelling once its
-                    // real header is accepted. Otherwise a later partial
-                    // binary can stay trapped inside this owner's detail.
-                    expected.remove(failure_key(suffix));
-                }
-                expected.insert(key);
-                if owner.is_none() || closing.is_none() {
-                    closing = closing_list(n, &expected);
-                }
-                owner = Some(key);
-                owner_diagnostic = false;
-                headers[n] = true;
-                quoted_value = CargoValueQuoteState::default();
-                abort_trailer = CargoAbortTrailer::default();
-            }
-        }
-        owned[n] = owner.is_some();
-        if owned[n] {
-            if !quoted_value.quoted {
-                owner_diagnostic |= owner.is_some_and(|name| cargo_panic_matches(line, name))
-                    || line.trim_start().starts_with("Error:")
-                    || line.contains("test did not panic as expected");
-                abort_trailer.observe(line);
-            }
-            // Track quotes only in libtest's multiline assertion values;
-            // ordinary stdout quotes do not change framing state.
-            cargo_value_quote_state(line, &mut quoted_value);
-        } else if let Some(name) = line
-            .strip_prefix("test ")
-            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-        {
-            expected.insert(failure_key(status_names.status_name(name)));
-        } else if line.starts_with("test result: ")
-            || line.trim_start().starts_with("Running ")
-            || line.trim_start().starts_with("Doc-tests ")
-            || cargo_running_count(line.trim_start()).is_some()
-        {
-            expected.clear();
-        }
-    }
-    (owned, headers)
 }
 
 pub(crate) fn parse_cargo(output: &str) -> Option<ParsedTestOutput> {
-    let lines: Vec<_> = output.lines().collect();
-    let message_rows = crate::rust_diagnostic_group::human_message_rows(&lines);
-    // First frame with the legacy last-prefix rule. Only names accepted by
-    // that framing can disambiguate a native path containing the delimiter;
-    // quoted data must not corroborate its own invented status prefix.
-    let fallback_names = CargoStatusNames::default();
-    let (rough_details, rough_headers) = cargo_detail_lines(&lines, &fallback_names);
-    let rough_names = cargo_name_lines(&lines, &rough_details, &fallback_names);
-    let status_names = CargoStatusNames::new(&lines, &rough_headers, &rough_names);
-    let (detail_lines, detail_headers) = cargo_detail_lines(&lines, &status_names);
-    let failure_name_lines = cargo_name_lines(&lines, &detail_lines, &status_names);
+    let source = crate::output_text::OutputText::source(output);
     let mut counts = TestCounts::default();
     let mut any_summary = false;
-    let mut counts_overflow = false;
-    let mut suite_open = false;
-    let mut suite_started = false;
-    let mut missing_summary = false;
-    let mut unreported_failures = false;
-    let mut structured_compiler_in_suite = false;
-    for (n, (line, in_detail)) in lines.iter().copied().zip(&detail_lines).enumerate() {
-        if *in_detail || failure_name_lines[n] || message_rows[n] {
-            continue;
-        }
-        let trimmed = line.trim_start();
-        if line == "failures:" {
-            unreported_failures = true;
-        }
-        if trimmed.starts_with("Running ") || trimmed.starts_with("Doc-tests ") {
-            missing_summary |= suite_open || unreported_failures;
-            suite_open = true;
-            suite_started = false;
-        } else if cargo_running_count(trimmed).is_some() {
-            missing_summary |= suite_open && suite_started;
-            suite_open = true;
-            suite_started = true;
-        } else if line.starts_with("test ")
-            && [" ... ok", " ... ignored", " ... FAILED"]
-                .iter()
-                .any(|suffix| line.ends_with(*suffix))
-        {
-            suite_open = true;
-            suite_started = true;
-        }
-        structured_compiler_in_suite |= suite_open
-            && (crate::rust_diagnostic_group::cargo_diagnostic(line).is_some()
-                || crate::rust_diagnostic_group::cargo_summary(line).is_some());
-        let Some(suite) = cargo_summary_counts(line) else {
+    for line in output.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("test result: ") else {
             continue;
         };
-        match (
-            counts.passed.checked_add(suite.passed),
-            counts.failed.checked_add(suite.failed),
-            counts.ignored.checked_add(suite.ignored),
-        ) {
-            (Some(passed), Some(failed), Some(ignored)) => {
-                counts = TestCounts {
-                    passed,
-                    failed,
-                    ignored,
-                };
+        // "FAILED. 2 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; …"
+        let Some((_verdict, tallies)) = rest.split_once(". ") else {
+            continue;
+        };
+        for part in tallies.split(';') {
+            let mut words = part.split_whitespace();
+            let Some(count) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
+                continue;
+            };
+            match words.next() {
+                Some("passed") => counts.passed = counts.passed.saturating_add(count),
+                Some("failed") => counts.failed = counts.failed.saturating_add(count),
+                Some("ignored") => counts.ignored = counts.ignored.saturating_add(count),
+                _ => {}
             }
-            _ => counts_overflow = true,
         }
         any_summary = true;
-        suite_open = false;
-        suite_started = false;
-        unreported_failures = false;
     }
-    // A bare list is a useful partial libtest capture, but must not steal a
-    // recognized runner's stdout when no original Cargo framing survived.
-    if !any_summary
-        && !suite_open
-        && !detail_headers.iter().any(|header| *header)
-        && detect_other_test_format(output)
-    {
+    if !any_summary {
         return None;
     }
-    // Match by suite AND name. Equal names in different binaries are separate
-    // failures; indexed lookups also avoid quadratic many-failure parsing.
-    let mut details: HashMap<(usize, String), String> = HashMap::new();
-    let mut detail_names = Vec::new();
-    let mut names = Vec::new();
-    let mut binaries = vec![None];
-    let mut suite = 0;
-    let mut suite_ended = false;
-    let mut suite_depth = 0_usize;
-    let mut ended_list = false;
-    let mut current: Option<(String, Vec<&str>)> = None;
-    for (line_number, line) in lines.iter().copied().enumerate() {
-        let in_detail = detail_lines[line_number];
-        // A compiler message between suites can quote a runner launch.
-        // Failure stdout keeps its existing owner and its complete text.
-        if !in_detail && message_rows[line_number] {
-            continue;
-        }
-        if !in_detail && let Some((name, block)) = current.take() {
-            detail_names.push((suite, name.clone()));
-            let text = details.entry((suite, name)).or_default();
-            if !text.is_empty() {
-                text.push('\n');
+    // Per-test verbatim blocks: `---- <name> stdout ----` up to the next
+    // block header, the final `failures:` name list, or a suite summary.
+    let mut detail_lines = vec![false; output.lines().count()];
+    let mut details: Vec<(String, OutputText, OutputText)> = Vec::new();
+    let mut current: Option<(String, Vec<&str>, OutputText)> = None;
+    for (index, line) in output.lines().enumerate() {
+        if let Some(inner) = line
+            .strip_prefix("---- ")
+            .and_then(|rest| rest.strip_suffix(" ----"))
+        {
+            if let Some((name, block, header)) = current.take() {
+                details.push((name, join_block(output, &source, &block), header));
             }
-            text.push_str(&join_block(&block));
-        }
-        if failure_name_lines[line_number]
-            && let Some(name) = cargo_failure_name(line)
-        {
-            names.push((suite, name.to_owned()));
-            ended_list = true;
+            let name = match inner.rsplit_once(' ') {
+                Some((name, "stdout" | "stderr")) => name,
+                _ => inner,
+            };
+            detail_lines[index] = true;
+            let header = if inner.ends_with(" stdout") {
+                join_block(output, &source, &[line])
+            } else {
+                OutputText::generated(format!("---- {name} stdout ----"))
+            };
+            current = Some((name.to_owned(), Vec::new(), header));
             continue;
         }
-        if current.is_none()
-            && (line.trim_start().starts_with("Running ")
-                || line.trim_start().starts_with("Doc-tests "))
-        {
-            binaries.push(Some(line.to_owned()));
-            suite = binaries.len() - 1;
-            suite_ended = false;
-            suite_depth = 0;
-            ended_list = false;
-        } else if current.is_none()
-            && (suite_ended || ended_list && suite_depth <= 1)
-            && (line.starts_with("running ")
-                || line.starts_with("test ")
-                || line == "failures:"
-                || detail_headers[line_number])
-        {
-            binaries.push(None);
-            suite = binaries.len() - 1;
-            suite_ended = false;
-            suite_depth = 0;
-            ended_list = false;
-        }
-        if current.is_none() {
-            if cargo_running_count(line).is_some() {
-                suite_depth = suite_depth.saturating_add(1);
-            } else if line.starts_with("test result: ") {
-                // A child libtest completion leaves its parent binary open.
-                // After the outer completion, a later headerless invocation
-                // gets a distinct unknown context instead of the old header.
-                suite_depth = suite_depth.saturating_sub(1);
-                suite_ended = suite_depth == 0;
-                ended_list = suite_ended;
-            } else if suite_depth == 0
-                && line.starts_with("test ")
-                && [" ... ok", " ... ignored", " ... FAILED"]
-                    .iter()
-                    .any(|suffix| line.ends_with(suffix))
-            {
-                suite_depth = 1;
+        if line == "failures:" || line.starts_with("test result: ") {
+            if let Some((name, block, header)) = current.take() {
+                details.push((name, join_block(output, &source, &block), header));
             }
-        }
-        if let Some(name) = line
-            .strip_prefix("test ")
-            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-            && current.is_none()
-        {
-            // Child tests may print without a newline while their parent
-            // prints its status. Prefer a corroborated native name (which
-            // can itself contain this delimiter), then the last test prefix.
-            names.push((suite, status_names.status_name(name).to_owned()));
-        }
-        if detail_headers[line_number]
-            && let Some(name) = cargo_detail_name(line)
-        {
-            if let Some((name, block)) = current.take() {
-                detail_names.push((suite, name.clone()));
-                let text = details.entry((suite, name)).or_default();
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(&join_block(&block));
-            }
-            current = Some((name.to_owned(), Vec::new()));
             continue;
         }
-        if !in_detail && line == "failures:" {
-            continue;
-        }
-        if let Some((_, block)) = current.as_mut() {
+        if let Some((_, block, _)) = current.as_mut() {
+            detail_lines[index] = true;
             block.push(line);
         }
     }
-    if let Some((name, block)) = current.take() {
-        detail_names.push((suite, name.clone()));
-        details
-            .entry((suite, name))
-            .or_default()
-            .push_str(&join_block(&block));
+    if let Some((name, block, header)) = current.take() {
+        details.push((name, join_block(output, &source, &block), header));
     }
-    // Partial and interleaved captures can lose individual status lines.
-    // Framed details still identify failures, even if other statuses survived.
-    names.extend(detail_names);
-    let mut seen = HashSet::new();
     let mut failures = Vec::new();
-    let mut failure_binaries = Vec::new();
-    for (suite, name) in names {
-        let lookup = name.strip_suffix(" - should panic").unwrap_or(&name);
-        if !seen.insert((suite, lookup.to_owned())) {
-            continue;
+    let mut failure_details = Vec::new();
+    let mut failure_statuses = Vec::new();
+    let mut failure_headers = Vec::new();
+    for line in output.lines() {
+        if let Some(name) = line
+            .strip_prefix("test ")
+            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+        {
+            let report = details.iter().find(|(candidate, _, _)| candidate == name);
+            let detail = report
+                .map(|(_, detail, _)| detail.clone())
+                .unwrap_or_default();
+            let old = failures.len();
+            push_unique_failure(&mut failures, &mut failure_details, name.to_owned(), detail);
+            if failures.len() > old {
+                failure_statuses.push(join_block(output, &source, &[line]));
+                failure_headers.push(
+                    report
+                        .map(|(_, _, header)| header.clone())
+                        .unwrap_or_default(),
+                );
+            }
         }
-        let detail = details
-            .remove(&(suite, lookup.to_owned()))
-            .unwrap_or_default();
-        failures.push(TestFailure { name, detail });
-        failure_binaries.push(binaries[suite].clone());
     }
-    if !(any_summary
-        || !failures.is_empty()
-        || output
-            .lines()
-            .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
-        || (suite_open
-            && (structured_compiler_in_suite
-                || output.lines().any(|line| line.trim_start() == "Caused by:"))))
-    {
-        return None;
+    if failures.is_empty() {
+        for (name, detail, header) in details {
+            let status = OutputText::generated(format!("test {name} ... FAILED"));
+            let old = failures.len();
+            push_unique_failure(&mut failures, &mut failure_details, name, detail);
+            if failures.len() > old {
+                failure_statuses.push(status);
+                failure_headers.push(header);
+            }
+        }
     }
+    // Label the final name list for presentation only. Report bodies above
+    // follow the wave attribution parse; no presentation boundary can reopen
+    // compiler parsing in a test-command view.
+    let mut in_names = false;
+    let failure_name_lines = output
+        .lines()
+        .map(|line| {
+            if line == "failures:" {
+                in_names = true;
+                return false;
+            }
+            if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
+                in_names = false;
+            }
+            in_names && !line.trim().is_empty()
+        })
+        .collect();
     Some(ParsedTestOutput {
-        counts: (any_summary
-            && !counts_overflow
-            && !missing_summary
-            && !suite_open
-            && !unreported_failures)
-            .then_some(counts),
-        failures,
-        failure_binaries,
+        failure_details,
+        failure_statuses,
+        failure_headers,
+        counts: Some(counts),
+        failure_binaries: vec![None; failures.len()],
         detail_lines,
         failure_name_lines,
+        failures,
     })
 }
 
@@ -1224,14 +343,21 @@ fn detect_pytest(output: &str) -> bool {
 }
 
 fn parse_pytest(output: &str) -> Option<ParsedTestOutput> {
+    let source = crate::output_text::OutputText::source(output);
     let counts = output.lines().rev().find_map(pytest_summary_counts)?;
     let mut failures = Vec::new();
+    let mut failure_details = Vec::new();
     let mut in_failure_section = false;
     let mut current: Option<(String, Vec<&str>)> = None;
     for line in output.lines() {
         if line.starts_with('=') && line.ends_with('=') && line.len() > 8 {
             if let Some((name, block)) = current.take() {
-                push_unique_failure(&mut failures, name, join_block(&block));
+                push_unique_failure(
+                    &mut failures,
+                    &mut failure_details,
+                    name,
+                    join_block(output, &source, &block),
+                );
             }
             let banner = line.trim_matches('=').trim();
             in_failure_section = banner == "FAILURES" || banner == "ERRORS";
@@ -1242,7 +368,12 @@ fn parse_pytest(output: &str) -> Option<ParsedTestOutput> {
         }
         if line.starts_with('_') && line.ends_with('_') && line.len() > 8 {
             if let Some((name, block)) = current.take() {
-                push_unique_failure(&mut failures, name, join_block(&block));
+                push_unique_failure(
+                    &mut failures,
+                    &mut failure_details,
+                    name,
+                    join_block(output, &source, &block),
+                );
             }
             current = Some((line.trim_matches('_').trim().to_owned(), Vec::new()));
             continue;
@@ -1252,7 +383,12 @@ fn parse_pytest(output: &str) -> Option<ParsedTestOutput> {
         }
     }
     if let Some((name, block)) = current.take() {
-        push_unique_failure(&mut failures, name, join_block(&block));
+        push_unique_failure(
+            &mut failures,
+            &mut failure_details,
+            name,
+            join_block(output, &source, &block),
+        );
     }
     if failures.is_empty() {
         // Quiet runs keep the one-line node ids from the short summary.
@@ -1265,16 +401,24 @@ fn parse_pytest(output: &str) -> Option<ParsedTestOutput> {
             };
             let name = rest.split(" - ").next().unwrap_or(rest).trim();
             if !name.is_empty() {
-                push_unique_failure(&mut failures, name.to_owned(), String::new());
+                push_unique_failure(
+                    &mut failures,
+                    &mut failure_details,
+                    name.to_owned(),
+                    crate::output_text::OutputText::new(),
+                );
             }
         }
     }
     Some(ParsedTestOutput {
+        failure_details,
+        failure_statuses: Vec::new(),
+        failure_headers: Vec::new(),
         counts: Some(counts),
-        failures,
-        failure_binaries: Vec::new(),
+        failure_binaries: vec![None; failures.len()],
         detail_lines: Vec::new(),
         failure_name_lines: Vec::new(),
+        failures,
     })
 }
 
@@ -1335,6 +479,7 @@ fn detect_unittest(output: &str) -> bool {
 }
 
 fn parse_unittest(output: &str) -> Option<ParsedTestOutput> {
+    let source = crate::output_text::OutputText::source(output);
     let total = output.lines().find_map(|line| {
         line.strip_prefix("Ran ")
             .and_then(|rest| rest.split_whitespace().next())
@@ -1372,6 +517,7 @@ fn parse_unittest(output: &str) -> Option<ParsedTestOutput> {
         ignored,
     };
     let mut failures = Vec::new();
+    let mut failure_details = Vec::new();
     let lines: Vec<&str> = output.lines().collect();
     let mut index = 0;
     while index < lines.len() {
@@ -1406,14 +552,22 @@ fn parse_unittest(output: &str) -> Option<ParsedTestOutput> {
         {
             block.pop();
         }
-        push_unique_failure(&mut failures, name, join_block(&block));
+        push_unique_failure(
+            &mut failures,
+            &mut failure_details,
+            name,
+            join_block(output, &source, &block),
+        );
     }
     Some(ParsedTestOutput {
+        failure_details,
+        failure_statuses: Vec::new(),
+        failure_headers: Vec::new(),
         counts: Some(counts),
-        failures,
-        failure_binaries: Vec::new(),
+        failure_binaries: vec![None; failures.len()],
         detail_lines: Vec::new(),
         failure_name_lines: Vec::new(),
+        failures,
     })
 }
 
@@ -1430,6 +584,7 @@ fn detect_gradle(output: &str) -> bool {
 }
 
 fn parse_gradle(output: &str) -> Option<ParsedTestOutput> {
+    let source = crate::output_text::OutputText::source(output);
     // "5 tests completed, 2 failed, 1 skipped" — printed only on failure;
     // a fully passing task reports no aggregate counts on this console.
     let mut counts = None;
@@ -1465,6 +620,7 @@ fn parse_gradle(output: &str) -> Option<ParsedTestOutput> {
     }
     // "LedgerTest > withdrawalIsWrongHere() FAILED" + indented cause lines.
     let mut failures = Vec::new();
+    let mut failure_details = Vec::new();
     let mut current: Option<(String, Vec<&str>)> = None;
     for line in output.lines() {
         if let Some(name) = line
@@ -1473,7 +629,12 @@ fn parse_gradle(output: &str) -> Option<ParsedTestOutput> {
             .filter(|name| name.contains(" > "))
         {
             if let Some((name, block)) = current.take() {
-                push_unique_failure(&mut failures, name, join_block(&block));
+                push_unique_failure(
+                    &mut failures,
+                    &mut failure_details,
+                    name,
+                    join_block(output, &source, &block),
+                );
             }
             current = Some((name.to_owned(), Vec::new()));
             continue;
@@ -1482,22 +643,39 @@ fn parse_gradle(output: &str) -> Option<ParsedTestOutput> {
         if let Some((_, block)) = current.as_mut().filter(|_| continues_block) {
             block.push(line);
         } else if let Some((name, block)) = current.take() {
-            push_unique_failure(&mut failures, name, join_block(&block));
+            push_unique_failure(
+                &mut failures,
+                &mut failure_details,
+                name,
+                join_block(output, &source, &block),
+            );
         }
     }
     if let Some((name, block)) = current.take() {
-        push_unique_failure(&mut failures, name, join_block(&block));
+        push_unique_failure(
+            &mut failures,
+            &mut failure_details,
+            name,
+            join_block(output, &source, &block),
+        );
     }
     Some(ParsedTestOutput {
+        failure_details,
+        failure_statuses: Vec::new(),
+        failure_headers: Vec::new(),
         counts,
-        failures,
-        failure_binaries: Vec::new(),
+        failure_binaries: vec![None; failures.len()],
         detail_lines: Vec::new(),
         failure_name_lines: Vec::new(),
+        failures,
     })
 }
 
-fn join_block(block: &[&str]) -> String {
+fn join_block(
+    source: &str,
+    original: &crate::output_text::OutputText,
+    block: &[&str],
+) -> crate::output_text::OutputText {
     let mut lines: &[&str] = block;
     while let Some((first, rest)) = lines.split_first()
         && first.trim().is_empty()
@@ -1509,17 +687,42 @@ fn join_block(block: &[&str]) -> String {
     {
         lines = rest;
     }
-    lines.join("\n")
+    use crate::output_text::JoinOutputText;
+    lines
+        .iter()
+        .map(|line| {
+            let start = line.as_ptr() as usize - source.as_ptr() as usize;
+            let mut row = original.slice(start..start + line.len());
+            // Joining parser-owned report rows copies their original LF. CR is
+            // omitted when the wave parser normalizes CRLF.
+            let newline =
+                start + line.len() + usize::from(source[start + line.len()..].starts_with("\r\n"));
+            if source.as_bytes().get(newline) == Some(&b'\n') {
+                row.set_ending(original.slice(newline..newline + 1));
+            }
+            row
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
-fn push_unique_failure(failures: &mut Vec<TestFailure>, name: String, detail: String) {
+fn push_unique_failure(
+    failures: &mut Vec<TestFailure>,
+    origins: &mut Vec<crate::output_text::OutputText>,
+    name: String,
+    detail: crate::output_text::OutputText,
+) {
     if failures
         .iter()
-        .any(|failure| failure.name == name && failure.detail == detail)
+        .any(|failure| failure.name == name && failure.detail == detail.text)
     {
         return;
     }
-    failures.push(TestFailure { name, detail });
+    failures.push(TestFailure {
+        name,
+        detail: detail.text.clone(),
+    });
+    origins.push(detail);
 }
 
 // ------------------------------------------------------------------ renderer
@@ -1552,7 +755,111 @@ pub fn render_test_run_output(
     safe_output: &str,
     context: &TestRunRenderContext<'_>,
 ) -> String {
-    let mut out = String::new();
+    render_test_run_output_with_budget(
+        summary,
+        safe_output,
+        context,
+        TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
+    )
+}
+
+/// The daemon reserves its terminal diagnosis before selecting this page.
+#[must_use]
+pub fn render_test_run_output_with_budget(
+    summary: &TestRunSummary,
+    safe_output: &str,
+    context: &TestRunRenderContext<'_>,
+    max_bytes: usize,
+) -> String {
+    render_test_run_output_with_segments(summary, safe_output, context, max_bytes).text
+}
+
+/// A typed test presentation with source identities for every retained slice.
+#[must_use]
+pub fn render_test_run_output_with_segments(
+    summary: &TestRunSummary,
+    safe_output: &str,
+    context: &TestRunRenderContext<'_>,
+    max_bytes: usize,
+) -> crate::RenderedOutput {
+    let max_bytes = max_bytes.min(TEST_RUN_FAILURE_DETAIL_MAX_BYTES);
+    let original = OutputText::source(safe_output);
+    let selected =
+        render_test_run_selection(summary, &original, context, max_bytes.saturating_sub(512));
+    let complete =
+        context.limit_reached.is_none() && context.source_unavailable_bytes_at_least == 0;
+    let full_source = selected.source_map(safe_output);
+    if complete
+        && full_source.retained_counts().0 == full_source.bytes
+        && provider_request_text_projection_bytes(&selected) <= max_bytes
+    {
+        return crate::RenderedOutput {
+            text: selected.text,
+            source: full_source,
+        };
+    }
+    let original_paging = if context.capture_retained {
+        strip_ansi(&capture_paging_hint(
+            context.call_id,
+            context.output_bytes,
+            context.source_unavailable_bytes_at_least,
+        ))
+    } else {
+        String::new()
+    };
+    let selected = selected.strip_ansi();
+    let body = if original_paging.is_empty() {
+        selected.clone()
+    } else {
+        selected.slice(0..selected.len().saturating_sub(original_paging.len() + 1))
+    };
+    let mut source = body.source_map(safe_output);
+    let paging = if provider_request_text_projection_bytes(&original_paging) > max_bytes / 4 {
+        "call list_tools({\"filter\":\"task_output\"}) first; page this call's retained capture with task_output"
+    } else {
+        &original_paging
+    };
+    let footer = if paging.is_empty() {
+        String::new()
+    } else {
+        format!("\n{paging}")
+    };
+    let budget = max_bytes.saturating_sub(if footer.is_empty() {
+        0
+    } else {
+        provider_request_text_projection_bytes(&footer)
+    });
+    source.bytes = source
+        .bytes
+        .saturating_add(context.source_unavailable_bytes_at_least as usize);
+    source.exact = complete;
+    let capped = source.cap(&body, budget, "test_run_source_cap", false);
+    let source = source.after_cap(body.len(), &capped);
+    crate::RenderedOutput {
+        text: format!("{}{}", capped.text, footer),
+        source,
+    }
+}
+
+fn unmarked_source_selection(
+    source: &OutputText,
+    elided: haider_protocol::context::ElidedText,
+) -> OutputText {
+    let head = elided.savings.retained_head_bytes.unwrap_or(0) as usize;
+    let tail = elided.savings.retained_tail_bytes.unwrap_or(0) as usize;
+    let mut result = source.slice(0..head);
+    result.push_str("\n[... output omitted; page with task_output ...]\n");
+    result.append(&source.slice(source.len().saturating_sub(tail)..source.len()));
+    result
+}
+
+fn render_test_run_selection(
+    summary: &TestRunSummary,
+    safe_output: &OutputText,
+    context: &TestRunRenderContext<'_>,
+    selection_budget: usize,
+) -> OutputText {
+    let mut out = OutputText::new();
     let exit = context
         .exit_code
         .map_or_else(|| "none".to_owned(), |code| code.to_string());
@@ -1587,9 +894,10 @@ pub fn render_test_run_output(
             "run terminated early by {limit}; the transcript is incomplete and parsing was skipped — the partial capture is authoritative"
         );
     }
-    let complete_inline = context.limit_reached.is_none()
+    let complete_inline_candidate = context.limit_reached.is_none()
         && context.source_unavailable_bytes_at_least == 0
-        && safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES;
+        && (safe_output.len() <= PROCESS_INLINE_RETENTION_BYTES
+            || summary.format == TestOutputFormat::Unknown);
     let silent_failure = context.exit_code != Some(0)
         && context.limit_reached.is_none()
         && summary.format != TestOutputFormat::Unknown
@@ -1601,15 +909,55 @@ pub fn render_test_run_output(
             "command exited with a failure outside the recognized test summary (exit_code={exit}); see the output below"
         );
     }
+    let cargo_context = || {
+        (summary.format == TestOutputFormat::CargoTest)
+            .then(|| {
+                crate::rust_output::source_render::cargo_context_for_test_output(
+                    safe_output,
+                    selection_budget / 4,
+                )
+            })
+            .flatten()
+    };
+    let mut cargo = if complete_inline_candidate {
+        None
+    } else {
+        cargo_context()
+    };
+    let cargo_cost = cargo.as_ref().map_or(0, |text| {
+        crate::provider_request_text_projection_bytes(text)
+    });
+    let failure_budget = selection_budget
+        .saturating_sub(cargo_cost + crate::provider_request_text_projection_bytes(&out) + 1024);
     if !summary.failures.is_empty() {
-        let mut section = String::from("failing tests (verbatim):\n");
-        for failure in summary.failures.iter().take(TEST_RUN_MAX_LISTED_FAILURES) {
+        let mut section = OutputText::from("failing tests (verbatim):\n");
+        let normalized = safe_output.strip_ansi();
+        let parsed = match summary.format {
+            TestOutputFormat::CargoTest => parse_cargo(&normalized),
+            TestOutputFormat::Pytest => parse_pytest(&normalized),
+            TestOutputFormat::PythonUnittest => parse_unittest(&normalized),
+            TestOutputFormat::GradleJunit => parse_gradle(&normalized),
+            TestOutputFormat::Unknown => None,
+        };
+        for (n, failure) in summary
+            .failures
+            .iter()
+            .take(TEST_RUN_MAX_LISTED_FAILURES)
+            .enumerate()
+        {
             let _ = writeln!(section, "--- {} ---", failure.name);
             if failure.detail.is_empty() {
                 section.push_str("(no per-test output captured; page the capture)\n");
             } else {
-                section.push_str(&failure.detail);
-                section.push('\n');
+                if let Some(detail) = parsed
+                    .as_ref()
+                    .and_then(|parsed| parsed.failure_details.get(n))
+                {
+                    section.append(&normalized.project(detail.clone()));
+                } else {
+                    section.push_str(&failure.detail);
+                }
+                section.newline();
             }
         }
         if summary.failures.len() > TEST_RUN_MAX_LISTED_FAILURES {
@@ -1619,48 +967,167 @@ pub fn render_test_run_output(
                 summary.failures.len() - TEST_RUN_MAX_LISTED_FAILURES
             );
         }
-        match elide_text_head_tail(
-            &section,
-            TEST_RUN_FAILURE_DETAIL_MAX_BYTES,
-            "test_run_failure_detail",
-        ) {
-            Some(elided) => out.push_str(&elided.text),
-            None => out.push_str(&section),
+        if summary.format == TestOutputFormat::CargoTest
+            && crate::provider_request_text_projection_bytes(&section) > failure_budget
+        {
+            if let Some(mut parsed) = parse_cargo(&normalized) {
+                for fragments in [
+                    &mut parsed.failure_details,
+                    &mut parsed.failure_statuses,
+                    &mut parsed.failure_headers,
+                ] {
+                    for fragment in fragments {
+                        *fragment = normalized.project(fragment.clone());
+                    }
+                }
+                let omitted = parsed
+                    .failures
+                    .len()
+                    .saturating_sub(TEST_RUN_MAX_LISTED_FAILURES);
+                parsed.failures.truncate(TEST_RUN_MAX_LISTED_FAILURES);
+                parsed
+                    .failure_binaries
+                    .truncate(TEST_RUN_MAX_LISTED_FAILURES);
+                out.append(&crate::rust_output::source_render::compact_failures(
+                    &parsed,
+                    &[],
+                    parsed.failures.len(),
+                    failure_budget,
+                ));
+                out.newline();
+                if omitted > 0 {
+                    let _ = writeln!(
+                        out,
+                        "[... {omitted} more failing tests; page the capture for the rest]"
+                    );
+                }
+            }
+        } else if provider_request_text_projection_bytes(&section) > failure_budget {
+            out.append(&unmarked_source_selection(
+                &section,
+                mark_text_elision_with_provider_budget(
+                    &section,
+                    failure_budget,
+                    "test_run_failure_detail",
+                    0,
+                    true,
+                ),
+            ));
+        } else {
+            out.append(&section);
         }
     } else if summary.counts.is_some_and(|counts| counts.failed > 0) {
         out.push_str(
             "failing-test details were not found in the recognized output sections; page the capture\n",
         );
     }
-    if complete_inline {
-        out.push_str("full output (complete):\n");
-        out.push_str(safe_output);
+    if complete_inline_candidate {
+        let mut full = out.clone();
+        full.push_str("full output (complete):\n");
+        full.append(safe_output);
         if !safe_output.ends_with('\n') {
-            out.push('\n');
+            full.newline();
         }
-        return out;
-    }
-    if summary.format == TestOutputFormat::Unknown || silent_failure {
-        out.push_str("output tail:\n");
-        match elide_text_head_tail(
-            safe_output,
-            TEST_RUN_UNKNOWN_TAIL_MAX_BYTES,
-            "test_run_unknown_format_tail",
-        ) {
-            Some(elided) => out.push_str(&elided.text),
-            None => out.push_str(safe_output),
+        // Missing-report notices and escaping can expand even a small
+        // capture. Only the complete assembled view can prove it fits.
+        if provider_request_text_projection_bytes(&full) <= selection_budget {
+            return full;
         }
-        if !out.ends_with('\n') {
-            out.push('\n');
+        cargo = cargo_context();
+    }
+    let tail_source =
+        (summary.format == TestOutputFormat::Unknown || silent_failure).then_some(safe_output);
+    let mut tail = tail_source.map_or_else(OutputText::new, |source| {
+        let body = if summary.format == TestOutputFormat::Unknown {
+            crate::rust_output::source_render::verbatim_cargo_context(
+                source,
+                selection_budget.saturating_sub(provider_request_text_projection_bytes(&out) + 512),
+            )
+            .unwrap_or_default()
+        } else {
+            elide_text_head_tail(
+                source,
+                TEST_RUN_UNKNOWN_TAIL_MAX_BYTES,
+                "test_run_unknown_format_tail",
+            )
+            .map_or_else(
+                || source.clone(),
+                |elided| unmarked_source_selection(source, elided),
+            )
+        };
+        let mut tail = OutputText::from("output tail:\n");
+        tail.append(&body);
+        tail.newline();
+        tail
+    });
+    let paging = if context.capture_retained {
+        format!(
+            "{}\n",
+            capture_paging_hint(
+                context.call_id,
+                context.output_bytes,
+                context.source_unavailable_bytes_at_least,
+            )
+        )
+    } else {
+        String::new()
+    };
+    let append_context = |out: &mut OutputText, cargo: &Option<OutputText>, tail: &OutputText| {
+        if let Some(cargo) = cargo {
+            out.append(cargo);
+            out.newline();
         }
+        out.append(tail);
+        out.push_str(&paging);
+    };
+    let mut complete = out.clone();
+    append_context(&mut complete, &cargo, &tail);
+    if provider_request_text_projection_bytes(&complete) > selection_budget {
+        // Failure identities and repair text have already earned their space.
+        // Shrink the lower-priority tail first. Re-render from the source so
+        // omitted-byte counts remain exact rather than nesting elisions.
+        let tail_marker_budget = 256;
+        let fixed_cost = provider_request_text_projection_bytes(&out)
+            + provider_request_text_projection_bytes(&paging);
+        let cargo_budget = selection_budget
+            .saturating_sub(fixed_cost + usize::from(tail_source.is_some()) * tail_marker_budget);
+        if cargo
+            .as_ref()
+            .is_some_and(|cargo| provider_request_text_projection_bytes(cargo) + 2 > cargo_budget)
+        {
+            // Cargo context is selected again from the original lines so its
+            // omitted-line count and paging hint remain intact too.
+            cargo = crate::rust_output::source_render::cargo_context_for_test_output(
+                safe_output,
+                cargo_budget.saturating_sub(2),
+            );
+        }
+        if let Some(source) = tail_source {
+            let mut fixed = out.clone();
+            append_context(&mut fixed, &cargo, &OutputText::from("output tail:\n\n"));
+            let budget =
+                selection_budget.saturating_sub(provider_request_text_projection_bytes(&fixed));
+            let body = if summary.format == TestOutputFormat::Unknown {
+                crate::rust_output::source_render::verbatim_cargo_context(source, budget)
+                    .unwrap_or_default()
+            } else {
+                unmarked_source_selection(
+                    source,
+                    mark_text_elision_with_provider_budget(
+                        source,
+                        budget,
+                        "test_run_unknown_format_tail",
+                        0,
+                        true,
+                    ),
+                )
+            };
+            tail = OutputText::from("output tail:\n");
+            tail.append(&body);
+            tail.newline();
+        }
+        complete = out;
+        append_context(&mut complete, &cargo, &tail);
     }
-    if context.capture_retained {
-        out.push_str(&capture_paging_hint(
-            context.call_id,
-            context.output_bytes,
-            context.source_unavailable_bytes_at_least,
-        ));
-        out.push('\n');
-    }
-    out
+    complete
 }

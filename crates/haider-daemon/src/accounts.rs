@@ -6000,7 +6000,10 @@ async fn handle_refresh_identity(
                 id_token: bundle.id_token(),
                 captured_at: unix_ms_after(Duration::ZERO),
             }) {
-                Ok(Some(identity)) => Some(identity),
+                Ok(Some(identity)) => Some(AccountIdentity {
+                    subject_hash: Some(bundle.identity.subject_hash.clone()),
+                    ..identity
+                }),
                 Ok(None) => bundle
                     .account_identity
                     .clone()
@@ -8242,12 +8245,17 @@ async fn provider_management_events(
         let Some(metadata) = store.session_metadata(&session_id).await? else {
             continue;
         };
-        let bound_provider = match crate::lockdown::global() {
-            Ok(manager) => manager
-                .latest_session_provider(&profile_id, session_id.as_str())
-                .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?,
-            Err(_) => None,
-        };
+        let binding_profile = profile_id.clone();
+        let binding_session = session_id.as_str().to_owned();
+        let bound_provider = crate::lockdown::on_blocking_pool(move || {
+            crate::lockdown::global()
+                .ok()
+                .map(|manager| manager.latest_session_provider(&binding_profile, &binding_session))
+                .transpose()
+                .map(Option::flatten)
+        })
+        .await
+        .map_err(|error| HaiderError::new(ErrorCode::Internal, error.to_string(), false))?;
         if metadata.provider != provider && bound_provider.as_deref() != Some(provider) {
             continue;
         }
@@ -11348,6 +11356,7 @@ fn api_key_identity(provider: &str, secret: &[u8]) -> AccountIdentity {
         .and_then(|fingerprint| AccountIdentity::sanitized_field(&fingerprint))
         .map(|fingerprint| format!("…{fingerprint}"));
     AccountIdentity {
+        subject_hash: None,
         email: None,
         display_name: Some(last_four.map_or_else(
             || format!("{provider} API key"),

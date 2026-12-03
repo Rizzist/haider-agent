@@ -1,0 +1,2 @@
+# Preserve captured line endings and whitespace byte-for-byte.
+*.raw -text -whitespace

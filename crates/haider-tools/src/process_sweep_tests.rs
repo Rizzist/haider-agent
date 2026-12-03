@@ -1,4 +1,4 @@
-//! Darwin sweep permission errors require a positive cleanup witness.
+//! Darwin sweep completion requires a positive cleanup witness.
 #![allow(clippy::expect_used)]
 
 use super::*;
@@ -177,5 +177,35 @@ async fn sweep_permission_recovery_never_hides_a_live_descendant_denial() {
         !finish_sweep_signal(denied(), fixture.group, fixture.pid, Signal::KILL, true)
             .await
             .expect("completed cleanup now has a positive witness")
+    );
+}
+
+/// Successful delivery must also await exit; the original Child pins the group.
+#[tokio::test]
+async fn successful_kill_waits_for_the_live_leader_to_exit() {
+    // Independent leaders expose an early return despite incidental fast exit.
+    for _ in 0..16 {
+        let fixture = PinnedGroup::new(false);
+        kill_group_for_sweep(fixture.group, fixture.pid, false)
+            .await
+            .expect("successful KILL completes cleanup");
+        assert!(haider_platform::process_leader_exited(fixture.pid).expect("exited leader"));
+        assert!(
+            haider_platform::process_group_contains_only_leader(fixture.group, fixture.pid)
+                .expect("only the pinned leader remains")
+        );
+    }
+}
+
+#[tokio::test]
+async fn successful_kill_waits_for_an_exited_leaders_descendant() {
+    let fixture = PinnedGroup::new(true);
+    fixture.wait_for_zombie();
+    kill_group_for_sweep(fixture.group, fixture.pid, true)
+        .await
+        .expect("descendant cleanup");
+    assert!(
+        haider_platform::process_group_contains_only_leader(fixture.group, fixture.pid)
+            .expect("descendant has finished exiting")
     );
 }

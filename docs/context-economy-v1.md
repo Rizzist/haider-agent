@@ -147,13 +147,19 @@ failure, the name and primary panic location are identity. Other required repair
 lines (assertion messages, values, repeated panics, `Caused by:` chains) share a
 per-failure budget measured as escaped bytes, and the rest are counted in a
 `more repair lines for this failure` marker, so one failure cannot crowd out the
-identities after it. The first indexed failure may shrink that context to the
-remaining budget, so a fitting identity is never lost to its own context.
-Failures belong to their test binary, including names repeated in other binaries.
+identities after it. Short repair values stay whole; longer context may shrink
+to the remaining budget. Omitted optional output lines are counted separately.
+Failure owners, counts and per-owner reports follow the wave test parser,
+including its behavior for repeated names and printed Cargo framing. Bounded
+verbatim excerpts can retain additional raw lines without assigning a failure
+owner. Attribution improvements are deferred to 974.
 Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
 
-Repeated compiler diagnostics show one cause and numbered location sets. A
-cause is everything except the location: level, code, message, labels and
+Diagnostic grouping changes presentation after the wave selects an output
+route. Shell command text does not select a route or establish test attribution.
+Captures accepted by the wave test parser keep the wave's selected presentation
+and compiler context. Compiler-only captures can show repeated diagnostics as one cause and
+numbered location sets. A cause is everything except the location: level, code, message, labels and
 their span roles, children, literal replacements, applicability, macro names
 and unknown metadata. The location is the span coordinates, the source
 excerpt with its highlight columns, and (for human output) gutter numbers and
@@ -221,9 +227,11 @@ size, small mixed groups, grouped warning locations and exact duplicate accounti
 above the inline retention window also keep their compact views. Other medium
 mixed captures retain the verbatim fallback when their provider projection fits
 the cap and reduction plus paging/accounting overhead would grow the view.
-Partial libtest captures with structured compiler records retain test ownership
-and leave unfinished test totals unknown.
-Generic and unrecognized adapters keep their
-existing adapter rules.
+Partial and mixed test captures keep the wave's attribution and output route;
+a compiler record or test banner does not establish additional test ownership.
+Decoded compact compiler fields and generated annotations carry no original
+source ranges. Omitted bytes and lines come only from the union of retained
+original source ranges, including after later output caps. Other output keeps
+the wave's adapter rules.
 When an oversized generic or legacy view needs a final head/tail cap, the
 presenter measures JSON escaping to fill the available provider byte budget.

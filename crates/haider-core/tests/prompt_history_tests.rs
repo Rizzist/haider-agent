@@ -7452,14 +7452,17 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../haider-tools/tests/fixtures/output_budget");
-    for name in [
-        "n3-many-errors-8000.log",
-        "n2-many-fail-two-binaries.log",
-        "n11-many-snapshot-asserts.log",
+    for (name, command) in [
+        ("n3-many-errors-8000.log", "cargo check"),
+        ("n2-many-fail-two-binaries.log", "cargo test"),
+        ("n11-many-snapshot-asserts.log", "cargo test"),
     ] {
         let raw = std::fs::read_to_string(root.join(name)).expect("Opus budget fixture");
         let (digest, complete) =
-            haider_tools::task_completion_digest(raw.as_bytes(), true).expect("Rust digest");
+            haider_tools::task_completion_digest_with_segments(command, raw.as_bytes(), true, None)
+                .expect("Rust digest");
+        let selected_digest = digest;
+        let digest = selected_digest.text.clone();
         let event = TaskCompleted {
             completion_consumer: None,
             task: TaskId::new("task-0123456789abcdef0123456789abcdef"),
@@ -7471,7 +7474,7 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
             output_bytes: raw.len() as u64,
             output_sha256: None,
             tail: raw.clone(),
-            output_digest: Some(digest),
+            output_digest: Some(digest.clone()),
             output_digest_complete: complete,
             artifact: Some(ArtifactRef::new("blake3:fake-budget-capture")),
             full_output_unavailable: false,
@@ -7486,7 +7489,17 @@ fn rust_completion_notices_include_metadata_and_paging_within_four_kib() {
             "{name}: {} B notice",
             notice.len()
         );
-        assert!(notice.contains("more omitted; page with task_output"));
+        assert!(
+            notice.contains(&digest),
+            "notice preserves the digest's source selection and disclosure"
+        );
+        haider_tools::output_source_test_support::assert_forwarded_source_counts(
+            &raw,
+            &notice,
+            &selected_digest,
+        );
+        assert!(haider_tools::provider_request_text_projection_bytes(&notice) <= TASK_TAIL_BYTES);
+        assert!(notice.contains("exited with code 101"));
         assert!(notice.contains("list_tools({\"filter\":\"task_output\"}) first"));
         assert!(notice.contains("task-0123456789abcdef0123456789abcdef"));
         // Old over-cap digest and legacy tail facts must also obey the ceiling.
@@ -7811,6 +7824,39 @@ async fn clipped_legacy_process_envelopes_replay_with_their_capture_paging_hint(
                 .await
                 .expect("second replay");
             assert_eq!(messages, replay, "deterministic replay");
+        }
+    }
+}
+
+#[test]
+fn shell_command_replay_retains_wave_compiler_diagnostics() {
+    let diagnostics = (0..80)
+        .map(|n| format!("error[E0308]: replay_{n}\n --> src/lib.rs:{n}:59\n"))
+        .collect::<String>();
+    // Each progress row is 64 bytes, so the replay buffer's 2 KiB stream
+    // boundary falls between rows rather than splitting a diagnostic.
+    let raw = format!(
+        "{}{}",
+        format!("{:<63}\n", "    Checking dependency v0.1.0").repeat(64),
+        diagnostics
+    );
+    assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    for command in [
+        "cargo check; cargo test --lib",
+        "cargo bench",
+        "cargo nextest run",
+    ] {
+        let mut output = haider_core::UserCommandOutput::default();
+        output.push(haider_protocol::item::OutputStream::Stdout, raw.as_bytes());
+        let view = output.finish_for_command(command, true, 0, true);
+        assert!(
+            !view
+                .output_preview
+                .lines()
+                .any(|line| line.starts_with("rust:"))
+        );
+        for line in diagnostics.lines() {
+            assert!(view.output_preview.contains(line), "lost {line}");
         }
     }
 }

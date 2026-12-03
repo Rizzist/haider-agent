@@ -2,6 +2,12 @@
   "contract": "haider-client-wire/v1",
   "methods": [
     {
+      "request_method": "agent.resolve",
+      "response_method": "agent.resolve",
+      "request": {"method":"agent.resolve","session_id":"session-parent","agent":"agent-child"},
+      "response": {"method":"agent.resolve","manifest":{"agent":"agent-child","role":"subagent","task":"pending child","model_profile":"fake-model","grant":{"tools":[],"effect_ceiling":[]},"placement":{"placement":"local"},"lease":"lease-child","fencing_epoch":3,"attempt":0,"coordinates":{"child_session_id":"session-child","parent_session_id":"session-parent","background":true}}}
+    },
+    {
       "request_method": "agent.cancel_all",
       "response_method": "agent.cancel_all",
       "request": {"method":"agent.cancel_all","command_id":"command-cancel-all","session_id":"session-parent","worker_generation":3},
@@ -264,6 +270,12 @@
       "response_method": "usage.history_range",
       "request": {"method":"usage.history_range","through_date":"2026-08-24","days":2},
       "response": {"method":"usage.history_range","through_date":"2026-08-24","device_id":"dev-0123456789abcdef0123456789abcdef","days":[{"date":"2026-08-23"},{"date":"2026-08-24","total":{"sampled_slots":1,"requests":0,"errors":0,"input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"subagents_spawned":0}}],"availability":{"state":"available"}}
+    },
+    {
+      "request_method": "usage.reset_apply",
+      "response_method": "usage.reset_apply",
+      "request": {"method":"usage.reset_apply","command_id":"reset-command","session_id":"session-1","account":"openai-oauth"},
+      "response": {"method":"usage.reset_apply","result":{"approval_id":"approval-redacted","account":"openai-oauth","status":"approval_pending"},"menu_id":"menu-redacted","request_seq":42,"worker_generation":7}
     },
     {
       "request_method": "monitor.list",

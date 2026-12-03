@@ -1,0 +1,1288 @@
+{
+  "cases": 114,
+  "failures": [
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "A=x ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": ">out ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "A=x 2>out ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "2>out A=x ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "! ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test &&",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test ||",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test |",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test >",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "| cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "&& cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": ";; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "(true) cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "A=x { cargo test; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test; >",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test; &",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test; <>",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo {test,--offline}",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo {test,}",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo tes{t,}",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo te?t",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo [t]est",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo $SUBCOMMAND",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo \"$SUBCOMMAND\"",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo $'test'",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo $\"test\"",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    }
+  ],
+  "rows": [
+    {
+      "group": "unsupported",
+      "command": "case x in cargo|rustc) :;; esac",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; case x in cargo|rustc) :;; esac",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "case x in cargo|rustc) :;; esac; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo() { :; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; cargo() { :; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo() { :; }; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "function cargo { :; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; function cargo { :; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "function cargo { :; }; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "function cargo() { :; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; function cargo() { :; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "function cargo() { :; }; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "if cargo test; then :; fi",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; if cargo test; then :; fi",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "if cargo test; then :; fi; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "while cargo test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; while cargo test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "while cargo test; do :; done; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "until cargo test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; until cargo test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "until cargo test; do :; done; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "for cargo in test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; for cargo in test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "for cargo in test; do :; done; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "select cargo in test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; select cargo in test; do :; done",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "select cargo in test; do :; done; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "(( cargo | test ))",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; (( cargo | test ))",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "(( cargo | test )); cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "[[ cargo == test ]]",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; [[ cargo == test ]]",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "[[ cargo == test ]]; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "echo $(cargo test)",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; echo $(cargo test)",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "echo $(cargo test); cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "echo `cargo test`",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; echo `cargo test`",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "echo `cargo test`; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cat <(cargo test)",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; cat <(cargo test)",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cat <(cargo test); cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "printf x ${x:-cargo test}",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; printf x ${x:-cargo test}",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "printf x ${x:-cargo test}; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "echo $(( 1 + 2 ))",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "cargo check; echo $(( 1 + 2 ))",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "unsupported",
+      "command": "echo $(( 1 + 2 )); cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf '%s' prefix{cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf '%s' prefix{cargo test; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf '%s' { cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf '%s' { cargo test; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "A=x{cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "A=x{cargo test; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf x >out{cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf x >out{cargo test; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "env -u x{cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "env -u x{cargo test; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf '%s' '{a,b}'",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf '%s' '{a,b}'; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf '%s' {a,b}",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf '%s' {a,b}; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf '%s' {1..3}",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf '%s' {1..3}; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf '%s' 'cargo(test)'",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf '%s' 'cargo(test)'; cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "literal",
+      "command": "printf %s cargo\\(test\\)",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "literal-with-compiler",
+      "command": "printf %s cargo\\(test\\); cargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "{ cargo test; }",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "(cargo test)",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "{ (cargo test); }",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "({ cargo test; })",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "cargo check && { cargo test; }",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "cargo check || (cargo test)",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "cargo check; { cargo test; }",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "cargo check | (cargo test)",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "! A=x cargo test",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "! >out cargo test",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "2>out cargo test",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "A=x 2>out cargo test",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "cargo test # cargo check",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "echo ok # cargo test\ncargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "car\\\ngo te\\\nst",
+      "acceptable": [
+        "Test"
+      ],
+      "actual": "Test",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "cat <<EOF\ncargo test\nEOF\ncargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "modeled",
+      "command": "cat <<-EOF\n\tcargo test\n\tEOF\ncargo check",
+      "acceptable": [
+        "Compiler"
+      ],
+      "actual": "Compiler",
+      "pass_": true
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "A=x ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": ">out ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "A=x 2>out ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "2>out A=x ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "! ! cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test &&",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test ||",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test |",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test >",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "| cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "&& cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": ";; cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "(true) cargo test",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "A=x { cargo test; }",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test; >",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test; &",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "invalid-or-opaque-prefix",
+      "command": "cargo test; <>",
+      "acceptable": [
+        "Unknown"
+      ],
+      "actual": "Test",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo {test,--offline}",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo {test,}",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo tes{t,}",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo te?t",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo [t]est",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo $SUBCOMMAND",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo \"$SUBCOMMAND\"",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo $'test'",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo $\"test\"",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Compiler",
+      "pass_": false
+    },
+    {
+      "group": "expanded",
+      "command": "cargo ${SUBCOMMAND}",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "expanded",
+      "command": "cargo $(echo test)",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    },
+    {
+      "group": "expanded",
+      "command": "cargo `echo test`",
+      "acceptable": [
+        "Unknown",
+        "Test"
+      ],
+      "actual": "Unknown",
+      "pass_": true
+    }
+  ]
+}

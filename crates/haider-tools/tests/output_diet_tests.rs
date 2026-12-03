@@ -5,6 +5,7 @@ mod compact_view;
 
 use base64::Engine as _;
 use haider_protocol::context::ContextSavingsMeasurement;
+use haider_tools::reduce_command_output;
 use haider_tools::{
     OutputAdapter, PROCESS_INLINE_RETENTION_BYTES, ProcessOutputChunk,
     REDUCED_TOOL_OUTPUT_MAX_BYTES, elide_text_head_tail, estimated_text_tokens,
@@ -17,7 +18,13 @@ fn rust_reducer_keeps_distinct_sites_with_identical_headlines() {
     output.push_str("error[E0308]: mismatched types\n  --> src/main.rs:3:17\n   |\n3  | let a: i32 = \"one\";\n   |        ---   ^^^^^ expected `i32`, found `&str`\n\n");
     output.push_str("error[E0308]: mismatched types\n  --> src/main.rs:9:17\n   |\n9  | let b: i32 = \"two\";\n   |        ---   ^^^^^ expected `i32`, found `&str`\nhelp: convert the value before assigning it\n");
     output.push_str("error: could not compile `fixture` due to 2 previous errors\n");
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::RustCompiler);
     assert_eq!(
         reduced
@@ -34,9 +41,7 @@ fn rust_reducer_keeps_distinct_sites_with_identical_headlines() {
         "help: convert the value before assigning it",
     ] {
         assert!(
-            compact_view::text(&reduced.text)
-                .lines()
-                .any(|shown| shown == line),
+            reduced.text.lines().any(|shown| shown == line),
             "missing {line}"
         );
     }
@@ -44,15 +49,21 @@ fn rust_reducer_keeps_distinct_sites_with_identical_headlines() {
 }
 
 #[test]
-fn rust_reducer_deduplicates_identical_blocks_before_grouping_locations() {
+fn warning_only_shell_output_keeps_the_wave_route_and_groups_matching_causes() {
     let mut output = "   Checking dependency v0.1.0\n".repeat(120);
     let repeated = "warning: unused variable: `value`\n  --> src/lib.rs:2:9\n   |\n2  | let value = 1;\n   |     ^^^^^ help: if this is intentional, prefix it with an underscore\n";
     output.push_str(repeated);
     output.push_str(repeated);
     output.push_str("warning: unused variable: `value`\n  --> src/lib.rs:8:9\n   |\n8  | let value = 2;\n   |     ^^^^^ help: if this is intentional, prefix it with an underscore\n");
     output.push_str("warning: `fixture` generated 3 warnings\n");
-    let reduced = reduce_tool_output("process_exec", &output, false);
-    assert_eq!(reduced.adapter, OutputAdapter::RustCompiler);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        false,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    assert_eq!(reduced.adapter, OutputAdapter::Generic);
     assert!(
         reduced
             .text
@@ -66,13 +77,11 @@ fn rust_reducer_deduplicates_identical_blocks_before_grouping_locations() {
         1
     );
     assert!(reduced.text.contains("same cause: 3 diagnostics"));
-    assert!(
-        reduced
-            .text
-            .contains("shown 0 of 0 errors, 3 of 3 warnings")
-    );
     assert!(reduced.text.contains("src/lib.rs:2:9"));
     assert!(reduced.text.contains("src/lib.rs:8:9"));
+    let decoded = compact_view::text(&reduced.text);
+    assert!(decoded.contains("2  | let value = 1;"));
+    assert!(decoded.contains("8  | let value = 2;"));
 }
 
 #[test]
@@ -88,7 +97,13 @@ fn rust_diagnostic_snippet_is_redacted_before_reduction() {
         })
         .collect::<Vec<_>>();
     let safe = redact_process_output(&chunks).expect("secret-redacted Rust capture");
-    let reduced = reduce_tool_output("process_exec", &safe, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &safe,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(!safe.contains("sk-abcdefghijklmnopQRSTUV"));
     assert!(!reduced.text.contains("sk-abcdefghijklmnopQRSTUV"));
     assert!(safe.contains("[REDACTED:"));
@@ -117,14 +132,21 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         "For more information about this error, try rustc --explain E0308.\n",
         "error: could not compile `fixture` (lib) due to 1 previous error\n",
     );
-    let reduced = reduce_tool_output("process_exec", rust, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        rust,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::RustCompiler);
     assert_eq!(reduced.before_tokens, estimated_text_tokens(rust));
     assert_eq!(
         reduced.saved_tokens_estimate,
         reduced.before_tokens.saturating_sub(reduced.after_tokens)
     );
-    assert!(reduced.text.contains("\"haider_elision_v1\""));
+    assert_eq!(reduced.text, rust);
+    assert!(reduced.savings.is_none());
     assert!(reduced.text.contains("error[E0308]"));
     assert!(reduced.text.contains("src/lib.rs:7:9"));
     assert!(reduced.text.contains("^^^^^"));
@@ -132,14 +154,19 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         reduced.text.contains("For more information"),
         "sub-retention-window diagnostics stay byte-complete after ANSI stripping"
     );
-    assert!(!reduced.text.contains("\u{1b}["));
 
     let plain_rust = concat!(
         "error: expected one of `;` or `}`\n",
         " --> src/plain.rs:4:7\n",
         "  |\n4 | broken\n  |       ^ expected delimiter\n",
     );
-    let reduced = reduce_tool_output("process_exec", plain_rust, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        plain_rust,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains("error: expected one of"));
     assert!(reduced.text.contains("src/plain.rs:4:7"));
     assert!(reduced.text.contains("^ expected delimiter"));
@@ -150,7 +177,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
             .map(|index| format!("test passing_{index} ... ok\n"))
             .collect::<String>()
     );
-    let reduced = reduce_tool_output("process_exec", &tests, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &tests,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::Test);
     assert_eq!(reduced.before_tokens, estimated_text_tokens(&tests));
     assert!(reduced.after_tokens < reduced.before_tokens);
@@ -167,7 +200,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         long_failure.push_str(&format!("cleanup line {index}\n"));
     }
     long_failure.push_str("test result: FAILED. 0 passed; 1 failed\n");
-    let reduced = reduce_tool_output("process_exec", &long_failure, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &long_failure,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains("panicked at src/lib.rs:1: boom"));
     assert!(reduced.text.contains("cleanup line 39"));
     assert!(reduced.text.contains("test result: FAILED"));
@@ -177,7 +216,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         "drop".repeat(600),
         "drop".repeat(600)
     );
-    let reduced = reduce_tool_output("process_exec", &github, false);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &github,
+        false,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::GithubJson);
     assert_eq!(reduced.before_tokens, estimated_text_tokens(&github));
     assert!(reduced.after_tokens < reduced.before_tokens);
@@ -193,7 +238,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n",
         "@@ -1,4 +1,4 @@\n context-a\n context-b\n-old\n+new\n context-c\n context-d\n",
     );
-    let reduced = reduce_tool_output("process_exec", git, false);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        git,
+        false,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::Git);
     assert_eq!(reduced.before_tokens, estimated_text_tokens(git));
     assert!(reduced.after_tokens <= reduced.before_tokens);
@@ -203,7 +254,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         "commit abcdef\nAuthor: Example <example.invalid>\n{}\n    keep the subject\n",
         "Date: yesterday\n".repeat(200)
     );
-    let reduced = reduce_tool_output("process_exec", &log, false);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &log,
+        false,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains("Author: Example"));
     assert!(reduced.text.contains("keep the subject"));
     assert!(!reduced.text.contains("Date:"));
@@ -212,7 +269,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         "{}npm WARN src/index.js:4 deprecated call\nERROR build failed at build.gradle:8\n",
         "Downloading crate-a\nDownloading crate-b\n".repeat(100)
     );
-    let reduced = reduce_tool_output("process_exec", &packages, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &packages,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::PackageManager);
     assert_eq!(reduced.before_tokens, estimated_text_tokens(&packages));
     assert!(reduced.after_tokens < reduced.before_tokens);
@@ -224,7 +287,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
     for index in 0..80 {
         stack.push_str(&format!("  at frame{index} (src/app.js:{index}:1)\n"));
     }
-    let reduced = reduce_tool_output("process_exec", &stack, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &stack,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::StackTrace);
     assert_eq!(reduced.before_tokens, estimated_text_tokens(&stack));
     assert!(reduced.after_tokens < reduced.before_tokens);
@@ -238,7 +307,13 @@ fn output_type_adapters_keep_semantics_and_drop_deterministic_noise() {
         .chain((0..40).map(|index| format!("node_modules/pkg-{index}/index.js")))
         .collect::<Vec<_>>()
         .join("\n");
-    let reduced = reduce_tool_output("process_exec", &listing, false);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &listing,
+        false,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::Directory);
     assert_eq!(reduced.before_tokens, estimated_text_tokens(&listing));
     assert!(reduced.after_tokens < reduced.before_tokens);
@@ -270,7 +345,13 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
     let mut total_before = 0usize;
     let mut total_after = 0usize;
     for (name, fixture, failed) in fixtures {
-        let reduced = reduce_tool_output("process_exec", &fixture, failed);
+        let reduced = reduce_command_output(
+            "process_exec",
+            if name == "cargo" { "cargo check" } else { "" },
+            &fixture,
+            failed,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
         assert_eq!(
             reduced.before_tokens,
             estimated_text_tokens(&fixture),
@@ -291,7 +372,7 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
             ContextSavingsMeasurement::ProviderRequestBytesDivFourV1
         );
         if name == "cargo" {
-            assert!(reduced.text.starts_with("rust:"));
+            assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
             assert!(reduced.text.ends_with(&fixture));
         } else {
             assert!(reduced.after_tokens <= reduced.before_tokens, "{name}");
@@ -301,10 +382,10 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
             reduced.before_tokens, reduced.after_tokens, reduced.saved_tokens_estimate
         );
         let expected = match name {
-            "listing" => (900, 57),
+            "listing" => (900, 70),
             "grep" => (421, 421),
-            "cargo" => (62, 77),
-            "3kb-file" => (821, 60),
+            "cargo" => (62, 62),
+            "3kb-file" => (821, 72),
             _ => unreachable!("fixture names are closed"),
         };
         assert_eq!((reduced.before_tokens, reduced.after_tokens), expected);
@@ -315,9 +396,9 @@ fn fixture_token_estimates_cover_listing_grep_cargo_and_three_kib_read() {
     let saved_per_million_input_tokens = total_saved.saturating_mul(1_000_000) / total_before;
     assert_eq!(
         (total_before, total_after, total_saved),
-        (2_204, 615, 1_589)
+        (2_204, 625, 1_579)
     );
-    assert_eq!(saved_per_million_input_tokens, 720_961);
+    assert_eq!(saved_per_million_input_tokens, 716424);
     eprintln!(
         "output-diet cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} saved_tokens_estimate={total_saved} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );
@@ -368,7 +449,7 @@ fn task_completion_digest_is_the_capped_inline_reduction() {
     assert!(first.len() <= TASK_TAIL_BYTES);
     assert_eq!(
         marker(&first)["haider_elision_v1"]["scope"],
-        "background_task_digest_byte_cap"
+        "process_output_byte_cap"
     );
     assert!(first.starts_with("unique-line-0000"), "head retained");
     assert!(first.ends_with("distinct payload"), "tail retained");
@@ -406,15 +487,38 @@ fn empty_semantic_selection_keeps_a_bounded_inline_window() {
     let first = reduce_tool_output("process_exec", &large, false);
     let second = reduce_tool_output("process_exec", &large, false);
     assert_eq!(first.text, second.text, "window must be deterministic");
-    assert!(first.text.len() <= PROCESS_INLINE_RETENTION_BYTES);
-    assert!(first.text.starts_with("test_case_000"));
-    assert!(first.text.ends_with("OK\n"), "tail keeps the verdict");
-    let payload = marker(&first.text);
-    let elision = &payload["haider_elision_v1"];
-    assert_eq!(elision["scope"], "process_output_retention_window:test");
-    assert_eq!(elision["omitted_bytes_exact"], true);
-    assert!(elision["retained_head_bytes"].as_u64().expect("head") > 0);
-    assert!(elision["retained_tail_bytes"].as_u64().expect("tail") > 0);
+    assert_eq!(first.text, large, "fitting test output stays whole");
+    assert!(first.savings.is_none());
+
+    let first = haider_tools::reduce_tool_output_with_budget("process_exec", &large, false, 4096);
+    let second = haider_tools::reduce_tool_output_with_budget("process_exec", &large, false, 4096);
+    assert_eq!(first.text, second.text, "bounded output is deterministic");
+    assert!(haider_tools::provider_request_text_projection_bytes(&first.text) <= 4096);
+    let body = first
+        .text
+        .split_once("```text\n")
+        .expect("verbatim test output")
+        .1
+        .split_once("\n```")
+        .expect("complete fence")
+        .0;
+    assert!(body.starts_with("test_case_000"));
+    let omitted: usize = first
+        .text
+        .lines()
+        .find(|line| line.contains("more Cargo output lines omitted"))
+        .expect("omitted lines")
+        .split_whitespace()
+        .next()
+        .expect("count")
+        .parse()
+        .expect("number");
+    assert_eq!(body.lines().count() + omitted, large.lines().count());
+    assert!(
+        body.lines()
+            .all(|line| large.lines().any(|raw| raw == line))
+    );
+    assert!(first.text.contains("task_output"));
 }
 
 #[test]

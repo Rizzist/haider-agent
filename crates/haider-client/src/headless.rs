@@ -935,6 +935,8 @@ pub struct HeadlessRunStatus {
     pub worker_generation: u64,
     pub state: RunState,
     pub head_seq: u64,
+    #[serde(default)]
+    pub first_seq: Option<u64>,
     pub terminal_seq: Option<u64>,
     pub budget_exhausted: Option<RunBudgetExhaustedV1>,
     pub spec: HeadlessRunSpecV1,
@@ -2466,6 +2468,7 @@ pub async fn headless_run_status(
             worker_generation,
             state,
             head_seq,
+            first_seq,
             terminal_seq,
             budget_exhausted,
             spec,
@@ -2475,6 +2478,7 @@ pub async fn headless_run_status(
             worker_generation,
             state,
             head_seq,
+            first_seq,
             terminal_seq,
             budget_exhausted,
             spec,
@@ -2988,6 +2992,7 @@ async fn read_resume_source(
             worker_generation,
             state,
             head_seq,
+            first_seq,
             terminal_seq,
             budget_exhausted,
             spec,
@@ -2997,6 +3002,7 @@ async fn read_resume_source(
             worker_generation,
             state,
             head_seq,
+            first_seq,
             terminal_seq,
             budget_exhausted,
             spec,
@@ -3027,9 +3033,10 @@ async fn read_resume_source(
         validate_resume_checkpoint(&source, None)?;
     }
     let mut checkpoint = None;
-    let mut start_seq = 1;
-    while start_seq <= source.head_seq {
-        let end_seq = start_seq.saturating_add(1023).min(source.head_seq);
+    let mut start_seq = source.first_seq.unwrap_or(1);
+    let source_end_seq = source.terminal_seq.unwrap_or(source.head_seq);
+    while start_seq <= source_end_seq {
+        let end_seq = start_seq.saturating_add(1023).min(source_end_seq);
         let response = connection
             .client
             .request(RequestBody::SessionRead {
@@ -3076,7 +3083,7 @@ async fn read_resume_source(
                 ));
             }
         }
-        if end_seq == source.head_seq {
+        if end_seq == source_end_seq {
             break;
         }
         start_seq = end_seq.saturating_add(1);
@@ -3195,7 +3202,12 @@ async fn run_headless_inner(
         let metadata = session
             .metadata
             .ok_or_else(|| protocol_error("session.read", "session metadata is unavailable"))?;
-        Some((session_id, metadata, session.head_seq))
+        Some((
+            session_id,
+            metadata,
+            session.head_seq,
+            session.running_tasks,
+        ))
     } else {
         None
     };
@@ -3246,6 +3258,7 @@ async fn run_headless_inner(
         }
     }
     submit_attachments.extend(request.durable_attachments.clone());
+    let mut attach_snapshot = None;
     let (session_id, created_generation, created_seq, submit_spec, provider, model) = if let Some(
         run_id,
     ) =
@@ -3255,6 +3268,41 @@ async fn run_headless_inner(
             read_resume_source(&mut connection, run_id).await
         })
         .await?;
+        let snapshot = before_acceptance_deadline(timeout_deadline, "session.read", async {
+            connection
+                .client
+                .request(RequestBody::SessionRead {
+                    session_id: source.session_id.clone(),
+                    range: SeqRange {
+                        start_seq: 1,
+                        end_seq: 1,
+                    },
+                })
+                .await
+                .map_err(|error| client_error_as_headless("session.read", error))
+        })
+        .await?;
+        let snapshot = match snapshot {
+            ResponseBody::SessionRead { result } if result.session_id == source.session_id => {
+                result
+            }
+            ResponseBody::Error {
+                code,
+                message,
+                retryable,
+                ..
+            } => {
+                return Err(rpc_error("session.read", code, message, retryable));
+            }
+            _ => {
+                return Err(protocol_error(
+                    "session.read",
+                    "response coordinates did not match the source session",
+                ));
+            }
+        };
+        attach_snapshot = snapshot.running_tasks;
+        let snapshot_head_seq = snapshot.head_seq;
         let mut spec = source.spec;
         // Keep the original identity and permissions. Only explicit new run
         // budgets replace their corresponding original caps.
@@ -3274,16 +3322,17 @@ async fn run_headless_inner(
             (
                 source.session_id,
                 source.worker_generation,
-                source.head_seq,
+                snapshot_head_seq,
                 Some(spec),
                 provider,
                 model,
             )
         }
-    } else if let Some((session_id, metadata, head_seq)) = existing_session {
-        // Replay the existing journal through the common reducer. Its run-id
-        // filter isolates the new response while retaining session task facts.
-        // The attach barrier supplies the current worker generation before submit.
+    } else if let Some((session_id, metadata, head_seq, running_tasks)) = existing_session {
+        // A current daemon supplies a durable task projection at this exact
+        // cursor. Older daemons omit it and retain full-replay semantics.
+        // The attach barrier supplies the worker generation before submit.
+        attach_snapshot = running_tasks;
         (
             session_id,
             0,
@@ -3433,6 +3482,13 @@ async fn run_headless_inner(
         )
     };
     let mut reducer = HeadlessReducer::new(session_id.clone(), output);
+    if let Some(running_tasks) = attach_snapshot {
+        reducer.last_applied = created_seq;
+        reducer.background_tasks = running_tasks
+            .into_iter()
+            .map(|task| (task.task_id.as_str().to_owned(), (task.name, true)))
+            .collect();
+    }
     // The announcement fires at session RESOLUTION — before the attach —
     // because replay envelopes legitimately race (and win against) the
     // turn.submit response: consumers need the session identity as the

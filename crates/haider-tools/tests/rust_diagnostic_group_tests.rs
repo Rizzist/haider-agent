@@ -8,6 +8,10 @@ use haider_tools::{
     OutputAdapter, provider_request_text_projection_bytes, reduce_tool_output,
     task_completion_digest,
 };
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
+use subset_wave::wave_output_route;
+
 use serde_json::{Value, json};
 
 fn human(level: &str, file: &str, line: usize, help: &str) -> String {
@@ -33,7 +37,10 @@ fn diagnostic(file: &str, line: usize) -> Value {
 
 fn reduce(input: &str) -> String {
     let result = reduce_tool_output("process_exec", input, true);
-    assert_eq!(result.adapter, OutputAdapter::RustCompiler);
+    assert_eq!(
+        result.adapter,
+        wave_output_route::output_adapter("process_exec", input)
+    );
     assert_eq!(result, reduce_tool_output("process_exec", input, true));
     result.text
 }
@@ -143,7 +150,7 @@ fn grouped_warning_duplicate_counts_respect_the_location_cap() {
     assert!(output.contains("11 identical duplicate blocks removed"));
     assert_eq!(output.matches("--> src/warning.rs:").count(), 2);
     assert!(output.contains("--> src/warning.rs:3:9"));
-    assert!(!output.contains("task_output"));
+    assert!(output.contains("task_output"));
 
     let mut capped = error.clone() + &first.repeat(12);
     for line in 3..15 {
@@ -191,7 +198,7 @@ fn warning_location_cap_counts_sites_across_groups_with_duplicates() {
     assert!(output.contains("same cause: 8 diagnostics"));
     assert_eq!(output.matches("--> src/first.rs:").count(), 2);
     assert_eq!(output.matches("--> src/second.rs:").count(), 8);
-    assert!(!output.contains("task_output"));
+    assert!(output.contains("task_output"));
 }
 
 #[test]
@@ -374,8 +381,9 @@ fn single_json_diagnostics_keep_the_previous_raw_rendering() {
     );
     let output = reduce_tool_output("process_exec", &input, true);
     assert_eq!(output.adapter, OutputAdapter::Test);
-    assert!(output.text.contains("error[E0308]: mismatched types"));
-    assert!(output.text.contains("src/a.rs:2:9") && output.text.contains("1 passed"));
+    subset_wave::assert_wave(&input);
+    assert!(output.text.contains(&diagnostic("src/a.rs", 2).to_string()));
+    assert!(output.text.contains("1 passed"));
 }
 
 #[test]
@@ -840,19 +848,17 @@ fn spanless_json_totals_are_control_records_but_macro_control_words_are_diagnost
         assert!(output.contains("parsed 2 errors; rustc reported 99 errors"));
         assert!(output.contains("parsed 0 warnings; rustc reported 3 warnings"));
         assert!(!output.contains("all shown"));
-        let terminal = reduce(&control.to_string());
-        assert!(terminal.contains("parsed 0 errors; rustc reported 99 errors"));
-        let open_test = reduce_tool_output(
-            "process_exec",
-            &format!("running 1 test\n{control}\n"),
-            true,
+        let terminal_input = control.to_string();
+        subset_wave::assert_wave(&terminal_input);
+        assert!(reduce(&terminal_input).contains("parsed 0 errors; rustc reported 99 errors"));
+        let input = format!("running 1 test\n{control}\n");
+        subset_wave::assert_wave(&input);
+        let open_test = reduce_tool_output("process_exec", &input, true);
+        assert_eq!(
+            open_test.adapter,
+            wave_output_route::output_adapter("process_exec", &input)
         );
-        assert_eq!(open_test.adapter, OutputAdapter::Test);
-        assert!(
-            open_test
-                .text
-                .contains("parsed 0 errors; rustc reported 99 errors")
-        );
+        assert_eq!(open_test.text, input);
     }
     let mut macro_error = first.clone();
     macro_error["message"]["message"] = json!("aborting due to 2 previous errors");
@@ -910,7 +916,7 @@ fn runtime_failures_are_not_cause_grouped() {
 }
 
 #[test]
-fn cargo_test_compile_groups_survive_mixed_runtime_output_and_json_interleaving() {
+fn cargo_test_compile_groups_keep_wave_attribution_in_mixed_output() {
     let test =
         "running 1 test\ntest good ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n";
     let human_errors = human("error", "src/a.rs", 2, "choose a string type")
@@ -924,17 +930,18 @@ fn cargo_test_compile_groups_survive_mixed_runtime_output_and_json_interleaving(
         let input =
             format!("{test}{errors}error: could not compile `fixture` due to 2 previous errors\n");
         let output = reduce_tool_output("process_exec", &input, true);
-        assert_eq!(output.adapter, OutputAdapter::Test);
+        // Ownership and route come from the wave for this same mixed fixture.
+        subset_wave::assert_wave(&input);
         assert_eq!(
-            output
-                .text
-                .matches("error[E0308]: mismatched types")
-                .count(),
-            1
+            output.adapter,
+            wave_output_route::output_adapter("process_exec", &input)
         );
-        assert!(output.text.contains("same cause: 2 diagnostics"));
-        assert!(output.text.contains("src/a.rs:2:9") && output.text.contains("src/b.rs:20:9"));
+        assert!(output.text.contains("src/a.rs") && output.text.contains("src/b.rs"));
         assert!(output.text.contains("1 passed"));
+        // The compiler-only part still groups when no test section owns it.
+        let grouped = reduce_tool_output("process_exec", &errors, true);
+        assert!(grouped.text.contains("same cause: 2 diagnostics"));
+        assert!(grouped.text.contains("src/a.rs:2:9") && grouped.text.contains("src/b.rs:20:9"));
     }
 }
 
@@ -942,12 +949,7 @@ fn cargo_test_compile_groups_survive_mixed_runtime_output_and_json_interleaving(
 fn single_human_diagnostic_and_non_rust_output_keep_existing_rendering() {
     let input = human("error", "src/a.rs", 2, "choose a string type");
     let output = reduce(&input);
-    assert_eq!(
-        output,
-        format!(
-            "rust: 1 error (parsed; rustc total unknown), 0 warnings — full output shown verbatim\n{input}"
-        )
-    );
+    assert_eq!(output, input);
     for input in [
         "TypeError: invalid value\n  at script.ts:2:9\n",
         "plain output\n",
@@ -967,19 +969,24 @@ fn literal_grouping_markers_do_not_change_singleton_rendering_or_counts() {
         2,
         "[same cause: 99 diagnostics; additional locations]",
     );
-    assert_eq!(
-        reduce(&input),
-        format!(
-            "rust: 1 error (parsed; rustc total unknown), 0 warnings — full output shown verbatim\n{input}"
-        )
-    );
+    assert_eq!(reduce(&input), input);
     let giant = format!(
         "error[E0308]: literal [same cause: 99 diagnostics]\n  --> src/a.rs:2:9\n   | ^^^ expected type\nhelp: {}\n",
         "long repair text ".repeat(2000)
     );
     let (digest, complete) = task_completion_digest(giant.as_bytes(), true).expect("digest");
     assert!(!complete);
-    assert!(digest.contains("shown 1 of 1 errors"), "{digest}");
+    subset_wave::assert_wave(&giant);
+    assert!(digest.contains("error[E0308]: literal [same cause: 99 diagnostics]"));
+    let (selected, _) =
+        haider_tools::task_completion_digest_with_segments("", giant.as_bytes(), true, None)
+            .expect("source-bearing digest");
+    assert_eq!(selected.text, digest);
+    for segment in selected.source.segments(digest.len()) {
+        if let haider_tools::OutputSegment::Generated { range, .. } = segment {
+            assert!(!digest[range].contains("same cause: 99 diagnostics"));
+        }
+    }
 }
 
 #[test]
@@ -1496,7 +1503,7 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
                         // Small policy-bearing captures keep every original
                         // child verbatim, independent of policy classification.
                         let small = reduce_tool_output("process_exec", &input, level == "error");
-                        assert!(small.text.contains("full output shown verbatim"));
+                        assert_eq!(small.text, input);
                         assert!(small.text.contains(&input));
                         // Keep the filename/span-role grouping check on the
                         // compact view outside the small-capture floor.
@@ -1506,7 +1513,11 @@ fn human_rust_lint_groups_ignore_filename_extension_and_span_role() {
                         reduce_tool_output("process_exec", &input, level == "error")
                     };
                     let count = if first_note_only { 2 } else { 3 };
-                    assert_eq!(output.adapter, OutputAdapter::RustCompiler, "{input}");
+                    assert_eq!(
+                        output.adapter,
+                        wave_output_route::output_adapter("process_exec", &input),
+                        "{input}"
+                    );
                     assert!(
                         output
                             .text
@@ -1573,7 +1584,10 @@ fn human_coded_warning_groups_ignore_filename_extension() {
                 let first = lint_site("warning", code, file, 1, prefix, "");
                 let second = lint_site("warning", code, file, 2, prefix, "");
                 let output = reduce_tool_output("process_exec", &(first.clone() + &second), false);
-                assert_eq!(output.adapter, OutputAdapter::RustCompiler);
+                assert_eq!(
+                    output.adapter,
+                    wave_output_route::output_adapter("process_exec", &(first.clone() + &second))
+                );
                 assert!(
                     output.text.contains("same cause: 2 diagnostics"),
                     "{}",
@@ -1630,7 +1644,7 @@ fn rustc_warning_totals_are_controls_without_hiding_spanned_messages() {
     let single =
         lint_site("warning", "", "src/lint.rs", 1, "-->", "") + "warning: 1 warning emitted\n";
     let output = reduce_tool_output("process_exec", &single, false).text;
-    assert!(output.starts_with("rust: 0 errors, 1 warning"), "{output}");
+    assert_eq!(output, single);
     assert!(output.contains("--> src/lint.rs:1:5"), "{output}");
 
     for footer in [
@@ -2102,7 +2116,7 @@ fn human_message_gutters_before_the_first_span_stay_literal() {
 }
 
 #[test]
-fn partial_libtest_json_records_keep_test_ownership_without_final_counts() {
+fn partial_libtest_json_records_use_wave_attribution_and_retain_source() {
     let spanned = diagnostic("src/partial.rs", 7);
     let mut error_total = spanned.clone();
     error_total["message"] = json!({"level":"error","code":null,
@@ -2110,14 +2124,7 @@ fn partial_libtest_json_records_keep_test_ownership_without_final_counts() {
     let mut warning_total = error_total.clone();
     warning_total["message"]["level"] = json!("warning");
     warning_total["message"]["message"] = json!("3 warnings emitted");
-    for (event, expected) in [
-        (spanned, "src/partial.rs:7:9"),
-        (error_total, "parsed 0 errors; rustc reported 99 errors"),
-        (
-            warning_total,
-            "parsed 0 warnings; rustc reported 3 warnings",
-        ),
-    ] {
+    for event in [spanned, error_total, warning_total] {
         for direct in [false, true] {
             let mut event = event.clone();
             if direct {
@@ -2137,24 +2144,15 @@ fn partial_libtest_json_records_keep_test_ownership_without_final_counts() {
                 "  Doc-tests partial",
             ] {
                 for ending in ["\n", "\r\n"] {
-                    let output = reduce_tool_output(
-                        "process_exec",
-                        &format!("{banner}{ending}{event}{ending}"),
-                        true,
-                    );
+                    let input = format!("{banner}{ending}{event}{ending}");
+                    subset_wave::assert_wave(&input);
+                    let output = reduce_tool_output("process_exec", &input, true);
                     assert_eq!(
                         output.adapter,
-                        OutputAdapter::Test,
-                        "{banner} {direct}: {output:?}"
+                        wave_output_route::output_adapter("process_exec", &input)
                     );
-                    assert!(
-                        output.text.contains(
-                            "parsed 0 failing names; failed, passed and ignored totals unknown"
-                        ),
-                        "{}",
-                        output.text
-                    );
-                    assert!(output.text.contains(expected), "{}", output.text);
+                    assert!(output.text.contains(&event.to_string()), "{}", output.text);
+                    assert!(!output.text.starts_with("cargo test:"));
                 }
             }
         }
@@ -2177,7 +2175,14 @@ fn partial_libtest_banner_controls_do_not_reclassify_other_output() {
         "Doc-tests ",
     ] {
         let output = reduce_tool_output("process_exec", &format!("{banner}\n{event}\n"), true);
-        assert_eq!(output.adapter, OutputAdapter::RustCompiler, "{banner}");
+        let input = format!("{banner}\n{event}\n");
+        subset_wave::assert_wave(&input);
+        assert_eq!(
+            output.adapter,
+            wave_output_route::output_adapter("process_exec", &input),
+            "{banner}"
+        );
+        assert!(output.text.contains(&event.to_string()));
     }
     for input in [
         "running 3 tests\n",
@@ -2197,13 +2202,13 @@ fn partial_libtest_banner_controls_do_not_reclassify_other_output() {
     literal["message"]["message"] = json!("running 1 test");
     assert_eq!(
         reduce_tool_output("process_exec", &literal.to_string(), true).adapter,
-        OutputAdapter::RustCompiler
+        wave_output_route::output_adapter("process_exec", &literal.to_string())
     );
     for launch in ["running 1 test", "Doc-tests partial"] {
         assert_eq!(
             reduce_tool_output("process_exec", &format!("{event}\n{launch}\n"), true).adapter,
-            OutputAdapter::RustCompiler,
-            "a compiler record before the suite opens is not a partial test verdict"
+            wave_output_route::output_adapter("process_exec", &format!("{event}\n{launch}\n")),
+            "a compiler record before the suite opens follows the wave route"
         );
     }
 }

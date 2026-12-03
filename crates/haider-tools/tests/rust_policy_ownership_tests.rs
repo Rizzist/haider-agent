@@ -232,11 +232,7 @@ fn grouping_keeps_the_small_capture_verbatim_fallback() {
         include_str!("fixtures/rust_policy_ownership/extra-policy-cross-cause-1-human-raw.log");
     for tool in ["process_exec", "shell", "user_command", "background"] {
         let rendered = view(tool, raw);
-        assert!(
-            rendered.contains("full output shown verbatim"),
-            "{rendered}"
-        );
-        assert!(rendered.contains(raw), "{rendered}");
+        assert_eq!(rendered, raw);
     }
 }
 
@@ -367,11 +363,11 @@ fn main() { first(0u8); second(0u8); }
 }
 
 #[test]
-fn identical_lint_copies_at_one_extensionless_site_keep_the_rust_view() {
+fn identical_lint_copies_at_one_extensionless_site_keep_wave_route_and_group() {
     let diagnostic = "warning: unused variable: `thing`\n  --> extensionless:1:5\n   |\n1 | let thing = 42;\n   |     ^^^^^ unused variable\n   = note: `-D unused_variables` implied by `-D warnings`\n\n";
     let input = "Checking dependency\n".repeat(200) + diagnostic + diagnostic;
     let reduced = reduce_tool_output("process_exec", &input, false);
-    assert_eq!(reduced.adapter, haider_tools::OutputAdapter::RustCompiler);
+    assert_eq!(reduced.adapter, haider_tools::OutputAdapter::Generic);
     assert!(
         reduced
             .text

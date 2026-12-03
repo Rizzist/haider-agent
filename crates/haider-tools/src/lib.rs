@@ -25,6 +25,14 @@ mod message_subagent;
 mod mobile;
 mod monitor;
 mod output_redactor;
+mod output_source;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod output_source_test_support;
+mod output_text;
+pub use output_source::{
+    OutputRepetition, OutputSegment, OutputSource, OutputSourceSpan, RenderedOutput,
+};
 mod plan;
 pub mod presence;
 mod process;
@@ -48,6 +56,7 @@ mod task_outcome;
 mod tasks;
 mod test_summary;
 mod todo_write;
+mod usage_reset;
 mod webfetch;
 mod workflow_author;
 mod workspace_receipt;
@@ -155,7 +164,8 @@ pub use shell::{
     BuiltinResult, ComposerSubmission, EnvViewEntry, OutputAdapter, PROCESS_INLINE_RETENTION_BYTES,
     REDACTED_ENV_VALUE, REDUCED_TOOL_OUTPUT_MAX_BYTES, ReducedToolOutput, ShellSession,
     UserProcessExec, estimated_text_tokens, estimated_tokens,
-    mark_text_elision_with_provider_budget, reduce_tool_output, reduce_tool_output_with_budget,
+    mark_text_elision_with_provider_budget, reduce_command_output,
+    reduce_command_output_with_source, reduce_tool_output, reduce_tool_output_with_budget,
 };
 pub use spawn_subagent::{SpawnSubagent, spawn_subagent_manifest};
 pub use task_outcome::{TASK_OUTCOME_REASON_MAX_BYTES, parse_task_outcome, task_outcome_manifest};
@@ -164,15 +174,19 @@ pub use tasks::{
     EvidencePidLiveness, MAX_TASK_NAME_CHARS, OrphanReap, PidLiveness, SharedTaskOutput,
     TaskKillHandle, TaskOutputBuffer, default_task_name, lock_task_output, probe_group_liveness,
     probe_group_liveness_evidence, reap_orphan_group, shared_task_output, supervise_background,
-    task_completion_digest, task_kill_channel, task_kill_manifest, task_output_manifest,
+    task_completion_digest, task_completion_digest_for_command,
+    task_completion_digest_with_segments, task_completion_digest_with_source, task_kill_channel,
+    task_kill_manifest, task_output_manifest,
 };
 pub use test_summary::{
     TEST_RUN_FAILURE_DETAIL_MAX_BYTES, TEST_RUN_MAX_LISTED_FAILURES, TEST_RUN_MAX_OUTPUT_BYTES,
     TEST_RUN_UNKNOWN_TAIL_MAX_BYTES, TEST_RUN_WALL_TIMEOUT_SECS, TestCounts, TestFailure,
     TestOutputFormat, TestRunRenderContext, TestRunSummary, render_test_run_output,
+    render_test_run_output_with_budget, render_test_run_output_with_segments,
     summarize_test_output, test_run_process_bounds,
 };
 pub use todo_write::{MAX_TODO_ITEMS, MAX_TODO_TEXT_CHARS, TodoWrite, todo_write_manifest};
+pub use usage_reset::{UsageResetApply, usage_reset_apply_manifest};
 pub use webfetch::{
     WEB_FETCH_TOOL_OUTPUT_CAP_BYTES, WebFetch, web_fetch_manifest, web_search_manifest,
 };

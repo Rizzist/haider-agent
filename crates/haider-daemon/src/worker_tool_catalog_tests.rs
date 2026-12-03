@@ -24,6 +24,31 @@ fn task_outcome_catalog_is_actor_owned_and_respects_the_grant_ceiling() {
     assert!(limited.iter().all(|tool| tool.name != "task_outcome"));
 }
 
+#[test]
+fn usage_reset_tool_is_root_only_and_declares_the_human_only_effect() {
+    let tool = registered_tool_by_name("usage_reset_apply").expect("registered reset tool");
+    assert_eq!(tool.route, RegisteredToolRoute::UsageResetApply);
+    assert_eq!(tool.default, ToolPermissionDefault::Ask);
+    assert_eq!(tool.manifest.effects, vec![EffectClass::UsageResetApply]);
+    assert_eq!(
+        tool.route.activity(),
+        None,
+        "account maintenance is not agent activity"
+    );
+    assert!(
+        !default_child_grant()
+            .tools
+            .iter()
+            .any(|name| name == "usage_reset_apply"),
+        "a delegated child cannot spend the parent account's reset credit"
+    );
+    assert!(
+        !default_child_grant()
+            .effect_ceiling
+            .contains(&EffectClass::UsageResetApply)
+    );
+}
+
 #[tokio::test]
 async fn unavailable_workspace_tool_call_is_a_typed_rejection_without_an_effect() {
     let dispatcher = WorkspaceUnavailableToolDispatcher {
@@ -305,6 +330,7 @@ fn lockdown_turn_advertises_only_the_fixed_reduced_pack() {
         "monitor",
         "computer",
         "mobile",
+        "usage_reset_apply",
         "loom_register",
         "graph_evidence",
     ] {
@@ -713,8 +739,89 @@ fn cached_pack_for_test(
             lockdown_tools: lockdown_tools.as_deref(),
             registry_revision,
             mobile_use_active,
+            orchestration_child_tools: None,
         },
     )
+}
+
+/// Removing the child-tool scope from the key must fail: a narrower grant
+/// cannot reuse an earlier wrapper schema. Reuse is checked independently of
+/// the complete uncached definition/digest oracle, including web variants.
+#[test]
+fn scoped_orchestration_packs_reuse_only_the_same_child_tool_scope() {
+    fn inputs<'a>(
+        provider: &'a str,
+        state: &'a ProviderDerivedRequestState,
+        registry: &Arc<[ToolDefinition]>,
+        scope: Option<&'a [String]>,
+    ) -> TurnToolPackInputs<'a> {
+        TurnToolPackInputs {
+            provider_name: provider,
+            provider_request_state: state,
+            grant: ToolPackGrantSnapshot::new(None).expect("root grant"),
+            lockdown_tools: None,
+            registry_revision: Arc::clone(registry),
+            mobile_use_active: false,
+            orchestration_child_tools: scope,
+        }
+    }
+
+    let cache = StdMutex::new(TurnToolPackCache::new());
+    let registry = registered_provider_definitions();
+    for provider in ["fake", ANTHROPIC_PROVIDER_NAME] {
+        let (local_web_tool_names, provider_fallback_local_web_tool_names) =
+            provider_web_tool_names(provider, WebCapabilityDegrade::default());
+        let state = ProviderDerivedRequestState {
+            tool_result_images_supported: false,
+            local_web_tool_names,
+            provider_fallback_local_web_tool_names,
+        };
+        let unscoped = cached_turn_tool_packs(&cache, inputs(provider, &state, &registry, None));
+        let mut previous = unscoped;
+        for names in [
+            Vec::new(),
+            vec!["fs_read".to_owned()],
+            vec!["fs_read".to_owned(), "process_exec".to_owned()],
+        ] {
+            let actual =
+                cached_turn_tool_packs(&cache, inputs(provider, &state, &registry, Some(&names)));
+            let reused =
+                cached_turn_tool_packs(&cache, inputs(provider, &state, &registry, Some(&names)));
+            assert!(Arc::ptr_eq(&actual, &reused), "same scope reuses its pack");
+            assert!(!Arc::ptr_eq(&actual, &previous), "changed child-tool scope");
+            let oracle = scoped_orchestration_tool_packs(
+                &build_turn_tool_packs(&inputs(provider, &state, &registry, None)),
+                &names,
+            );
+            for (actual, expected) in [
+                (&actual.base, &oracle.base),
+                (&actual.current, &oracle.current),
+            ] {
+                assert_eq!(
+                    serde_json::to_value(actual.as_ref()).expect("cached definitions"),
+                    serde_json::to_value(expected.as_ref()).expect("uncached definitions")
+                );
+            }
+            assert_eq!(actual.current_digest, oracle.current_digest);
+            assert_eq!(actual.local_web_tool_names, oracle.local_web_tool_names);
+            let fallback = |pack: &SharedToolPacks| {
+                pack.fallback.as_ref().map(|(definitions, digest)| {
+                    serde_json::json!({"definitions": definitions.as_ref(), "digest": digest})
+                })
+            };
+            assert_eq!(fallback(&actual), fallback(&oracle));
+            assert_eq!(actual.variants.len(), oracle.variants.len());
+            for (key, (definitions, digest)) in actual.variants.iter() {
+                let (expected, expected_digest) = oracle.variants.get(key).expect("same variant");
+                assert_eq!(digest, expected_digest);
+                assert_eq!(
+                    serde_json::to_value(definitions.as_ref()).expect("cached variant"),
+                    serde_json::to_value(expected.as_ref()).expect("uncached variant")
+                );
+            }
+            previous = actual;
+        }
+    }
 }
 
 /// SECURITY MUTATION CHECK: remove the provider revision from the key.
@@ -999,6 +1106,7 @@ async fn ssh_shell_ask_default_is_enforced_by_the_effect_broker() {
         command: "uname -a".into(),
         cwd: None,
         timeout_s: Some(30),
+        timeout_ms: None,
     };
     assert!(matches!(
         haider_tools::SessionGrant::for_effect(operation.effect_class(), "ssh-command-shape").scope,
@@ -1091,7 +1199,7 @@ fn test_run_catalog_mirrors_process_exec_policy_without_widening_it() {
     let properties = schema["properties"].as_object().expect("properties");
     assert_eq!(
         properties.keys().collect::<Vec<_>>(),
-        ["command", "cwd"],
+        ["command", "cwd", "timeout_ms"],
         "foreground-only: no background/name/profile arguments"
     );
     // Lockdown parity: not in the fixed allowlist, so both the pack filter
@@ -1103,4 +1211,28 @@ fn test_run_catalog_mirrors_process_exec_policy_without_widening_it() {
             .iter()
             .any(|name| name == "test_run")
     );
+}
+
+#[test]
+fn autobackground_timeout_ms_is_validated_before_spawn_and_remains_foreground_only() {
+    assert_eq!(
+        process_timeout_ms(&serde_json::json!({})).expect("absent"),
+        None
+    );
+    for ms in [1, 100, 86_400_000] {
+        assert_eq!(
+            process_timeout_ms(&serde_json::json!({"timeout_ms":ms})).expect("explicit"),
+            Some(ms)
+        );
+    }
+    for args in [
+        serde_json::json!({"timeout_ms":0}),
+        serde_json::json!({"timeout_ms":86_400_001}),
+        serde_json::json!({"timeout_ms":-1}),
+        serde_json::json!({"timeout_ms":0.5}),
+        serde_json::json!({"timeout_ms":"100"}),
+        serde_json::json!({"timeout_ms":100,"background":true}),
+    ] {
+        assert!(process_timeout_ms(&args).is_err(), "{args}");
+    }
 }

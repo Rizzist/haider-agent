@@ -1,0 +1,46 @@
+   Compiling astra_run_review v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r4/final-class)
+    Finished `test` profile [unoptimized] target(s) in 0.22s
+   Doc-tests astra_run_review
+
+running 1 test
+test src/lib.rs - example (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - example (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stdout:
+
+
+failures:
+    src/lib.rs - example (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error: doctest failed, to rerun pass `--doc`
+    Finished `test` profile [unoptimized] target(s) in 0.00s
+   Doc-tests astra_run_review
+
+running 1 test
+test src/lib.rs - example (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - example (line 1) stdout ----
+printed doctest example
+
+stderr:
+
+thread 'main' (44323767) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestt4v4J0/doctest_bundle_2024.rs:10:1:
+REAL_REPAIR_MARKER doctest
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - example (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.61s; merged doctests compilation took 0.58s
+error: doctest failed, to rerun pass `--doc`

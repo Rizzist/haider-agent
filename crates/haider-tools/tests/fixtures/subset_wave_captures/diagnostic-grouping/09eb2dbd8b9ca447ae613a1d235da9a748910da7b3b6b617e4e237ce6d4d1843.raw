@@ -1,0 +1,41 @@
+error: literal cause
+ --> main.rs:2:1
+  |
+2 | custom_note::report!(seed);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: seed detail
+  = help: to override `-D warnings` add `#[allow(literal_detail)]`
+  = note: this error originates in the macro `custom_note::report` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: literal cause
+ --> main.rs:3:1
+  |
+3 | custom_note::report!(one);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: to override `-D warnings` add `#[allow(literal_detail)]`
+  = note: this error originates in the macro `custom_note::report` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: literal cause
+ --> main.rs:4:1
+  |
+4 | custom_note::report!(none);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `custom_note::report` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: common issue
+ --> main.rs:5:1
+  |
+5 | compile_error!("common issue");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: common issue
+ --> main.rs:6:1
+  |
+6 | compile_error!("common issue");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 5 previous errors
+

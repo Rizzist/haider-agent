@@ -1,0 +1,128 @@
+// Ordinary libtest reports. All selected cases fail; passing controls emit output.
+use std::env;
+fn emit(s: &str) {
+    if env::var("LIBTEST_REPORT_STREAM").as_deref() == Ok("stderr") {
+        eprintln!("{s}");
+    } else {
+        println!("{s}");
+    }
+}
+#[test]
+fn a_0() {
+    emit("OUTPUT_0");
+    panic!("PANIC_REPORT_0")
+}
+#[test]
+fn a_1() -> Result<(), &'static str> {
+    emit("OUTPUT_0");
+    Err("RESULT_REPORT_0")
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn a_2() {
+    emit("OUTPUT_0");
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn a_3() {
+    emit("OUTPUT_0");
+    panic!("MISMATCH_REPORT_0")
+}
+#[test]
+fn b_0() {
+    emit("OUTPUT_1");
+    panic!("PANIC_REPORT_1")
+}
+#[test]
+fn b_1() -> Result<(), &'static str> {
+    emit("OUTPUT_1");
+    Err("RESULT_REPORT_1")
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn b_2() {
+    emit("OUTPUT_1");
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn b_3() {
+    emit("OUTPUT_1");
+    panic!("MISMATCH_REPORT_1")
+}
+#[test]
+fn c_0() {
+    emit("OUTPUT_2");
+    panic!("PANIC_REPORT_2")
+}
+#[test]
+fn c_1() -> Result<(), &'static str> {
+    emit("OUTPUT_2");
+    Err("RESULT_REPORT_2")
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn c_2() {
+    emit("OUTPUT_2");
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn c_3() {
+    emit("OUTPUT_2");
+    panic!("MISMATCH_REPORT_2")
+}
+#[test]
+fn d_0() {
+    emit("OUTPUT_3");
+    panic!("PANIC_REPORT_3")
+}
+#[test]
+fn d_1() -> Result<(), &'static str> {
+    emit("OUTPUT_3");
+    Err("RESULT_REPORT_3")
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn d_2() {
+    emit("OUTPUT_3");
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn d_3() {
+    emit("OUTPUT_3");
+    panic!("MISMATCH_REPORT_3")
+}
+#[test]
+fn e_0() {
+    emit("OUTPUT_4");
+    panic!("PANIC_REPORT_4")
+}
+#[test]
+fn e_1() -> Result<(), &'static str> {
+    emit("OUTPUT_4");
+    Err("RESULT_REPORT_4")
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn e_2() {
+    emit("OUTPUT_4");
+}
+#[test]
+#[should_panic(expected = "EXPECTED_NEEDLE")]
+fn e_3() {
+    emit("OUTPUT_4");
+    panic!("MISMATCH_REPORT_4")
+}
+#[test]
+fn z_pass() {
+    emit("PASS_OUTPUT");
+}
+#[test]
+fn z_result() -> Result<(), &'static str> {
+    emit("PASS_RESULT");
+    Ok(())
+}
+#[test]
+#[should_panic]
+fn z_expected() {
+    panic!("PASS_PANIC");
+}

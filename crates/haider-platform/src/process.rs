@@ -11,6 +11,7 @@ use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub fn allocator_pressure_relief() -> usize {
+    let _phase = crate::phase_trace::scope(crate::phase_trace::Phase::AllocatorRelief);
     unsafe extern "C" {
         fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
     }
@@ -23,6 +24,7 @@ pub fn allocator_pressure_relief() -> usize {
 
 #[cfg(not(target_os = "macos"))]
 pub fn allocator_pressure_relief() -> usize {
+    let _phase = crate::phase_trace::scope(crate::phase_trace::Phase::AllocatorRelief);
     0
 }
 
@@ -1453,7 +1455,7 @@ pub fn signal_process_group_id(pid: ProcessId, signal: ProcessSignal) -> std::io
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn process_group_exists(group: ProcessGroup) -> std::io::Result<bool> {
     match rustix::process::test_kill_process_group(unix_pid(group.0)?) {
-        Ok(()) => linux_process_group_has_live_member(group),
+        Ok(()) => process_group_has_live_member(group),
         Err(rustix::io::Errno::PERM) => Ok(true),
         Err(rustix::io::Errno::SRCH) => Ok(false),
         Err(error) => Err(error.into()),
@@ -1461,7 +1463,10 @@ pub fn process_group_exists(group: ProcessGroup) -> std::io::Result<bool> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn linux_process_group_has_live_member(group: ProcessGroup) -> std::io::Result<bool> {
+/// Enumerates group membership independently of signal delivery. Cleanup
+/// callers retain the original leader while this probe confirms no live
+/// member remains; a missing killpg target is not a substitute for this scan.
+pub fn process_group_has_live_member(group: ProcessGroup) -> std::io::Result<bool> {
     linux_process_group_has_live_member_at(group.0, std::path::Path::new("/proc"))
 }
 
@@ -1472,6 +1477,15 @@ fn linux_process_group_has_live_member(group: ProcessGroup) -> std::io::Result<b
 fn linux_process_group_has_live_member_at(
     group: u32,
     proc_root: &std::path::Path,
+) -> std::io::Result<bool> {
+    linux_process_group_has_live_member_with(group, proc_root, |path| std::fs::read(path))
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+fn linux_process_group_has_live_member_with(
+    group: u32,
+    proc_root: &std::path::Path,
+    mut read_stat: impl FnMut(&std::path::Path) -> std::io::Result<Vec<u8>>,
 ) -> std::io::Result<bool> {
     for entry in std::fs::read_dir(proc_root)? {
         let entry = match entry {
@@ -1485,25 +1499,50 @@ fn linux_process_group_has_live_member_at(
         else {
             continue;
         };
-        let stat = match std::fs::read(proc_root.join(pid.to_string()).join("stat")) {
-            Ok(stat) => stat,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            // If procfs withholds a visible process, retain kill(2)'s
-            // conservative live verdict rather than overlooking a member.
-            Err(_) => return Ok(true),
+        let process_path = proc_root.join(pid.to_string());
+        let stat = match read_stat(&process_path.join("stat")) {
+            Ok(stat) => Some(stat),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || process_error_is_missing(&error) =>
+            {
+                continue;
+            }
+            Err(_) => None,
         };
-        let Some((state, process_group)) = linux_proc_state_and_group(&stat) else {
+        let Some((state, process_group, threads)) =
+            stat.as_deref().and_then(linux_proc_group_member_fields)
+        else {
+            // A task can disappear between directory enumeration and reading
+            // its stat row. Only a positive absence resolves an unreadable or
+            // incomplete row; a visible or newly reused PID remains uncertain.
+            if linux_proc_entry_has_disappeared(&process_path) {
+                continue;
+            }
             return Ok(true);
         };
-        if process_group == group && !matches!(state, b'Z' | b'X') {
-            return Ok(true);
+        if process_group == group {
+            // A zombie main thread can still have live worker threads. The
+            // group is not swept until those workers have also exited.
+            if !matches!(state, b'Z' | b'X') || threads.is_some_and(|count| count > 1) {
+                return Ok(true);
+            }
+            if threads.is_none() && !linux_proc_entry_has_disappeared(&process_path) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", test))]
-fn linux_proc_state_and_group(stat: &[u8]) -> Option<(u8, u32)> {
+fn linux_proc_entry_has_disappeared(path: &std::path::Path) -> bool {
+    matches!(std::fs::metadata(path), Err(error)
+        if error.kind() == std::io::ErrorKind::NotFound || process_error_is_missing(&error))
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+fn linux_proc_group_member_fields(stat: &[u8]) -> Option<(u8, u32, Option<u32>)> {
     // The comm field is parenthesized and may itself contain `)`, so split at
     // the last close-paren. The next fields are state, parent pid, and pgid.
     let fields = stat.get(stat.iter().rposition(|byte| *byte == b')')? + 2..)?;
@@ -1511,7 +1550,12 @@ fn linux_proc_state_and_group(stat: &[u8]) -> Option<(u8, u32)> {
     let state = *fields.next()?.first()?;
     fields.next()?;
     let process_group = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
-    Some((state, process_group))
+    // num_threads is field 20; fields 6 through 19 precede it here.
+    // Missing or malformed counts remain uncertain for an exited leader.
+    let threads = fields
+        .nth(14)
+        .and_then(|count| std::str::from_utf8(count).ok()?.parse().ok());
+    Some((state, process_group, threads))
 }
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]

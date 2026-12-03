@@ -79,6 +79,8 @@ mod connection;
 #[cfg(test)]
 mod context_core_tests;
 mod cu_presence;
+#[cfg(debug_assertions)]
+mod debug_fake_usage;
 mod delegation;
 #[cfg(all(test, unix))]
 mod delegation_rollup_tests;
@@ -89,6 +91,8 @@ mod endpoint;
 #[path = "endpoint_tests.rs"]
 mod endpoint_tests;
 mod error;
+#[cfg(all(test, unix))]
+mod exec_autobackground_tests;
 mod foreground_capture;
 mod gcloud;
 mod haider_code_plan;
@@ -99,6 +103,12 @@ mod http_transport;
 mod image_events;
 mod lifecycle;
 mod lockdown;
+#[cfg(test)]
+#[path = "lockdown_binding_tests.rs"]
+mod lockdown_binding_tests;
+
+#[cfg(test)]
+mod lockdown_save_tests;
 #[cfg(test)]
 #[path = "lockdown_tests.rs"]
 mod lockdown_tests;
@@ -121,6 +131,7 @@ mod monitor_stop_fence;
 mod native_process;
 mod oauth;
 mod orchestration;
+mod payload_select;
 mod peer;
 #[cfg(test)]
 #[path = "peer_tests.rs"]
@@ -131,16 +142,22 @@ mod pipe_native;
 mod profile_vault;
 mod project_instructions;
 mod provider_registry;
+mod retained_size;
 #[cfg(test)]
 #[path = "run_budget_tests.rs"]
 mod run_budget_tests;
 mod runtime;
+mod sealed_read;
 mod session_hub;
 mod shell_registry;
 mod ssh;
 #[cfg(test)]
 mod subagent_core_tests;
+#[cfg(test)]
+mod task_recovery_test_support;
 mod tasks;
+#[cfg(all(test, unix))]
+mod tasks_adoption_tests;
 #[cfg(all(test, unix))]
 mod tasks_runtime_tests;
 #[cfg(test)]
@@ -150,10 +167,15 @@ mod typed_agent_executor;
 mod typed_agent_installer;
 mod typed_agent_runtime;
 mod usage_report;
+mod usage_reset;
+#[cfg(all(test, unix))]
+mod usage_reset_policy_tests;
 #[cfg(test)]
 mod wb_web_runtime_tests;
 mod web_search;
 mod worker;
+#[cfg(test)]
+mod worker_scope_tests;
 mod workspace;
 
 #[cfg(test)]

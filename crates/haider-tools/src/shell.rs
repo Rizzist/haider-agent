@@ -5,6 +5,7 @@
 //! [`EffectBroker::process_exec_user`](crate::EffectBroker::process_exec_user),
 //! preserving the distinct user-typed authorization source.
 
+use crate::output_text::{JoinOutputText, OutputText};
 use crate::process::ProcessExec;
 use crate::{ToolError, ToolResult};
 use haider_protocol::context::{
@@ -45,6 +46,8 @@ pub enum OutputAdapter {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReducedToolOutput {
+    /// Structural provenance in `text`; generated labels have no source spans.
+    pub source: crate::OutputSource,
     pub text: String,
     pub adapter: OutputAdapter,
     pub before_tokens: usize,
@@ -227,78 +230,199 @@ pub fn reduce_tool_output_with_budget(
     failed: bool,
     max_bytes: usize,
 ) -> ReducedToolOutput {
+    reduce_command_output(tool, "", output, failed, max_bytes)
+}
+
+/// Reduce shell output using the wave's output route.
+/// The recorded command is display metadata and never selects presentation.
+#[must_use]
+pub fn reduce_command_output(
+    tool: &str,
+    _command: &str,
+    output: &str,
+    failed: bool,
+    max_bytes: usize,
+) -> ReducedToolOutput {
+    reduce_command_output_with_source(tool, _command, output, failed, max_bytes, None)
+}
+
+/// Render a retained prefix whose complete safe-source counts were observed
+/// before retention. Missing bytes remain in the same source accounting.
+#[must_use]
+pub fn reduce_command_output_with_source(
+    tool: &str,
+    _command: &str,
+    output: &str,
+    failed: bool,
+    max_bytes: usize,
+    source_totals: Option<(usize, usize)>,
+) -> ReducedToolOutput {
+    reduce_command_output_with_source_tail(
+        tool,
+        _command,
+        output,
+        failed,
+        max_bytes,
+        source_totals,
+        0,
+    )
+}
+
+pub(crate) fn reduce_command_output_with_source_tail(
+    tool: &str,
+    _command: &str,
+    output: &str,
+    failed: bool,
+    max_bytes: usize,
+    source_totals: Option<(usize, usize)>,
+    generated_tail_bytes: usize,
+) -> ReducedToolOutput {
+    let source_totals =
+        source_totals.filter(|(bytes, _)| *bytes > output.len() || generated_tail_bytes > 0);
     // Caller reservations can lower the hard ceiling, never raise it.
     let max_bytes = max_bytes.min(REDUCED_TOOL_OUTPUT_MAX_BYTES);
     // Reserve marker/envelope space after budgeting the JSON-escaped content.
-    let rust_budget = max_bytes.saturating_sub(512);
+    let rust_budget = max_bytes.saturating_sub((max_bytes / 2).min(512));
     let input_projection_bytes = provider_request_text_projection_bytes(output);
-    let stripped = strip_ansi(output);
-    let adapter = detect_output_adapter(tool, &stripped);
-    let mut compact_rust = false;
-    let selected = match adapter {
-        OutputAdapter::RustCompiler => {
-            crate::rust_output::reduce_compiler_view(&stripped, rust_budget)
-                .map(|view| {
-                    compact_rust = view.compact;
-                    view.text
-                })
-                .unwrap_or_else(|| stripped.clone())
+    let mut original = OutputText::source(output);
+    if generated_tail_bytes > 0 {
+        let retained = output.len().saturating_sub(generated_tail_bytes);
+        for span in &mut original.spans {
+            if span.range.end > retained {
+                let cut = span
+                    .range
+                    .end
+                    .saturating_sub(retained.max(span.range.start));
+                span.range.end -= cut;
+                span.origin.end -= cut;
+            }
         }
-        OutputAdapter::Test => crate::rust_output::reduce_libtest_view(&stripped, rust_budget)
-            .map(|view| {
-                compact_rust = view.compact;
-                view.text
-            })
-            .unwrap_or_else(|| reduce_test_output(&stripped, failed)),
-        OutputAdapter::GithubJson => reduce_github_json(&stripped),
-        OutputAdapter::Git => reduce_git_output(&stripped),
-        OutputAdapter::PackageManager => reduce_package_output(&stripped),
-        OutputAdapter::StackTrace => reduce_stack_trace(&stripped),
-        OutputAdapter::Directory => reduce_directory_output(&stripped),
-        OutputAdapter::Generic => {
-            if stripped
-                .lines()
-                .any(|line| line.starts_with("Diff in ") && line.contains(".rs:"))
+        original.spans.retain(|span| !span.range.is_empty());
+    }
+    let stripped_view = original.strip_ansi();
+    let stripped = stripped_view.text.clone();
+    let adapter = detect_output_adapter(tool, &stripped);
+    let attributed_test = (adapter == OutputAdapter::Test)
+        .then(|| {
+            if stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
+                && input_projection_bytes <= rust_budget
             {
-                stripped.clone()
+                crate::rust_output::reduce_libtest(&stripped, rust_budget)
+                    .map(OutputText::generated)
             } else {
-                reduce_generic_output(&stripped, failed)
+                crate::rust_output::source_render::reduce_libtest(&stripped_view, rust_budget)
+            }
+        })
+        .flatten();
+    let unknown_test = adapter == OutputAdapter::Test && attributed_test.is_none();
+    if unknown_test && input_projection_bytes <= max_bytes && source_totals.is_none() {
+        let tokens = estimated_tokens(input_projection_bytes);
+        let mut text = output.to_owned();
+        if has_test_framing(&stripped) {
+            let complete = format!("test output: totals unknown\n{output}");
+            if provider_request_text_projection_bytes(&complete) <= max_bytes {
+                text = complete;
+            }
+        }
+        let after_tokens = estimated_text_tokens(&text);
+        let mut source_view = OutputText::generated(String::new());
+        if text.len() > output.len() {
+            source_view.push_str("test output: totals unknown\n");
+        }
+        source_view.append(&original);
+        return ReducedToolOutput {
+            source: source_view.source_map(output),
+            text,
+            adapter,
+            before_tokens: tokens,
+            after_tokens,
+            saved_tokens_estimate: 0,
+            measurement: ContextSavingsMeasurement::ProviderRequestBytesDivFourV1,
+            savings: None,
+        };
+    }
+    let grouped = (adapter == OutputAdapter::RustCompiler
+        || adapter != OutputAdapter::Test && crate::rust_output::has_grouping_cues(&stripped))
+    .then(|| crate::rust_output::diagnostic_groups(&stripped, rust_budget, max_bytes))
+    .flatten();
+    let compact_rust = grouped.as_ref().is_some_and(|(_, compact)| *compact);
+    let selection = if let Some((grouped, _)) = grouped {
+        // Encoded fields and annotations are generated presentation. Only
+        // structurally selected source spans may contribute omitted counts.
+        OutputText::generated(grouped)
+    } else {
+        match adapter {
+            OutputAdapter::RustCompiler => {
+                // The wave can select this route for diagnostics printed by any
+                // program. Retain bounded text and
+                // never infer compiler counts from arguments or printed examples.
+                if provider_request_text_projection_bytes(&stripped) <= rust_budget {
+                    // An unclassified compiler view has no authoritative counts.
+                    // Keep complete compiler context when it fits, including
+                    // snippets, repeated locations, notes and help text.
+                    fitting_compiler_context(&stripped_view)
+                } else {
+                    reduce_shell_compiler(&stripped_view, rust_budget)
+                }
+            }
+            OutputAdapter::Test => attributed_test.unwrap_or_else(|| {
+                let header = "test output: totals unknown";
+                let body_budget =
+                    rust_budget.saturating_sub(provider_request_text_projection_bytes(header) + 2);
+                let body = crate::rust_output::source_render::verbatim_cargo_context(
+                    &stripped_view,
+                    body_budget,
+                )
+                .unwrap_or_default();
+                [OutputText::from(header), body].join("\n")
+            }),
+            OutputAdapter::GithubJson => reduce_github_json(&stripped_view),
+            OutputAdapter::Git => reduce_git_output(&stripped_view),
+            OutputAdapter::PackageManager => reduce_package_output(&stripped_view),
+            OutputAdapter::StackTrace => reduce_stack_trace(&stripped_view),
+            OutputAdapter::Directory => reduce_directory_output(&stripped),
+            OutputAdapter::Generic => {
+                if stripped
+                    .lines()
+                    .any(|line| line.starts_with("Diff in ") && line.contains(".rs:"))
+                {
+                    stripped_view.clone()
+                } else {
+                    reduce_generic_output(&stripped_view, failed)
+                }
             }
         }
     };
+    let selected = selection.text.clone();
     // Inline retention floor: an empty semantic selection used to elide the
     // whole output (retained head/tail of zero) and force a paging round-trip
     // even for sub-KiB results. Output within the retention window stays whole
     // inline; larger output keeps a bounded, deterministic head/tail window.
-    let retention_window = !compact_rust
-        && stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
+    let retention_window = stripped.len() <= PROCESS_INLINE_RETENTION_BYTES
         && provider_request_text_projection_bytes(&stripped) <= rust_budget;
     // The small-output floor retains every original Rust line while still
     // exposing the accounting header. This additive view omits no source byte.
-    let rust_header = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
+    let test_presentation = adapter == OutputAdapter::Test;
+    let test_header = (!unknown_test && test_presentation)
         .then(|| selected.lines().next())
         .flatten()
-        .filter(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
+        .filter(|line| line.starts_with("cargo test:"))
         .map(str::to_owned);
-    let additive_header = retention_window && rust_header.is_some();
+    let additive_header = retention_window && test_header.is_some();
+    let mut selected_view = selection;
     let selected = if additive_header {
-        let header = rust_header.as_deref().unwrap_or_default();
-        let header = if header.starts_with("rust:") {
-            format!(
-                "{} — full output shown verbatim",
-                header.split("; shown").next().unwrap_or(header)
-            )
-        } else {
-            header.to_owned()
-        };
-        format!("{header}\n{stripped}")
-    } else if retention_window {
+        let header = test_header.as_deref().unwrap_or_default();
+        selected_view = OutputText::generated(format!("{header}\n"));
+        selected_view.append(&stripped_view);
+        selected_view.text.clone()
+    } else if retention_window && !compact_rust {
+        selected_view = stripped_view.clone();
         stripped.clone()
     } else {
         selected
     };
-    let recognized_rust = matches!(adapter, OutputAdapter::RustCompiler | OutputAdapter::Test)
-        && (selected.starts_with("rust:") || selected.starts_with("cargo test:"));
+    let recognized_test =
+        unknown_test || (test_presentation && selected.starts_with("cargo test:"));
     let semantic_elision =
         (selected != stripped && (!additive_header || output != stripped)).then(|| {
             if selected.trim().is_empty() && !stripped.trim().is_empty() {
@@ -337,44 +461,25 @@ pub fn reduce_tool_output_with_budget(
         // Allow for the paging pointer and accounting footer that the process
         // presenter appends. A medium Rust capture stays verbatim when the
         // complete reduced view would be larger than the source.
-        if recognized_rust
-            && !compact_rust
-            && !additive_header
-            && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES
-        {
+        if recognized_test && !additive_header && max_bytes == REDUCED_TOOL_OUTPUT_MAX_BYTES {
             // A verbatim fallback is available only when its provider
             // projection fits. Small savings cannot override the hard cap.
             if input_projection_bytes > max_bytes {
                 return true;
             }
-            // A capped warning view must earn its overhead by removing
-            // progress noise. For a moderate diagnostic-only capture, keep
-            // the complete repair text instead of saving bytes by hiding
-            // warning locations the previous reducer exposed.
-            let capped_warnings = selected.lines().any(|header| {
-                header.starts_with("rust:")
-                    && header.contains("(warning cap ")
-                    && !header.contains(", 0 counted)")
-            });
-            if capped_warnings && input_projection_bytes <= rust_budget {
-                let progress_bytes = stripped
-                    .split_inclusive('\n')
-                    .filter(|line| crate::rust_output::progress(line))
-                    .map(str::len)
-                    .sum::<usize>();
-                if progress_bytes < 2048 {
-                    return false;
-                }
-            }
             provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
                 < input_projection_bytes
         } else {
-            recognized_rust || output != stripped || elided.text.len() < stripped.len()
+            compact_rust
+                || recognized_test
+                || output != stripped
+                || elided.text.len() < stripped.len()
         }
     });
     let mut selected = if semantic_elision.is_some() || additive_header {
         selected
     } else {
+        selected_view = stripped_view.clone();
         stripped.clone()
     };
     let ansi_elision =
@@ -392,8 +497,7 @@ pub fn reduce_tool_output_with_budget(
     let mut elided = semantic_elision
         .or(ansi_elision)
         .or_else(|| elide_text_head_tail(&selected, max_bytes, "process_output_byte_cap"));
-    if recognized_rust
-        && !compact_rust
+    if recognized_test
         && !additive_header
         && output.len() <= max_bytes
         && input_projection_bytes <= max_bytes
@@ -406,50 +510,98 @@ pub fn reduce_tool_output_with_budget(
             // This also covers ANSI-only transformations whose accounting
             // marker and paging footer would outweigh the stripped bytes.
             selected = output.to_owned();
+            selected_view = original.clone();
             elided = None;
         }
+    }
+    // Keeping a medium test capture verbatim must not discard its aggregate
+    // counts. Add the header without removing any source byte when it fits.
+    if !additive_header
+        && elided.is_none()
+        && adapter == OutputAdapter::Test
+        && let Some(header) = test_header.filter(|header| header.starts_with("cargo test:"))
+        && selected.lines().next() != Some(header.as_str())
+    {
+        let complete = format!("{header}\n{selected}");
+        if provider_request_text_projection_bytes(&complete) <= max_bytes {
+            let mut with_header = OutputText::generated(format!("{header}\n"));
+            with_header.append(&selected_view);
+            selected_view = with_header;
+            selected = complete;
+        }
+    }
+    if (source_totals.is_some_and(|(bytes, _)| bytes > output.len()) || generated_tail_bytes > 0)
+        && elided.is_none()
+    {
+        elided = Some(crate::mark_text_elision(
+            &selected,
+            max_bytes,
+            "process_output_source_cap",
+            0,
+            true,
+        ));
+    }
+    if elided.is_none() && provider_request_text_projection_bytes(&selected) > max_bytes {
+        elided = Some(crate::mark_text_elision(
+            &selected,
+            max_bytes,
+            "process_output_provider_byte_cap",
+            0,
+            true,
+        ));
+    }
+    let mut final_source = selected_view.source_map(output);
+    if elided.is_some() {
+        let use_raw = selected.is_empty() && !output.is_empty()
+            || adapter == OutputAdapter::Generic
+                && provider_request_text_projection_bytes(&selected) > max_bytes;
+        if use_raw {
+            selected_view = original.clone();
+        }
+        let scope = elided.as_ref().map_or("process_output_byte_cap", |value| {
+            value.savings.scope.as_str()
+        });
+        let mut mapped = selected_view.source_map(output);
+        if let Some((bytes, lines)) = source_totals {
+            mapped.bytes = bytes;
+            mapped.lines = lines;
+        }
+        let budget = if selected.is_empty() {
+            max_bytes.min(PROCESS_INLINE_RETENTION_BYTES)
+        } else {
+            max_bytes
+        };
+        let mut exact = mapped.cap(&selected_view, budget, scope, use_raw || selected == output);
+        final_source = mapped.after_cap(selected_view.len(), &exact);
+        let mut costs = OutputSavings::from_provider_request_bytes(
+            scope,
+            input_projection_bytes,
+            provider_request_text_projection_bytes(&exact.text),
+            exact.savings.omitted_bytes as usize,
+            true,
+        );
+        costs.retained_head_bytes = exact.savings.retained_head_bytes;
+        costs.retained_tail_bytes = exact.savings.retained_tail_bytes;
+        exact.savings = costs;
+        elided = Some(exact);
     }
     let mut reduced = elided
         .as_ref()
         .map_or_else(|| selected.clone(), |elided| elided.text.clone());
-    if provider_request_text_projection_bytes(&reduced) > max_bytes {
-        // Content detection can fall back to an unrecognized capture. Bound
-        // that path too, using the unmarked selection so markers do not nest.
-        let scope = elided.as_ref().map_or_else(
-            || "process_output_provider_byte_cap".to_owned(),
-            |elided| elided.savings.scope.clone(),
-        );
-        let source: &str = if selected.is_empty() && !stripped.is_empty() {
-            &stripped
-        } else {
-            &selected
-        };
-        let exact = elided.as_ref().map_or(output == source, |elided| {
-            elided.savings.omitted_bytes_exact
-        });
-        let mut capped = mark_text_elision_with_provider_budget(
-            source,
-            max_bytes,
-            &scope,
-            output.len().saturating_sub(source.len()),
-            exact,
-        );
-        let mut savings = OutputSavings::from_provider_request_bytes(
-            &scope,
-            input_projection_bytes,
-            provider_request_text_projection_bytes(&capped.text),
-            usize::try_from(capped.savings.omitted_bytes).unwrap_or(usize::MAX),
-            exact,
-        );
-        savings.retained_head_bytes = capped.savings.retained_head_bytes;
-        savings.retained_tail_bytes = capped.savings.retained_tail_bytes;
-        capped.savings = savings;
-        reduced = capped.text.clone();
-        elided = Some(capped);
+    if adapter == OutputAdapter::RustCompiler
+        && !compact_rust
+        && source_totals.is_none()
+        && input_projection_bytes <= max_bytes
+        && provider_request_text_projection_bytes(&reduced) > input_projection_bytes
+    {
+        reduced = output.to_owned();
+        final_source = original.source_map(output);
+        elided = None;
     }
     let before_tokens = estimated_tokens(input_projection_bytes);
     let after_tokens = estimated_text_tokens(&reduced);
     ReducedToolOutput {
+        source: final_source,
         text: reduced.clone(),
         adapter,
         before_tokens,
@@ -473,37 +625,37 @@ const fn output_adapter_name(adapter: OutputAdapter) -> &'static str {
     }
 }
 
+// This only labels already selected test output; it never selects a route.
+pub(crate) fn has_test_framing(output: &str) -> bool {
+    output.lines().any(|line| {
+        line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
+                || line.starts_with("Doc-tests ")
+                || line.starts_with("   Doc-tests ")
+                || line.starts_with("test result:")
+                // Output-only callers cannot know custom target paths. A
+                // Cargo runner banner is framing, independent of its path.
+                || line.strip_prefix("     Running ").or_else(|| line.strip_prefix("Running "))
+                    .is_some_and(|runner| !runner.starts_with('`'))
+                || (line.starts_with("Starting ") || line.starts_with("    Starting "))
+                    && (line.contains(" tests across ") || line.contains(" test across "))
+    })
+}
+
 fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
+    // test_run is typed. Every shell command follows the wave's output route,
+    // including output that contains both compiler diagnostics and test text.
+    if tool == "test_run" {
+        return OutputAdapter::Test;
+    }
     let lower = output.to_ascii_lowercase();
-    let complete_test = lower
-        .lines()
-        .any(|line| line.trim_start().starts_with("test result:"));
-    // A partial libtest capture can contain compiler records before its final
-    // verdict. A running banner alone remains ambiguous non-Rust output.
-    let partial_compiler_test = !complete_test
-        && output.lines().any(|line| {
-            crate::test_summary::cargo_suite_start(line.trim_start())
-                || crate::test_summary::cargo_suite_launch(line.trim_start())
-        })
-        && output.lines().any(|line| {
-            crate::rust_diagnostic_group::cargo_diagnostic(line).is_some()
-                || crate::rust_diagnostic_group::cargo_summary(line).is_some()
-        });
-    if (complete_test || partial_compiler_test)
-        && crate::test_summary::parse_cargo(output).is_some()
+    if lower.contains("error[")
+        || lower.contains("could not compile")
+        || (lower.contains("error:") && output.contains(" --> "))
     {
-        OutputAdapter::Test
-    } else if crate::rust_output::has_compiler_output(output) {
         OutputAdapter::RustCompiler
     } else if lower.contains("test result:")
         || lower.contains("failures:")
-        || lower
-            .lines()
-            .any(|line| line.trim_start().starts_with("doc-tests "))
         || lower.lines().any(|line| line.ends_with(" ... ok"))
-        || lower
-            .lines()
-            .any(|line| line.starts_with("test ") && line.contains("has been running for over "))
     {
         OutputAdapter::Test
     } else if (tool == "process_exec" || tool == "gh")
@@ -539,6 +691,176 @@ fn detect_output_adapter(tool: &str, output: &str) -> OutputAdapter {
     } else {
         OutputAdapter::Generic
     }
+}
+
+// Shell commands use the wave's diagnostic selection without
+// generating counts. Keeping this selection also preserves a later real
+// diagnostic when an earlier test printed many example diagnostics.
+fn fitting_compiler_context(input: &OutputText) -> OutputText {
+    let preamble_bytes: usize = input
+        .split_inclusive('\n')
+        .take_while(|line| crate::rust_output::progress(line))
+        .map(str::len)
+        .sum();
+    let context = &input[preamble_bytes..];
+    if context.is_empty() {
+        input.clone()
+    } else {
+        input.part(context)
+    }
+}
+
+// Select source lines only. Shell output can contain compiler examples, so
+// neither diagnostic counts nor test totals are inferred on this route.
+fn reduce_shell_compiler(input: &OutputText, budget: usize) -> OutputText {
+    let lines: Vec<_> = input.lines().collect();
+    let mut keep = vec![false; lines.len()];
+    let costs: Vec<_> = lines
+        .iter()
+        .map(|line| provider_request_text_projection_bytes(line) + 1)
+        .collect();
+    let footer = format!(
+        "{} more compiler output lines omitted; page with task_output\n{}\n",
+        lines.len(),
+        crate::rust_output::PAGE_HINT
+    );
+    let mut remaining = budget.saturating_sub(provider_request_text_projection_bytes(&footer));
+    // A diagnostic and its locations form one selection unit. Secondary
+    // spans, panic locations and long-running-test notices are source text,
+    // independent of any interpretation of the command or test ownership.
+    let anchor = |line: &str| {
+        let line = line.trim_start();
+        line.starts_with("error[")
+            || line.starts_with("error:")
+            || line.starts_with("warning[")
+            || line.starts_with("warning:")
+            || line.starts_with("thread '")
+            || line.contains("has been running for over")
+    };
+    if !lines.iter().any(|line| anchor(line)) {
+        return input.clone();
+    }
+    let mut units = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !anchor(line) {
+            continue;
+        }
+        let mut unit = vec![index];
+        if line.trim_start().starts_with("thread '")
+            && index + 1 < lines.len()
+            && costs[index + 1] <= 512
+            && !lines[index + 1].trim().is_empty()
+        {
+            unit.push(index + 1);
+        }
+        let mut source_context = false;
+        let mut end = lines.len();
+        for (next, line) in lines.iter().enumerate().skip(index + 1) {
+            if anchor(line) {
+                end = next;
+                break;
+            }
+            let trimmed = line.trim_start();
+            source_context |= line.contains('|') && line.contains('^')
+                || trimmed.starts_with("help:")
+                || trimmed.starts_with("= note:");
+            if trimmed.starts_with("-->") || trimmed.starts_with(":::") {
+                unit.push(next);
+            }
+        }
+        unit.dedup();
+        units.push((unit, source_context, index..end));
+    }
+    // Select units with source repair context first. This keeps a later
+    // diagnostic visible when earlier output contains many bare examples,
+    // without declaring which lines came from a compiler or a test.
+    for contextual in [true, false] {
+        for (unit, source_context, _) in &units {
+            if *source_context != contextual {
+                continue;
+            }
+            let cost: usize = unit.iter().filter(|&&n| !keep[n]).map(|&n| costs[n]).sum();
+            if cost <= remaining {
+                for &n in unit {
+                    keep[n] = true;
+                }
+                remaining -= cost;
+            }
+        }
+    }
+    // Repair context has priority over ordinary output. Keep complete lines;
+    // never synthesize compiler summaries or rewrite a source location.
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let repair = trimmed.starts_with("-->")
+            || trimmed.starts_with(":::")
+            || trimmed.starts_with("help:")
+            || trimmed.starts_with("note:")
+            || trimmed.starts_with("= ")
+            || trimmed.contains('|')
+            || trimmed.starts_with("Caused by:")
+            || trimmed.contains("process didn't exit")
+            || trimmed.starts_with("test ") && trimmed.ends_with(" ... FAILED")
+            || trimmed.starts_with("Couldn't compile the test.");
+        if repair && !keep[index] && costs[index] <= remaining {
+            keep[index] = true;
+            remaining -= costs[index];
+        }
+    }
+    // A real location/caret connects its preceding continuation across blank
+    // rows. Add that whole context after every fitting identity and repair row.
+    for (unit, contextual, range) in &units {
+        if !*contextual || !unit.iter().all(|&n| keep[n]) {
+            continue;
+        }
+        let missing = range
+            .clone()
+            .filter(|&n| !keep[n] && !lines[n].trim().is_empty())
+            .collect::<Vec<_>>();
+        let cost = missing.iter().map(|&n| costs[n]).sum::<usize>();
+        if cost <= remaining {
+            for n in missing {
+                keep[n] = true;
+            }
+            remaining -= cost;
+        }
+    }
+    // Keep continuations in diagnostic and panic blocks before considering
+    // unrelated output. Blank lines delimit these source blocks; no test
+    // section boundary or owner is inferred here.
+    for compiler_context in [true, false] {
+        let mut in_context = false;
+        for index in 0..lines.len() {
+            let line = lines[index].trim_start();
+            if anchor(line) {
+                let diagnostic = line.starts_with("error") || line.starts_with("warning");
+                in_context = compiler_context == diagnostic;
+            } else if line.is_empty() {
+                in_context = false;
+            }
+            if in_context && !keep[index] && costs[index] <= remaining {
+                keep[index] = true;
+                remaining -= costs[index];
+            }
+        }
+    }
+    let omitted = keep.iter().filter(|&&kept| !kept).count();
+    let mut selected = lines
+        .iter()
+        .zip(keep)
+        .filter_map(|(line, keep)| keep.then_some(line.clone()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !selected.is_empty() {
+        selected.newline();
+    }
+    if omitted > 0 {
+        selected.push_str(&format!(
+            "{omitted} more compiler output lines omitted; page with task_output\n{}\n",
+            crate::rust_output::PAGE_HINT
+        ));
+    }
+    selected
 }
 
 pub(crate) fn strip_ansi(input: &str) -> String {
@@ -582,66 +904,7 @@ pub(crate) fn strip_ansi(input: &str) -> String {
     String::from_utf8_lossy(&output).into_owned()
 }
 
-fn reduce_test_output(input: &str, failed: bool) -> String {
-    let lines = input.lines().collect::<Vec<_>>();
-    if failed {
-        let failure_start = lines.iter().position(|line| {
-            let lower = line.to_ascii_lowercase();
-            lower.contains("failures:")
-                || lower.contains("panicked at")
-                || lower.ends_with(" ... failed")
-        });
-        if let Some(failure_start) = failure_start {
-            let mut retained = vec![false; lines.len()];
-            for keep in retained.iter_mut().skip(failure_start).take(20) {
-                *keep = true;
-            }
-            for (index, line) in lines.iter().enumerate() {
-                let lower = line.to_ascii_lowercase();
-                if lower.contains("panicked at")
-                    || lower.contains("panic message")
-                    || lower.contains("assertion failed")
-                {
-                    for keep in retained.iter_mut().skip(index).take(4) {
-                        *keep = true;
-                    }
-                }
-            }
-            let final_tail_start = lines.len().saturating_sub(20).max(failure_start);
-            for keep in retained.iter_mut().skip(final_tail_start) {
-                *keep = true;
-            }
-            let body = join_output_lines(
-                lines
-                    .iter()
-                    .zip(retained)
-                    .filter(|(_, retain)| *retain)
-                    .map(|(line, _)| (*line).to_owned())
-                    .collect(),
-            );
-            let marker = "-- failures + final 20 lines (verbatim) --\n";
-            if estimated_text_tokens(&format!("{marker}{body}")) < estimated_text_tokens(input) {
-                return format!("{marker}{body}");
-            }
-            return body;
-        }
-    }
-    join_output_lines(
-        lines
-            .into_iter()
-            .filter(|line| {
-                let lower = line.to_ascii_lowercase();
-                !lower.ends_with(" ... ok")
-                    && (lower.contains("test result:")
-                        || lower.ends_with(" ... failed")
-                        || lower.starts_with("error:"))
-            })
-            .map(ToOwned::to_owned)
-            .collect(),
-    )
-}
-
-fn reduce_github_json(input: &str) -> String {
+fn reduce_github_json(input: &OutputText) -> OutputText {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(input) else {
         return reduce_generic_output(input, false);
     };
@@ -680,7 +943,7 @@ fn reduce_github_json(input: &str) -> String {
                 .unwrap_or_default(),
         ));
     }
-    join_output_lines(output)
+    OutputText::generated(output.join("\n") + "\n")
 }
 
 fn json_scalar(value: &serde_json::Value) -> String {
@@ -693,7 +956,7 @@ fn json_scalar(value: &serde_json::Value) -> String {
     scalar.replace(['\t', '\r', '\n'], " ")
 }
 
-fn reduce_git_output(input: &str) -> String {
+fn reduce_git_output(input: &OutputText) -> OutputText {
     if !input.contains("diff --git ") && input.lines().any(|line| line.starts_with("commit ")) {
         let mut kept = Vec::new();
         for line in input.lines() {
@@ -704,7 +967,7 @@ fn reduce_git_output(input: &str) -> String {
                     && line.starts_with("    ")
                     && !trimmed.starts_with("Signed-off-by:"))
             {
-                kept.push(line.to_owned());
+                kept.push(line.clone());
             }
         }
         return collapse_repeated_lines(&kept);
@@ -725,7 +988,7 @@ fn reduce_git_output(input: &str) -> String {
         let file_start = bounds[0];
         let file_end = bounds[1];
         for index in file_start..file_end {
-            let line = lines[index];
+            let line = &lines[index];
             if line.starts_with("diff --git ")
                 || line.starts_with("commit ")
                 || line.starts_with("@@")
@@ -737,7 +1000,7 @@ fn reduce_git_output(input: &str) -> String {
         }
         let changed = (file_start..file_end)
             .filter(|index| {
-                let line = lines[*index];
+                let line = &lines[*index];
                 (line.starts_with('+') && !line.starts_with("+++"))
                     || (line.starts_with('-') && !line.starts_with("---"))
             })
@@ -763,17 +1026,17 @@ fn reduce_git_output(input: &str) -> String {
         .iter()
         .zip(keep)
         .filter(|(_, keep)| *keep)
-        .map(|(line, _)| (*line).to_owned())
+        .map(|(line, _)| line.clone())
         .collect::<Vec<_>>();
     if capped_files > 0 {
-        output.push(format!(
+        output.push(OutputText::generated(format!(
             "[… diff changes capped after 200 lines in {capped_files} file(s) …]"
-        ));
+        )));
     }
     join_output_lines(output)
 }
 
-fn reduce_package_output(input: &str) -> String {
+fn reduce_package_output(input: &OutputText) -> OutputText {
     let mut kept = Vec::new();
     let mut error_tail = 0usize;
     for line in input.lines() {
@@ -784,7 +1047,7 @@ fn reduce_package_output(input: &str) -> String {
             lower.contains("warning") || lower.split_ascii_whitespace().any(|word| word == "warn");
         let warning_with_anchor = warning && (line.contains(':') || lower.contains(" at "));
         if error || warning_with_anchor {
-            kept.push(line.to_owned());
+            kept.push(line.clone());
             error_tail = usize::from(error) * 8;
             continue;
         }
@@ -793,14 +1056,14 @@ fn reduce_package_output(input: &str) -> String {
             && !lower.contains("progress")
             && !line.trim().is_empty()
         {
-            kept.push(line.to_owned());
+            kept.push(line.clone());
             error_tail = error_tail.saturating_sub(1);
         }
     }
     collapse_repeated_lines(&kept)
 }
 
-fn reduce_stack_trace(input: &str) -> String {
+fn reduce_stack_trace(input: &OutputText) -> OutputText {
     let lines = input.lines().collect::<Vec<_>>();
     let frames = lines
         .iter()
@@ -808,9 +1071,18 @@ fn reduce_stack_trace(input: &str) -> String {
         .filter_map(|(index, line)| is_stack_frame(line).then_some(index))
         .collect::<Vec<_>>();
     let mut keep = vec![false; lines.len()];
+    let mut cause_continuation = false;
     for (index, line) in lines.iter().enumerate() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains("caused by:") || lower.contains("exception") || lower.contains("error") {
+        if lower.contains("caused by:") {
+            cause_continuation = true;
+            keep[index] = true;
+        } else if line.trim().is_empty() || is_stack_frame(line) {
+            cause_continuation = false;
+        } else if cause_continuation {
+            keep[index] = true;
+        }
+        if lower.contains("exception") || lower.contains("error") {
             keep[index] = true;
         }
     }
@@ -827,7 +1099,7 @@ fn reduce_stack_trace(input: &str) -> String {
         .into_iter()
         .zip(keep)
         .filter(|(_, keep)| *keep)
-        .map(|(line, _)| line.to_owned())
+        .map(|(line, _)| line.clone())
         .collect();
     join_output_lines(kept)
 }
@@ -841,7 +1113,7 @@ fn is_stack_frame(line: &str) -> bool {
             .is_some_and(|(prefix, _)| prefix.trim().chars().all(|value| value.is_ascii_digit()))
 }
 
-fn reduce_directory_output(input: &str) -> String {
+fn reduce_directory_output(input: &str) -> OutputText {
     let mut extensions = HashMap::<String, usize>::new();
     let mut vendor = HashMap::<String, usize>::new();
     let mut directories = BTreeMap::<String, Vec<String>>::new();
@@ -896,7 +1168,7 @@ fn reduce_directory_output(input: &str) -> String {
             .into_iter()
             .map(|(name, count)| format!("{name}/: {count} paths collapsed")),
     );
-    join_output_lines(first)
+    OutputText::generated(first.join("\n") + "\n")
 }
 
 fn utf8_prefix(input: &str, max_bytes: usize) -> &str {
@@ -921,48 +1193,81 @@ fn looks_like_path(line: &str) -> bool {
         && (line.contains('/') || Path::new(line).extension().is_some())
 }
 
-fn reduce_generic_output(input: &str, failed: bool) -> String {
-    let lines = input.lines().map(ToOwned::to_owned).collect::<Vec<_>>();
+fn reduce_generic_output(input: &OutputText, failed: bool) -> OutputText {
+    let mut offset = 0;
+    let lines = input
+        .split_inclusive('\n')
+        .map(|line| {
+            let value = input.slice(offset..offset + line.len());
+            offset += line.len();
+            value
+        })
+        .collect::<Vec<_>>();
     if !failed || lines.len() <= 20 {
-        return collapse_repeated_lines(&lines);
+        return collapse_source_lines(&lines);
     }
     let split = lines.len().saturating_sub(20);
-    let mut reduced = collapse_repeated_lines(&lines[..split]);
+    let mut reduced = collapse_source_lines(&lines[..split]);
     if !reduced.is_empty() && !reduced.ends_with('\n') {
         reduced.push('\n');
     }
     reduced.push_str("-- failure tail (verbatim) --\n");
-    reduced.push_str(&join_output_lines(lines[split..].to_vec()));
+    for line in &lines[split..] {
+        reduced.append(line);
+    }
     reduced
 }
 
-fn collapse_repeated_lines(lines: &[String]) -> String {
-    let mut output = Vec::new();
-    let mut index = 0usize;
+fn collapse_source_lines(lines: &[OutputText]) -> OutputText {
+    let mut result = OutputText::new();
+    let mut index = 0;
     while index < lines.len() {
-        let mut end = index.saturating_add(1);
+        let mut end = index + 1;
         while end < lines.len() && lines[end] == lines[index] {
             end += 1;
         }
-        let count = end.saturating_sub(index);
-        if count > 1 {
-            output.push(format!("{} [repeated {count}×]", lines[index]));
+        let row = &lines[index];
+        if end - index > 1 {
+            let ending = if row.ends_with("\r\n") {
+                2
+            } else {
+                usize::from(row.ends_with('\n'))
+            };
+            result.append(&row.slice(0..row.len() - ending));
+            result.repeat_annotation(&lines[index..end]);
+            result.append(&row.slice(row.len() - ending..row.len()));
         } else {
-            output.push(lines[index].clone());
+            result.append(row);
         }
+        index = end;
+    }
+    result
+}
+
+fn collapse_repeated_lines(lines: &[OutputText]) -> OutputText {
+    let mut output = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let mut end = index + 1;
+        while end < lines.len() && lines[end] == lines[index] {
+            end += 1;
+        }
+        let mut row = lines[index].clone();
+        if end - index > 1 {
+            row.repeat_annotation(&lines[index..end]);
+        }
+        output.push(row);
         index = end;
     }
     join_output_lines(output)
 }
 
-fn join_output_lines(lines: Vec<String>) -> String {
-    if lines.is_empty() {
-        String::new()
-    } else {
-        let mut output = lines.join("\n");
-        output.push('\n');
-        output
+fn join_output_lines(lines: Vec<OutputText>) -> OutputText {
+    let mut output = lines.join("\n");
+    if !lines.is_empty() {
+        output.newline();
     }
+    output
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1215,3 +1520,7 @@ fn display_env_value(name: &str, value: Option<String>) -> Option<String> {
         }
     })
 }
+
+#[cfg(test)]
+#[path = "shell_output_route_tests.rs"]
+mod shell_output_route_tests;

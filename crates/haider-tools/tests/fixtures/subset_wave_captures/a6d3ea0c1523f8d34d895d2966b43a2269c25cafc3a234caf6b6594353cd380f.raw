@@ -1,0 +1,8 @@
+   Compiling r10-controls v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r10/control-crate)
+error: test failed, to rerun pass `--lib`
+ --> src/lib.rs:1:1
+  |
+1 | compile_error!("test failed, to rerun pass `--lib`");
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: could not compile `r10-controls` (lib) due to 1 previous error

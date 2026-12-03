@@ -563,7 +563,11 @@ fn typed_filesystem_truncation_preserves_savings_and_first_send_replay_footer_by
 
 #[test]
 fn typed_filesystem_text_cannot_impersonate_trusted_process_savings() {
-    let (preview, process_savings) = process_savings_preview();
+    let (preview, mut process_savings) = process_savings_preview();
+    process_savings.omitted_bytes = 0;
+    process_savings.omitted_bytes_exact = false;
+    process_savings.omitted_items_at_least = None;
+    process_savings.omitted_item_unit = None;
     assert_eq!(
         super::trusted_process_output_savings(&preview),
         Some(process_savings)
@@ -607,7 +611,14 @@ fn expected_declared_preview(payload: &str, provenance: &ToolTruncation) -> Stri
 }
 
 fn assert_savings_disclosures_unchanged(legacy: &OutputSavings, typed: &OutputSavings) {
-    assert_eq!(typed.omitted_bytes, legacy.omitted_bytes);
+    let mut expected = legacy.clone();
+    if legacy.scope == "process_result_model_boundary" && legacy.source_ranges.is_none() {
+        expected.omitted_bytes = 0;
+        expected.omitted_bytes_exact = false;
+        expected.omitted_items_at_least = None;
+        expected.omitted_item_unit = None;
+    }
+    assert_eq!(typed.omitted_bytes, expected.omitted_bytes);
     assert_eq!(typed.retained_head_bytes, legacy.retained_head_bytes);
     assert_eq!(typed.retained_tail_bytes, legacy.retained_tail_bytes);
     let mut normalized = typed.clone();
@@ -616,8 +627,8 @@ fn assert_savings_disclosures_unchanged(legacy: &OutputSavings, typed: &OutputSa
     normalized.estimated_net_tokens_saved = legacy.estimated_net_tokens_saved;
     normalized.estimated_tokens_saved = legacy.estimated_tokens_saved;
     assert_eq!(
-        &normalized, legacy,
-        "only the four provider output-cost counters may change for the footer"
+        normalized, expected,
+        "footer changes cost; legacy omission estimates without source ranges stay unknown"
     );
 }
 
@@ -957,5 +968,511 @@ fn clipped_legacy_process_ignores_printed_paging_hints() {
                     <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
             );
         }
+    }
+}
+
+use haider_tools::output_source_test_support as source_counts;
+
+#[test]
+fn legacy_process_provider_cap_counts_original_source_exactly() {
+    for (raw, hidden_labels) in [
+        "ordinary source value ".repeat(6000) + "\n",
+        (0..1800)
+            .map(|n| format!("source row {n:04} {}\n", "detail ".repeat(10)))
+            .collect(),
+        (0..20)
+            .map(|n| format!("source row {n:04} {}\n", "\t".repeat(2200)))
+            .collect(),
+        "ordinary source value ".repeat(6000),
+        (0..1800)
+            .map(|n| format!("source row {n:04} {}\r\n", "detail ".repeat(10)))
+            .collect(),
+    ]
+    .into_iter()
+    .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
+    .map(|raw| (raw, false))
+    .chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
+        for terminal in [None, Some(7)] {
+            let mut envelope = process_envelope(&raw, terminal);
+            envelope.declare_truncation(ToolTruncation::from_bytes(raw.as_bytes(), 0));
+            let projection = super::model_tool_result_projection("process_exec", &envelope);
+            let model = &projection.preview;
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(model)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+            source_counts::assert_source_segments(
+                &raw,
+                model,
+                projection.source.as_ref().expect("original source ranges"),
+            );
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(
+                    &raw,
+                    projection.source.as_ref().expect("source ranges"),
+                );
+            }
+            assert!(model.contains("task_output"));
+            if terminal.is_some() {
+                assert!(model.contains("[exit_code=7]"));
+            }
+            assert!(model.contains("[haider:truncated"));
+        }
+    }
+}
+
+#[test]
+fn direct_user_shell_second_cap_counts_original_stream_bytes() {
+    use haider_protocol::item::OutputStream;
+    for ending in ["", "\n", "\r\n"] {
+        for source in ["ordinary source value ", "Aλ"] {
+            let raw = source.repeat(6000) + ending;
+            for chunks in [1, 137] {
+                let mut output = crate::prompt_history::UserCommandOutput::default();
+                for chunk in raw.as_bytes().chunks(raw.len().div_ceil(chunks)) {
+                    output.push(OutputStream::Stdout, chunk);
+                }
+                let projection = output.finish(false, 0, true);
+                let view = projection.output_preview;
+                assert!(
+                    haider_tools::provider_request_text_projection_bytes(&view)
+                        <= crate::prompt_history::USER_COMMAND_OUTPUT_PREVIEW_BYTES
+                );
+                let marker: serde_json::Value = serde_json::from_str(
+                    view.lines()
+                        .find(|line| line.starts_with("{\"haider_elision_v1\":"))
+                        .expect("disclosure"),
+                )
+                .expect("json");
+                let marker = &marker["haider_elision_v1"];
+                let head = marker["retained_head_bytes"].as_u64().expect("head") as usize;
+                let tail = marker["retained_tail_bytes"].as_u64().expect("tail") as usize;
+                let shown_head = view[..head]
+                    .strip_prefix("[stdout]\n")
+                    .expect("generated label");
+                let shown_tail = &view[view.len() - tail..];
+                assert!(raw.starts_with(shown_head));
+                assert!(raw.ends_with(shown_tail));
+                assert_eq!(
+                    marker["omitted_bytes"],
+                    raw.len() - shown_head.len() - shown_tail.len()
+                );
+                assert_eq!(marker["omitted_bytes_exact"], true);
+                assert_eq!(marker["omitted_lines"], 0);
+                assert_eq!(marker["omitted_lines_exact"], true);
+            }
+        }
+    }
+}
+
+#[test]
+fn completion_notice_and_replay_preserve_digest_source_counts() {
+    use haider_protocol::task::{
+        TaskCompleted, TaskCompletionDelivery, TaskEventPayload, TaskTerminalState,
+    };
+    for (raw, hidden_labels) in [
+        "ordinary source value ".repeat(6000) + "\n",
+        (0..1800)
+            .map(|n| format!("source row {n:04} {}\r\n", "detail ".repeat(10)))
+            .collect(),
+    ]
+    .into_iter()
+    .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
+    .map(|raw| (raw, false))
+    .chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
+        let (digest, complete) =
+            haider_tools::task_completion_digest_with_segments("", raw.as_bytes(), false, None)
+                .expect("digest");
+        let selected_digest = digest;
+        let digest = selected_digest.text.clone();
+        for name in ["short".to_owned(), "long metadata ".repeat(500)] {
+            let completed = TaskCompleted {
+                completion_consumer: None,
+                task: haider_protocol::ids::TaskId::new("completion-counts"),
+                name,
+                state: TaskTerminalState::Completed { exit_code: Some(7) },
+                elapsed_ms: 1,
+                output_bytes: raw.len() as u64,
+                output_sha256: None,
+                tail: String::new(),
+                output_digest: Some(digest.clone()),
+                output_digest_complete: complete,
+                artifact: Some(haider_protocol::ids::ArtifactRef::new("blake3:counts")),
+                full_output_unavailable: false,
+                truncated: false,
+                delivery: TaskCompletionDelivery::DeliveredQueued,
+                workspace_mutation: None,
+            };
+            let event = TaskEventPayload::TaskCompleted(completed);
+            let replay: TaskEventPayload =
+                serde_json::from_str(&serde_json::to_string(&event).expect("encode"))
+                    .expect("replay");
+            let view = crate::prompt_history::task_event_notice(&event);
+            assert_eq!(view, crate::prompt_history::task_event_notice(&replay));
+            assert!(view.len() <= haider_protocol::task::TASK_TAIL_BYTES);
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(&view)
+                    <= haider_protocol::task::TASK_TAIL_BYTES
+            );
+            assert!(view.contains("exited with code 7"));
+            assert!(
+                view.contains(&digest),
+                "metadata caps preserve the complete selected source and disclosure"
+            );
+            source_counts::assert_forwarded_source_counts(&raw, &view, &selected_digest);
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(&raw, &selected_digest.source);
+            }
+            assert!(view.contains("task_output"));
+        }
+    }
+}
+
+#[test]
+fn direct_user_shell_source_counts_cover_every_output_adapter() {
+    use haider_protocol::item::OutputStream;
+    for ((_, original), hidden_labels) in source_counts::samples()
+        .into_iter()
+        .chain(std::iter::once((
+            haider_tools::OutputAdapter::Generic,
+            (0..70)
+                .map(|n| {
+                    format!("\x1b[32moriginal source row {n:03} with original details\x1b[0m\n")
+                })
+                .collect(),
+        )))
+        .map(|sample| (sample, false))
+        .chain(["\n", "\r\n"].map(|ending| {
+            (
+                (
+                    haider_tools::OutputAdapter::Generic,
+                    source_counts::generated_label_collision_source(ending),
+                ),
+                true,
+            )
+        }))
+    {
+        let end = original
+            .char_indices()
+            .map(|(n, _)| n)
+            .take_while(|&n| n <= 4000)
+            .last()
+            .unwrap_or(0);
+        for raw in [&original[..end], original.as_str()] {
+            let mut output = crate::prompt_history::UserCommandOutput::default();
+            for chunk in raw.as_bytes().chunks(137) {
+                output.push(OutputStream::Stdout, chunk);
+            }
+            let projection = output.finish(false, 0, true);
+            let view = &projection.output_preview;
+            source_counts::assert_source_segments(raw, view, &projection.source);
+            if hidden_labels && raw.len() == original.len() {
+                source_counts::assert_generated_label_rows_omitted(raw, &projection.source);
+            }
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(view)
+                    <= crate::prompt_history::USER_COMMAND_OUTPUT_PREVIEW_BYTES
+            );
+        }
+    }
+}
+
+#[test]
+fn direct_user_shell_repetition_annotation_has_no_source_identity() {
+    use haider_protocol::item::OutputStream;
+    for ending in ["\n", "\r\n"] {
+        let row = format!("ordinary source value plain source data repeated{ending}");
+        let tail_rows = 100 - 2048 / row.len() - 1;
+        let tail = haider_tools::reduce_command_output(
+            "shell_exec",
+            "",
+            &row.repeat(tail_rows),
+            false,
+            65536,
+        );
+        let label = tail.text.lines().next().expect("generated repetition row");
+        let raw = format!("{}{label}{ending}", row.repeat(100));
+        for chunk_size in [137, raw.len()] {
+            let mut output = crate::prompt_history::UserCommandOutput::default();
+            for chunk in raw.as_bytes().chunks(chunk_size) {
+                output.push(OutputStream::Stdout, chunk);
+            }
+            let projection = output.finish(false, 0, true);
+            let view = &projection.output_preview;
+            source_counts::assert_source_segments(&raw, view, &projection.source);
+            // Three original rows survive: the head representative, the split
+            // source row and the tail representative. The literal label is a
+            // separate retained source row; stream labels retain no bytes.
+            source_counts::assert_declared_omissions(view, 97 * row.len(), 97);
+        }
+    }
+}
+
+#[test]
+fn direct_user_shell_stream_labels_do_not_acquire_source_rows() {
+    use haider_protocol::item::OutputStream;
+    for ending in ["\n", "\r\n"] {
+        // Obtain stream labels from an actual short projection, then use
+        // those generated labels as literal source rows in the long capture.
+        let mut small = crate::prompt_history::UserCommandOutput::default();
+        small.push(OutputStream::Stdout, b"first\n");
+        small.push(OutputStream::Stderr, b"second\n");
+        let projected = small.finish(false, 0, true);
+        let labels = projected
+            .source
+            .segments(projected.output_preview.len())
+            .into_iter()
+            .filter_map(|segment| {
+                if let haider_tools::OutputSegment::Generated { range, .. } = segment {
+                    Some(projected.output_preview[range].to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert!(!labels.is_empty());
+        for label in labels {
+            let raw = (label.trim().to_owned() + ending).repeat(700);
+            let mut output = crate::prompt_history::UserCommandOutput::default();
+            for (n, chunk) in raw.as_bytes().chunks(137).enumerate() {
+                output.push(
+                    if n % 2 == 0 {
+                        OutputStream::Stdout
+                    } else {
+                        OutputStream::Stderr
+                    },
+                    chunk,
+                );
+            }
+            let projected = output.finish(false, 0, true);
+            source_counts::assert_source_segments(
+                &raw,
+                &projected.output_preview,
+                &projected.source,
+            );
+        }
+    }
+}
+
+#[test]
+fn direct_user_shell_small_utf8_cuts_disclose_source_omissions() {
+    use haider_protocol::item::OutputStream;
+    let raw = format!("{}🙂suffix", "a".repeat(2047));
+    let mut output = crate::prompt_history::UserCommandOutput::default();
+    output.push(OutputStream::Stdout, raw.as_bytes());
+    let projection = output.finish(false, 0, true);
+    assert!(projection.output_lossy_utf8);
+    assert!(projection.output_truncated);
+    source_counts::assert_source_segments(&raw, &projection.output_preview, &projection.source);
+    source_counts::assert_declared_omissions(&projection.output_preview, 4, 0);
+    for raw in [b"foo\xffbar".as_slice(), b"\xf0"] {
+        let mut output = crate::prompt_history::UserCommandOutput::default();
+        output.push(OutputStream::Stdout, raw);
+        let projection = output.finish(false, 0, true);
+        assert!(projection.output_lossy_utf8);
+        source_counts::assert_declared_omissions(
+            &projection.output_preview,
+            1,
+            usize::from(raw.len() == 1),
+        );
+    }
+}
+
+#[test]
+fn process_source_ranges_own_metadata_and_durable_savings() {
+    let samples = haider_tools::output_source_test_support::samples();
+    for raw in samples.into_iter().map(|(_, raw)| raw).chain([
+        "ordinary repeated source row\n".repeat(100),
+        "ordinary repeated source row\r\n".repeat(100),
+    ]) {
+        let reduced = haider_tools::reduce_command_output("process_exec", "", &raw, false, 2048);
+        let (expected, _) = haider_tools::output_source_test_support::assert_source_segments(
+            &raw,
+            &reduced.text,
+            &reduced.source,
+        );
+        for complete in [false, true] {
+            for ranges in [false, true] {
+                let (preview, _) =
+                    process_savings_preview_for(&reduced.text, Some(0), raw.len(), false);
+                let mut value: serde_json::Value =
+                    serde_json::from_str(&preview).expect("envelope");
+                let mut source = reduced.source.clone();
+                source.exact = complete;
+                let mut savings = source.savings("process_result_model_boundary", raw.len(), 0);
+                if !ranges {
+                    savings.source_ranges = None;
+                }
+                // An old envelope's exact count must not be accepted on authority.
+                savings.omitted_bytes = 1;
+                savings.omitted_bytes_exact = true;
+                for _ in 0..32 {
+                    value["context_savings_detail"] = serde_json::json!(savings);
+                    let bytes =
+                        haider_tools::provider_request_text_projection_bytes(&value.to_string())
+                            as u64;
+                    if savings.output_bytes == bytes {
+                        break;
+                    }
+                    savings.output_bytes = bytes;
+                }
+                let mut durable = result(value.to_string());
+                durable.truncated = true;
+                let replay: BoundedResult =
+                    serde_json::from_str(&serde_json::to_string(&durable).expect("journal"))
+                        .expect("replay");
+                for tool in ["process_exec", "exec"] {
+                    for carrier in [&durable, &replay] {
+                        let projection = super::model_tool_result_projection(tool, carrier);
+                        let savings = projection.savings.expect("savings record");
+                        assert_eq!(
+                            savings.omitted_bytes_exact,
+                            ranges && complete,
+                            "exact requires complete source ranges"
+                        );
+                        if ranges {
+                            assert_eq!(
+                                savings.omitted_bytes, expected as u64,
+                                "actor derives count from source ranges"
+                            );
+                        } else {
+                            assert_eq!(
+                                savings.omitted_bytes, 0,
+                                "no source ranges means an unknown lower bound"
+                            );
+                            assert!(savings.omitted_items_at_least.is_none());
+                        }
+                        let (_, event) =
+                            super::ContextEconomy::default().record_tool_output(savings.clone());
+                        let event_output = event.output.as_ref().expect("durable output savings");
+                        assert_eq!(event_output.omitted_bytes, savings.omitted_bytes);
+                        assert_eq!(
+                            event_output.omitted_bytes_exact,
+                            savings.omitted_bytes_exact
+                        );
+                        let item = event.extension_item().expect("durable extension");
+                        let restored =
+                            haider_protocol::context::ContextSavingsEvent::from_extension_item(
+                                &item,
+                            )
+                            .expect("decoded savings record");
+                        assert_eq!(restored.output, Some(savings));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_process_marker_without_source_ranges_is_inexact() {
+    fn current_marker(preview: &str, scope: &str) -> serde_json::Value {
+        preview
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find_map(|value| {
+                let marker = value.get("haider_elision_v1")?;
+                (marker["scope"] == scope).then(|| marker.clone())
+            })
+            .expect("current provider-boundary marker")
+    }
+
+    let old_marker =
+        haider_tools::mark_text_elision("selected source", 1024, "legacy", 4000, true).text;
+    let long_output = format!(
+        "{}\n{old_marker}",
+        "legacy selected source row\n".repeat(6000)
+    );
+    let (old_envelope, _) =
+        process_savings_preview_for(&long_output, None, long_output.len() + 4000, false);
+    let old_detail = serde_json::from_str::<serde_json::Value>(&old_envelope)
+        .expect("legacy envelope")["context_savings_detail"]
+        .clone();
+    let complete_envelope = serde_json::json!({
+        "status":"completed", "effect_id":"complete-legacy",
+        "command_arg_digest":"blake3:args", "transcript_digest":"blake3:transcript",
+        "output_adapter":"generic", "output":long_output,
+    });
+    let mut null_envelope = complete_envelope.clone();
+    null_envelope["context_savings_detail"] = serde_json::Value::Null;
+    for (preview, scope, truncated) in [
+        (old_marker.clone(), "bounded_tool_result", true),
+        (
+            old_envelope.clone(),
+            "process_provider_projection_byte_cap",
+            true,
+        ),
+        (old_envelope, "process_provider_projection_byte_cap", false),
+        (
+            complete_envelope.to_string(),
+            "process_provider_projection_byte_cap",
+            false,
+        ),
+        (
+            null_envelope.to_string(),
+            "process_provider_projection_byte_cap",
+            false,
+        ),
+        (
+            long_output.clone(),
+            "process_provider_projection_byte_cap",
+            false,
+        ),
+    ] {
+        for tool in ["process_exec", "exec"] {
+            let mut durable = result(preview.clone());
+            durable.truncated = truncated;
+            let projection = super::model_tool_result_projection(tool, &durable);
+            let marker = current_marker(&projection.preview, scope);
+            let savings = projection.savings.expect("legacy savings");
+            assert!(!savings.omitted_bytes_exact);
+            assert_eq!(savings.omitted_bytes, 0);
+            assert!(savings.source_ranges.is_none());
+            assert_eq!(marker["omitted_bytes"], 0);
+            assert_eq!(marker["omitted_bytes_exact"], false);
+            assert_eq!(marker["omitted_lines"], 0);
+            assert_eq!(marker["omitted_lines_exact"], false);
+            let (_, event) = super::ContextEconomy::default().record_tool_output(savings);
+            let saved = event.output.expect("durable legacy savings");
+            assert_eq!(saved.omitted_bytes, 0);
+            assert!(!saved.omitted_bytes_exact);
+        }
+    }
+
+    // A full typed capture proves complete inline source. A literal old marker
+    // remains data and never supplies the new provider-boundary count.
+    for detail in 0..3 {
+        let mut envelope = complete_envelope.clone();
+        if detail == 1 {
+            envelope["context_savings_detail"] = serde_json::Value::Null;
+        } else if detail == 2 {
+            envelope["context_savings_detail"] = old_detail.clone();
+        }
+        let mut durable = result(envelope.to_string());
+        durable.declare_truncation(haider_protocol::tool::ToolTruncation::from_bytes(
+            long_output.as_bytes(),
+            0,
+        ));
+        let projection = super::model_tool_result_projection("process_exec", &durable);
+        assert!(projection.preview.contains(&old_marker));
+        let (bytes, lines) = source_counts::assert_source_segments(
+            &long_output,
+            &projection.preview,
+            projection.source.as_ref().expect("complete inline source"),
+        );
+        let savings = projection.savings.expect("complete-source savings");
+        assert_eq!(savings.omitted_bytes, bytes as u64);
+        assert_eq!(savings.omitted_items_at_least, Some(lines as u64));
+        assert!(savings.omitted_bytes_exact);
     }
 }

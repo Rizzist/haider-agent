@@ -1,0 +1,2 @@
+# Preserve native compiler capture whitespace and line endings exactly.
+*.raw -text -eol -whitespace

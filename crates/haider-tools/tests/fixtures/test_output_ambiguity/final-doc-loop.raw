@@ -1,0 +1,50 @@
+    Finished `test` profile [unoptimized] target(s) in 0.01s
+   Doc-tests astra_run_review
+
+running 1 test
+test src/lib.rs - example (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - example (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (44324095) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestfmUCUt/doctest_bundle_2024.rs:10:1:
+REAL_REPAIR_MARKER doctest
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - example (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.58s; merged doctests compilation took 0.56s
+error: doctest failed, to rerun pass `--doc`
+
+running 1 test
+src/lib.rs - example (line 1) --- FAILED
+
+failures:
+
+---- src/lib.rs - example (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (44324149) panicked at /var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestKrDhe4/doctest_bundle_2024.rs:10:1:
+REAL_REPAIR_MARKER doctest
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - example (line 1)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+all doctests ran in 0.58s; merged doctests compilation took 0.56s
+error: doctest failed, to rerun pass `--doc`

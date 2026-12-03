@@ -1,0 +1,1086 @@
+test result: ok. 1 passed; 0 failed; 0 ignored;
+    Checking r17_quality v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r17/own-native)
+warning: ignoring -C extra-filename flag due to -o flag
+
+error: R17_MANY_000 details details details details details details details details details details details details details details details 
+ --> src/lib.rs:3:24
+  |
+3 | ...)] compile_error!("R17_MANY_000 details details details details details details details details details details details details details details details ");
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_001 details details details details details details details details details details details details details details details 
+ --> src/lib.rs:4:24
+  |
+4 | ...)] compile_error!("R17_MANY_001 details details details details details details details details details details details details details details details ");
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_002 details details details details details details details details details details details details details details details 
+ --> src/lib.rs:5:24
+  |
+5 | ...)] compile_error!("R17_MANY_002 details details details details details details details details details details details details details details details ");
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_003 details details details details details details details details details details details details details details details 
+ --> src/lib.rs:6:24
+  |
+6 | ...)] compile_error!("R17_MANY_003 details details details details details details details details details details details details details details details ");
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_004 details details details details details details details details details details details details details details details 
+ --> src/lib.rs:7:24
+  |
+7 | ...)] compile_error!("R17_MANY_004 details details details details details details details details details details details details details details details ");
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_005 details details details details details details details details details details details details details details details 
+ --> src/lib.rs:8:24
+  |
+8 | ...)] compile_error!("R17_MANY_005 details details details details details details details details details details details details details details details ");
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_006 details details details details details details details details details details details details details details details 
+ --> src/lib.rs:9:24
+  |
+9 | ...)] compile_error!("R17_MANY_006 details details details details details details details details details details details details details details details ");
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_007 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:10:24
+   |
+10 | ...)] compile_error!("R17_MANY_007 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_008 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:11:24
+   |
+11 | ...)] compile_error!("R17_MANY_008 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_009 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:12:24
+   |
+12 | ...)] compile_error!("R17_MANY_009 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_010 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:13:24
+   |
+13 | ...)] compile_error!("R17_MANY_010 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_011 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:14:24
+   |
+14 | ...)] compile_error!("R17_MANY_011 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_012 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:15:24
+   |
+15 | ...)] compile_error!("R17_MANY_012 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_013 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:16:24
+   |
+16 | ...)] compile_error!("R17_MANY_013 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_014 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:17:24
+   |
+17 | ...)] compile_error!("R17_MANY_014 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_015 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:18:24
+   |
+18 | ...)] compile_error!("R17_MANY_015 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_016 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:19:24
+   |
+19 | ...)] compile_error!("R17_MANY_016 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_017 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:20:24
+   |
+20 | ...)] compile_error!("R17_MANY_017 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_018 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:21:24
+   |
+21 | ...)] compile_error!("R17_MANY_018 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_019 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:22:24
+   |
+22 | ...)] compile_error!("R17_MANY_019 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_020 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:23:24
+   |
+23 | ...)] compile_error!("R17_MANY_020 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_021 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:24:24
+   |
+24 | ...)] compile_error!("R17_MANY_021 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_022 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:25:24
+   |
+25 | ...)] compile_error!("R17_MANY_022 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_023 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:26:24
+   |
+26 | ...)] compile_error!("R17_MANY_023 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_024 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:27:24
+   |
+27 | ...)] compile_error!("R17_MANY_024 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_025 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:28:24
+   |
+28 | ...)] compile_error!("R17_MANY_025 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_026 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:29:24
+   |
+29 | ...)] compile_error!("R17_MANY_026 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_027 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:30:24
+   |
+30 | ...)] compile_error!("R17_MANY_027 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_028 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:31:24
+   |
+31 | ...)] compile_error!("R17_MANY_028 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_029 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:32:24
+   |
+32 | ...)] compile_error!("R17_MANY_029 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_030 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:33:24
+   |
+33 | ...)] compile_error!("R17_MANY_030 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_031 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:34:24
+   |
+34 | ...)] compile_error!("R17_MANY_031 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_032 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:35:24
+   |
+35 | ...)] compile_error!("R17_MANY_032 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_033 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:36:24
+   |
+36 | ...)] compile_error!("R17_MANY_033 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_034 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:37:24
+   |
+37 | ...)] compile_error!("R17_MANY_034 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_035 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:38:24
+   |
+38 | ...)] compile_error!("R17_MANY_035 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_036 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:39:24
+   |
+39 | ...)] compile_error!("R17_MANY_036 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_037 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:40:24
+   |
+40 | ...)] compile_error!("R17_MANY_037 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_038 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:41:24
+   |
+41 | ...)] compile_error!("R17_MANY_038 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_039 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:42:24
+   |
+42 | ...)] compile_error!("R17_MANY_039 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_040 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:43:24
+   |
+43 | ...)] compile_error!("R17_MANY_040 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_041 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:44:24
+   |
+44 | ...)] compile_error!("R17_MANY_041 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_042 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:45:24
+   |
+45 | ...)] compile_error!("R17_MANY_042 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_043 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:46:24
+   |
+46 | ...)] compile_error!("R17_MANY_043 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_044 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:47:24
+   |
+47 | ...)] compile_error!("R17_MANY_044 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_045 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:48:24
+   |
+48 | ...)] compile_error!("R17_MANY_045 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_046 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:49:24
+   |
+49 | ...)] compile_error!("R17_MANY_046 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_047 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:50:24
+   |
+50 | ...)] compile_error!("R17_MANY_047 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_048 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:51:24
+   |
+51 | ...)] compile_error!("R17_MANY_048 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_049 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:52:24
+   |
+52 | ...)] compile_error!("R17_MANY_049 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_050 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:53:24
+   |
+53 | ...)] compile_error!("R17_MANY_050 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_051 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:54:24
+   |
+54 | ...)] compile_error!("R17_MANY_051 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_052 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:55:24
+   |
+55 | ...)] compile_error!("R17_MANY_052 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_053 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:56:24
+   |
+56 | ...)] compile_error!("R17_MANY_053 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_054 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:57:24
+   |
+57 | ...)] compile_error!("R17_MANY_054 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_055 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:58:24
+   |
+58 | ...)] compile_error!("R17_MANY_055 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_056 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:59:24
+   |
+59 | ...)] compile_error!("R17_MANY_056 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_057 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:60:24
+   |
+60 | ...)] compile_error!("R17_MANY_057 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_058 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:61:24
+   |
+61 | ...)] compile_error!("R17_MANY_058 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_059 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:62:24
+   |
+62 | ...)] compile_error!("R17_MANY_059 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_060 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:63:24
+   |
+63 | ...)] compile_error!("R17_MANY_060 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_061 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:64:24
+   |
+64 | ...)] compile_error!("R17_MANY_061 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_062 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:65:24
+   |
+65 | ...)] compile_error!("R17_MANY_062 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_063 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:66:24
+   |
+66 | ...)] compile_error!("R17_MANY_063 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_064 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:67:24
+   |
+67 | ...)] compile_error!("R17_MANY_064 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_065 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:68:24
+   |
+68 | ...)] compile_error!("R17_MANY_065 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_066 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:69:24
+   |
+69 | ...)] compile_error!("R17_MANY_066 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_067 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:70:24
+   |
+70 | ...)] compile_error!("R17_MANY_067 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_068 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:71:24
+   |
+71 | ...)] compile_error!("R17_MANY_068 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_069 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:72:24
+   |
+72 | ...)] compile_error!("R17_MANY_069 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_070 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:73:24
+   |
+73 | ...)] compile_error!("R17_MANY_070 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_071 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:74:24
+   |
+74 | ...)] compile_error!("R17_MANY_071 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_072 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:75:24
+   |
+75 | ...)] compile_error!("R17_MANY_072 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_073 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:76:24
+   |
+76 | ...)] compile_error!("R17_MANY_073 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_074 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:77:24
+   |
+77 | ...)] compile_error!("R17_MANY_074 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_075 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:78:24
+   |
+78 | ...)] compile_error!("R17_MANY_075 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_076 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:79:24
+   |
+79 | ...)] compile_error!("R17_MANY_076 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_077 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:80:24
+   |
+80 | ...)] compile_error!("R17_MANY_077 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_078 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:81:24
+   |
+81 | ...)] compile_error!("R17_MANY_078 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_079 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:82:24
+   |
+82 | ...)] compile_error!("R17_MANY_079 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_080 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:83:24
+   |
+83 | ...)] compile_error!("R17_MANY_080 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_081 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:84:24
+   |
+84 | ...)] compile_error!("R17_MANY_081 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_082 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:85:24
+   |
+85 | ...)] compile_error!("R17_MANY_082 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_083 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:86:24
+   |
+86 | ...)] compile_error!("R17_MANY_083 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_084 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:87:24
+   |
+87 | ...)] compile_error!("R17_MANY_084 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_085 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:88:24
+   |
+88 | ...)] compile_error!("R17_MANY_085 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_086 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:89:24
+   |
+89 | ...)] compile_error!("R17_MANY_086 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_087 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:90:24
+   |
+90 | ...)] compile_error!("R17_MANY_087 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_088 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:91:24
+   |
+91 | ...)] compile_error!("R17_MANY_088 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_089 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:92:24
+   |
+92 | ...)] compile_error!("R17_MANY_089 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_090 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:93:24
+   |
+93 | ...)] compile_error!("R17_MANY_090 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_091 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:94:24
+   |
+94 | ...)] compile_error!("R17_MANY_091 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_092 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:95:24
+   |
+95 | ...)] compile_error!("R17_MANY_092 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_093 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:96:24
+   |
+96 | ...)] compile_error!("R17_MANY_093 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_094 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:97:24
+   |
+97 | ...)] compile_error!("R17_MANY_094 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_095 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:98:24
+   |
+98 | ...)] compile_error!("R17_MANY_095 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_096 details details details details details details details details details details details details details details details 
+  --> src/lib.rs:99:24
+   |
+99 | ...)] compile_error!("R17_MANY_096 details details details details details details details details details details details details details details details ");
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_097 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:100:24
+    |
+100 | ...)] compile_error!("R17_MANY_097 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_098 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:101:24
+    |
+101 | ...)] compile_error!("R17_MANY_098 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_099 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:102:24
+    |
+102 | ...)] compile_error!("R17_MANY_099 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_100 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:103:24
+    |
+103 | ...)] compile_error!("R17_MANY_100 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_101 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:104:24
+    |
+104 | ...)] compile_error!("R17_MANY_101 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_102 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:105:24
+    |
+105 | ...)] compile_error!("R17_MANY_102 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_103 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:106:24
+    |
+106 | ...)] compile_error!("R17_MANY_103 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_104 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:107:24
+    |
+107 | ...)] compile_error!("R17_MANY_104 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_105 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:108:24
+    |
+108 | ...)] compile_error!("R17_MANY_105 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_106 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:109:24
+    |
+109 | ...)] compile_error!("R17_MANY_106 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_107 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:110:24
+    |
+110 | ...)] compile_error!("R17_MANY_107 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_108 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:111:24
+    |
+111 | ...)] compile_error!("R17_MANY_108 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_109 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:112:24
+    |
+112 | ...)] compile_error!("R17_MANY_109 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_110 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:113:24
+    |
+113 | ...)] compile_error!("R17_MANY_110 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_111 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:114:24
+    |
+114 | ...)] compile_error!("R17_MANY_111 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_112 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:115:24
+    |
+115 | ...)] compile_error!("R17_MANY_112 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_113 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:116:24
+    |
+116 | ...)] compile_error!("R17_MANY_113 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_114 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:117:24
+    |
+117 | ...)] compile_error!("R17_MANY_114 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_115 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:118:24
+    |
+118 | ...)] compile_error!("R17_MANY_115 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_116 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:119:24
+    |
+119 | ...)] compile_error!("R17_MANY_116 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_117 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:120:24
+    |
+120 | ...)] compile_error!("R17_MANY_117 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_118 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:121:24
+    |
+121 | ...)] compile_error!("R17_MANY_118 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_119 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:122:24
+    |
+122 | ...)] compile_error!("R17_MANY_119 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_120 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:123:24
+    |
+123 | ...)] compile_error!("R17_MANY_120 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_121 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:124:24
+    |
+124 | ...)] compile_error!("R17_MANY_121 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_122 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:125:24
+    |
+125 | ...)] compile_error!("R17_MANY_122 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_123 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:126:24
+    |
+126 | ...)] compile_error!("R17_MANY_123 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_124 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:127:24
+    |
+127 | ...)] compile_error!("R17_MANY_124 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_125 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:128:24
+    |
+128 | ...)] compile_error!("R17_MANY_125 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_126 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:129:24
+    |
+129 | ...)] compile_error!("R17_MANY_126 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_127 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:130:24
+    |
+130 | ...)] compile_error!("R17_MANY_127 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_128 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:131:24
+    |
+131 | ...)] compile_error!("R17_MANY_128 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_129 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:132:24
+    |
+132 | ...)] compile_error!("R17_MANY_129 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_130 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:133:24
+    |
+133 | ...)] compile_error!("R17_MANY_130 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_131 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:134:24
+    |
+134 | ...)] compile_error!("R17_MANY_131 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_132 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:135:24
+    |
+135 | ...)] compile_error!("R17_MANY_132 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_133 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:136:24
+    |
+136 | ...)] compile_error!("R17_MANY_133 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_134 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:137:24
+    |
+137 | ...)] compile_error!("R17_MANY_134 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_135 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:138:24
+    |
+138 | ...)] compile_error!("R17_MANY_135 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_136 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:139:24
+    |
+139 | ...)] compile_error!("R17_MANY_136 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_137 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:140:24
+    |
+140 | ...)] compile_error!("R17_MANY_137 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_138 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:141:24
+    |
+141 | ...)] compile_error!("R17_MANY_138 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_139 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:142:24
+    |
+142 | ...)] compile_error!("R17_MANY_139 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_140 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:143:24
+    |
+143 | ...)] compile_error!("R17_MANY_140 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_141 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:144:24
+    |
+144 | ...)] compile_error!("R17_MANY_141 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_142 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:145:24
+    |
+145 | ...)] compile_error!("R17_MANY_142 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_143 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:146:24
+    |
+146 | ...)] compile_error!("R17_MANY_143 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_144 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:147:24
+    |
+147 | ...)] compile_error!("R17_MANY_144 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_145 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:148:24
+    |
+148 | ...)] compile_error!("R17_MANY_145 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_146 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:149:24
+    |
+149 | ...)] compile_error!("R17_MANY_146 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_147 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:150:24
+    |
+150 | ...)] compile_error!("R17_MANY_147 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_148 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:151:24
+    |
+151 | ...)] compile_error!("R17_MANY_148 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_149 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:152:24
+    |
+152 | ...)] compile_error!("R17_MANY_149 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_150 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:153:24
+    |
+153 | ...)] compile_error!("R17_MANY_150 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_151 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:154:24
+    |
+154 | ...)] compile_error!("R17_MANY_151 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_152 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:155:24
+    |
+155 | ...)] compile_error!("R17_MANY_152 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_153 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:156:24
+    |
+156 | ...)] compile_error!("R17_MANY_153 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_154 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:157:24
+    |
+157 | ...)] compile_error!("R17_MANY_154 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_155 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:158:24
+    |
+158 | ...)] compile_error!("R17_MANY_155 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_156 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:159:24
+    |
+159 | ...)] compile_error!("R17_MANY_156 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_157 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:160:24
+    |
+160 | ...)] compile_error!("R17_MANY_157 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_158 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:161:24
+    |
+161 | ...)] compile_error!("R17_MANY_158 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_159 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:162:24
+    |
+162 | ...)] compile_error!("R17_MANY_159 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_160 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:163:24
+    |
+163 | ...)] compile_error!("R17_MANY_160 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_161 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:164:24
+    |
+164 | ...)] compile_error!("R17_MANY_161 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_162 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:165:24
+    |
+165 | ...)] compile_error!("R17_MANY_162 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_163 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:166:24
+    |
+166 | ...)] compile_error!("R17_MANY_163 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_164 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:167:24
+    |
+167 | ...)] compile_error!("R17_MANY_164 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_165 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:168:24
+    |
+168 | ...)] compile_error!("R17_MANY_165 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_166 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:169:24
+    |
+169 | ...)] compile_error!("R17_MANY_166 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_167 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:170:24
+    |
+170 | ...)] compile_error!("R17_MANY_167 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_168 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:171:24
+    |
+171 | ...)] compile_error!("R17_MANY_168 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_169 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:172:24
+    |
+172 | ...)] compile_error!("R17_MANY_169 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_170 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:173:24
+    |
+173 | ...)] compile_error!("R17_MANY_170 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_171 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:174:24
+    |
+174 | ...)] compile_error!("R17_MANY_171 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_172 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:175:24
+    |
+175 | ...)] compile_error!("R17_MANY_172 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_173 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:176:24
+    |
+176 | ...)] compile_error!("R17_MANY_173 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_174 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:177:24
+    |
+177 | ...)] compile_error!("R17_MANY_174 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_175 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:178:24
+    |
+178 | ...)] compile_error!("R17_MANY_175 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_176 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:179:24
+    |
+179 | ...)] compile_error!("R17_MANY_176 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_177 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:180:24
+    |
+180 | ...)] compile_error!("R17_MANY_177 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_178 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:181:24
+    |
+181 | ...)] compile_error!("R17_MANY_178 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: R17_MANY_179 details details details details details details details details details details details details details details details 
+   --> src/lib.rs:182:24
+    |
+182 | ...)] compile_error!("R17_MANY_179 details details details details details details details details details details details details details details details ");
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `r17_quality` (lib) generated 1 warning
+error: could not compile `r17_quality` (lib) due to 180 previous errors; 1 warning emitted

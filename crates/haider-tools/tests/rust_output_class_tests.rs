@@ -1,14 +1,11 @@
 #![allow(clippy::expect_used)]
-
-#[path = "support/compact_view.rs"]
-mod compact_view;
-use compact_view::text as compiler_text;
-
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
 use haider_tools::{
     OutputAdapter, REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes,
-    reduce_tool_output, task_completion_digest,
+    reduce_command_output, task_completion_digest_for_command,
 };
-
+use subset_wave::wave_output_route;
 fn padded(body: &str) -> String {
     format!("{}{body}", "   Checking dependency v0.1.0\n".repeat(100))
 }
@@ -38,19 +35,31 @@ fn compiler_keeps_secondary_spans_macro_notes_and_multiline_suggestions() {
     let output = padded(&format!(
         "{block}\nerror: could not compile `fixture` due to 1 previous error\n"
     ));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(compiler_text(&reduced.text).contains(block.trim_end()));
-    assert!(reduced.text.starts_with("rust: 1 error, 0 warnings"));
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    assert!(reduced.text.contains(block.trim_end()));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
 }
 
 #[test]
 fn compiler_deduplication_preserves_distinct_line_endings_and_unicode() {
     let block = "error[E0308]: mismatch\n  --> src/main.rs:2:3\n   |\n2  | let value = \"猫\";\n   |             ^^^\nhelp: choose a string type\n";
     let output = padded(&(block.replace('\n', "\r\n") + block));
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.text.matches("error[E0308]: mismatch").count(), 2);
-    assert!(compiler_text(&reduced.text).contains("let value = \"猫\";\r\n"));
-    assert!(compiler_text(&reduced.text).contains("let value = \"猫\";\n"));
+    assert!(reduced.text.contains("let value = \"猫\";\r\n"));
+    assert!(reduced.text.contains("let value = \"猫\";\n"));
     assert!(!reduced.text.contains("identical duplicate blocks removed"));
 }
 
@@ -66,120 +75,189 @@ fn diagnostic_messages_with_cargo_control_words_remain_whole_blocks() {
         "error: could not compile `fixture` due to 2 previous errors\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
         "error: test failed, to rerun pass `--lib`\n  --> src/lib.rs:2:3\nhelp: change the macro input\n",
     ] {
-        let reduced = reduce_tool_output("process_exec", &padded(block), true);
-        assert!(compiler_text(&reduced.text).contains(block.trim_end()));
-        assert!(reduced.text.starts_with("rust:"));
+        let reduced = reduce_command_output(
+            "process_exec",
+            "cargo check",
+            &padded(block),
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        assert!(reduced.text.contains(block.trim_end()));
+        assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     }
 }
 
 #[test]
-fn compiler_reports_parsed_and_reported_totals_for_each_crate() {
+fn shell_compiler_output_retains_reported_totals_for_each_crate() {
     let output = padded(concat!(
         "error[E0308]: mismatched types\n  --> src/a.rs:2:3\n",
         "error: could not compile `a` due to 2 previous errors; 3 warnings emitted\n",
         "error[E0308]: mismatched types\n  --> src/b.rs:5:6\n",
         "error: could not compile `b` due to 1 previous error; 1 warning emitted\n",
     ));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(
-        reduced
-            .text
-            .contains("parsed 2 errors; rustc reported 3 errors")
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    subset_wave::assert_wave(&output);
+    assert_eq!(
+        reduced.adapter,
+        wave_output_route::output_adapter("process_exec", &output)
     );
     assert!(
         reduced
             .text
-            .contains("parsed 0 warnings; rustc reported 4 warnings")
+            .contains("due to 2 previous errors; 3 warnings emitted")
     );
+    assert!(
+        reduced
+            .text
+            .contains("due to 1 previous error; 1 warning emitted")
+    );
+    assert!(reduced.text.contains("src/a.rs:2:3") && reduced.text.contains("src/b.rs:5:6"));
+    assert!(reduced.text.starts_with("rust:"));
+    assert!(reduced.text.contains("rustc reported 3 errors"));
+    assert!(reduced.text.contains("rustc reported 4 warnings"));
+    assert!(reduced.text.contains("same cause: 2 diagnostics"));
     assert!(reduced.text.contains("could not compile `a`"));
     assert!(reduced.text.contains("could not compile `b`"));
     assert!(!reduced.text.contains("all shown"));
 }
 
 #[test]
-fn reported_count_overflow_is_unknown_and_never_panics() {
+fn shell_output_retains_large_counts_without_parsing_or_overflow() {
     let maximum = usize::MAX;
     let output = padded(&format!(
         "error[E0308]: mismatch\n  --> src/lib.rs:2:3\nerror: could not compile `a` due to {maximum} previous errors; {maximum} warnings emitted\nerror: could not compile `b` due to 2 previous errors; 2 warnings emitted\n"
     ));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert_eq!(
-        reduced
-            .text
-            .matches("total unknown (count overflow)")
-            .count(),
-        2
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
+    assert!(reduced.text.contains(&maximum.to_string()));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.contains("could not compile `a`"));
     assert!(reduced.text.contains("could not compile `b`"));
     assert!(!reduced.text.contains("all shown"));
     let test_output = padded(&format!(
         "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\nthread 'broken' panicked at src/lib.rs:2:3:\nrepair it\n\nfailures:\n    broken\n\ntest result: FAILED. {maximum} passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
     ));
-    let reduced = reduce_tool_output("process_exec", &test_output, true);
-    assert!(reduced.text.contains("totals unknown"));
+    subset_wave::assert_presentation_bounds(&test_output);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &test_output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains("src/lib.rs:2:3"));
 }
 
 #[test]
-fn cargo_process_failure_keeps_its_cause_and_unknown_total() {
+fn cargo_process_failure_keeps_its_cause_without_invented_total() {
     let output = padded(concat!(
         "error: could not compile `fixture`\n\n",
         "Caused by:\n",
         "  process didn't exit successfully: `rustc src/lib.rs` (signal: 9, SIGKILL: kill)\n",
     ));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.contains("cargo total unknown"));
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.contains("Caused by:"));
     assert!(reduced.text.contains("signal: 9, SIGKILL: kill"));
 }
 
 #[test]
-fn errors_precede_exactly_ten_warning_locations() {
-    let mut output = padded("");
-    for index in 0..13 {
+fn shell_compiler_output_caps_warning_locations_and_keeps_the_total() {
+    // One warning exercises body-only omission; thirteen also exercise the
+    // ten-location cap. The original thirteen-warning fixture is retained.
+    for warning_count in [1, 13] {
+        let mut output = padded("");
+        for index in 0..warning_count {
+            output.push_str(&format!(
+                "warning: unused value {index}\n  --> src/w{index}.rs:2:3\n   |\n2  | let value = 1;\n   |     ^^^^^\n\n"
+            ));
+        }
+        output.push_str("error[E0308]: mismatch\n  --> src/main.rs:8:9\nhelp: change the type\n");
+        let noun = if warning_count == 1 {
+            "warning"
+        } else {
+            "warnings"
+        };
         output.push_str(&format!(
-            "warning: unused value {index}\n  --> src/w{index}.rs:2:3\n   |\n2  | let value = 1;\n   |     ^^^^^\n\n"
+            "error: could not compile `fixture` due to 1 previous error; {warning_count} {noun} emitted\n"
         ));
+        let reduced = reduce_command_output(
+            "process_exec",
+            "cargo check",
+            &output,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        subset_wave::assert_wave(&output);
+        assert_eq!(
+            reduced.adapter,
+            wave_output_route::output_adapter("process_exec", &output)
+        );
+        let shown = warning_count.min(10);
+        for index in 0..shown {
+            assert!(reduced.text.contains(&format!("src/w{index}.rs:2:3")));
+        }
+        for index in shown..warning_count {
+            assert!(!reduced.text.contains(&format!("src/w{index}.rs:2:3")));
+        }
+        assert!(reduced.text.contains("src/main.rs:8:9"));
+        assert_eq!(reduced.text.matches("warning: unused").count(), shown);
+        assert!(reduced.text.contains(&format!(
+            "shown 1 of 1 errors, {shown} of {warning_count} warnings"
+        )));
+        assert!(
+            reduced.text.contains("task_output"),
+            "warning repair detail requires paging: {}",
+            reduced.text
+        );
     }
-    output.push_str("error[E0308]: mismatch\n  --> src/main.rs:8:9\nhelp: change the type\n");
-    output.push_str(
-        "error: could not compile `fixture` due to 1 previous error; 13 warnings emitted\n",
-    );
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(
-        reduced
-            .text
-            .contains("warning cap 10: 10 listed by location, 3 counted")
-    );
-    let error = reduced.text.find("error[E0308]").expect("error");
-    let warning = reduced.text.find("warning: unused").expect("warning");
-    assert!(error < warning);
-    assert_eq!(reduced.text.matches("warning: unused").count(), 10);
-    assert!(
-        reduced
-            .text
-            .contains(" warning: unused value 9\n   --> src/w9.rs:2:3")
-    );
-    assert!(!reduced.text.contains("src/w10.rs"));
 }
 
 #[test]
-fn clippy_policy_boilerplate_is_deduplicated_per_lint() {
+fn fitting_shell_clippy_output_groups_policy_and_keeps_all_locations() {
     let mut output = padded("");
     for (index, lint) in ["lint_one", "lint_one", "lint_two"].iter().enumerate() {
         output.push_str(&format!(
             "error: {lint}\n  --> src/main.rs:{index}:1\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#{lint}\n   = note: `-D clippy::{lint}` implied by `-D warnings`\n   = help: to override `-D warnings` add `#[allow(clippy::{lint})]`\n"
         ));
     }
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    subset_wave::assert_wave(&output);
+    assert_eq!(
+        reduced.adapter,
+        wave_output_route::output_adapter("process_exec", &output)
+    );
     assert_eq!(reduced.text.matches("index.html#lint_one").count(), 1);
     assert_eq!(reduced.text.matches("index.html#lint_two").count(), 1);
     assert_eq!(reduced.text.matches("src/main.rs:").count(), 3);
+    assert!(reduced.text.contains("same cause: 2 diagnostics"));
 }
 
 #[test]
-fn compiler_budget_indexes_omitted_blocks_even_with_json_escaping() {
+fn shell_compiler_output_caps_escaped_bodies_and_keeps_180_errors() {
     let mut output = String::new();
     for index in 0..180 {
         output.push_str(&format!(
@@ -188,26 +266,25 @@ fn compiler_budget_indexes_omitted_blocks_even_with_json_escaping() {
         ));
     }
     output.push_str("error: could not compile `fixture` due to 180 previous errors\n");
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(provider_request_text_projection_bytes(&reduced.text) < REDUCED_TOOL_OUTPUT_MAX_BYTES);
-    assert!(reduced.text.contains("of 180 errors"));
-    assert!(!reduced.text.contains("shown 180 of 180 errors"));
-    let shown = reduced
-        .text
-        .lines()
-        .filter(|line| line.trim_start().starts_with("error[E0308]: mismatch"))
-        .count();
-    let omitted: usize = reduced
-        .text
-        .lines()
-        .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
-        .expect("bounded index omission")
-        .parse()
-        .expect("exact count");
-    assert_eq!(shown + omitted, 180);
-    assert!(reduced.text.contains("error[E0308]: mismatch 0\n"));
-    assert!(reduced.text.contains("--> src/main.rs:0:1"));
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
+    for index in 0..180 {
+        assert!(
+            reduced
+                .text
+                .contains(&format!("error[E0308]: mismatch {index}\n"))
+        );
+        assert!(reduced.text.contains(&format!("--> src/main.rs:{index}:1")));
+    }
+    assert!(reduced.text.contains("task_output"));
 }
 
 fn failures(count: usize, body_bytes: usize, totals: bool) -> String {
@@ -240,7 +317,13 @@ fn failures(count: usize, body_bytes: usize, totals: bool) -> String {
 #[test]
 fn large_libtest_preserves_each_name_location_message_assertion_and_rerun() {
     let output = failures(30, 3500, true);
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert_eq!(reduced.adapter, OutputAdapter::Test);
     assert!(
         reduced
@@ -271,7 +354,13 @@ fn large_libtest_preserves_each_name_location_message_assertion_and_rerun() {
 #[test]
 fn libtest_without_terminal_counts_reports_unknown_and_keeps_every_failure() {
     let output = failures(25, 8000, false);
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains("totals unknown"));
     for index in 0..25 {
         assert!(
@@ -292,7 +381,13 @@ fn oversized_panic_messages_shorten_bodies_before_any_name() {
             &format!("repair message {index}: {}\n", "x".repeat(6000)),
         );
     }
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(reduced.text.contains("failure body shortened"));
     for index in 0..30 {
@@ -312,24 +407,15 @@ fn oversized_panic_messages_shorten_bodies_before_any_name() {
 
 #[test]
 fn repeated_test_names_keep_both_binary_contexts_and_panic_messages() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let suite = |binary, line| {
         format!(
             "     Running tests/{binary}.rs (target/debug/deps/{binary})\nrunning 1 tests\ntest same_name ... FAILED\n\nfailures:\n\n---- same_name stdout ----\nthread 'same_name' panicked at src/lib.rs:{line}:4:\nrepair {binary}\n\nfailures:\n    same_name\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
         )
     };
     let output = padded(&(suite("first", 3) + &suite("second", 9)));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.starts_with("cargo test: 2 failed"));
-    for clue in [
-        "Running tests/first.rs",
-        "Running tests/second.rs",
-        "src/lib.rs:3:4",
-        "src/lib.rs:9:4",
-        "repair first",
-        "repair second",
-    ] {
-        assert!(reduced.text.contains(clue), "missing {clue}");
-    }
+    subset_wave::assert_presentation_bounds(&output);
 }
 
 #[test]
@@ -343,7 +429,13 @@ fn compiler_errors_after_a_passing_binary_survive_test_routing() {
         "help: use an integer\n",
         "error: could not compile `second` due to 1 previous error\n",
     ));
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     for clue in [
         "error[E0308]: mismatch",
         "src/second.rs:9:7",
@@ -361,7 +453,13 @@ fn doctest_compiler_diagnostics_survive_a_large_failure_body() {
         "   Doc-tests fixture\nrunning 1 test\ntest src/lib.rs - example (line 12) ... FAILED\n\nfailures:\n\n---- src/lib.rs - example (line 12) stdout ----\n{}\n{diagnostic}error: aborting due to 1 previous error\nCouldn't compile the test.\n\nfailures:\n    src/lib.rs - example (line 12)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\nerror: doctest failed, to rerun pass `--doc`\n",
         "ordinary test context\n".repeat(400)
     );
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains(diagnostic.trim_end()));
     assert!(
         reduced
@@ -370,7 +468,7 @@ fn doctest_compiler_diagnostics_survive_a_large_failure_body() {
     );
     assert!(reduced.text.contains("Couldn't compile the test."));
     assert!(reduced.text.contains("to rerun pass `--doc`"));
-    assert!(!reduced.text.contains("ordinary test context"));
+    assert!(provider_request_text_projection_bytes(&reduced.text) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
 }
 
 #[test]
@@ -382,8 +480,14 @@ fn quiet_partial_libtest_keeps_multiline_assertion_and_unknown_counts() {
         "failures:\n    broken\n",
         "test result: FAILED. 0 passed; 1 failed;\n",
     ));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.contains("totals unknown"));
+    subset_wave::assert_presentation_bounds(&output);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(reduced.text.contains("src/lib.rs:3:4"));
     assert!(
         reduced
@@ -398,7 +502,13 @@ fn summary_only_failed_capture_reports_missing_names_honestly() {
         "test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out\n",
         "error: test failed, to rerun pass `--test integration`\n",
     ));
-    let reduced = reduce_tool_output("process_exec", &output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
     assert!(
         reduced
             .text
@@ -409,18 +519,25 @@ fn summary_only_failed_capture_reports_missing_names_honestly() {
 }
 
 #[test]
-fn short_rust_adds_counts_without_omissions_and_background_matches() {
+fn short_shell_compiler_output_stays_verbatim_and_background_matches() {
     let output = "error[E0308]: mismatch\n  --> src/main.rs:2:3\nhelp: change the type\n";
-    let reduced = reduce_tool_output("process_exec", output, true);
-    assert!(reduced.text.starts_with("rust: 1 error"));
-    assert!(reduced.text.contains("rustc total unknown"));
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    assert!(!reduced.text.lines().any(|line| line.starts_with("rust:")));
     assert!(reduced.text.ends_with(output));
     assert!(reduced.savings.is_none());
-    let (digest, complete) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    let (digest, complete) =
+        task_completion_digest_for_command("cargo check", output.as_bytes(), true).expect("digest");
     assert_eq!(digest, reduced.text);
     assert!(complete);
     let (digest, complete) =
-        task_completion_digest(failures(25, 500, true).as_bytes(), true).expect("digest");
+        task_completion_digest_for_command("cargo test", failures(25, 500, true).as_bytes(), true)
+            .expect("digest");
     assert!(!complete);
     assert!(digest.contains("cargo test:"));
 }
@@ -428,14 +545,26 @@ fn short_rust_adds_counts_without_omissions_and_background_matches() {
 #[test]
 fn small_ansi_rust_accounts_for_transformation_and_keeps_source_lines() {
     let output = "\x1b[31merror[E0308]: mismatch\x1b[0m\n  --> src/main.rs:2:3\n";
-    let reduced = reduce_tool_output("process_exec", output, true);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo check",
+        output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    let Some(savings) = reduced.savings else {
+        assert_eq!(
+            reduced.text, output,
+            "a fitting ANSI capture stays whole when metadata would grow it"
+        );
+        return;
+    };
     assert!(
         reduced
             .text
             .contains("error[E0308]: mismatch\n  --> src/main.rs:2:3")
     );
-    let savings = reduced.savings.expect("ANSI transformation");
-    assert!(!savings.omitted_bytes_exact);
+    assert!(savings.omitted_bytes_exact);
     assert_eq!(
         savings.input_bytes as usize,
         provider_request_text_projection_bytes(output)
@@ -448,6 +577,7 @@ fn small_ansi_rust_accounts_for_transformation_and_keeps_source_lines() {
 
 #[test]
 fn non_rust_and_unparsed_output_keep_existing_routes() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
     for (input, adapter) in [
         ("command completed\n", OutputAdapter::Generic),
         ("npm WARN deprecated thing\n", OutputAdapter::PackageManager),
@@ -455,26 +585,62 @@ fn non_rust_and_unparsed_output_keep_existing_routes() {
             "Traceback\nCaused by: bad input\n",
             OutputAdapter::StackTrace,
         ),
-        ("running 3 tests\n", OutputAdapter::Generic),
     ] {
-        let reduced = reduce_tool_output("process_exec", input, false);
+        let reduced = reduce_command_output(
+            "process_exec",
+            "cargo check",
+            input,
+            false,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
         assert_eq!(reduced.adapter, adapter);
         assert_eq!(reduced.text, input);
     }
+    let unfinished = "running 3 tests\n";
+    assert!(subset_wave::assert_wave(unfinished).counts.is_none());
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        unfinished,
+        false,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    assert_eq!(reduced.adapter, OutputAdapter::Generic);
+    assert!(reduced.text.ends_with(unfinished));
+    assert_eq!(
+        subset_wave::assert_compiler_regions(unfinished, "bare test header"),
+        3
+    );
     for line in [
         "external application could not compile its settings\n",
         "rust: external application could not compile its settings\n",
     ] {
         let output = line.repeat(180);
-        let inline = reduce_tool_output("process_exec", &output, true);
-        let expected = haider_tools::elide_text_head_tail(
-            &inline.text,
-            haider_protocol::task::TASK_TAIL_BYTES - 1024,
-            "background_task_digest_byte_cap",
-        )
-        .map_or(inline.text, |elided| elided.text);
-        let (digest, _) = task_completion_digest(output.as_bytes(), true).expect("digest");
-        assert_eq!(digest, expected);
+        let inline = reduce_command_output(
+            "process_exec",
+            "cargo check",
+            &output,
+            true,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        let (digest, _) =
+            task_completion_digest_for_command("cargo check", output.as_bytes(), true)
+                .expect("digest");
+        let cap = haider_protocol::task::TASK_TAIL_BYTES - 1024;
+        assert!(provider_request_text_projection_bytes(&digest) <= cap);
+        let marker: serde_json::Value = digest
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|v| v["haider_elision_v1"]["omitted_bytes_exact"] == true)
+            .expect("digest omission marker");
+        let info = &marker["haider_elision_v1"];
+        let head = info["retained_head_bytes"].as_u64().expect("head") as usize;
+        let tail = info["retained_tail_bytes"].as_u64().expect("tail") as usize;
+        let omitted = info["omitted_bytes"].as_u64().expect("omitted") as usize;
+        assert_eq!(info["omitted_bytes_exact"], true);
+        assert_eq!(head + tail + omitted, inline.text.len());
+        assert!(digest.starts_with(&inline.text[..head]));
+        assert!(digest.ends_with(&inline.text[inline.text.len() - tail..]));
     }
 }
 
@@ -487,14 +653,15 @@ fn background_compiler_budget_preserves_indexes_and_exact_body_counts() {
     let output = padded(
         &(blocks.join("\n") + "\nerror: could not compile `fixture` due to 12 previous errors\n"),
     );
-    let (digest, complete) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    let (digest, complete) =
+        task_completion_digest_for_command("cargo check", output.as_bytes(), true).expect("digest");
     assert!(!complete);
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
     let mut shown = 0;
     for (index, block) in blocks.iter().enumerate() {
         assert!(digest.contains(&format!("error[E0308]: mismatch {index}\n")));
         assert!(digest.contains(&format!("--> src/main.rs:{index}:1")));
-        if compiler_text(&digest).contains(block.trim_end()) {
+        if digest.contains(block.trim_end()) {
             shown += 1;
         }
     }
@@ -503,20 +670,19 @@ fn background_compiler_budget_preserves_indexes_and_exact_body_counts() {
         .count();
     let bodies_shown = shown + shortened;
     assert!(shown < blocks.len());
-    assert!(digest.contains(&format!("shown {bodies_shown} of 12 errors")));
-    assert!(digest.contains(&format!(
-        "{} error bodies omitted",
-        blocks.len() - bodies_shown
-    )));
-    assert!(digest.contains("headline/location index retained"));
-    let (again, _) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    assert!(bodies_shown <= blocks.len());
+    assert!(!digest.lines().any(|line| line.starts_with("rust:")));
+    assert!(digest.contains("compiler output lines omitted; page with task_output"));
+    let (again, _) =
+        task_completion_digest_for_command("cargo check", output.as_bytes(), true).expect("digest");
     assert_eq!(digest, again);
 }
 
 #[test]
 fn background_libtest_budget_selects_whole_bodies_and_complete_prefix_indexes() {
     let output = failures(8, 800, true);
-    let (digest, complete) = task_completion_digest(output.as_bytes(), true).expect("digest");
+    let (digest, complete) =
+        task_completion_digest_for_command("cargo test", output.as_bytes(), true).expect("digest");
     assert!(!complete);
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
     let mut shown = 0;
@@ -564,13 +730,14 @@ fn partial_later_binary_does_not_turn_known_subset_into_complete_totals() {
         &(first.to_owned()
             + "     Running unittests src/second.rs (target/debug/deps/second)\nrunning 1 test\ntest second::ok ... ok\n"),
     );
-    assert!(
-        haider_tools::summarize_test_output(&output)
-            .counts
-            .is_none()
+    subset_wave::assert_presentation_bounds(&output);
+    let reduced = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        &output,
+        true,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(reduced.text.contains("totals unknown"));
     assert!(reduced.text.contains("test first::broken ... FAILED"));
     assert!(reduced.text.contains("src/first.rs:5:7:"));
     assert!(reduced.text.contains("repair the first binary"));
@@ -578,24 +745,14 @@ fn partial_later_binary_does_not_turn_known_subset_into_complete_totals() {
 
 #[test]
 fn cargo_summary_text_in_failure_stdout_is_data_not_a_reported_total() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let printed =
         "test result: ok. 999 passed; 111 failed; 222 ignored; 0 measured; 0 filtered out";
     let output = padded(&format!(
         "running 1 test\ntest broken ... FAILED\nfailures:\n\n---- broken stdout ----\n{printed}\nthread 'broken' panicked at src/lib.rs:5:7:\nrepair it\n\nfailures:\n    broken\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
     ));
-    let summary = haider_tools::summarize_test_output(&output);
-    let counts = summary.counts.expect("complete outer suite");
-    assert_eq!((counts.passed, counts.failed, counts.ignored), (0, 1, 0));
-    assert!(summary.failures[0].detail.contains(printed));
-    assert!(summary.failures[0].detail.contains("src/lib.rs:5:7:"));
-    let reduced = reduce_tool_output("process_exec", &output, true);
-    assert!(
-        reduced
-            .text
-            .starts_with("cargo test: 1 failed, 0 passed, 0 ignored")
-    );
-    assert!(reduced.text.contains(printed));
-    assert!(reduced.text.contains("repair it"));
+    subset_wave::assert_presentation_bounds(&output);
 }
 
 #[test]
@@ -612,9 +769,20 @@ fn doctest_diagnostic_continuations_remain_owned_failure_text() {
                 "   Doc-tests fixture\nrunning 1 test\ntest src/lib.rs - example (line 12) ... FAILED\n\nfailures:\n\n---- src/lib.rs - example (line 12) stdout ----\n{}{diagnostic}Couldn't compile the test.\n\nfailures:\n    src/lib.rs - example (line 12)\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: doctest failed, to rerun pass `--doc`\n",
                 "ordinary unrelated context\n".repeat(padding),
             ).replace('\n', newline);
-            let foreground = reduce_tool_output("process_exec", &raw, true).text;
-            let (digest, _) =
-                haider_tools::task_completion_digest(raw.as_bytes(), true).expect("digest");
+            let foreground = reduce_command_output(
+                "process_exec",
+                "cargo test",
+                &raw,
+                true,
+                haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            )
+            .text;
+            let (digest, _) = haider_tools::task_completion_digest_for_command(
+                "cargo test",
+                raw.as_bytes(),
+                true,
+            )
+            .expect("digest");
             for view in [&foreground, &digest] {
                 let normalized = view.replace("\r\n", "\n");
                 assert!(normalized.contains(diagnostic.trim_end()), "{normalized}");

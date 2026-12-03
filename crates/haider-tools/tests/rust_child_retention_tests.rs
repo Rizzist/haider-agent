@@ -390,8 +390,7 @@ fn small_custom_children_always_keep_the_verbatim_floor() {
     for ending in ["\n", "\r\n"] {
         let input = raw.replace('\n', ending);
         for view in views("small-custom", &input, true) {
-            assert!(view.contains("full output shown verbatim"), "{view}");
-            assert!(view.contains(&input), "{view}");
+            assert_eq!(view, input);
             assert_eq!(view.matches("literal_detail").count(), 3, "{view}");
         }
     }

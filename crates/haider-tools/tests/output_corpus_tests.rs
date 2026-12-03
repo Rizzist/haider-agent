@@ -6,7 +6,7 @@ mod compact_view;
 use base64::Engine as _;
 use haider_protocol::item::OutputStream;
 use haider_tools::{
-    ProcessOutputChunk, estimated_text_tokens, redact_process_output, reduce_tool_output,
+    ProcessOutputChunk, estimated_text_tokens, redact_process_output, reduce_command_output,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -144,8 +144,20 @@ fn rust_output_corpus_recall_and_reduction() {
     for entry in corpus() {
         let input = std::fs::read_to_string(root.join(&entry.file)).expect("corpus file");
         let safe = redacted(&input);
-        let first = reduce_tool_output("process_exec", &safe, entry.failed);
-        let second = reduce_tool_output("process_exec", &safe, entry.failed);
+        let first = reduce_command_output(
+            "process_exec",
+            &entry.command,
+            &safe,
+            entry.failed,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        let second = reduce_command_output(
+            "process_exec",
+            &entry.command,
+            &safe,
+            entry.failed,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
         assert_eq!(first, second, "{} is nondeterministic", entry.file);
         let mut must = 0;
         let mut retained = 0;

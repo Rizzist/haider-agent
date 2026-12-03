@@ -1,23 +1,46 @@
 #![allow(clippy::expect_used)]
 
-use haider_tools::{reduce_tool_output, task_completion_digest};
+use haider_tools::{TestOutputFormat, reduce_tool_output, task_completion_digest};
+#[path = "support/subset_wave.rs"]
+mod subset_wave;
+use subset_wave::wave_output_route;
 
 fn views(raw: &str) -> Vec<String> {
+    attributed_views(raw)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect()
+}
+
+fn attributed_views(raw: &str) -> Vec<(bool, String)> {
     let mut views = Vec::new();
     for ending in ["\n", "\r\n"] {
         let raw = raw.replace('\n', ending);
+        let summary = subset_wave::assert_wave(&raw);
+        let is_test = summary.format != TestOutputFormat::Unknown;
         for tool in ["process_exec", "shell", "user_command"] {
-            views.push(reduce_tool_output(tool, &raw, true).text);
+            let view = reduce_tool_output(tool, &raw, true);
+            assert_eq!(view.adapter, wave_output_route::output_adapter(tool, &raw));
+            subset_wave::assert_shell_grouping(&raw, &view.text, &summary, tool);
+            views.push((is_test, view.text));
         }
-        views.push(
-            task_completion_digest(raw.as_bytes(), true)
-                .expect("compiler digest")
-                .0,
-        );
+        let digest = task_completion_digest(raw.as_bytes(), true)
+            .expect("compiler digest")
+            .0;
+        subset_wave::assert_shell_grouping(&raw, &digest, &summary, "digest");
+        views.push((is_test, digest));
         let mixed = format!(
             "{raw}\n     Running unittests src/lib.rs (target/debug/deps/example)\nrunning 1 test\ntest example ... FAILED\n\nfailures:\n\n---- example stdout ----\nthread 'example' panicked at src/lib.rs:1:1:\nassertion failed: condition\n\nfailures:\n    example\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
         );
-        views.push(reduce_tool_output("process_exec", &mixed, true).text);
+        let summary = subset_wave::assert_wave(&mixed);
+        assert_ne!(summary.format, TestOutputFormat::Unknown);
+        let view = reduce_tool_output("process_exec", &mixed, true);
+        assert_eq!(
+            view.adapter,
+            wave_output_route::output_adapter("process_exec", &mixed)
+        );
+        subset_wave::assert_shell_grouping(&mixed, &view.text, &summary, "mixed test output");
+        views.push((true, view.text));
     }
     views
 }
@@ -197,7 +220,7 @@ fn every_child_message_owns_control_shaped_continuations() {
                 + &site("src/b.rs", header, &detail("second-detail"))
                 + &site("src/c.rs", "help: common", "repeat")
                 + &site("src/d.rs", "help: common", "repeat");
-            for view in views(&raw) {
+            for (is_test, view) in attributed_views(&raw) {
                 assert!(
                     view.contains("first-detail") && view.contains("second-detail"),
                     "{header} {control}: {view}"
@@ -212,7 +235,7 @@ fn every_child_message_owns_control_shaped_continuations() {
                 );
                 assert_eq!(
                     view.matches("same cause: 2 diagnostics").count(),
-                    1,
+                    usize::from(!is_test),
                     "only the unrelated repeat groups: {view}"
                 );
             }
@@ -285,7 +308,7 @@ fn summary_shaped_parent_messages_keep_continuations_before_the_span() {
         };
         let raw =
             parent("src/a.rs", "first-detail") + &parent("src/b.rs", "second-detail") + &unrelated;
-        for view in views(&raw) {
+        for (is_test, view) in attributed_views(&raw) {
             assert!(
                 view.contains("Checking first-detail") && view.contains("Checking second-detail"),
                 "{header}: {view}"
@@ -296,7 +319,7 @@ fn summary_shaped_parent_messages_keep_continuations_before_the_span() {
             );
             assert_eq!(
                 view.matches("same cause: 2 diagnostics").count(),
-                1,
+                usize::from(!is_test),
                 "{view}"
             );
         }
@@ -400,7 +423,7 @@ fn main() {}
             std::fs::write(capture.join(format!("{format}-raw.log")), &raw)
                 .expect("capture diagnostic");
         }
-        for view in views(&raw) {
+        for (is_test, view) in attributed_views(&raw) {
             for detail in ["first-detail", "second-detail"] {
                 assert!(
                     view.lines()
@@ -418,7 +441,7 @@ fn main() {}
             );
             assert_eq!(
                 view.matches("same cause: 2 diagnostics").count(),
-                1,
+                usize::from(!is_test),
                 "{view}"
             );
         }

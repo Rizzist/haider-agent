@@ -27,6 +27,13 @@ use crate::usage_ledger::{
     UsageJournalReducer, UsageLedgerWriter, read_usage_day, slot_start_ms as usage_slot_start_ms,
 };
 use crate::{Cas, StoreResult, now_ms, store_error, to_sqlite_integer, validate_image_block};
+
+#[path = "delegation_reads.rs"]
+mod delegation_reads;
+#[path = "session_read_snapshot.rs"]
+mod session_read_snapshot;
+#[path = "task_projection.rs"]
+mod task_projection;
 use haider_protocol::agent::{AgentManifest, ChildReport, ReportVerification};
 use haider_protocol::branch::{BranchCreated, BranchDescriptor};
 use haider_protocol::cache::ProviderOperationEventPayload;
@@ -108,7 +115,10 @@ use haider_protocol::session_fork::{
     SessionMetaforkProposal, SessionMetaforkReviewManifest,
 };
 use haider_protocol::state::{RunState, SessionState};
-use haider_protocol::task::TaskEventPayload;
+use haider_protocol::task::{
+    TaskCompleted, TaskCompletionCommit, TaskCompletionConsumer, TaskCompletionDelivery,
+    TaskCompletionWake, TaskEventPayload,
+};
 use haider_protocol::tool::{AttachmentBlock, ImageBlockRef};
 use haider_protocol::typed_agent::{
     TYPED_AGENT_INSTALL_STATUS_MAX_JOBS, TYPED_AGENT_INSTALL_WATCH_PAGE_MAX_EVENTS,
@@ -126,6 +136,7 @@ use rusqlite::{
     types::{Value as SqlValue, ValueRef},
 };
 use serde::Deserialize;
+pub use session_read_snapshot::SessionReadSnapshot;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read as _, Write as _};
@@ -150,10 +161,42 @@ const WAL_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1_024 * 1_024;
 /// ordinary turns below this budget for multiple turns.
 const WAL_AUTO_CHECKPOINT_PAGES: i64 = 1_000;
 const REPLAY_PAGE_SIZE: usize = 1_024;
-/// Keep the complete current `prepare_cached` census without the previous 2x
-/// headroom. This cache is an optimization only; eviction reparses SQL and
+/// Bound the per-connection statement working set. Eviction reparses SQL and
 /// cannot change journal behavior.
 const PREPARED_STATEMENT_CACHE_CAPACITY: usize = 64;
+
+// Reused by the sealed selection and prompt-history readers. SQL and bound
+// values retain the same validation and transaction boundaries.
+const READ_SESSION_PROJECTION_CHECKPOINT_SQL: &str =
+    "SELECT checkpoint.through_seq, checkpoint.boundary_event_id,
+                        checkpoint.payload, checkpoint.payload_digest, event.event_id
+                 FROM session_projection_checkpoints AS checkpoint
+                 LEFT JOIN events AS event
+                   ON event.session_id = checkpoint.session_id
+                  AND event.seq = checkpoint.through_seq
+                 WHERE checkpoint.session_id = ?1
+                   AND checkpoint.projection = ?2
+                   AND checkpoint.timeline_key = ?3";
+const PROJECTION_CHECKPOINT_EVENT_SQL: &str =
+    "SELECT event_id FROM events WHERE session_id = ?1 AND seq = ?2";
+const WRITE_SESSION_PROJECTION_CHECKPOINT_SQL: &str = "INSERT INTO session_projection_checkpoints(
+                     session_id, projection, timeline_key, through_seq,
+                     boundary_event_id, payload, payload_digest
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(session_id, projection, timeline_key) DO UPDATE SET
+                     through_seq = excluded.through_seq,
+                     boundary_event_id = excluded.boundary_event_id,
+                     payload = excluded.payload,
+                     payload_digest = excluded.payload_digest
+                 WHERE excluded.through_seq >= session_projection_checkpoints.through_seq";
+const REQUIRE_SESSION_SQL: &str = "SELECT 1 FROM sessions WHERE id = ?1";
+const JOURNAL_BOUNDARY_SQL: &str = "SELECT seq, event_id FROM events
+             WHERE session_id = ?1 ORDER BY seq DESC LIMIT 1";
+const JOURNAL_MUTATION_GENERATION_SQL: &str =
+    "SELECT journal_mutation_generation FROM sessions WHERE id = ?1";
+const JOURNAL_REVISION_SQL: &str = "SELECT seq, event_id FROM events
+             WHERE session_id = ?1 AND seq = ?2";
+
 /// SQLite interprets a negative cache size as kibibytes. The daemon's access
 /// pattern is indexed and serialized, so a 512 KiB ceiling retains the hot
 /// B-tree path without pinning SQLite's 2 MiB default page cache at idle.
@@ -1463,7 +1506,7 @@ pub struct SessionProviderRebindCommand {
 }
 
 /// Committed session selection at a journal boundary.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionOutputPairSnapshot {
     pub resolved_model: Option<String>,
     pub model_catalog_key: Option<String>,
@@ -2498,6 +2541,13 @@ impl Store {
         migrations::ensure_event_authority_triggers(&mut connection)?;
         let publication_pending = boot_publication_pending(&connection)?;
         backfill_payload_kinds(&mut connection)?;
+        // A damaged legacy suffix must not prevent opening the profile: the
+        // scoped read that needs the index will still refuse that corruption.
+        if let Err(error) = backfill_event_scopes(&connection)
+            && error.code != ErrorCode::StoreCorrupt
+        {
+            return Err(error);
+        }
         backfill_run_head_projections(&mut connection)?;
         connection.set_prepared_statement_cache_capacity(PREPARED_STATEMENT_CACHE_CAPACITY);
         let (cas, provider_views) = if publication_pending {
@@ -2557,6 +2607,9 @@ impl Store {
     /// its final pre-listener boundary, after boot-only scans have returned;
     /// this applies equally to persistent and launcher-liveness daemons.
     pub fn release_memory(&self) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreMemoryRelease,
+        );
         let connection = self.connection()?;
         connection.release_memory().map_err(map_sqlite_error)
     }
@@ -2946,6 +2999,20 @@ impl Store {
     ) -> StoreResult<Vec<haider_protocol::usage::UsageHistoryRangeDayV1>> {
         let expected_device_id = self.profile_installation_id()?;
         crate::usage_ledger::read_usage_range_for_device(
+            &self.root,
+            through_date,
+            days,
+            &expected_device_id,
+        )
+    }
+
+    pub fn usage_meter_samples_range(
+        &self,
+        through_date: &str,
+        days: u16,
+    ) -> StoreResult<Vec<haider_protocol::usage::UsageHistoryMeterSampleV1>> {
+        let expected_device_id = self.profile_installation_id()?;
+        crate::usage_ledger::read_usage_meter_samples_for_device(
             &self.root,
             through_date,
             days,
@@ -4921,6 +4988,288 @@ impl Store {
         })
     }
 
+    /// Reads only checked, nonterminal run heads. The projection watermark and
+    /// live count are checked against the journal before rows are returned;
+    /// corrupt or missing projections rebuild from journal truth.
+    pub fn session_live_run_heads(
+        &self,
+        session_id: &SessionId,
+    ) -> StoreResult<Vec<SessionLiveRunHead>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreQueryPoint,
+        );
+        let connection = self.connection()?;
+        require_session(&connection, session_id)?;
+        let (heads, _) = checked_live_run_heads(&connection, session_id, None)?;
+        let mut rows = heads
+            .into_iter()
+            .map(|(run_id, head)| SessionLiveRunHead {
+                run_id,
+                state: head.state,
+                accepted_seq: head.accepted_seq,
+                branch_id: head.branch_id,
+                prompt_run_id: head.prompt_run_id,
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|left, right| {
+            left.accepted_seq
+                .unwrap_or(u64::MAX)
+                .cmp(&right.accepted_seq.unwrap_or(u64::MAX))
+                .then_with(|| left.run_id.as_str().cmp(right.run_id.as_str()))
+        });
+        Ok(rows)
+    }
+
+    /// Captures sorted durable run IDs with an explicit state for a stop intent.
+    /// Terminal identities belong to the captured incarnation too. This
+    /// explicit enumeration reads checked run headers, never journal payloads;
+    /// live polling must use `session_live_run_heads` instead.
+    pub fn session_stop_run_ids(&self, session_id: &SessionId) -> StoreResult<Vec<RunId>> {
+        let connection = self.connection()?;
+        require_session(&connection, session_id)?;
+        let mut runs = latest_run_states(&connection, session_id)?
+            .into_keys()
+            .collect::<Vec<_>>();
+        runs.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+        Ok(runs)
+    }
+
+    /// Reads one named run through the checked projection point path.
+    pub fn session_run_state(
+        &self,
+        session_id: &SessionId,
+        run_id: &RunId,
+    ) -> StoreResult<Option<RunState>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreQueryPoint,
+        );
+        let connection = self.connection()?;
+        require_session(&connection, session_id)?;
+        Ok(latest_run_state(&connection, session_id, run_id)?.map(|head| head.0))
+    }
+
+    /// Reads only envelopes for one run, including its configured headless
+    /// facts. The transactional scope index avoids decoding unrelated turns.
+    pub fn headless_run_events(&self, run_id: &RunId) -> StoreResult<Vec<RawEnvelope>> {
+        let mut phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreRunJournal,
+        );
+        let connection = self.connection()?;
+        backfill_event_scopes(&connection)?;
+        let mut statement = connection
+            .prepare_cached(
+                "SELECT event.session_id, event.envelope_json, event.seq,
+                    event.event_id, event.committed_at_ms
+             FROM event_scopes AS scope INDEXED BY event_scopes_run
+             JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+             WHERE scope.run_id = ?1 ORDER BY scope.session_id, scope.seq",
+            )
+            .map_err(map_sqlite_error)?;
+        let mut rows = statement
+            .query([run_id.as_str()])
+            .map_err(map_sqlite_error)?;
+        let mut events = Vec::new();
+        while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+            #[cfg(test)]
+            HEADLESS_STATUS_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+            let session_id = SessionId::new(row.get::<_, String>(0).map_err(map_sqlite_error)?);
+            let seq: i64 = row.get(2).map_err(map_sqlite_error)?;
+            let event_id: String = row.get(3).map_err(map_sqlite_error)?;
+            let committed_at_ms: i64 = row.get(4).map_err(map_sqlite_error)?;
+            let envelope = decode_envelope_column(&connection, row, 1).map_err(corrupt)?;
+            validate_stored_envelope(&session_id, seq, &event_id, committed_at_ms, &envelope)?;
+            if phase.enabled() {
+                phase.note_rows_read(1);
+                phase.note_payload_bytes(envelope_weight_bytes(&envelope));
+                phase.note_event_decoded();
+            }
+            if envelope.run_id.as_ref() != Some(run_id) {
+                return Err(corrupt("indexed run scope disagrees with durable envelope"));
+            }
+            events.push(envelope);
+        }
+        Ok(events)
+    }
+
+    /// Reads only usage and completed physical-attempt facts for one run.
+    /// Legacy usage may correlate by `scope.run` instead of the envelope id.
+    pub fn run_budget_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerBudget,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
+    /// Reads the state, effect and recovery-menu facts of one run. Other runs
+    /// and current provider-view records cannot inflate reconciliation work.
+    pub fn run_effect_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerEffects,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
+    /// Reads only command starts and origin markers for one run. Ordinary
+    /// model output and provider-view records are not command provenance.
+    pub fn run_user_command_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerUserCommand,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
+    /// Reads queue delivery transitions of one run for stale-hint recovery.
+    pub fn run_queue_events(
+        &self,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        self.read_worker_run_events(
+            haider_platform::phase_trace::StoreReadCaller::WorkerQueue,
+            session,
+            run,
+            since_seq,
+            limit,
+        )
+    }
+
+    fn read_worker_run_events(
+        &self,
+        caller: haider_platform::phase_trace::StoreReadCaller,
+        session: &SessionId,
+        run: &RunId,
+        since_seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let sql = match caller {
+            haider_platform::phase_trace::StoreReadCaller::WorkerBudget =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM events AS event
+                 JOIN (
+                    SELECT session_id, seq FROM event_scopes INDEXED BY event_scopes_run
+                    WHERE session_id = ?1 AND run_id = ?2 AND seq > ?3
+                      AND (payload_kind = 'usage' OR budget_attempt = 1)
+                    UNION
+                    SELECT session_id, seq FROM event_scopes INDEXED BY event_scopes_usage_run
+                    WHERE session_id = ?1 AND usage_run_id = ?2 AND seq > ?3
+                 ) AS scope ON scope.session_id = event.session_id AND scope.seq = event.seq
+                 ORDER BY event.seq LIMIT ?4",
+            haider_platform::phase_trace::StoreReadCaller::WorkerEffects =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM event_scopes AS scope INDEXED BY event_scopes_run
+                 JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+                 WHERE scope.session_id = ?1 AND scope.run_id = ?2 AND scope.seq > ?3
+                   AND scope.payload_kind IN ('user_message', 'run_state', 'effect',
+                        'menu_opened', 'menu_answered', 'menu_closed')
+                 ORDER BY scope.seq LIMIT ?4",
+            haider_platform::phase_trace::StoreReadCaller::WorkerUserCommand =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM event_scopes AS scope INDEXED BY event_scopes_run
+                 JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+                 WHERE scope.session_id = ?1 AND scope.run_id = ?2 AND scope.seq > ?3
+                   AND scope.user_command = 1
+                 ORDER BY scope.seq LIMIT ?4",
+            haider_platform::phase_trace::StoreReadCaller::WorkerQueue =>
+                "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+                 FROM event_scopes AS scope INDEXED BY event_scopes_run
+                 JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+                 WHERE scope.session_id = ?1 AND scope.run_id = ?2 AND scope.seq > ?3
+                   AND scope.payload_kind = 'queue_changed'
+                 ORDER BY scope.seq LIMIT ?4",
+            _ => unreachable!("worker run reads require a run-fact caller"),
+        };
+        let mut query_phase = haider_platform::phase_trace::store_scope_for(
+            haider_platform::phase_trace::Phase::StoreQueryReducer,
+            caller,
+        );
+        let connection = self.connection()?;
+        backfill_event_scopes(&connection)?;
+        let mut statement = connection.prepare_cached(sql).map_err(map_sqlite_error)?;
+        let mut rows = statement
+            .query(params![
+                session.as_str(),
+                run.as_str(),
+                to_sqlite_integer(since_seq)?,
+                i64::try_from(limit).unwrap_or(i64::MAX)
+            ])
+            .map_err(map_sqlite_error)?;
+        let mut decode_phase = query_phase.enabled().then(|| {
+            haider_platform::phase_trace::store_scope_for(
+                haider_platform::phase_trace::Phase::StoreEventDecode,
+                caller,
+            )
+        });
+        let mut result = Vec::new();
+        while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+            let seq: i64 = row.get(0).map_err(map_sqlite_error)?;
+            let event_id: String = row.get(2).map_err(map_sqlite_error)?;
+            let committed_at_ms: i64 = row.get(3).map_err(map_sqlite_error)?;
+            #[cfg(test)]
+            WORKER_RUN_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+            let envelope = decode_envelope_column(&connection, row, 1).map_err(corrupt)?;
+            validate_stored_envelope(session, seq, &event_id, committed_at_ms, &envelope)?;
+            let usage_run = envelope
+                .payload
+                .get("scope")
+                .and_then(|scope| scope.get("run"))
+                .and_then(serde_json::Value::as_str);
+            if envelope.run_id.as_ref() != Some(run)
+                && !(matches!(
+                    caller,
+                    haider_platform::phase_trace::StoreReadCaller::WorkerBudget
+                ) && payload_kind(&envelope) == "usage"
+                    && usage_run == Some(run.as_str()))
+            {
+                return Err(corrupt(
+                    "worker run index disagrees with durable correlation",
+                ));
+            }
+            if let Some(phase) = decode_phase.as_mut() {
+                let weight = envelope_weight_bytes(&envelope);
+                phase.note_rows_read(1);
+                phase.note_payload_bytes(weight);
+                phase.note_event_decoded();
+                query_phase.note_rows_read(1);
+                query_phase.note_payload_bytes(weight);
+            }
+            result.push(envelope);
+        }
+        canonicalize_reply_page(&mut result);
+        Ok(result)
+    }
+
     /// Reads an opaque projection checkpoint. Missing rows are cache misses;
     /// malformed rows are reported as corruption so callers can replay the
     /// authoritative journal without silently losing checkpoint capability.
@@ -4931,38 +5280,30 @@ impl Store {
         timeline_key: &str,
     ) -> StoreResult<Option<SessionProjectionCheckpoint>> {
         let _phase = haider_platform::phase_trace::store_scope(
-            haider_platform::phase_trace::Phase::StoreQueryPoint,
+            haider_platform::phase_trace::Phase::StoreProjectionCheckpoint,
         );
         let connection = self.connection()?;
         if projection == RUN_HEADS_PROJECTION && timeline_key == RUN_HEADS_TIMELINE {
             return run_heads_projection_checkpoint(&connection, session_id).map(Some);
         }
-        let row = connection
-            .query_row(
-                "SELECT checkpoint.through_seq, checkpoint.boundary_event_id,
-                        checkpoint.payload, checkpoint.payload_digest, event.event_id
-                 FROM session_projection_checkpoints AS checkpoint
-                 LEFT JOIN events AS event
-                   ON event.session_id = checkpoint.session_id
-                  AND event.seq = checkpoint.through_seq
-                 WHERE checkpoint.session_id = ?1
-                   AND checkpoint.projection = ?2
-                   AND checkpoint.timeline_key = ?3",
-                params![session_id.as_str(), projection, timeline_key],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Vec<u8>>(2)?,
-                        row.get::<_, Vec<u8>>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(|error| {
-                map_projection_checkpoint_row_error(error, session_id, projection, timeline_key)
-            })?;
+        let row = query_cached_row(
+            &connection,
+            READ_SESSION_PROJECTION_CHECKPOINT_SQL,
+            params![session_id.as_str(), projection, timeline_key],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                    row.get::<_, Vec<u8>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| {
+            map_projection_checkpoint_row_error(error, session_id, projection, timeline_key)
+        })?;
         let Some((through_seq, boundary_event_id, payload, digest, event_id)) = row else {
             return Ok(None);
         };
@@ -5015,6 +5356,9 @@ impl Store {
         &self,
         checkpoint: &SessionProjectionCheckpoint,
     ) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreProjectionCheckpoint,
+        );
         if checkpoint.projection.is_empty()
             || checkpoint.timeline_key.is_empty()
             || checkpoint.through_seq == 0
@@ -5031,17 +5375,17 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         require_session(&transaction, &checkpoint.session_id)?;
-        let event_id = transaction
-            .query_row(
-                "SELECT event_id FROM events WHERE session_id = ?1 AND seq = ?2",
-                params![
-                    checkpoint.session_id.as_str(),
-                    to_sqlite_integer(checkpoint.through_seq)?
-                ],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(map_sqlite_error)?;
+        let event_id = query_cached_row(
+            &transaction,
+            PROJECTION_CHECKPOINT_EVENT_SQL,
+            params![
+                checkpoint.session_id.as_str(),
+                to_sqlite_integer(checkpoint.through_seq)?
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(map_sqlite_error)?;
         if event_id.as_deref() != Some(checkpoint.boundary_event_id.as_str()) {
             return Err(store_error(
                 ErrorCode::InvalidArgument,
@@ -5057,29 +5401,20 @@ impl Store {
             checkpoint.boundary_event_id.as_str(),
             &checkpoint.payload,
         );
-        transaction
-            .execute(
-                "INSERT INTO session_projection_checkpoints(
-                     session_id, projection, timeline_key, through_seq,
-                     boundary_event_id, payload, payload_digest
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(session_id, projection, timeline_key) DO UPDATE SET
-                     through_seq = excluded.through_seq,
-                     boundary_event_id = excluded.boundary_event_id,
-                     payload = excluded.payload,
-                     payload_digest = excluded.payload_digest
-                 WHERE excluded.through_seq >= session_projection_checkpoints.through_seq",
-                params![
-                    checkpoint.session_id.as_str(),
-                    checkpoint.projection,
-                    checkpoint.timeline_key,
-                    to_sqlite_integer(checkpoint.through_seq)?,
-                    checkpoint.boundary_event_id.as_str(),
-                    checkpoint.payload,
-                    digest.as_bytes().as_slice(),
-                ],
-            )
-            .map_err(map_sqlite_error)?;
+        execute_cached(
+            &transaction,
+            WRITE_SESSION_PROJECTION_CHECKPOINT_SQL,
+            params![
+                checkpoint.session_id.as_str(),
+                checkpoint.projection,
+                checkpoint.timeline_key,
+                to_sqlite_integer(checkpoint.through_seq)?,
+                checkpoint.boundary_event_id.as_str(),
+                checkpoint.payload,
+                digest.as_bytes().as_slice(),
+            ],
+        )
+        .map_err(map_sqlite_error)?;
         transaction.commit().map_err(map_sqlite_error)
     }
 
@@ -5889,6 +6224,166 @@ impl Store {
         Ok(GraphFinalizationOutcome::ConfirmRequired { menu, envelopes })
     }
 
+    /// Commit completion evidence before its optional durable notice. A run
+    /// that stopped since the caller's scan receives queued delivery instead.
+    #[allow(clippy::result_large_err)]
+    pub fn record_task_completion(
+        &self,
+        completion: &RawEnvelope,
+        process: Option<&ProcessSignalCommand>,
+        steer: Option<&TurnAcceptCommand>,
+    ) -> StoreResult<TaskCompletionCommit> {
+        let mut completed = decode_task_completion(completion)?;
+        if let Some(steer) = steer {
+            validate_command_identity(
+                &steer.command_id,
+                &steer.request_digest,
+                &steer.request_json,
+            )?;
+            if steer.session_id != completion.session_id
+                || steer.worker_generation != completion.worker_generation
+                || steer.mode != DeliveryMode::Steer
+                || steer.agent_id != completion.agent_id
+            {
+                return Err(store_error(
+                    ErrorCode::InvalidArgument,
+                    "task completion steer coordinates do not match the task",
+                    false,
+                ));
+            }
+        }
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        if let Some(existing) = load_envelope_by_event_id(&transaction, &completion.event_id)? {
+            let actual = decode_task_completion(&existing)?;
+            // Delivery and workspace stamps are store-owned; do not re-decide
+            // them from whichever run happens to be active during replay.
+            completed.delivery = actual.delivery;
+            completed.completion_consumer = actual.completion_consumer.clone();
+            let mut replay = completion.clone();
+            replay.payload = completed
+                .to_payload_value()
+                .map_err(|error| corrupt(format!("cannot encode task completion: {error}")))?
+                .into();
+            validate_transferred_task_completion_replay(&transaction, &replay)?;
+            if let Some(process) = process {
+                self.record_process_signal_in_transaction(&transaction, process, Some(&replay))?;
+            }
+            let wake = if let Some(steer) = steer
+                && actual.delivery == TaskCompletionDelivery::DeliveredSteer
+                && actual.completion_consumer.as_ref().is_some_and(|consumer| {
+                    consumer.run_id == steer.run_id && consumer.branch_id == steer.branch_id
+                }) {
+                lookup_turn_accept_receipt(
+                    &transaction,
+                    &steer.command_id,
+                    &steer.request_digest,
+                    &steer.request_json,
+                )?
+                .map(|accepted| TaskCompletionWake {
+                    run_id: accepted.run_id,
+                    accepted_seq: accepted.accepted_seq,
+                })
+            } else {
+                None
+            };
+            transaction.commit().map_err(map_sqlite_error)?;
+            return Ok(TaskCompletionCommit {
+                completion: actual,
+                wake,
+                envelopes: Vec::new(),
+            });
+        }
+        if completion.worker_generation != self.worker_generation {
+            return Err(stale_generation(
+                completion.worker_generation,
+                self.worker_generation,
+            ));
+        }
+        require_typed_session(&transaction, &completion.session_id)?;
+        let steer = match steer {
+            Some(steer) => {
+                let states = latest_run_states(&transaction, &completion.session_id)?;
+                states
+                    .get(&steer.run_id)
+                    .is_some_and(|(state, _, branch)| {
+                        !state.is_terminal()
+                            && !matches!(state, RunState::Queued | RunState::Cancelling)
+                            && branch == &steer.branch_id
+                    })
+                    .then_some(steer)
+            }
+            None => None,
+        };
+        completed.delivery = if steer.is_some() {
+            TaskCompletionDelivery::DeliveredSteer
+        } else {
+            TaskCompletionDelivery::DeliveredQueued
+        };
+        completed.completion_consumer = steer.map(|steer| TaskCompletionConsumer {
+            run_id: steer.run_id.clone(),
+            branch_id: steer.branch_id.clone(),
+        });
+        let mut completion = completion.clone();
+        completion.render.prompt = if steer.is_some() {
+            PromptRender::Omit
+        } else {
+            PromptRender::Verbatim
+        };
+        completion.payload = completed
+            .to_payload_value()
+            .map_err(|error| corrupt(format!("cannot encode task completion: {error}")))?
+            .into();
+        let mut envelopes = if let Some(process) = process {
+            match self.record_process_signal_in_transaction(
+                &transaction,
+                process,
+                Some(&completion),
+            )? {
+                ProcessSignalOutcome::Committed { envelopes, .. } => envelopes,
+                ProcessSignalOutcome::IdempotentReplay { .. } => {
+                    return Err(corrupt("process signal exists without its task completion"));
+                }
+            }
+        } else {
+            let session_id = completion.session_id.clone();
+            let mut envelopes = vec![completion];
+            append_transaction_envelopes(&transaction, &session_id, now_ms()?, &mut envelopes)?;
+            envelopes
+        };
+        let actual = decode_task_completion(&envelopes[0])?;
+        let wake = if let Some(steer) = steer {
+            let outcome = self.accept_turn_in_transaction(&transaction, steer, None, None, true)?;
+            let accepted = match outcome {
+                TurnAcceptOutcome::Committed {
+                    accepted,
+                    envelopes: notices,
+                } => {
+                    envelopes.extend(notices);
+                    accepted
+                }
+                TurnAcceptOutcome::IdempotentReplay { accepted } => accepted,
+            };
+            if accepted.disposition != TurnAdmissionDisposition::SteerPending {
+                return Err(corrupt("task completion cannot start a fresh run"));
+            }
+            Some(TaskCompletionWake {
+                run_id: accepted.run_id,
+                accepted_seq: accepted.accepted_seq,
+            })
+        } else {
+            None
+        };
+        transaction.commit().map_err(map_sqlite_error)?;
+        Ok(TaskCompletionCommit {
+            completion: actual,
+            wake,
+            envelopes,
+        })
+    }
+
     /// Appends one daemon-observed process signal, or returns the exact
     /// already-committed signal when a lost response is replayed.
     #[allow(clippy::result_large_err)]
@@ -5896,12 +6391,47 @@ impl Store {
         &self,
         command: &ProcessSignalCommand,
     ) -> StoreResult<ProcessSignalOutcome> {
+        self.record_process_signal_with_completion(command, None)
+    }
+
+    /// The completion mutation and its original process evidence share one commit.
+    #[allow(clippy::result_large_err)]
+    pub fn record_task_process_completion(
+        &self,
+        command: &ProcessSignalCommand,
+        completion: &RawEnvelope,
+    ) -> StoreResult<ProcessSignalOutcome> {
+        self.record_process_signal_with_completion(command, Some(completion))
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn record_process_signal_with_completion(
+        &self,
+        command: &ProcessSignalCommand,
+        task_completion: Option<&RawEnvelope>,
+    ) -> StoreResult<ProcessSignalOutcome> {
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
+        let outcome =
+            self.record_process_signal_in_transaction(&transaction, command, task_completion)?;
+        transaction.commit().map_err(map_sqlite_error)?;
+        Ok(outcome)
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn record_process_signal_in_transaction(
+        &self,
+        transaction: &Transaction<'_>,
+        command: &ProcessSignalCommand,
+        task_completion: Option<&RawEnvelope>,
+    ) -> StoreResult<ProcessSignalOutcome> {
+        if let Some(completion) = task_completion {
+            validate_transferred_task_completion(command, completion)?;
+        }
         let event_id = process_signal_event_id(&command.session_id, &command.signal.effect_id);
-        if let Some(envelope) = load_envelope_by_event_id(&transaction, &event_id)? {
+        if let Some(envelope) = load_envelope_by_event_id(transaction, &event_id)? {
             let existing = envelope.payload.decode_event().map_err(|error| {
                 corrupt(format!(
                     "process signal event {} does not decode: {error}",
@@ -5931,12 +6461,14 @@ impl Store {
                     "process signal replay does not match the committed signal provenance",
                 ));
             }
+            if let Some(completion) = task_completion {
+                validate_transferred_task_completion_replay(transaction, completion)?;
+            }
             let recorded = RecordedProcessSignal {
                 effect_id: command.signal.effect_id.clone(),
                 signal_seq: envelope.seq,
                 worker_generation: envelope.worker_generation,
             };
-            transaction.commit().map_err(map_sqlite_error)?;
             return Ok(ProcessSignalOutcome::IdempotentReplay {
                 recorded,
                 signal: existing_signal,
@@ -5948,17 +6480,26 @@ impl Store {
                 self.worker_generation,
             ));
         }
-        require_typed_session(&transaction, &command.session_id)?;
+        require_typed_session(transaction, &command.session_id)?;
         let mut signal = command.signal.clone();
+        let now = now_ms()?;
+        let mut envelopes = Vec::new();
+        if let Some(completion) = task_completion {
+            envelopes.push(completion.clone());
+            append_transaction_envelopes(transaction, &command.session_id, now, &mut envelopes)?;
+        }
         if command.stamp_workspace_revision {
-            let outcome_seq = process_effect_outcome_seq(
-                &transaction,
-                &command.session_id,
-                &signal.run_id,
-                &signal.effect_id,
-            )?;
+            let outcome_seq = match envelopes.first() {
+                Some(completion) => completion.seq,
+                None => process_effect_outcome_seq(
+                    transaction,
+                    &command.session_id,
+                    &signal.run_id,
+                    &signal.effect_id,
+                )?,
+            };
             let revision =
-                workspace_revision_at_or_before(&transaction, &command.session_id, outcome_seq)?;
+                workspace_revision_at_or_before(transaction, &command.session_id, outcome_seq)?;
             signal.workspace_revision = Some(revision);
             signal.subject_digest = process_signal_subject_digest(
                 &signal.command_arg_digest,
@@ -5966,9 +6507,9 @@ impl Store {
                 signal.workspace_revision.as_ref(),
             );
         }
-        validate_process_signal_provenance(&transaction, &command.session_id, &signal)?;
-        let now = now_ms()?;
-        let mut envelopes = vec![unstamped_command_envelope(
+        // Failed/canceled executions retain their literal process evidence.
+        let _ = validate_process_signal_provenance(transaction, &command.session_id, &signal)?;
+        let mut signal_envelopes = [unstamped_command_envelope(
             event_id,
             &command.session_id,
             command.branch_id.clone(),
@@ -5978,13 +6519,13 @@ impl Store {
             EventPayload::ProcessSignalRecorded(signal.clone()),
             PromptRender::Omit,
         )?];
-        append_transaction_envelopes(&transaction, &command.session_id, now, &mut envelopes)?;
+        append_transaction_envelopes(transaction, &command.session_id, now, &mut signal_envelopes)?;
         let recorded = RecordedProcessSignal {
             effect_id: signal.effect_id.clone(),
-            signal_seq: envelopes[0].seq,
+            signal_seq: signal_envelopes[0].seq,
             worker_generation: self.worker_generation,
         };
-        transaction.commit().map_err(map_sqlite_error)?;
+        envelopes.extend(signal_envelopes);
         Ok(ProcessSignalOutcome::Committed {
             recorded,
             signal,
@@ -9148,6 +9689,15 @@ impl Store {
         run_output_history::automatic_run_switches(&connection, session_id)
     }
 
+    pub fn automatic_run_switches_after(
+        &self,
+        session_id: &SessionId,
+        after_seq: u64,
+    ) -> StoreResult<std::collections::BTreeMap<u64, RunId>> {
+        let connection = self.connection()?;
+        run_output_history::automatic_run_switches_after(&connection, session_id, after_seq)
+    }
+
     /// Committed session pair and budget through a journal boundary. New
     /// runs use their durable pin; this view reconstructs pre-pin journals.
     pub fn session_output_pair_at(
@@ -11967,15 +12517,14 @@ impl Store {
         lookup_turn_accept_receipt(&connection, command_id, request_digest, request_json)
     }
 
-    /// Returns the stable 1-based ordinal of an existing durable run. This is
-    /// used only by recovery and same-run receipt paths; fresh acceptance uses
-    /// the run-head count already loaded inside its transaction.
+    /// Returns the stable 1-based ordinal of an existing durable run from
+    /// the transactional run-order projection.
     pub fn turn_ordinal(&self, session_id: &SessionId, run_id: &RunId) -> StoreResult<Option<u64>> {
         let _phase = haider_platform::phase_trace::store_scope(
             haider_platform::phase_trace::Phase::StoreReceiptAttempt,
         );
         let connection = self.connection()?;
-        projected_turn_ordinal(&connection, session_id, run_id)
+        indexed_turn_ordinal(&connection, session_id, run_id)
     }
 
     /// Looks up a committed `run.retry` response before generation/state
@@ -12023,7 +12572,7 @@ impl Store {
             return Ok(RunRetryOutcome::IdempotentReplay { accepted });
         }
         require_typed_session(&transaction, &command.session_id)?;
-        let states = latest_run_states(&transaction, &command.session_id)?;
+        let (states, _) = admission_run_states(&transaction, &command.session_id, &command.run_id)?;
         if states.contains_key(&command.run_id) {
             return Err(corrupt("daemon-minted retry run id already exists"));
         }
@@ -12080,7 +12629,7 @@ impl Store {
             let accepted = AcceptedRunRetry {
                 session_id: command.session_id.clone(),
                 run_id: run_id.clone(),
-                turn_ordinal: projected_turn_ordinal(&transaction, &command.session_id, &run_id)?
+                turn_ordinal: indexed_turn_ordinal(&transaction, &command.session_id, &run_id)?
                     .ok_or_else(|| corrupt("retrying run has no durable turn ordinal"))?,
                 failed_run_id: run_id,
                 prompt_run_id,
@@ -12119,7 +12668,7 @@ impl Store {
             ));
         }
         let Some((failed_run_id, prompt_run_id, user_seq)) =
-            latest_main_timeline_failed_turn(&transaction, &command.session_id)?
+            indexed_latest_main_timeline_failed_turn(&transaction, &command.session_id)?
         else {
             return Err(store_error(
                 ErrorCode::InvalidArgument,
@@ -12185,10 +12734,8 @@ impl Store {
         let accepted = AcceptedRunRetry {
             session_id: command.session_id.clone(),
             run_id: command.run_id.clone(),
-            turn_ordinal: u64::try_from(states.len())
-                .ok()
-                .and_then(|ordinal| ordinal.checked_add(1))
-                .ok_or_else(|| corrupt("session turn ordinal space is exhausted"))?,
+            turn_ordinal: indexed_turn_ordinal(&transaction, &command.session_id, &command.run_id)?
+                .ok_or_else(|| corrupt("new retry run has no durable turn ordinal"))?,
             failed_run_id,
             prompt_run_id,
             user_seq,
@@ -12487,10 +13034,10 @@ impl Store {
             &command.request_digest,
             &command.request_json,
         )?;
-        if command.text.is_empty() {
+        if command.text.is_empty() && command.attachments.is_empty() {
             return Err(store_error(
                 ErrorCode::InvalidArgument,
-                "turn text must not be empty",
+                "turn message content must not be empty",
                 false,
             ));
         }
@@ -12616,7 +13163,7 @@ impl Store {
                 })
             })
             .transpose()?;
-        let states = latest_run_states(transaction, &command.session_id)?;
+        let (states, _) = admission_run_states(transaction, &command.session_id, &command.run_id)?;
         if let Some(source) = headless_spec
             .as_ref()
             .and_then(|spec| spec.continuation_of.as_ref())
@@ -12975,15 +13522,8 @@ impl Store {
         let accepted = AcceptedTurn {
             session_id: command.session_id.clone(),
             run_id: command.run_id.clone(),
-            turn_ordinal: if same_run_delivery {
-                projected_turn_ordinal(transaction, &command.session_id, &command.run_id)?
-                    .ok_or_else(|| corrupt("same-run delivery has no durable turn ordinal"))?
-            } else {
-                u64::try_from(states.len())
-                    .ok()
-                    .and_then(|ordinal| ordinal.checked_add(1))
-                    .ok_or_else(|| corrupt("session turn ordinal space is exhausted"))?
-            },
+            turn_ordinal: indexed_turn_ordinal(transaction, &command.session_id, &command.run_id)?
+                .ok_or_else(|| corrupt("accepted run has no durable turn ordinal"))?,
             accepted_seq,
             worker_generation: self.worker_generation,
             branch_id: command.branch_id.clone(),
@@ -14115,6 +14655,9 @@ impl Store {
         limit: usize,
         byte_budget: usize,
     ) -> StoreResult<Vec<PendingHookDispatchMetadata>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -14173,6 +14716,9 @@ impl Store {
     /// Lists sessions that currently own at least one durable hook outbox
     /// row without loading event-envelope bytes.
     pub fn pending_hook_dispatch_session_ids(&self) -> StoreResult<Vec<SessionId>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         let mut statement = connection
             .prepare_cached(
@@ -14198,6 +14744,9 @@ impl Store {
         session_id: &SessionId,
         seq: u64,
     ) -> StoreResult<Option<RawEnvelope>> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         let stored_seq = i64::try_from(seq).map_err(|_| {
             store_error(
@@ -14239,6 +14788,9 @@ impl Store {
     /// coalesced wake can never be erased together with the authoritative
     /// outbox row it names.
     pub fn has_pending_hook_dispatches(&self, session_id: &SessionId) -> StoreResult<bool> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         connection
             .query_row(
@@ -14256,6 +14808,9 @@ impl Store {
     /// Reports whether any durable hook-dispatch row remains, without
     /// reading or decoding an event envelope.
     pub fn has_any_pending_hook_dispatches(&self) -> StoreResult<bool> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         connection
             .query_row(
@@ -14269,6 +14824,9 @@ impl Store {
     /// Idempotently acknowledges one recovered/live hook-dispatch row after
     /// all matching hooks have handled the committed envelope.
     pub fn complete_hook_dispatch(&self, session_id: &SessionId, seq: u64) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         let connection = self.connection()?;
         connection
             .execute(
@@ -14286,6 +14844,9 @@ impl Store {
     /// crash between the event commit and this acknowledgement leaves exactly
     /// the unacknowledged completions in the outbox for at-least-once replay.
     pub fn complete_hook_dispatches(&self, acks: &[(SessionId, u64)]) -> StoreResult<()> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreHookDispatch,
+        );
         if acks.is_empty() {
             return Ok(());
         }
@@ -14799,6 +15360,9 @@ impl Store {
     /// the journal inside an IMMEDIATE transaction prevents a later false
     /// `Idle` from overwriting that submit's `ActiveRun`.
     pub fn settle_session_idle(&self, envelope: &mut RawEnvelope) -> StoreResult<bool> {
+        let _phase = haider_platform::phase_trace::store_scope(
+            haider_platform::phase_trace::Phase::StoreIdleSettlement,
+        );
         if envelope.worker_generation != self.worker_generation {
             return Err(stale_generation(
                 envelope.worker_generation,
@@ -15437,6 +16001,7 @@ impl Store {
                 caller,
                 session,
                 since_seq,
+                through_seq: None,
                 limit,
                 byte_budget,
                 payload_kinds,
@@ -15446,6 +16011,55 @@ impl Store {
         drop(connection);
         match filtered {
             Ok(envelopes) => Ok(envelopes),
+            Err(FilteredReadError::Decode) => {
+                self.read_page_for(caller, session, since_seq, limit, byte_budget)
+            }
+            Err(FilteredReadError::Store(error)) => Err(error),
+        }
+    }
+
+    /// Filtered page of a sealed reader: rows after `since_seq` through the
+    /// inclusive `through_seq` only. Rows a writer commits after the seal are
+    /// neither fetched nor decoded; the next reader seals the newer head.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_reducer_page_through_for(
+        &self,
+        caller: haider_platform::phase_trace::StoreReadCaller,
+        session: &SessionId,
+        since_seq: u64,
+        through_seq: u64,
+        limit: usize,
+        byte_budget: usize,
+        payload_kinds: &[&str],
+    ) -> StoreResult<Vec<RawEnvelope>> {
+        let limit = usize::try_from(through_seq.saturating_sub(since_seq))
+            .map_or(limit, |remaining| remaining.min(limit));
+        if limit == 0 || payload_kinds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut query_phase = haider_platform::phase_trace::store_scope_for(
+            haider_platform::phase_trace::Phase::StoreQueryReducer,
+            caller,
+        );
+        let connection = self.connection()?;
+        let filtered = read_reducer_page_with_connection(
+            &connection,
+            ReducerPageQuery {
+                caller,
+                session,
+                since_seq,
+                through_seq: Some(through_seq),
+                limit,
+                byte_budget,
+                payload_kinds,
+            },
+            &mut query_phase,
+        );
+        drop(connection);
+        match filtered {
+            Ok(envelopes) => Ok(envelopes),
+            // The unfiltered fallback is contiguous, so its row limit is the
+            // seal bound.
             Err(FilteredReadError::Decode) => {
                 self.read_page_for(caller, session, since_seq, limit, byte_budget)
             }
@@ -15512,6 +16126,7 @@ impl Store {
                 caller,
                 session,
                 since_seq: cursor.after_seq,
+                through_seq: None,
                 limit,
                 byte_budget,
                 payload_kinds,
@@ -16489,16 +17104,33 @@ where
     }
 }
 
+fn query_cached_row<T>(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+    map: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    connection.prepare_cached(sql)?.query_row(parameters, map)
+}
+
+fn execute_cached(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+) -> rusqlite::Result<usize> {
+    connection.prepare_cached(sql)?.execute(parameters)
+}
+
 fn require_session(connection: &Connection, session_id: &SessionId) -> StoreResult<()> {
-    let exists = connection
-        .query_row(
-            "SELECT 1 FROM sessions WHERE id = ?1",
-            [session_id.as_str()],
-            |_| Ok(()),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .is_some();
+    let exists = query_cached_row(
+        connection,
+        REQUIRE_SESSION_SQL,
+        [session_id.as_str()],
+        |_| Ok(()),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .is_some();
     if exists {
         Ok(())
     } else {
@@ -16561,26 +17193,53 @@ fn validate_request_budget_continuation(
     if command.mode != DeliveryMode::Queue {
         return Err(invalid());
     }
+    backfill_event_scopes(transaction)?;
     if states
         .values()
         .any(|(state, _, branch)| branch == &command.branch_id && !state.is_terminal())
     {
         return Err(invalid());
     }
-    let latest = states
-        .iter()
-        .filter(|(_, (_, _, branch))| branch == &command.branch_id)
-        .max_by_key(|(_, (_, seq, _))| *seq);
-    if !latest.is_some_and(|(run, (state, _, _))| run == source && state.is_terminal()) {
+    let source_head = try_load_projected_run_head(transaction, &command.session_id, source)?;
+    let latest_run_id: Option<String> = transaction
+        .query_row(
+            "SELECT run_id FROM run_heads
+         WHERE session_id = ?1 AND branch_id IS ?2 AND state_seq IS NOT NULL
+         ORDER BY state_seq DESC LIMIT 1",
+            params![
+                command.session_id.as_str(),
+                command.branch_id.as_ref().map(BranchId::as_str)
+            ],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(map_sqlite_error)?;
+    if !source_head
+        .is_some_and(|head| head.state.is_terminal() && head.branch_id == command.branch_id)
+        || latest_run_id.as_deref() != Some(source.as_str())
+    {
         return Err(invalid());
     }
-    let mut statement = transaction.prepare_cached(
-        "SELECT envelope_json FROM events WHERE session_id = ?1 AND payload_kind = 'item' ORDER BY seq DESC"
-    ).map_err(map_sqlite_error)?;
+    let first_seq =
+        projected_run_first_seq(transaction, &command.session_id, source)?.ok_or_else(invalid)?;
+    let mut statement = transaction
+        .prepare_cached(
+            "SELECT event.envelope_json FROM event_scopes AS scope INDEXED BY event_scopes_run
+         JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+         WHERE scope.session_id = ?1 AND scope.run_id = ?2
+           AND scope.payload_kind = 'item' AND scope.seq >= ?3 ORDER BY scope.seq DESC",
+        )
+        .map_err(map_sqlite_error)?;
     let mut rows = statement
-        .query([command.session_id.as_str()])
+        .query(params![
+            command.session_id.as_str(),
+            source.as_str(),
+            to_sqlite_integer(first_seq)?
+        ])
         .map_err(map_sqlite_error)?;
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        CONTINUATION_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
         let envelope = decode_envelope_column(transaction, row, 0)
             .map_err(|error| corrupt(format!("invalid continuation envelope: {error}")))?;
         if envelope.run_id.as_ref() != Some(source)
@@ -17999,7 +18658,8 @@ fn validate_graph_evidence_authority(
             }
             let loaded = load_process_signal(transaction, session_id, signal_ref)?;
             let signal = &loaded.signal;
-            validate_process_signal_provenance(transaction, session_id, signal)?;
+            let process_succeeded =
+                validate_process_signal_provenance(transaction, session_id, signal)?;
             if signal.subject_digest != subject_digest {
                 return Err(graph_evidence_error(
                     ErrorCode::RevisionConflict,
@@ -18028,6 +18688,16 @@ fn validate_graph_evidence_authority(
                         slot.id, signal.exit_code
                     ),
                 ));
+            }
+            if command.verdict == EvidenceVerdict::Green {
+                validate_process_completion_green(
+                    transaction,
+                    session_id,
+                    signal,
+                    process_succeeded,
+                    loaded.branch_id.as_ref(),
+                    &slot.id,
+                )?;
             }
             Ok(GraphEvidenceSource::ProcessSignal {
                 run_id: signal.run_id.clone(),
@@ -19190,6 +19860,89 @@ fn workspace_revision_at_or_before(
 }
 
 #[allow(clippy::result_large_err)]
+fn decode_task_completion(envelope: &RawEnvelope) -> StoreResult<TaskCompleted> {
+    match TaskEventPayload::from_payload_value(&envelope.payload) {
+        Some(TaskEventPayload::TaskCompleted(completed)) => Ok(completed),
+        _ => Err(store_error(
+            ErrorCode::InvalidArgument,
+            "expected a task completion fact",
+            false,
+        )),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+fn validate_transferred_task_completion_replay(
+    transaction: &Transaction<'_>,
+    completion: &RawEnvelope,
+) -> StoreResult<()> {
+    let existing = load_envelope_by_event_id(transaction, &completion.event_id)?;
+    let matches = existing.as_ref().is_some_and(|existing| {
+        let normalize = |payload: &RawPayload| {
+            let mut event = TaskEventPayload::from_payload_value(payload)?;
+            if let TaskEventPayload::TaskCompleted(completed) = &mut event
+                && let Some(mutation) = &mut completed.workspace_mutation
+            {
+                mutation.workspace_revision = None;
+                mutation.subject_digest = None;
+            }
+            Some(event)
+        };
+        existing.session_id == completion.session_id
+            && existing.run_id == completion.run_id
+            && existing.branch_id == completion.branch_id
+            && existing.worker_generation == completion.worker_generation
+            && normalize(&existing.payload) == normalize(&completion.payload)
+    });
+    if !matches {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "mismatched_signal_provenance",
+            "process signal replay does not match its committed task completion",
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::result_large_err)]
+fn validate_transferred_task_completion(
+    command: &ProcessSignalCommand,
+    envelope: &RawEnvelope,
+) -> StoreResult<()> {
+    let completed = haider_protocol::task::TaskEventPayload::from_payload_value(&envelope.payload)
+        .and_then(|event| match event {
+            haider_protocol::task::TaskEventPayload::TaskCompleted(completed) => Some(completed),
+            haider_protocol::task::TaskEventPayload::TaskStarted(_) => None,
+        });
+    let expected_task = haider_protocol::task::foreground_task_id(
+        &command.session_id,
+        &command.signal.run_id,
+        &command.signal.call_id,
+        &command.signal.effect_id,
+    );
+    if !command.stamp_workspace_revision
+        || envelope.session_id != command.session_id
+        || envelope.run_id.as_ref() != Some(&command.signal.run_id)
+        || envelope.branch_id != command.branch_id
+        || envelope.worker_generation != command.worker_generation
+        || completed.as_ref().is_none_or(|completed| {
+            completed.task != expected_task
+                || completed
+                    .workspace_mutation
+                    .as_ref()
+                    .is_some_and(|mutation| mutation.effect_id != command.signal.effect_id)
+        })
+    {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "mismatched_signal_provenance",
+            "task completion does not match its original process signal",
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::result_large_err)]
 fn process_effect_outcome_seq(
     transaction: &Transaction<'_>,
     session_id: &SessionId,
@@ -19243,11 +19996,77 @@ fn process_effect_outcome_seq(
 }
 
 #[allow(clippy::result_large_err)]
+fn validate_process_completion_green(
+    transaction: &Transaction<'_>,
+    session_id: &SessionId,
+    signal: &ProcessSignalRecorded,
+    process_succeeded: bool,
+    branch_id: Option<&BranchId>,
+    slot_id: &str,
+) -> StoreResult<()> {
+    if !process_succeeded {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "unsuccessful_process_claimed_green",
+            format!(
+                "evidence slot `{slot_id}` claimed green from a non-successful process completion"
+            ),
+        ));
+    }
+    let task = haider_protocol::task::foreground_task_id(
+        session_id,
+        &signal.run_id,
+        &signal.call_id,
+        &signal.effect_id,
+    );
+    let event_id = EventId::new(format!("task-completed-{}", task.as_str()));
+    let Some(envelope) = load_envelope_by_event_id(transaction, &event_id)? else {
+        let started_id = EventId::new(format!("task-started-{}", task.as_str()));
+        if load_envelope_by_event_id(transaction, &started_id)?.is_some() {
+            return Err(graph_evidence_error(
+                ErrorCode::InvalidArgument,
+                "incomplete_task_claimed_green",
+                format!(
+                    "evidence slot `{slot_id}` claimed green before its transferred task completed"
+                ),
+            ));
+        }
+        // Ordinary foreground commands have neither transferred task fact.
+        return Ok(());
+    };
+    let completed = decode_task_completion(&envelope)?;
+    if envelope.session_id != *session_id
+        || envelope.run_id.as_ref() != Some(&signal.run_id)
+        || envelope.branch_id.as_ref() != branch_id
+        || completed.task != task
+    {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "mismatched_signal_provenance",
+            "process task completion does not match the selected signal",
+        ));
+    }
+    if !matches!(
+        &completed.state,
+        haider_protocol::task::TaskTerminalState::Completed { exit_code: Some(0) }
+    ) {
+        return Err(graph_evidence_error(
+            ErrorCode::InvalidArgument,
+            "unsuccessful_task_claimed_green",
+            format!(
+                "evidence slot `{slot_id}` claimed green from a non-successful task completion"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::result_large_err)]
 fn validate_process_signal_provenance(
     transaction: &Transaction<'_>,
     session_id: &SessionId,
     signal: &ProcessSignalRecorded,
-) -> StoreResult<()> {
+) -> StoreResult<bool> {
     if signal.call_id.trim().is_empty()
         || signal.command_arg_digest.trim().is_empty()
         || signal.transcript_digest.trim().is_empty()
@@ -19290,6 +20109,7 @@ fn validate_process_signal_provenance(
         .map_err(map_sqlite_error)?;
     let mut matched_intent = false;
     let mut matched_terminal = false;
+    let mut process_succeeded = true;
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
         let envelope = decode_envelope_column(transaction, row, 0).map_err(|error| {
             corrupt(format!(
@@ -19326,6 +20146,7 @@ fn validate_process_signal_provenance(
                     ));
                 }
                 matched_terminal = true;
+                process_succeeded &= outcome == EffectOutcome::Ok;
             }
             _ => {}
         }
@@ -19337,7 +20158,7 @@ fn validate_process_signal_provenance(
             "process signal is missing its durable process intent or terminal outcome",
         ));
     }
-    Ok(())
+    Ok(process_succeeded)
 }
 
 fn graph_confirm_menu(status: &GraphStatus, node: &GraphNodeName, attempt: u32) -> Menu {
@@ -19511,6 +20332,17 @@ const RUN_HEADS_PAYLOAD_VERSION: u32 = 1;
 
 type DurableRunHead = (RunState, u64, Option<BranchId>);
 
+/// Checked, transaction-coupled live run head. Terminal history is absent;
+/// callers that need one named terminal run use the point lookup instead.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionLiveRunHead {
+    pub run_id: RunId,
+    pub state: RunState,
+    pub accepted_seq: Option<u64>,
+    pub branch_id: Option<BranchId>,
+    pub prompt_run_id: Option<RunId>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct ProjectedRunHead {
     state: RunState,
@@ -19597,7 +20429,158 @@ fn latest_run_states(
         .collect())
 }
 
+/// Admission needs the live set and, at most, the proposed run. The total
+/// turn count is already maintained transactionally with the projection.
+/// Reading terminal heads here made each new turn decode every prior run.
+fn admission_run_states(
+    connection: &Connection,
+    session_id: &SessionId,
+    proposed_run_id: &RunId,
+) -> StoreResult<(HashMap<RunId, DurableRunHead>, u64)> {
+    let (heads, count) = checked_live_run_heads(connection, session_id, Some(proposed_run_id))?;
+    Ok((
+        heads
+            .into_iter()
+            .filter_map(|(run_id, head)| {
+                head.state_seq
+                    .map(|state_seq| (run_id, (head.state, state_seq, head.branch_id)))
+            })
+            .collect(),
+        count,
+    ))
+}
+
+fn checked_live_run_heads(
+    connection: &Connection,
+    session_id: &SessionId,
+    proposed_run_id: Option<&RunId>,
+) -> StoreResult<(HashMap<RunId, ProjectedRunHead>, u64)> {
+    for attempt in 0..2 {
+        let metadata = ensure_run_head_projection(connection, session_id)?;
+        let loaded = try_checked_live_run_heads(connection, session_id, proposed_run_id, &metadata);
+        match loaded {
+            Ok(Some(heads)) => return Ok((heads, metadata.run_count)),
+            Ok(None)
+            | Err(HaiderError {
+                code: ErrorCode::StoreCorrupt,
+                ..
+            }) if attempt == 0 => {
+                rebuild_run_head_projection(connection, session_id)?;
+            }
+            Ok(None) => return Err(corrupt("run-head live count is inconsistent")),
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("admission projection check retries at most once")
+}
+
+fn try_checked_live_run_heads(
+    connection: &Connection,
+    session_id: &SessionId,
+    proposed_run_id: Option<&RunId>,
+    metadata: &RunHeadProjectionMeta,
+) -> StoreResult<Option<HashMap<RunId, ProjectedRunHead>>> {
+    let mut statement = connection
+        .prepare_cached(
+            "SELECT run_id, state_json, state_seq, terminal, accepted_seq,
+                    branch_id, prompt_run_id, checksum
+             FROM run_heads
+             WHERE session_id = ?1 AND terminal = 0 AND state_seq IS NOT NULL
+             ORDER BY state_seq DESC",
+        )
+        .map_err(map_sqlite_error)?;
+    let rows = statement
+        .query_map([session_id.as_str()], stored_run_head)
+        .map_err(map_sqlite_error)?;
+    let mut states = HashMap::new();
+    for row in rows {
+        let (run_id, head) =
+            decode_stored_run_head(session_id, row.map_err(map_run_head_row_error)?)?;
+        if head.state_seq.is_none() {
+            return Err(corrupt("indexed live run lacks a state sequence"));
+        }
+        if head.state.is_terminal() {
+            return Err(corrupt("indexed live run has a terminal state"));
+        }
+        states.insert(run_id, head);
+    }
+    if u64::try_from(states.len()).ok() != Some(metadata.nonterminal_count) {
+        return Ok(None);
+    }
+    if let Some(proposed_run_id) = proposed_run_id
+        && !states.contains_key(proposed_run_id)
+        && let Some(head) = try_load_projected_run_head(connection, session_id, proposed_run_id)?
+    {
+        states.insert(proposed_run_id.clone(), head);
+    }
+    Ok(Some(states))
+}
+
 fn projected_turn_ordinal(
+    connection: &Connection,
+    session_id: &SessionId,
+    run_id: &RunId,
+) -> StoreResult<Option<u64>> {
+    if let Some(ordinal) = indexed_turn_ordinal(connection, session_id, run_id)? {
+        return Ok(Some(ordinal));
+    }
+    legacy_projected_turn_ordinal(connection, session_id, run_id)
+}
+
+fn indexed_turn_ordinal(
+    connection: &Connection,
+    session_id: &SessionId,
+    run_id: &RunId,
+) -> StoreResult<Option<u64>> {
+    Ok(indexed_run_turn(connection, session_id, run_id)?.map(|(_, ordinal)| ordinal))
+}
+
+fn projected_run_first_seq(
+    connection: &Connection,
+    session_id: &SessionId,
+    run_id: &RunId,
+) -> StoreResult<Option<u64>> {
+    Ok(indexed_run_turn(connection, session_id, run_id)?.map(|(first_seq, _)| first_seq))
+}
+
+fn indexed_run_turn(
+    connection: &Connection,
+    session_id: &SessionId,
+    run_id: &RunId,
+) -> StoreResult<Option<(u64, u64)>> {
+    ensure_run_head_projection(connection, session_id)?;
+    let read = || {
+        connection
+            .query_row(
+                "SELECT first_seq, ordinal FROM run_turns WHERE session_id = ?1 AND run_id = ?2",
+                params![session_id.as_str(), run_id.as_str()],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()
+            .map_err(map_sqlite_error)
+    };
+    let mut projected = read()?;
+    if projected.is_none() && try_load_projected_run_head(connection, session_id, run_id)?.is_some()
+    {
+        // A point miss for an existing head means an older or damaged order
+        // projection. Rebuild once from authority; ordinary reads stay O(1).
+        rebuild_run_head_projection(connection, session_id)?;
+        projected = read()?;
+        if projected.is_none() {
+            return Err(corrupt("run order projection omitted an existing run"));
+        }
+    }
+    projected
+        .map(|(first_seq, ordinal)| {
+            Ok((
+                u64::try_from(first_seq).map_err(|_| corrupt("run first sequence is negative"))?,
+                u64::try_from(ordinal).map_err(|_| corrupt("run turn ordinal is negative"))?,
+            ))
+        })
+        .transpose()
+}
+
+fn legacy_projected_turn_ordinal(
     connection: &Connection,
     session_id: &SessionId,
     run_id: &RunId,
@@ -19620,6 +20603,8 @@ fn projected_turn_ordinal(
         .map_err(map_sqlite_error)?;
     let mut seen = HashSet::<RunId>::new();
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        LEGACY_ORDINAL_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
         let envelope = decode_envelope_column(connection, row, 0).map_err(|error| {
             corrupt(format!(
                 "invalid envelope while resolving turn ordinal for session {session_id}: {error}"
@@ -19771,6 +20756,8 @@ fn decode_stored_run_head(
     session_id: &SessionId,
     stored: StoredRunHead,
 ) -> StoreResult<(RunId, ProjectedRunHead)> {
+    #[cfg(test)]
+    RUN_HEAD_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
     let state = serde_json::from_str::<RunState>(&stored.state_json).map_err(|error| {
         corrupt(format!(
             "run-head projection for session {session_id}, run {} has invalid state: {error}",
@@ -19837,6 +20824,20 @@ fn decode_stored_run_head(
             prompt_run_id: stored.prompt_run_id.map(RunId::new),
         },
     ))
+}
+
+#[cfg(test)]
+thread_local! {
+    static RUN_HEAD_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static LEGACY_ORDINAL_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static TREE_HEAD_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_RUN_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static HEADLESS_STATUS_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static HEADLESS_FACT_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static CONTINUATION_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static QUEUE_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static RETRY_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static PROMPT_SOURCE_DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn stored_run_head(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredRunHead> {
@@ -20195,7 +21196,14 @@ fn replace_run_head_projection(
     session_id: &SessionId,
     through_seq: u64,
     heads: &HashMap<RunId, ProjectedRunHead>,
+    first_seqs: &HashMap<RunId, u64>,
 ) -> StoreResult<()> {
+    connection
+        .execute(
+            "DELETE FROM run_turns WHERE session_id = ?1",
+            [session_id.as_str()],
+        )
+        .map_err(map_sqlite_error)?;
     connection
         .execute(
             "DELETE FROM run_heads WHERE session_id = ?1",
@@ -20204,6 +21212,28 @@ fn replace_run_head_projection(
         .map_err(map_sqlite_error)?;
     for (run_id, head) in heads {
         write_projected_run_head(connection, session_id, run_id, head)?;
+    }
+    let mut ordered = heads
+        .keys()
+        .map(|run_id| {
+            first_seqs
+                .get(run_id)
+                .copied()
+                .map(|seq| (seq, run_id))
+                .ok_or_else(|| corrupt("projected run has no first envelope"))
+        })
+        .collect::<StoreResult<Vec<_>>>()?;
+    ordered.sort_by_key(|(seq, _)| *seq);
+    for (index, (first_seq, run_id)) in ordered.into_iter().enumerate() {
+        let ordinal = u64::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_add(1))
+            .ok_or_else(|| corrupt("session turn ordinal space is exhausted"))?;
+        connection.execute(
+            "INSERT INTO run_turns(session_id, run_id, first_seq, ordinal) VALUES (?1, ?2, ?3, ?4)",
+            params![session_id.as_str(), run_id.as_str(), to_sqlite_integer(first_seq)?,
+                to_sqlite_integer(ordinal)?],
+        ).map_err(map_sqlite_error)?;
     }
     let (run_count, nonterminal_count) = projected_run_head_counts(heads)?;
     connection
@@ -20239,6 +21269,7 @@ fn rebuild_run_head_projection(connection: &Connection, session_id: &SessionId) 
             .map_err(map_sqlite_error)?;
         let mut through_seq = 0;
         let mut heads = HashMap::new();
+        let mut first_seqs = HashMap::new();
         while let Some(row) = rows.next().map_err(map_sqlite_error)? {
             let stored_seq = row.get::<_, i64>(0).map_err(map_sqlite_error)?;
             let stored_event_id = row.get::<_, String>(2).map_err(map_sqlite_error)?;
@@ -20256,20 +21287,25 @@ fn rebuild_run_head_projection(connection: &Connection, session_id: &SessionId) 
                 &envelope,
             )?;
             through_seq = envelope.seq;
+            if let Some(run_id) = envelope.run_id.as_ref() {
+                first_seqs.entry(run_id.clone()).or_insert(envelope.seq);
+            }
             apply_run_head_envelope(&mut heads, &envelope)?;
         }
-        Ok((through_seq, heads))
+        Ok((through_seq, heads, first_seqs))
     })()?;
 
     // Append, group-commit, fork, and backfill callers already own a rollback
     // boundary. Autocommit read-side repair needs its own atomic savepoint.
     if !connection.is_autocommit() {
-        return replace_run_head_projection(connection, session_id, derived.0, &derived.1);
+        return replace_run_head_projection(
+            connection, session_id, derived.0, &derived.1, &derived.2,
+        );
     }
     connection
         .execute_batch("SAVEPOINT rebuild_run_heads")
         .map_err(map_sqlite_error)?;
-    match replace_run_head_projection(connection, session_id, derived.0, &derived.1) {
+    match replace_run_head_projection(connection, session_id, derived.0, &derived.1, &derived.2) {
         Ok(()) => connection
             .execute_batch("RELEASE rebuild_run_heads")
             .map_err(map_sqlite_error),
@@ -20286,6 +21322,7 @@ fn update_run_head_projection_after_append(
     session_id: &SessionId,
     envelopes: &[RawEnvelope],
 ) -> StoreResult<()> {
+    backfill_event_scopes(connection)?;
     let _phase =
         haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ProjectionDigest);
     let Some(last) = envelopes.last() else {
@@ -20302,10 +21339,12 @@ fn update_run_head_projection_after_append(
     };
     let mut original = HashMap::<RunId, Option<ProjectedRunHead>>::new();
     let mut changed = HashMap::<RunId, ProjectedRunHead>::new();
+    let mut first_seqs = HashMap::<RunId, u64>::new();
     for envelope in envelopes {
         let Some(run_id) = envelope.run_id.as_ref() else {
             continue;
         };
+        first_seqs.entry(run_id.clone()).or_insert(envelope.seq);
         let changes_projection = matches!(
             envelope
                 .payload
@@ -20340,12 +21379,39 @@ fn update_run_head_projection_after_append(
 
     let mut run_count = metadata.run_count;
     let mut nonterminal_count = metadata.nonterminal_count;
-    for (run_id, head) in &changed {
+    let mut changed_rows = changed.iter().collect::<Vec<_>>();
+    changed_rows.sort_by_key(|(run_id, _)| first_seqs.get(*run_id).copied().unwrap_or(u64::MAX));
+    for (run_id, head) in changed_rows {
         let previous = original.get(run_id).and_then(Option::as_ref);
         if previous.is_none() {
+            let first_seq_in_batch = first_seqs
+                .get(run_id)
+                .copied()
+                .ok_or_else(|| corrupt("new projected run has no first envelope"))?;
+            let first_seq_in_journal: i64 = connection
+                .query_row(
+                    "SELECT MIN(seq) FROM event_scopes INDEXED BY event_scopes_run
+                     WHERE session_id = ?1 AND run_id = ?2",
+                    params![session_id.as_str(), run_id.as_str()],
+                    |row| row.get(0),
+                )
+                .map_err(map_sqlite_error)?;
+            if u64::try_from(first_seq_in_journal)
+                .map_err(|_| corrupt("new projected run has invalid first sequence"))?
+                != first_seq_in_batch
+            {
+                // An older forward-compatible fact named this run before its
+                // first known run-head fact. Rebuild once to restore original
+                // first-envelope ordering across all projected runs.
+                return rebuild_run_head_projection(connection, session_id);
+            }
             run_count = run_count
                 .checked_add(1)
                 .ok_or_else(|| corrupt("run-head row count is exhausted"))?;
+            connection.execute(
+                "INSERT INTO run_turns(session_id, run_id, first_seq, ordinal) VALUES (?1, ?2, ?3, ?4)",
+                params![session_id.as_str(), run_id.as_str(), to_sqlite_integer(first_seq_in_batch)?, to_sqlite_integer(run_count)?],
+            ).map_err(map_sqlite_error)?;
         }
         if previous.is_some_and(|head| head.state_seq.is_some() && !head.state.is_terminal()) {
             nonterminal_count = nonterminal_count
@@ -20497,110 +21563,134 @@ fn queue_entries(
     connection: &Connection,
     session_id: &SessionId,
 ) -> StoreResult<(u64, Vec<QueuedEntry>)> {
-    let states = latest_run_states(connection, session_id)?;
-    let mut statement = connection
-        .prepare_cached(
-            "SELECT seq, envelope_json
-             FROM events INDEXED BY events_payload_kind_session_seq
-             WHERE session_id = ?1
-               AND (
-                   payload_kind IN (?2, ?3, ?4)
-                   OR payload_kind IS NULL
-               )
-             ORDER BY seq ASC",
+    backfill_event_scopes(connection)?;
+    let (states, _) = checked_live_run_heads(connection, session_id, None)?;
+    // The scope projection keeps the reducer's max(revision, seq) fence,
+    // including legacy deltas whose revision was not the durable sequence.
+    let revision: i64 = connection
+        .query_row(
+            "SELECT COALESCE(MAX(queue_revision), 0)
+             FROM event_scopes INDEXED BY event_scopes_queue_revision
+             WHERE session_id = ?1 AND queue_revision IS NOT NULL",
+            [session_id.as_str()],
+            |row| row.get(0),
         )
         .map_err(map_sqlite_error)?;
-    let mut rows = statement
-        .query(params![
-            session_id.as_str(),
-            QUEUE_REDUCER_PAYLOAD_KINDS[0],
-            QUEUE_REDUCER_PAYLOAD_KINDS[1],
-            QUEUE_REDUCER_PAYLOAD_KINDS[2]
-        ])
+    let mut revision =
+        u64::try_from(revision).map_err(|_| corrupt("queue revision is negative"))?;
+    let queued_runs = states
+        .iter()
+        .filter(|(_, head)| head.state == RunState::Queued)
+        .map(|(run_id, _)| run_id)
+        .collect::<Vec<_>>();
+    if queued_runs.is_empty() {
+        return Ok((revision, Vec::new()));
+    }
+    let mut statement = connection
+        .prepare_cached(
+            "SELECT scope.seq, event.envelope_json
+             FROM event_scopes AS scope INDEXED BY event_scopes_run
+             JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+             WHERE scope.session_id = ?1 AND scope.run_id = ?2
+               AND scope.payload_kind IN (?3, ?4, ?5)
+             ORDER BY scope.seq ASC",
+        )
         .map_err(map_sqlite_error)?;
-    let mut revision = 0_u64;
     let mut messages = HashMap::<RunId, QueuedEntry>::new();
     let mut held_ids = HashSet::<EventId>::new();
-    while let Some(row) = rows.next().map_err(map_sqlite_error)? {
-        let seq = sql_u64(row.get(0).map_err(map_sqlite_error)?).map_err(map_sqlite_error)?;
-        let envelope = decode_envelope_column(connection, row, 1).map_err(|error| {
-            corrupt(format!(
-                "invalid queue envelope for session {session_id}, seq {seq}: {error}"
-            ))
-        })?;
-        // Peer text can live in RawPayload's shared reply arena rather than
-        // its stripped JSON header. Decode the envelope-owned event so queue
-        // rendering and typed promotion retain that body without flattening.
-        match envelope.payload.decode_event() {
-            Ok(EventPayload::UserMessage { text, mode, .. }) => {
-                let Some(run_id) = envelope.run_id.clone() else {
-                    continue;
-                };
-                if states
-                    .get(&run_id)
-                    .is_some_and(|(state, _, _)| *state == RunState::Queued)
-                {
-                    messages.entry(run_id.clone()).or_insert(QueuedEntry {
-                        row: QueueRow {
-                            id: envelope.event_id,
-                            text,
-                            mode,
-                            ordinal: 0,
-                            created_at_ms: envelope.committed_at_ms,
-                        },
-                        run_id,
-                        branch_id: envelope.branch_id,
-                        accepted_seq: seq,
-                        peer_message: None,
-                    });
+    for run_id in queued_runs {
+        let mut rows = statement
+            .query(params![
+                session_id.as_str(),
+                run_id.as_str(),
+                QUEUE_REDUCER_PAYLOAD_KINDS[0],
+                QUEUE_REDUCER_PAYLOAD_KINDS[1],
+                QUEUE_REDUCER_PAYLOAD_KINDS[2],
+            ])
+            .map_err(map_sqlite_error)?;
+        while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+            #[cfg(test)]
+            QUEUE_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+            let seq = sql_u64(row.get(0).map_err(map_sqlite_error)?).map_err(map_sqlite_error)?;
+            let envelope = decode_envelope_column(connection, row, 1).map_err(|error| {
+                corrupt(format!(
+                    "invalid queue envelope for session {session_id}, seq {seq}: {error}"
+                ))
+            })?;
+            // Peer text can live in RawPayload's shared reply arena rather than
+            // its stripped JSON header. Decode the envelope-owned event so queue
+            // rendering and typed promotion retain that body without flattening.
+            match envelope.payload.decode_event() {
+                Ok(EventPayload::UserMessage { text, mode, .. }) => {
+                    let Some(run_id) = envelope.run_id.clone() else {
+                        continue;
+                    };
+                    if states
+                        .get(&run_id)
+                        .is_some_and(|head| head.state == RunState::Queued)
+                    {
+                        messages.entry(run_id.clone()).or_insert(QueuedEntry {
+                            row: QueueRow {
+                                id: envelope.event_id,
+                                text,
+                                mode,
+                                ordinal: 0,
+                                created_at_ms: envelope.committed_at_ms,
+                            },
+                            run_id,
+                            branch_id: envelope.branch_id,
+                            accepted_seq: seq,
+                            peer_message: None,
+                        });
+                    }
                 }
-            }
-            Ok(EventPayload::PeerMessage(message)) => {
-                let Some(run_id) = envelope.run_id.clone() else {
-                    continue;
-                };
-                if states
-                    .get(&run_id)
-                    .is_some_and(|(state, _, _)| *state == RunState::Queued)
-                {
-                    messages.entry(run_id.clone()).or_insert(QueuedEntry {
-                        row: QueueRow {
-                            id: envelope.event_id,
-                            text: message.render_for_prompt(),
-                            mode: DeliveryMode::Queue,
-                            ordinal: 0,
-                            created_at_ms: envelope.committed_at_ms,
-                        },
-                        run_id,
-                        branch_id: envelope.branch_id,
-                        accepted_seq: seq,
-                        peer_message: Some(message),
-                    });
+                Ok(EventPayload::PeerMessage(message)) => {
+                    let Some(run_id) = envelope.run_id.clone() else {
+                        continue;
+                    };
+                    if states
+                        .get(&run_id)
+                        .is_some_and(|head| head.state == RunState::Queued)
+                    {
+                        messages.entry(run_id.clone()).or_insert(QueuedEntry {
+                            row: QueueRow {
+                                id: envelope.event_id,
+                                text: message.render_for_prompt(),
+                                mode: DeliveryMode::Queue,
+                                ordinal: 0,
+                                created_at_ms: envelope.committed_at_ms,
+                            },
+                            run_id,
+                            branch_id: envelope.branch_id,
+                            accepted_seq: seq,
+                            peer_message: Some(message),
+                        });
+                    }
                 }
-            }
-            Ok(EventPayload::QueueChanged(delta)) => {
-                revision = revision.max(delta.revision.max(seq));
-                match delta.change {
-                    QueueChange::Enqueued { row } => {
-                        // PeerMessage retains speaker identity, while the
-                        // ordinary queue delta owns its delivery mode.
-                        if let Some(entry) =
-                            messages.values_mut().find(|entry| entry.row.id == row.id)
-                        {
-                            entry.row.mode = row.mode;
+                Ok(EventPayload::QueueChanged(delta)) => {
+                    revision = revision.max(delta.revision.max(seq));
+                    match delta.change {
+                        QueueChange::Enqueued { row } => {
+                            // PeerMessage retains speaker identity, while the
+                            // ordinary queue delta owns its delivery mode.
+                            if let Some(entry) =
+                                messages.values_mut().find(|entry| entry.row.id == row.id)
+                            {
+                                entry.row.mode = row.mode;
+                            }
+                            held_ids.insert(row.id);
                         }
-                        held_ids.insert(row.id);
+                        QueueChange::Removed { id }
+                        | QueueChange::PromotedSteer { id }
+                        | QueueChange::Consumed { id } => {
+                            held_ids.remove(&id);
+                        }
+                        QueueChange::Unknown => {}
+                        _ => {}
                     }
-                    QueueChange::Removed { id }
-                    | QueueChange::PromotedSteer { id }
-                    | QueueChange::Consumed { id } => {
-                        held_ids.remove(&id);
-                    }
-                    QueueChange::Unknown => {}
-                    _ => {}
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
     let mut entries = messages
@@ -20655,22 +21745,22 @@ fn queue_promote_target(
                 false,
             )
         })?;
-    let states = latest_run_states(connection, &command.session_id)?;
+    let (states, _) = checked_live_run_heads(connection, &command.session_id, None)?;
     let (active_run_id, active_branch_id) = states
         .iter()
-        .filter(|(run_id, (state, _, _))| {
+        .filter(|(run_id, head)| {
             **run_id != entry.run_id
-                && !state.is_terminal()
+                && !head.state.is_terminal()
                 && !matches!(
-                    state,
+                    &head.state,
                     RunState::Queued
                         | RunState::Cancelling
                         | RunState::Compacting
                         | RunState::EffectOutcomeUnknown
                 )
         })
-        .max_by_key(|(_, (_, seq, _))| *seq)
-        .map(|(run_id, (_, _, branch_id))| (run_id.clone(), branch_id.clone()))
+        .max_by_key(|(_, head)| head.state_seq)
+        .map(|(run_id, head)| (run_id.clone(), head.branch_id.clone()))
         .ok_or_else(|| {
             store_error(
                 ErrorCode::RunNotActive,
@@ -20737,18 +21827,21 @@ fn main_timeline_run_prompt_source(
     session_id: &SessionId,
     target_run_id: &RunId,
 ) -> StoreResult<Option<(RunId, u64)>> {
+    backfill_event_scopes(connection)?;
     let mut statement = connection
         .prepare_cached(
-            "SELECT seq, envelope_json
-             FROM events INDEXED BY events_payload_kind_session_seq
-             WHERE session_id = ?1
-               AND (payload_kind IN (?2, ?3, ?4) OR payload_kind IS NULL)
-             ORDER BY seq ASC",
+            "SELECT scope.seq, event.envelope_json
+             FROM event_scopes AS scope INDEXED BY event_scopes_run
+             JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+             WHERE scope.session_id = ?1 AND scope.run_id = ?2
+               AND scope.payload_kind IN (?3, ?4, ?5)
+             ORDER BY scope.seq ASC",
         )
         .map_err(map_sqlite_error)?;
     let mut rows = statement
         .query(params![
             session_id.as_str(),
+            target_run_id.as_str(),
             RUN_PROMPT_SOURCE_PAYLOAD_KINDS[0],
             RUN_PROMPT_SOURCE_PAYLOAD_KINDS[1],
             RUN_PROMPT_SOURCE_PAYLOAD_KINDS[2]
@@ -20756,6 +21849,8 @@ fn main_timeline_run_prompt_source(
         .map_err(map_sqlite_error)?;
     let mut source = None;
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        PROMPT_SOURCE_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
         let seq = sql_u64(row.get(0).map_err(map_sqlite_error)?).map_err(map_sqlite_error)?;
         let envelope = decode_envelope_column(connection, row, 1).map_err(|error| {
             corrupt(format!(
@@ -20802,6 +21897,129 @@ fn main_timeline_run_prompt_source(
         }
     }
     Ok(source)
+}
+
+/// A retry only needs the most recent main user coordinate, retries since
+/// that coordinate, and the selected run's terminal cause. These are indexed
+/// point/range reads rather than a fold of every prior failed turn.
+fn indexed_latest_main_timeline_failed_turn(
+    connection: &Connection,
+    session_id: &SessionId,
+) -> StoreResult<Option<(RunId, RunId, u64)>> {
+    backfill_event_scopes(connection)?;
+    let mut latest_user = None::<(RunId, u64)>;
+    for kind in ["user_message", "peer.message"] {
+        let mut statement = connection
+            .prepare_cached(
+                "SELECT scope.seq, event.envelope_json
+                 FROM event_scopes AS scope INDEXED BY event_scopes_main_kind
+                 JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+                 WHERE scope.payload_kind = ?1 AND scope.session_id = ?2
+                   AND scope.branch_id IS NULL AND scope.agent_id IS NULL
+                 ORDER BY scope.seq DESC LIMIT 1",
+            )
+            .map_err(map_sqlite_error)?;
+        let mut rows = statement
+            .query(params![kind, session_id.as_str()])
+            .map_err(map_sqlite_error)?;
+        let Some(row) = rows.next().map_err(map_sqlite_error)? else {
+            continue;
+        };
+        let stored_seq: i64 = row.get(0).map_err(map_sqlite_error)?;
+        let seq =
+            u64::try_from(stored_seq).map_err(|_| corrupt("retry user sequence is negative"))?;
+        #[cfg(test)]
+        RETRY_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+        let envelope = decode_envelope_column(connection, row, 1).map_err(corrupt)?;
+        let valid = envelope.branch_id.is_none()
+            && envelope.agent_id.is_none()
+            && envelope.payload.decode_event().is_ok_and(|payload| {
+                matches!(
+                    payload,
+                    EventPayload::UserMessage { .. } | EventPayload::PeerMessage(_)
+                )
+            });
+        if !valid || envelope.seq != seq {
+            return latest_main_timeline_failed_turn(connection, session_id);
+        }
+        let Some(run_id) = envelope.run_id else {
+            return latest_main_timeline_failed_turn(connection, session_id);
+        };
+        if latest_user
+            .as_ref()
+            .is_none_or(|(_, previous)| seq > *previous)
+        {
+            latest_user = Some((run_id, seq));
+        }
+    }
+    let Some((user_run_id, user_seq)) = latest_user else {
+        return Ok(None);
+    };
+    let mut selected = (user_run_id.clone(), user_run_id, user_seq);
+    let mut retries = connection
+        .prepare_cached(
+            "SELECT event.envelope_json
+             FROM event_scopes AS scope INDEXED BY event_scopes_main_kind
+             JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+             WHERE scope.payload_kind = 'run_retried' AND scope.session_id = ?1
+               AND scope.branch_id IS NULL AND scope.agent_id IS NULL AND scope.seq >= ?2
+             ORDER BY scope.seq DESC",
+        )
+        .map_err(map_sqlite_error)?;
+    let mut rows = retries
+        .query(params![session_id.as_str(), to_sqlite_integer(user_seq)?])
+        .map_err(map_sqlite_error)?;
+    while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        RETRY_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+        let envelope = decode_envelope_column(connection, row, 0).map_err(corrupt)?;
+        if let Ok(RunRetryEventPayload::RunRetried {
+            prompt_run_id,
+            user_seq: retried_user_seq,
+            ..
+        }) = decode_payload::<RunRetryEventPayload>(&envelope.payload)
+            && retried_user_seq == user_seq
+            && let Some(run_id) = envelope.run_id
+        {
+            selected = (run_id, prompt_run_id, user_seq);
+            break;
+        }
+    }
+    let (run_id, prompt_run_id, user_seq) = selected;
+    let eligible = try_load_projected_run_head(connection, session_id, &run_id)?
+        .is_some_and(|head| head.state == RunState::Errored && head.branch_id.is_none());
+    if !eligible {
+        return Ok(None);
+    }
+    let mut failed_query = connection
+        .prepare_cached(
+            "SELECT event.envelope_json
+             FROM event_scopes AS scope INDEXED BY event_scopes_run
+             JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+             WHERE scope.session_id = ?1 AND scope.run_id = ?2
+               AND scope.payload_kind = 'run_failed'
+             ORDER BY scope.seq DESC",
+        )
+        .map_err(map_sqlite_error)?;
+    let mut failed_rows = failed_query
+        .query(params![session_id.as_str(), run_id.as_str()])
+        .map_err(map_sqlite_error)?;
+    while let Some(row) = failed_rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        RETRY_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+        let envelope = decode_envelope_column(connection, row, 0).map_err(corrupt)?;
+        if envelope.run_id.as_ref() == Some(&run_id)
+            && envelope.branch_id.is_none()
+            && envelope.agent_id.is_none()
+            && envelope
+                .payload
+                .decode_event()
+                .is_ok_and(|payload| matches!(payload, EventPayload::RunFailed { .. }))
+        {
+            return Ok(Some((run_id, prompt_run_id, user_seq)));
+        }
+    }
+    Ok(None)
 }
 
 /// Returns the latest main-timeline user coordinate only when that exact
@@ -20908,6 +22126,63 @@ fn latest_tree_head(
     branch_id: Option<&haider_protocol::ids::BranchId>,
     agent_id: Option<&AgentId>,
 ) -> StoreResult<Option<NodeId>> {
+    backfill_event_scopes(connection)?;
+    let scoped_latest: i64 = connection
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM event_scopes WHERE session_id = ?1",
+            [session_id.as_str()],
+            |row| row.get(0),
+        )
+        .map_err(map_sqlite_error)?;
+    if u64::try_from(scoped_latest).map_err(|_| corrupt("event scope head is negative"))?
+        != journal_latest_seq(connection, session_id)?
+    {
+        return legacy_latest_tree_head(connection, session_id, branch_id, agent_id);
+    }
+    let mut statement = connection
+        .prepare_cached(
+            "SELECT scope.seq, event.envelope_json
+         FROM event_scopes AS scope INDEXED BY event_scopes_tree
+         JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+         WHERE scope.session_id = ?1 AND scope.payload_kind = 'node_committed'
+           AND scope.branch_id IS ?2 AND scope.agent_id IS ?3
+         ORDER BY scope.seq DESC LIMIT 1",
+        )
+        .map_err(map_sqlite_error)?;
+    let mut rows = statement
+        .query(params![
+            session_id.as_str(),
+            branch_id.map(BranchId::as_str),
+            agent_id.map(AgentId::as_str),
+        ])
+        .map_err(map_sqlite_error)?;
+    let indexed = if let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        TREE_HEAD_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
+        let seq: i64 = row.get(0).map_err(map_sqlite_error)?;
+        let envelope = decode_envelope_column(connection, row, 1).map_err(corrupt)?;
+        let node = match envelope.payload.decode_event() {
+            Ok(EventPayload::NodeCommitted(node))
+                if envelope.branch_id.as_ref() == branch_id
+                    && envelope.agent_id.as_ref() == agent_id =>
+            {
+                node.node
+            }
+            _ => return Err(corrupt("indexed tree head is not a matching node")),
+        };
+        Some((seq, node))
+    } else {
+        None
+    };
+    Ok(indexed.map(|(_, node)| node))
+}
+
+fn legacy_latest_tree_head(
+    connection: &Connection,
+    session_id: &SessionId,
+    branch_id: Option<&haider_protocol::ids::BranchId>,
+    agent_id: Option<&AgentId>,
+) -> StoreResult<Option<NodeId>> {
     let mut statement = connection
         .prepare_cached(
             "SELECT seq, envelope_json
@@ -20924,6 +22199,8 @@ fn latest_tree_head(
         ])
         .map_err(map_sqlite_error)?;
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        TREE_HEAD_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
         let seq: i64 = row.get(0).map_err(map_sqlite_error)?;
         let envelope = decode_envelope_column(connection, row, 1).map_err(|error| {
             corrupt(format!(
@@ -23460,6 +24737,9 @@ fn complete_hook_dispatches_in_transaction(
     transaction: &Connection,
     acks: &[(SessionId, u64)],
 ) -> StoreResult<()> {
+    let _phase = haider_platform::phase_trace::store_scope(
+        haider_platform::phase_trace::Phase::StoreHookDispatch,
+    );
     let mut statement = transaction
         .prepare_cached("DELETE FROM hook_dispatch_outbox WHERE session_id = ?1 AND seq = ?2")
         .map_err(map_sqlite_error)?;
@@ -23476,6 +24756,12 @@ fn append_envelopes_in_transaction(
     envelopes: &mut [RawEnvelope],
     validate_worker_transitions: bool,
 ) -> StoreResult<AppendTransactionOutcome> {
+    // Every journal append path (single, grouped, provider-view, accept)
+    // shares this transaction body, so it owns the journal scope: a grouped
+    // commit used to leave its validation, encoding and index writes in the
+    // generic store residual. A more specific enclosing scope still wins.
+    let _journal =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::StoreJournal);
     let (session, batch_len) = same_session_batch(envelopes)?;
     let changes_graph_reduction = envelopes
         .iter()
@@ -24136,12 +25422,14 @@ fn durable_headless_run_facts(
     session_id: &SessionId,
     run_id: &RunId,
 ) -> StoreResult<DurableHeadlessRunFacts> {
+    backfill_event_scopes(transaction)?;
     let mut statement = transaction
         .prepare_cached(
-            "SELECT seq, envelope_json, event_id, committed_at_ms
-             FROM events
-             WHERE session_id = ?1
-               AND payload_kind IN (
+            "SELECT event.seq, event.envelope_json, event.event_id, event.committed_at_ms
+             FROM event_scopes AS scope INDEXED BY event_scopes_run
+             JOIN events AS event ON event.session_id = scope.session_id AND event.seq = scope.seq
+             WHERE scope.session_id = ?1 AND scope.run_id = ?2
+               AND scope.payload_kind IN (
                    'headless_run_configured',
                    'run_budget_exhausted',
                    'run_deadline_exceeded',
@@ -24150,14 +25438,16 @@ fn durable_headless_run_facts(
                    'menu_answered',
                    'menu_closed'
                )
-             ORDER BY seq ASC",
+             ORDER BY scope.seq ASC",
         )
         .map_err(map_sqlite_error)?;
     let mut rows = statement
-        .query([session_id.as_str()])
+        .query(params![session_id.as_str(), run_id.as_str()])
         .map_err(map_sqlite_error)?;
     let mut facts = DurableHeadlessRunFacts::default();
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+        #[cfg(test)]
+        HEADLESS_FACT_DECODE_COUNT.with(|count| count.set(count.get().saturating_add(1)));
         let stored_seq: i64 = row.get(0).map_err(map_sqlite_error)?;
         let stored_event_id: String = row.get(2).map_err(map_sqlite_error)?;
         let stored_committed_at_ms: i64 = row.get(3).map_err(map_sqlite_error)?;
@@ -26910,10 +28200,25 @@ fn encoded_envelope_len(envelope: &RawEnvelope) -> io::Result<usize> {
     Ok(counter.len)
 }
 
+const INSERT_ENCODED_EVENT_SQL: &str = "INSERT INTO events(
+    session_id, seq, envelope_json, event_id, committed_at_ms, payload_kind
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+const INSERT_EVENT_SCOPE_SQL: &str = "INSERT OR REPLACE INTO event_scopes(
+    session_id, seq, run_id, branch_id, agent_id, payload_kind, queue_revision,
+    usage_run_id, budget_attempt, user_command
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
+const MARK_EVENT_SCOPES_READY_SQL: &str =
+    "INSERT OR IGNORE INTO event_scopes_ready(singleton) VALUES (1)";
+const EVENT_SCOPES_READY_SQL: &str =
+    "SELECT EXISTS(SELECT 1 FROM event_scopes_ready WHERE singleton = 1)";
+
 /// Inserts an event through SQLite's incremental BLOB API. Inline rows count
 /// and stream the serializer; large text first becomes durable in CAS and the
 /// small private reference record fills the zeroblob.
 fn insert_encoded_event(connection: &Connection, envelope: &RawEnvelope) -> StoreResult<()> {
+    // A direct legacy insert may have invalidated the scope index before this
+    // append. Repair it before the trigger/paired scope write marks it ready.
+    backfill_event_scopes(connection)?;
     // CAS objects are durable before the SQL reference is eligible to commit.
     // A rolled-back SQL transaction can leave only harmless unreferenced objects.
     let indirect = event_text_cas::encode(connection, envelope)?;
@@ -26929,20 +28234,20 @@ fn insert_encoded_event(connection: &Connection, envelope: &RawEnvelope) -> Stor
             false,
         )
     })?;
+    // The journal's authority triggers and projection indexes make preparing
+    // this statement substantial work. Reuse its VM across rows and commits;
+    // the connection lock still owns the transaction and every binding.
     connection
-        .execute(
-            "INSERT INTO events(
-                session_id, seq, envelope_json, event_id, committed_at_ms, payload_kind
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                envelope.session_id.as_str(),
-                to_sqlite_integer(envelope.seq)?,
-                ZeroBlob(blob_len),
-                envelope.event_id.as_str(),
-                to_sqlite_integer(envelope.committed_at_ms)?,
-                payload_kind(envelope),
-            ],
-        )
+        .prepare_cached(INSERT_ENCODED_EVENT_SQL)
+        .map_err(map_sqlite_error)?
+        .execute(params![
+            envelope.session_id.as_str(),
+            to_sqlite_integer(envelope.seq)?,
+            ZeroBlob(blob_len),
+            envelope.event_id.as_str(),
+            to_sqlite_integer(envelope.committed_at_ms)?,
+            payload_kind(envelope),
+        ])
         .map_err(map_sqlite_error)?;
     let row_id = connection.last_insert_rowid();
     let mut blob = connection
@@ -26955,7 +28260,129 @@ fn insert_encoded_event(connection: &Connection, envelope: &RawEnvelope) -> Stor
     .map_err(|error| store_io_error("write event envelope", error))?;
     blob.flush()
         .map_err(|error| store_io_error("flush event envelope", error))?;
+    drop(blob);
+    write_event_scope(connection, envelope)?;
     Ok(())
+}
+
+fn write_event_scope(connection: &Connection, envelope: &RawEnvelope) -> StoreResult<()> {
+    session_read_snapshot::project_snapshot_facts(connection, envelope)?;
+    task_projection::project_task_facts(connection, envelope)?;
+    let usage_run_id = (payload_kind(envelope) == "usage")
+        .then(|| {
+            envelope
+                .payload
+                .get("scope")
+                .and_then(|scope| scope.get("run"))
+        })
+        .flatten()
+        .and_then(serde_json::Value::as_str);
+    let budget_attempt = payload_kind(envelope) == "item"
+        && envelope
+            .payload
+            .get("event")
+            .and_then(serde_json::Value::as_str)
+            == Some("completed")
+        && envelope.payload.get("item").is_some_and(|item| {
+            item.get("item").and_then(serde_json::Value::as_str) == Some("extension")
+                && item.get("kind").and_then(serde_json::Value::as_str)
+                    == Some(haider_protocol::cache::CACHE_REQUEST_ATTEMPT_EXTENSION_KIND)
+        });
+    let user_command = payload_kind(envelope) == "item"
+        && envelope.payload.get("item").is_some_and(|item| {
+            let event = envelope
+                .payload
+                .get("event")
+                .and_then(serde_json::Value::as_str);
+            let item_kind = item.get("item").and_then(serde_json::Value::as_str);
+            (event == Some("started") && item_kind == Some("command_execution"))
+                || (event == Some("completed")
+                    && item_kind == Some("extension")
+                    && item.get("kind").and_then(serde_json::Value::as_str)
+                        == Some(haider_protocol::item::USER_COMMAND_ORIGIN_EXTENSION_KIND))
+        });
+    let queue_revision = if payload_kind(envelope) == "queue_changed" {
+        match envelope.payload.decode_event() {
+            Ok(EventPayload::QueueChanged(delta)) => {
+                Some(to_sqlite_integer(delta.revision.max(envelope.seq))?)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    connection
+        .prepare_cached(INSERT_EVENT_SCOPE_SQL)
+        .map_err(map_sqlite_error)?
+        .execute(params![
+            envelope.session_id.as_str(),
+            to_sqlite_integer(envelope.seq)?,
+            envelope.run_id.as_ref().map(RunId::as_str),
+            envelope.branch_id.as_ref().map(BranchId::as_str),
+            envelope.agent_id.as_ref().map(AgentId::as_str),
+            payload_kind(envelope),
+            queue_revision,
+            usage_run_id,
+            budget_attempt,
+            user_command,
+        ])
+        .map_err(map_sqlite_error)?;
+    connection
+        .prepare_cached(MARK_EVENT_SCOPES_READY_SQL)
+        .and_then(|mut statement| statement.execute([]))
+        .map_err(map_sqlite_error)?;
+    Ok(())
+}
+
+fn backfill_event_scopes(connection: &Connection) -> StoreResult<()> {
+    let ready: bool = connection
+        .prepare_cached(EVENT_SCOPES_READY_SQL)
+        .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
+        .map_err(map_sqlite_error)?;
+    if ready {
+        return Ok(());
+    }
+    connection
+        .execute_batch("SAVEPOINT rebuild_event_scopes")
+        .map_err(map_sqlite_error)?;
+    let rebuilt = (|| {
+        connection
+            .execute_batch("DELETE FROM event_scopes; DELETE FROM session_read_live_tasks; DELETE FROM session_read_footprints; DELETE FROM task_fact_heads; DELETE FROM task_orphan_starts;")
+            .map_err(map_sqlite_error)?;
+        let mut statement = connection
+            .prepare_cached(
+                "SELECT session_id, seq, envelope_json, event_id, committed_at_ms
+             FROM events ORDER BY session_id, seq",
+            )
+            .map_err(map_sqlite_error)?;
+        let mut rows = statement.query([]).map_err(map_sqlite_error)?;
+        while let Some(row) = rows.next().map_err(map_sqlite_error)? {
+            let session_id = SessionId::new(row.get::<_, String>(0).map_err(map_sqlite_error)?);
+            let seq: i64 = row.get(1).map_err(map_sqlite_error)?;
+            let event_id: String = row.get(3).map_err(map_sqlite_error)?;
+            let committed_at_ms: i64 = row.get(4).map_err(map_sqlite_error)?;
+            let envelope = decode_envelope_column(connection, row, 2).map_err(|error| {
+                corrupt(format!("invalid envelope during scope backfill: {error}"))
+            })?;
+            validate_stored_envelope(&session_id, seq, &event_id, committed_at_ms, &envelope)?;
+            write_event_scope(connection, &envelope)?;
+        }
+        connection
+            .prepare_cached(MARK_EVENT_SCOPES_READY_SQL)
+            .and_then(|mut statement| statement.execute([]))
+            .map_err(map_sqlite_error)?;
+        Ok(())
+    })();
+    match rebuilt {
+        Ok(()) => connection
+            .execute_batch("RELEASE rebuild_event_scopes")
+            .map_err(map_sqlite_error),
+        Err(error) => {
+            let _ = connection
+                .execute_batch("ROLLBACK TO rebuild_event_scopes; RELEASE rebuild_event_scopes");
+            Err(error)
+        }
+    }
 }
 
 fn payload_kind(envelope: &RawEnvelope) -> &str {
@@ -26988,6 +28415,8 @@ struct ReducerPageQuery<'a> {
     caller: haider_platform::phase_trace::StoreReadCaller,
     session: &'a SessionId,
     since_seq: u64,
+    /// Inclusive seal. A sealed reader never fetches or decodes a later row.
+    through_seq: Option<u64>,
     limit: usize,
     byte_budget: usize,
     payload_kinds: &'a [&'a str],
@@ -27002,12 +28431,14 @@ fn read_reducer_page_with_connection(
         caller,
         session,
         since_seq,
+        through_seq,
         limit,
         byte_budget,
         payload_kinds,
     } = query;
     let trace_enabled = query_phase.enabled();
-    let (sql, parameter_capacity) = reducer_page_sql(payload_kinds.len())?;
+    let (sql, parameter_capacity) =
+        reducer_page_sql_bounded(payload_kinds.len(), through_seq.is_some())?;
     let mut parameters = Vec::with_capacity(parameter_capacity);
     parameters.push(SqlValue::Text(session.as_str().to_owned()));
     parameters.push(SqlValue::Integer(
@@ -27018,6 +28449,11 @@ fn read_reducer_page_with_connection(
             .iter()
             .map(|kind| SqlValue::Text((*kind).to_owned())),
     );
+    if let Some(through_seq) = through_seq {
+        parameters.push(SqlValue::Integer(
+            to_sqlite_integer(through_seq).map_err(FilteredReadError::Store)?,
+        ));
+    }
     parameters.push(SqlValue::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
 
     let mut statement = connection
@@ -27088,42 +28524,41 @@ fn journal_boundary_with_connection(
     connection: &Connection,
     session: &SessionId,
 ) -> StoreResult<Option<(u64, EventId)>> {
-    connection
-        .query_row(
-            "SELECT seq, event_id FROM events
-             WHERE session_id = ?1 ORDER BY seq DESC LIMIT 1",
-            [session.as_str()],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .map(|(seq, event_id)| {
-            let seq = u64::try_from(seq)
-                .ok()
-                .filter(|seq| *seq > 0)
-                .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
-            Ok((seq, EventId::new(event_id)))
-        })
-        .transpose()
+    query_cached_row(
+        connection,
+        JOURNAL_BOUNDARY_SQL,
+        [session.as_str()],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .map(|(seq, event_id)| {
+        let seq = u64::try_from(seq)
+            .ok()
+            .filter(|seq| *seq > 0)
+            .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
+        Ok((seq, EventId::new(event_id)))
+    })
+    .transpose()
 }
 
 fn journal_mutation_generation_with_connection(
     connection: &Connection,
     session: &SessionId,
 ) -> StoreResult<Option<u64>> {
-    connection
-        .query_row(
-            "SELECT journal_mutation_generation FROM sessions WHERE id = ?1",
-            [session.as_str()],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .map(|generation| {
-            u64::try_from(generation)
-                .map_err(|_| corrupt("database contains a negative journal mutation generation"))
-        })
-        .transpose()
+    query_cached_row(
+        connection,
+        JOURNAL_MUTATION_GENERATION_SQL,
+        [session.as_str()],
+        |row| row.get::<_, i64>(0),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .map(|generation| {
+        u64::try_from(generation)
+            .map_err(|_| corrupt("database contains a negative journal mutation generation"))
+    })
+    .transpose()
 }
 
 fn journal_revision_with_connection(
@@ -27133,43 +28568,58 @@ fn journal_revision_with_connection(
 ) -> StoreResult<Option<(u64, EventId)>> {
     let seq = i64::try_from(seq)
         .map_err(|_| corrupt("journal revision sequence exceeds SQLite's integer range"))?;
-    connection
-        .query_row(
-            "SELECT seq, event_id FROM events
-             WHERE session_id = ?1 AND seq = ?2",
-            rusqlite::params![session.as_str(), seq],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?
-        .map(|(seq, event_id)| {
-            let seq = u64::try_from(seq)
-                .ok()
-                .filter(|seq| *seq > 0)
-                .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
-            Ok((seq, EventId::new(event_id)))
-        })
-        .transpose()
+    query_cached_row(
+        connection,
+        JOURNAL_REVISION_SQL,
+        rusqlite::params![session.as_str(), seq],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+    )
+    .optional()
+    .map_err(map_sqlite_error)?
+    .map(|(seq, event_id)| {
+        let seq = u64::try_from(seq)
+            .ok()
+            .filter(|seq| *seq > 0)
+            .ok_or_else(|| corrupt("database contains an invalid event sequence"))?;
+        Ok((seq, EventId::new(event_id)))
+    })
+    .transpose()
 }
 
+#[cfg(test)]
 fn reducer_page_sql(payload_kind_count: usize) -> Result<(String, usize), FilteredReadError> {
-    let parameter_capacity = payload_kind_count.checked_add(3).ok_or_else(|| {
-        FilteredReadError::Store(store_error(
-            ErrorCode::InvalidArgument,
-            "reducer payload-kind filter is too large",
-            false,
-        ))
-    })?;
+    reducer_page_sql_bounded(payload_kind_count, false)
+}
+
+/// Parameters: session, after, payload kinds, optional inclusive seal, limit.
+fn reducer_page_sql_bounded(
+    payload_kind_count: usize,
+    sealed: bool,
+) -> Result<(String, usize), FilteredReadError> {
+    let parameter_capacity = payload_kind_count
+        .checked_add(if sealed { 4 } else { 3 })
+        .ok_or_else(|| {
+            FilteredReadError::Store(store_error(
+                ErrorCode::InvalidArgument,
+                "reducer payload-kind filter is too large",
+                false,
+            ))
+        })?;
     let kind_parameters = (0..payload_kind_count)
         .map(|index| format!("?{}", index + 3))
         .collect::<Vec<_>>()
         .join(", ");
+    let seal = if sealed {
+        format!(" AND seq <= ?{}", payload_kind_count + 3)
+    } else {
+        String::new()
+    };
     let limit_parameter = parameter_capacity;
     let sql = format!(
         "SELECT seq, envelope_json, event_id, committed_at_ms
          FROM events INDEXED BY events_payload_kind_session_seq
          WHERE (payload_kind IN ({kind_parameters}) OR payload_kind IS NULL)
-           AND session_id = ?1 AND seq > ?2
+           AND session_id = ?1 AND seq > ?2{seal}
          ORDER BY seq ASC
          LIMIT ?{limit_parameter}"
     );
@@ -27209,6 +28659,9 @@ fn decode_envelope_column(
 /// arena per item within a replay page. The stored bytes remain authoritative;
 /// equality is checked before a repeated completed/node scalar is released.
 fn canonicalize_reply_page(envelopes: &mut [RawEnvelope]) {
+    let _phase = haider_platform::phase_trace::store_scope(
+        haider_platform::phase_trace::Phase::StoreReplyProjection,
+    );
     type Scope = (Option<RunId>, Option<BranchId>, Option<AgentId>);
     type ActiveKey = (Scope, ItemId);
     type CompletedKey = (Scope, u8, usize, blake3::Hash);
@@ -28916,6 +30369,12 @@ mod reducer_filter_tests {
 
         let filtered = reducer_outputs(&store, &session_id, &queued_run, &retry_run)
             .expect("reduce indexed journal");
+        let indexed_retry = indexed_latest_main_timeline_failed_turn(
+            &store.connection().expect("retry connection"),
+            &session_id,
+        )
+        .expect("indexed retry projection");
+        assert_eq!(indexed_retry, filtered.failed_turn);
         let connection = Connection::open(store.database_path()).expect("open raw journal");
         connection
             .execute(
@@ -28927,6 +30386,14 @@ mod reducer_filter_tests {
         let unfiltered = reducer_outputs(&store, &session_id, &queued_run, &retry_run)
             .expect("reduce unfiltered journal");
         assert_eq!(filtered, unfiltered);
+        assert_eq!(
+            indexed_latest_main_timeline_failed_turn(
+                &store.connection().expect("legacy retry connection"),
+                &session_id,
+            )
+            .expect("indexed retry with legacy payload hints"),
+            unfiltered.failed_turn,
+        );
     }
 
     fn usage_payload(input: u64) -> serde_json::Value {
@@ -29093,974 +30560,71 @@ mod reducer_filter_tests {
                 .all(|detail| !detail.contains("sqlite_autoindex_events_1"))
         );
     }
+
+    /// Sparse filtered pages need an SQL seal as well as a row-count cap:
+    /// otherwise a page with no admitted kind skips straight to future rows.
+    /// Legacy NULL hints and byte-bounded first-row admission obey the same
+    /// seal. Advancing that seal must retain all previously excluded facts.
+    /// MUTATION CHECK: omit the SQL `seq <=` condition; the old-seal page
+    /// then contains future rows even though its limit is only two.
+    #[test]
+    fn sealed_reducer_pages_exclude_future_rows_with_sparse_and_legacy_hints() {
+        for legacy in [false, true] {
+            let root = tempfile::tempdir().expect("tempdir");
+            let store = Store::open(root.path()).expect("store");
+            let session = SessionId::new("sealed-sparse-reducer");
+            seed_session(&store, &session);
+            let mut rows = (1..=6).map(|n| fact(&store, &session, format!("sealed-{n}"), None,
+                serde_json::json!({"type": if n <= 2 {"unrelated"} else {"selected"}, "body": "x".repeat(100)})))
+                .collect::<Vec<_>>();
+            store.append(&mut rows).expect("journal");
+            if legacy {
+                let connection = Connection::open(store.database_path()).expect("raw journal");
+                connection
+                    .execute(
+                        "UPDATE events SET payload_kind = NULL WHERE session_id = ?1",
+                        [session.as_str()],
+                    )
+                    .expect("legacy hints");
+            }
+            let read = |through, bytes| {
+                store
+                    .read_reducer_page_through_for(
+                        haider_platform::phase_trace::StoreReadCaller::NativePipe,
+                        &session,
+                        0,
+                        through,
+                        256,
+                        bytes,
+                        &["selected"],
+                    )
+                    .expect("sealed page")
+            };
+            let old = read(2, usize::MAX);
+            assert!(
+                old.iter().all(|row| row.seq <= 2),
+                "future row at old seal (legacy={legacy})"
+            );
+            if !legacy {
+                assert!(old.is_empty(), "no matching admitted fact");
+            }
+            let newer = read(6, usize::MAX);
+            assert_eq!(newer.last().expect("new facts").seq, 6);
+            assert_eq!(read(6, 1).len(), 1, "first row can exceed byte budget");
+            assert!(read(0, usize::MAX).is_empty(), "empty seal");
+        }
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
-mod run_head_projection_tests {
-    use super::*;
+#[path = "run_head_projection_tests.rs"]
+mod run_head_projection_tests;
 
-    fn raw_event(
-        seq: u64,
-        run_id: Option<&str>,
-        branch_id: Option<&str>,
-        payload: serde_json::Value,
-    ) -> RawEnvelope {
-        EventEnvelope {
-            schema_version: SCHEMA_VERSION,
-            event_id: EventId::new(format!("run-head-event-{seq}")),
-            seq,
-            session_id: SessionId::new("run-head-session"),
-            branch_id: branch_id.map(BranchId::new),
-            run_id: run_id.map(RunId::new),
-            agent_id: None,
-            device_id: DeviceId::new("run-head-device"),
-            authority_epoch: 0,
-            worker_generation: 1,
-            causation_id: None,
-            correlation_id: None,
-            committed_at_ms: seq,
-            render: RenderTargets {
-                ui: true,
-                durable: true,
-                prompt: PromptRender::Omit,
-            },
-            payload: payload.into(),
-        }
-    }
-
-    fn event(
-        seq: u64,
-        run_id: Option<&str>,
-        branch_id: Option<&str>,
-        payload: EventPayload,
-    ) -> RawEnvelope {
-        raw_event(
-            seq,
-            run_id,
-            branch_id,
-            serde_json::to_value(payload).expect("serialize run-head test payload"),
-        )
-    }
-
-    fn state(seq: u64, run_id: &str, branch_id: Option<&str>, state: RunState) -> RawEnvelope {
-        event(seq, Some(run_id), branch_id, EventPayload::RunState(state))
-    }
-
-    fn user(seq: u64, run_id: &str, branch_id: Option<&str>) -> RawEnvelope {
-        event(
-            seq,
-            Some(run_id),
-            branch_id,
-            EventPayload::UserMessage {
-                text: format!("message-{seq}"),
-                attachments: Vec::new(),
-                mode: DeliveryMode::Queue,
-            },
-        )
-    }
-
-    #[test]
-    fn worker_compaction_fact_requires_typed_scope_matching_overlay_and_active_run() {
-        let root = tempfile::tempdir().expect("compaction store root");
-        let store = Store::open(root.path()).expect("compaction store");
-        let mut seed = [state(1, "compaction-run", None, RunState::Compacting)];
-        seed[0].worker_generation = store.worker_generation();
-        store.append(&mut seed).expect("seed active compaction run");
-        let session = seed[0].session_id.clone();
-        let node = event(
-            2,
-            Some("compaction-run"),
-            None,
-            EventPayload::NodeCommitted(TreeNode {
-                node: NodeId::new("compaction-node"),
-                parent: None,
-                kind: NodeKind::Compaction {
-                    covers_from: NodeId::new("covered-a"),
-                    covers_to: NodeId::new("covered-b"),
-                    summary_artifact: ArtifactRef::new("blake3:summary"),
-                    tokens_before: 10,
-                    tokens_after: 2,
-                    resume_cause: haider_protocol::history::CompactionResume::AutoMidTurn,
-                },
-            }),
-        );
-        let fact = raw_event(
-            3,
-            Some("compaction-run"),
-            None,
-            serde_json::json!({
-                "type": "context_compaction",
-                "turn_ordinal": 1,
-                "request_ordinal": 1,
-                "operation_id": "compaction-operation",
-                "covers_from": "covered-a",
-                "covers_to": "covered-b",
-                "summary_artifact": "blake3:summary",
-                "dropped_item_count": 2,
-                "dropped_item_unit": "provider_message",
-                "retained_suffix_size": 1,
-                "retained_suffix_unit": "provider_message",
-                "resume_cause": "auto_mid_turn"
-            }),
-        );
-        let connection = store.connection().expect("store connection");
-        validate_worker_run_transitions(&connection, &session, &[node.clone(), fact.clone()], 1)
-            .expect("recognized typed compaction fact passes its owning run gate");
-        for mutation in [
-            "missing-field",
-            "unknown-kind",
-            "wrong-unit",
-            "wrong-scope",
-            "no-run",
-            "wrong-branch",
-            "not-durable",
-            "prompt-visible",
-            "zero-coordinate",
-            "no-overlay",
-        ] {
-            let mut candidate = fact.clone();
-            match mutation {
-                "missing-field" => {
-                    candidate
-                        .payload
-                        .as_object_mut()
-                        .expect("object")
-                        .remove("covers_to");
-                }
-                "unknown-kind" => {
-                    candidate.payload["type"] = serde_json::json!("context_compaction_unknown")
-                }
-                "wrong-unit" => {
-                    candidate.payload["dropped_item_unit"] = serde_json::json!("journal_event")
-                }
-                "wrong-scope" => {
-                    candidate.payload["covers_to"] = serde_json::json!("uncovered-node")
-                }
-                "no-run" => candidate.run_id = None,
-                "wrong-branch" => candidate.branch_id = Some(BranchId::new("other-branch")),
-                "not-durable" => candidate.render.durable = false,
-                "prompt-visible" => candidate.render.prompt = PromptRender::Verbatim,
-                "zero-coordinate" => candidate.payload["request_ordinal"] = serde_json::json!(0),
-                "no-overlay" => {}
-                _ => unreachable!(),
-            }
-            let batch = if mutation == "no-overlay" {
-                vec![candidate]
-            } else {
-                vec![node.clone(), candidate]
-            };
-            let error = validate_worker_run_transitions(&connection, &session, &batch, 1)
-                .expect_err(mutation);
-            assert_eq!(error.code, ErrorCode::InvalidArgument, "{mutation}");
-        }
-    }
-
-    fn legacy_run_states(journal: &[RawEnvelope]) -> StoreResult<HashMap<RunId, DurableRunHead>> {
-        let mut states = HashMap::new();
-        for envelope in journal {
-            let Some(run_id) = envelope.run_id.clone() else {
-                continue;
-            };
-            let Ok(EventPayload::RunState(state)) = envelope.payload.decode_event() else {
-                continue;
-            };
-            if states
-                .get(&run_id)
-                .is_some_and(|(_, _, branch_id)| branch_id != &envelope.branch_id)
-            {
-                return Err(corrupt("legacy run crossed branch scopes"));
-            }
-            states.insert(run_id, (state, envelope.seq, envelope.branch_id.clone()));
-        }
-        Ok(states)
-    }
-
-    fn legacy_durable_runs(
-        journal: &[RawEnvelope],
-    ) -> StoreResult<HashMap<RunId, ProjectedRunHead>> {
-        let mut runs = HashMap::<RunId, ProjectedRunHead>::new();
-        for envelope in journal {
-            let Some(run_id) = envelope.run_id.clone() else {
-                continue;
-            };
-            if let Ok(RunRetryEventPayload::RunRetried { prompt_run_id, .. }) =
-                RunRetryEventPayload::from_payload_value(envelope.payload.clone().into())
-            {
-                let head = runs
-                    .entry(run_id.clone())
-                    .or_insert_with(|| ProjectedRunHead {
-                        state: RunState::Queued,
-                        state_seq: None,
-                        accepted_seq: None,
-                        branch_id: envelope.branch_id.clone(),
-                        prompt_run_id: None,
-                    });
-                if head.branch_id != envelope.branch_id {
-                    return Err(corrupt("legacy retry crossed branch scopes"));
-                }
-                head.accepted_seq = Some(envelope.seq);
-                head.prompt_run_id = Some(prompt_run_id);
-                continue;
-            }
-            let Ok(payload) = envelope.payload.decode_event() else {
-                continue;
-            };
-            match payload {
-                EventPayload::RunState(state) => {
-                    let head = runs
-                        .entry(run_id.clone())
-                        .or_insert_with(|| ProjectedRunHead {
-                            state: state.clone(),
-                            state_seq: None,
-                            accepted_seq: None,
-                            branch_id: envelope.branch_id.clone(),
-                            prompt_run_id: None,
-                        });
-                    if head.branch_id != envelope.branch_id {
-                        return Err(corrupt("legacy state crossed branch scopes"));
-                    }
-                    head.state = state;
-                    head.state_seq = Some(envelope.seq);
-                }
-                EventPayload::UserMessage { .. } | EventPayload::PeerMessage(_) => {
-                    let head = runs
-                        .entry(run_id.clone())
-                        .or_insert_with(|| ProjectedRunHead {
-                            state: RunState::Queued,
-                            state_seq: None,
-                            accepted_seq: None,
-                            branch_id: envelope.branch_id.clone(),
-                            prompt_run_id: None,
-                        });
-                    if head.branch_id != envelope.branch_id {
-                        return Err(corrupt("legacy user message crossed branch scopes"));
-                    }
-                    head.accepted_seq = Some(envelope.seq);
-                }
-                _ => {}
-            }
-        }
-        Ok(runs)
-    }
-
-    fn projected_from_journal(
-        journal: &[RawEnvelope],
-    ) -> StoreResult<HashMap<RunId, ProjectedRunHead>> {
-        let mut projected = HashMap::new();
-        for envelope in journal {
-            apply_run_head_envelope(&mut projected, envelope)?;
-        }
-        Ok(projected)
-    }
-
-    fn assert_projection_equivalent(journal: &[RawEnvelope]) {
-        let projected = projected_from_journal(journal).expect("project journal");
-        assert_eq!(
-            projected,
-            legacy_durable_runs(journal).expect("legacy durable reduction")
-        );
-        let projected_states = projected
-            .into_iter()
-            .filter_map(|(run_id, head)| {
-                head.state_seq
-                    .map(|state_seq| (run_id, (head.state, state_seq, head.branch_id)))
-            })
-            .collect::<HashMap<_, _>>();
-        assert_eq!(
-            projected_states,
-            legacy_run_states(journal).expect("legacy state reduction")
-        );
-    }
-
-    #[test]
-    fn peer_run_heads_match_independent_fold_and_repair_legacy_missing_acceptance() {
-        use haider_protocol::peer::{PeerKind, PeerSender, PeerTrust};
-        let root = tempfile::tempdir().expect("peer projection profile");
-        let message = PeerMessage {
-            msg_id: "peer-recovery-message".into(),
-            from: PeerSender {
-                id: "sender".into(),
-                device_id: "device".into(),
-                name: "reviewer".into(),
-                kind: PeerKind::HaiderSession,
-                trust: PeerTrust::VerifiedHaider,
-                mode: "prompting".into(),
-            },
-            to: "run-head-session".into(),
-            message: "Recover this teammate input.".into(),
-            summary: None,
-            queued_at: 1,
-            expires_at: 0,
-        };
-        let mut journal = vec![
-            state(1, "peer-recovery-run", None, RunState::Queued),
-            event(
-                2,
-                Some("peer-recovery-run"),
-                None,
-                EventPayload::PeerMessage(message),
-            ),
-        ];
-        assert_projection_equivalent(&journal);
-        let session = journal[0].session_id.clone();
-        let run = RunId::new("peer-recovery-run");
-        let expected = legacy_durable_runs(&journal).expect("independent peer fold");
-        assert_eq!(expected[&run].accepted_seq, Some(2));
-        {
-            let store = Store::open(root.path()).expect("store");
-            store.append(&mut journal).expect("append peer facts");
-            let connection = store.connection().expect("projection connection");
-            assert_eq!(
-                load_projected_run_heads(&connection, &session).expect("live projection"),
-                expected
-            );
-            assert_eq!(
-                main_timeline_run_prompt_source(&connection, &session, &run)
-                    .expect("peer prompt source"),
-                Some((run.clone(), 2))
-            );
-            // Model the shipped omission with an otherwise valid checksum and
-            // current watermark; ordinary corruption checks cannot repair it.
-            let mut legacy = expected[&run].clone();
-            legacy.accepted_seq = None;
-            write_projected_run_head(&connection, &session, &run, &legacy)
-                .expect("legacy incomplete projection");
-        }
-        let store = Store::open(root.path()).expect("reopen legacy peer projection");
-        let connection = store.connection().expect("repaired connection");
-        assert_eq!(
-            load_projected_run_heads(&connection, &session).expect("repaired projection"),
-            expected
-        );
-        let checkpoint =
-            run_heads_projection_checkpoint(&connection, &session).expect("recovery checkpoint");
-        let checkpoint: RunHeadsCheckpointPayload =
-            rmp_serde::from_slice(&checkpoint.payload).expect("checkpoint payload");
-        assert_eq!(checkpoint.heads.len(), 1);
-        assert_eq!(checkpoint.heads[0].accepted_seq, Some(2));
-    }
-
-    fn representative_journal() -> Vec<RawEnvelope> {
-        let compaction_item = TurnItem::Extension {
-            kind: COMPACTION_INTENT_EXTENSION_KIND.into(),
-            data: serde_json::json!({
-                "operation_id": "compact-op",
-                "covers_from": "node-a",
-                "covers_to": "node-b",
-                "resume_cause": "manual_idle"
-            }),
-        };
-        vec![
-            state(1, "run-a", None, RunState::Queued),
-            user(2, "run-a", None),
-            state(3, "run-a", None, RunState::Thinking),
-            state(4, "run-b", Some("branch-b"), RunState::Queued),
-            user(5, "run-b", Some("branch-b")),
-            state(6, "run-b", Some("branch-b"), RunState::Cancelling),
-            state(7, "run-b", Some("branch-b"), RunState::Cancelled),
-            state(8, "run-a", None, RunState::Errored),
-            raw_event(
-                9,
-                Some("run-retry"),
-                None,
-                RunRetryEventPayload::RunRetried {
-                    failed_run_id: RunId::new("run-a"),
-                    prompt_run_id: RunId::new("run-a"),
-                    user_seq: 2,
-                }
-                .to_payload_value()
-                .expect("serialize retry"),
-            ),
-            state(10, "run-retry", None, RunState::Thinking),
-            state(11, "run-retry", None, RunState::Done),
-            event(
-                12,
-                Some("run-compact"),
-                Some("branch-compact"),
-                EventPayload::Item(ItemEvent::Started {
-                    item_id: ItemId::new("compact-intent"),
-                    item: compaction_item,
-                }),
-            ),
-            state(
-                13,
-                "run-compact",
-                Some("branch-compact"),
-                RunState::Compacting,
-            ),
-            state(14, "run-compact", Some("branch-compact"), RunState::Done),
-        ]
-    }
-
-    fn generated_journal(seed: u64) -> Vec<RawEnvelope> {
-        let run_ids = ["run-0", "run-1", "run-2", "run-3"];
-        let branch_ids = [None, Some("branch-a"), Some("branch-b"), None];
-        let mut entropy = seed.wrapping_add(1);
-        let mut journal = Vec::new();
-        for seq in 1..=48 {
-            entropy = entropy
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            let run_index = usize::try_from((entropy >> 17) % 4).expect("run index");
-            let run_id = run_ids[run_index];
-            let branch_id = branch_ids[run_index];
-            let envelope = match entropy % 10 {
-                0 => user(seq, run_id, branch_id),
-                1 => raw_event(
-                    seq,
-                    Some(run_id),
-                    branch_id,
-                    RunRetryEventPayload::RunRetried {
-                        failed_run_id: RunId::new(format!("failed-{run_id}")),
-                        prompt_run_id: RunId::new(format!("prompt-{run_id}")),
-                        user_seq: seq.saturating_sub(1).max(1),
-                    }
-                    .to_payload_value()
-                    .expect("serialize generated retry"),
-                ),
-                2 => event(
-                    seq,
-                    Some(run_id),
-                    branch_id,
-                    EventPayload::Item(ItemEvent::Started {
-                        item_id: ItemId::new(format!("generated-item-{seq}")),
-                        item: TurnItem::Extension {
-                            kind: COMPACTION_INTENT_EXTENSION_KIND.into(),
-                            data: serde_json::json!({"seed": seed, "seq": seq}),
-                        },
-                    }),
-                ),
-                3 => raw_event(
-                    seq,
-                    Some(run_id),
-                    branch_id,
-                    serde_json::json!({"type": "future_run_fact", "seed": seed}),
-                ),
-                variant => {
-                    let run_state = match variant {
-                        4 => RunState::Queued,
-                        5 => RunState::Thinking,
-                        6 => RunState::Compacting,
-                        7 => RunState::Cancelling,
-                        8 => RunState::Cancelled,
-                        _ if entropy & 1 == 0 => RunState::Done,
-                        _ => RunState::Errored,
-                    };
-                    state(seq, run_id, branch_id, run_state)
-                }
-            };
-            journal.push(envelope);
-        }
-        journal
-    }
-
-    fn insert_journal(connection: &Connection, journal: &[RawEnvelope]) {
-        connection
-            .execute(
-                "INSERT INTO sessions(id, created_at_ms, meta_json) VALUES (?1, 1, '{}')",
-                ["run-head-session"],
-            )
-            .expect("insert test session");
-        for envelope in journal {
-            connection
-                .execute(
-                    "INSERT INTO events(
-                         session_id, seq, envelope_json, event_id,
-                         committed_at_ms, payload_kind
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        envelope.session_id.as_str(),
-                        to_sqlite_integer(envelope.seq).expect("event seq"),
-                        encode_envelope(envelope).expect("encode event"),
-                        envelope.event_id.as_str(),
-                        to_sqlite_integer(envelope.committed_at_ms).expect("commit time"),
-                        payload_kind(envelope),
-                    ],
-                )
-                .expect("insert test event");
-        }
-    }
-
-    #[test]
-    fn projection_matches_both_full_reducers_for_prefixes_branches_retries_and_compaction() {
-        let journal = representative_journal();
-        for prefix in 0..=journal.len() {
-            assert_projection_equivalent(&journal[..prefix]);
-        }
-
-        let mut forked = journal;
-        for envelope in &mut forked {
-            envelope.session_id = SessionId::new("forked-session");
-            envelope.branch_id = None;
-        }
-        assert_projection_equivalent(&forked);
-
-        for seed in 0..64 {
-            let generated = generated_journal(seed);
-            for prefix in 0..=generated.len() {
-                assert_projection_equivalent(&generated[..prefix]);
-            }
-        }
-    }
-
-    #[test]
-    fn committed_append_batches_incrementally_match_full_recomputation() {
-        let mut connection = Connection::open_in_memory().expect("open in-memory database");
-        migrations::migrate(&mut connection).expect("migrate database");
-        connection
-            .execute(
-                "INSERT INTO sessions(id, created_at_ms, meta_json) VALUES (?1, 1, '{}')",
-                ["run-head-session"],
-            )
-            .expect("insert append-test session");
-        let session_id = SessionId::new("run-head-session");
-        let source = generated_journal(17);
-        let mut journal = Vec::new();
-        let mut offset = 0;
-        for batch_len in [1, 5, 2, 9, 3, 11, 7, 10] {
-            let mut batch = source[offset..offset + batch_len].to_vec();
-            let transaction = connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .expect("begin append transaction");
-            append_transaction_envelopes(&transaction, &session_id, 99, &mut batch)
-                .expect("append projected batch");
-            transaction.commit().expect("commit projected batch");
-            journal.extend(batch);
-            offset += batch_len;
-            assert_eq!(
-                load_projected_run_heads(&connection, &session_id)
-                    .expect("load incremental projection"),
-                legacy_durable_runs(&journal).expect("recompute appended journal")
-            );
-        }
-        assert_eq!(offset, source.len());
-    }
-
-    #[test]
-    fn terminal_failure_batch_matches_the_legacy_full_scan() {
-        let mut connection = Connection::open_in_memory().expect("open in-memory database");
-        migrations::migrate(&mut connection).expect("migrate database");
-        connection
-            .execute(
-                "INSERT INTO sessions(id, created_at_ms, meta_json) VALUES (?1, 1, '{}')",
-                ["run-head-session"],
-            )
-            .expect("insert terminal-test session");
-        let session_id = SessionId::new("run-head-session");
-        let run_id = RunId::new("load-stalled-run");
-
-        let mut active = vec![state(1, run_id.as_str(), None, RunState::Thinking)];
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .expect("begin active append");
-        append_transaction_envelopes(&transaction, &session_id, 99, &mut active)
-            .expect("append active state");
-        transaction.commit().expect("commit active state");
-
-        let mut terminal = vec![
-            event(
-                2,
-                Some(run_id.as_str()),
-                None,
-                EventPayload::RunFailed {
-                    code: ErrorCode::ProviderError,
-                    message: "process start failed".into(),
-                    retryable: true,
-                    presentation: None,
-                },
-            ),
-            state(3, run_id.as_str(), None, RunState::Errored),
-            event(
-                4,
-                None,
-                None,
-                EventPayload::SessionState(SessionState::Idle { interrupted: false }),
-            ),
-        ];
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .expect("begin terminal append");
-        append_transaction_envelopes(&transaction, &session_id, 100, &mut terminal)
-            .expect("append adjacent terminal facts");
-        transaction
-            .commit()
-            .expect("commit adjacent terminal facts");
-
-        let journal = active.into_iter().chain(terminal).collect::<Vec<_>>();
-        let legacy = legacy_run_states(&journal).expect("legacy full-scan state");
-        let projected = latest_run_state(&connection, &session_id, &run_id)
-            .expect("projected state query")
-            .expect("projected run exists");
-        assert_eq!(legacy.get(&run_id), Some(&projected));
-        assert_eq!(projected.0, RunState::Errored);
-        assert!(projected.0.is_terminal());
-    }
-
-    #[test]
-    fn stateful_nonterminal_lookup_ignores_user_and_retry_only_heads() {
-        let mut connection = Connection::open_in_memory().expect("open in-memory database");
-        migrations::migrate(&mut connection).expect("migrate database");
-        let user_only = [user(1, "run-user-only", None)];
-        insert_journal(&connection, &user_only);
-        let session_id = SessionId::new("run-head-session");
-        backfill_run_head_projections(&mut connection).expect("backfill user-only journal");
-
-        assert!(!has_nonterminal_run(&connection, &session_id).expect("query user-only head"));
-        let user_head = projected_run_head(&connection, &session_id, &RunId::new("run-user-only"))
-            .expect("load user-only head")
-            .expect("user-only head exists for daemon reduction");
-        assert_eq!(user_head.state, RunState::Queued);
-        assert_eq!(user_head.state_seq, None);
-
-        let mut retry_only = [raw_event(
-            0,
-            Some("run-retry-only"),
-            None,
-            RunRetryEventPayload::RunRetried {
-                failed_run_id: RunId::new("run-user-only"),
-                prompt_run_id: RunId::new("run-user-only"),
-                user_seq: 1,
-            }
-            .to_payload_value()
-            .expect("serialize retry-only head"),
-        )];
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .expect("begin retry-only append");
-        append_transaction_envelopes(&transaction, &session_id, 99, &mut retry_only)
-            .expect("append retry-only head");
-        transaction.commit().expect("commit retry-only head");
-        assert!(!has_nonterminal_run(&connection, &session_id).expect("query retry-only head"));
-
-        let mut stateful = [state(2, "run-user-only", None, RunState::Queued)];
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .expect("begin stateful append");
-        append_transaction_envelopes(&transaction, &session_id, 100, &mut stateful)
-            .expect("append stateful head");
-        transaction.commit().expect("commit stateful head");
-        assert!(has_nonterminal_run(&connection, &session_id).expect("query stateful head"));
-
-        let mut terminal = [state(99, "run-user-only", None, RunState::Done)];
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .expect("begin terminal append");
-        append_transaction_envelopes(&transaction, &session_id, 101, &mut terminal)
-            .expect("append terminal head");
-        transaction.commit().expect("commit terminal head");
-        assert!(!has_nonterminal_run(&connection, &session_id).expect("query terminal head"));
-    }
-
-    #[test]
-    fn group_commit_updates_and_rolls_back_stateful_projections_with_the_journal() {
-        let root = tempfile::tempdir().expect("profile");
-        let store = Store::open(root.path()).expect("open store");
-        let session_a = SessionId::new("run-head-group-a");
-        let session_b = SessionId::new("run-head-group-b");
-        let mut envelope_a = state(0, "run-a", None, RunState::Queued);
-        envelope_a.session_id = session_a.clone();
-        envelope_a.event_id = EventId::new("run-head-group-event-a");
-        let mut envelope_b = state(0, "run-b", None, RunState::Thinking);
-        envelope_b.session_id = session_b.clone();
-        envelope_b.event_id = EventId::new("run-head-group-event-b");
-        let mut batches = vec![
-            JournalAppendBatch {
-                envelopes: vec![envelope_a],
-                validate_worker_transitions: false,
-            },
-            JournalAppendBatch {
-                envelopes: vec![envelope_b],
-                validate_worker_transitions: false,
-            },
-        ];
-        let reject_once = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let reject = std::sync::Arc::clone(&reject_once);
-        store
-            .connection()
-            .expect("journal connection")
-            .commit_hook(Some(move || {
-                reject.swap(false, std::sync::atomic::Ordering::SeqCst)
-            }))
-            .expect("install rejecting commit hook");
-
-        store
-            .append_group(&mut batches)
-            .expect_err("reject stateful outer commit");
-        {
-            let connection = store
-                .connection()
-                .expect("journal connection after rollback");
-            let event_count = connection
-                .query_row("SELECT COUNT(*) FROM events", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .expect("count rolled-back events");
-            let projection_count = connection
-                .query_row("SELECT COUNT(*) FROM run_heads", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .expect("count rolled-back projections");
-            assert_eq!((event_count, projection_count), (0, 0));
-        }
-
-        let outcomes = store
-            .append_group(&mut batches)
-            .expect("retry stateful group commit");
-        assert!(outcomes.iter().all(Result::is_ok));
-        let connection = store.connection().expect("journal connection after commit");
-        assert_eq!(
-            latest_run_state(&connection, &session_a, &RunId::new("run-a"))
-                .expect("load committed run a")
-                .map(|(state, _, _)| state),
-            Some(RunState::Queued)
-        );
-        assert_eq!(
-            latest_run_state(&connection, &session_b, &RunId::new("run-b"))
-                .expect("load committed run b")
-                .map(|(state, _, _)| state),
-            Some(RunState::Thinking)
-        );
-    }
-
-    /// MUTATION CHECK: remove one projected run from `expected` or change its
-    /// state. Expected runtime failure on both passes: exact equality proves
-    /// v23's run-head backfill remains untouched through v33 and reopen.
-    #[test]
-    fn store_open_migrates_and_backfills_a_v22_journal_idempotently() {
-        let root = tempfile::tempdir().expect("profile");
-        let database_path;
-        let mut journal = representative_journal();
-        let expected = legacy_durable_runs(&journal).expect("reduce v22 fixture");
-        {
-            let store = Store::open(root.path()).expect("open current store");
-            database_path = store.database_path().to_path_buf();
-            store
-                .append(&mut journal)
-                .expect("append v22 fixture journal");
-        }
-        let raw = Connection::open(&database_path).expect("open raw v22 fixture");
-        raw.execute_batch(
-            "DROP TRIGGER events_authority_inserted;
-             DROP TRIGGER events_authority_updated;
-             DROP TRIGGER events_authority_deleted;
-             DROP TRIGGER sessions_authority_advanced;
-             DROP TABLE event_authority_keys;
-             ALTER TABLE sessions DROP COLUMN journal_event_seq_high_water;
-             ALTER TABLE sessions DROP COLUMN journal_mutation_generation;
-             DROP TABLE workspace_unavailable_runs;
-             ALTER TABLE hook_dispatch_outbox DROP COLUMN workspace_unavailable;
-             ALTER TABLE hook_dispatch_outbox DROP COLUMN run_id;
-             DROP TABLE checkpoints;
-             DROP TABLE loom_registry_events;
-             DROP TABLE loom_agent_type_revisions;
-             ALTER TABLE loom_agent_types DROP COLUMN archived;
-             ALTER TABLE loom_workflows DROP COLUMN archived;
-             ALTER TABLE loom_cli_install_jobs DROP COLUMN cancelled;
-             ALTER TABLE loom_cli_install_events DROP COLUMN cancelled;
-             DROP TABLE workflow_node_states;
-             DROP TABLE workflow_graph_instances;
-             ALTER TABLE profile_meta DROP COLUMN boot_publication_pending;
-             ALTER TABLE profile_meta DROP COLUMN workflow_graph_backfill_version;
-             DROP TABLE provider_view_request_history;
-             DROP TABLE provider_view_history_blocks;
-             DROP TABLE provider_view_history_segments;
-             DROP TABLE provider_view_gc;
-             DROP TABLE provider_view_blocks;
-             DROP TABLE provider_view_requests;
-             DROP TABLE provider_view_session_cursors;
-             DROP TABLE run_heads;
-             DROP TABLE run_head_sessions;
-             DELETE FROM schema_migrations WHERE version >= 23;
-             PRAGMA user_version = 22;",
-        )
-        .expect("rewind fixture to v22");
-        drop(raw);
-
-        for pass in 0..2 {
-            let store = Store::open(root.path()).expect("migrate v22 store");
-            assert_eq!(store.schema_version().expect("schema version"), 33);
-            let connection = store.connection().expect("migrated journal connection");
-            assert_eq!(
-                load_projected_run_heads(&connection, &SessionId::new("run-head-session"))
-                    .expect("load migrated projection"),
-                expected,
-                "migration pass {pass}"
-            );
-        }
-    }
-
-    #[test]
-    fn projection_backfill_is_resumable_and_corruption_rebuilds_transactionally() {
-        let mut connection = Connection::open_in_memory().expect("open in-memory database");
-        migrations::migrate(&mut connection).expect("migrate database");
-        let mut journal = representative_journal();
-        insert_journal(&connection, &journal);
-        let session_id = SessionId::new("run-head-session");
-        let expected = legacy_durable_runs(&journal).expect("legacy reduction");
-
-        backfill_run_head_projections(&mut connection).expect("initial resumable backfill");
-        assert_eq!(
-            load_projected_run_heads(&connection, &session_id).expect("load backfill"),
-            expected
-        );
-        backfill_run_head_projections(&mut connection).expect("idempotent backfill");
-
-        connection
-            .execute(
-                "DELETE FROM run_heads WHERE session_id = ?1 AND run_id = 'run-b'",
-                [session_id.as_str()],
-            )
-            .expect("delete projected row");
-        assert_eq!(
-            load_projected_run_heads(&connection, &session_id).expect("rebuild missing row"),
-            expected
-        );
-
-        connection
-            .execute(
-                "UPDATE run_heads SET checksum = zeroblob(32)
-                 WHERE session_id = ?1 AND run_id = 'run-a'",
-                [session_id.as_str()],
-            )
-            .expect("corrupt projected row");
-        assert_eq!(
-            load_projected_run_heads(&connection, &session_id).expect("rebuild corrupt row"),
-            expected
-        );
-
-        connection
-            .execute(
-                "UPDATE run_heads SET checksum = printf('%032d', 0)
-                 WHERE session_id = ?1 AND run_id = 'run-b'",
-                [session_id.as_str()],
-            )
-            .expect("replace projected checksum with wrong SQLite storage class");
-        assert_eq!(
-            load_projected_run_heads(&connection, &session_id)
-                .expect("rebuild malformed row storage class"),
-            expected
-        );
-
-        connection
-            .execute(
-                "UPDATE run_head_sessions SET through_seq = 'corrupt'
-                 WHERE session_id = ?1",
-                [session_id.as_str()],
-            )
-            .expect("replace projection watermark with wrong SQLite storage class");
-        assert_eq!(
-            load_projected_run_heads(&connection, &session_id)
-                .expect("rebuild malformed metadata storage class"),
-            expected
-        );
-
-        connection
-            .execute(
-                "UPDATE run_heads SET run_id = 'damaged-run-a'
-                 WHERE session_id = ?1 AND run_id = 'run-a'",
-                [session_id.as_str()],
-            )
-            .expect("damage projected primary-key identity");
-        assert_eq!(
-            projected_run_head(&connection, &session_id, &RunId::new("run-a"))
-                .expect("rebuild missing targeted head"),
-            expected.get(&RunId::new("run-a")).cloned()
-        );
-
-        let next_seq = u64::try_from(journal.len()).expect("journal length") + 1;
-        let new_head = state(next_seq, "run-new", None, RunState::Queued);
-        connection
-            .execute(
-                "INSERT INTO events(
-                     session_id, seq, envelope_json, event_id,
-                     committed_at_ms, payload_kind
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    session_id.as_str(),
-                    to_sqlite_integer(next_seq).expect("new seq"),
-                    encode_envelope(&new_head).expect("encode new head"),
-                    new_head.event_id.as_str(),
-                    to_sqlite_integer(new_head.committed_at_ms).expect("new commit time"),
-                    payload_kind(&new_head),
-                ],
-            )
-            .expect("insert crash-truncated journal suffix");
-        journal.push(new_head);
-        let expected_after_suffix = legacy_durable_runs(&journal).expect("legacy suffix reduction");
-        assert_eq!(
-            load_projected_run_heads(&connection, &session_id).expect("rebuild stale watermark"),
-            expected_after_suffix
-        );
-
-        let before_seq = journal_latest_seq(&connection, &session_id).expect("journal head");
-        let mut rolled_back = [state(0, "rolled-back-run", None, RunState::Queued)];
-        {
-            let transaction = connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .expect("begin append transaction");
-            append_transaction_envelopes(&transaction, &session_id, 99, &mut rolled_back)
-                .expect("append inside uncommitted transaction");
-        }
-        assert_eq!(
-            journal_latest_seq(&connection, &session_id).expect("journal head after rollback"),
-            before_seq
-        );
-        assert_eq!(
-            load_projected_run_heads(&connection, &session_id).expect("projection after rollback"),
-            expected_after_suffix
-        );
-
-        let checkpoint =
-            run_heads_projection_checkpoint(&connection, &session_id).expect("checkpoint");
-        let payload = rmp_serde::from_slice::<RunHeadsCheckpointPayload>(&checkpoint.payload)
-            .expect("decode checkpoint");
-        assert_eq!(payload.version, RUN_HEADS_PAYLOAD_VERSION);
-        assert_eq!(payload.heads.len(), expected_after_suffix.len());
-        let nonterminal_plan = connection
-            .prepare(
-                "EXPLAIN QUERY PLAN
-                 SELECT run_id, state_json, state_seq, terminal, accepted_seq,
-                        branch_id, prompt_run_id, checksum
-                 FROM run_heads
-                 WHERE session_id = ?1 AND terminal = 0 AND state_seq IS NOT NULL
-                 ORDER BY state_seq DESC LIMIT 1",
-            )
-            .and_then(|mut statement| {
-                statement
-                    .query_map([session_id.as_str()], |row| row.get::<_, String>(3))?
-                    .collect::<rusqlite::Result<Vec<_>>>()
-            })
-            .expect("explain nonterminal lookup");
-        assert!(
-            nonterminal_plan
-                .iter()
-                .any(|detail| detail.contains("run_heads_nonterminal")),
-            "nonterminal lookup plan: {nonterminal_plan:?}"
-        );
-        let cancellation_plan = connection
-            .prepare(
-                "EXPLAIN QUERY PLAN
-                 SELECT run_id, state_json, state_seq, terminal, accepted_seq,
-                        branch_id, prompt_run_id, checksum
-                 FROM run_heads WHERE session_id = ?1 AND run_id = ?2",
-            )
-            .and_then(|mut statement| {
-                statement
-                    .query_map(params![session_id.as_str(), "run-a"], |row| {
-                        row.get::<_, String>(3)
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()
-            })
-            .expect("explain targeted cancellation lookup");
-        assert!(
-            cancellation_plan
-                .iter()
-                .any(|detail| detail.contains("sqlite_autoindex_run_heads_1")),
-            "targeted cancellation plan: {cancellation_plan:?}"
-        );
-    }
-}
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+#[path = "turn_ordinal_call_site_tests.rs"]
+mod turn_ordinal_call_site_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]

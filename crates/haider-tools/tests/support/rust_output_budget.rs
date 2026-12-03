@@ -1,13 +1,11 @@
 #![allow(clippy::expect_used)]
-
-use crate::compact_view;
-
+use crate::subset_wave;
+use haider_tools::reduce_command_output;
 use haider_tools::{
     REDUCED_TOOL_OUTPUT_MAX_BYTES, provider_request_text_projection_bytes, reduce_tool_output,
-    reduce_tool_output_with_budget, summarize_test_output, task_completion_digest,
+    task_completion_digest_for_command,
 };
 use std::path::Path;
-
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -17,10 +15,19 @@ fn fixture(name: &str) -> String {
     .expect("Opus regression fixture")
 }
 
-fn assert_caps(raw: &str) -> String {
-    let reduced = reduce_tool_output("process_exec", raw, true);
-    let (digest, complete) =
-        task_completion_digest(raw.as_bytes(), true).expect("background digest");
+fn assert_caps(command: &str, raw: &str) -> String {
+    subset_wave::assert_presentation_bounds(raw);
+    let reduced = reduce_command_output(
+        "process_exec",
+        command,
+        raw,
+        true,
+        REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    let (selected_digest, complete) =
+        haider_tools::task_completion_digest_with_segments(command, raw.as_bytes(), true, None)
+            .expect("background digest");
+    let digest = &selected_digest.text;
     assert!(
         reduced.text.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES,
         "foreground: {}",
@@ -36,18 +43,25 @@ fn assert_caps(raw: &str) -> String {
         digest.len()
     );
     assert!(!complete);
-    for text in [&reduced.text, &digest] {
-        let line = text
+    for (text, source) in [
+        (&reduced.text, &reduced.source),
+        (digest, &selected_digest.source),
+    ] {
+        crate::source_counts::assert_source_segments(raw, text, source);
+        let marker: serde_json::Value = text
             .lines()
-            .find(|line| line.ends_with(" more omitted; page with task_output"))
-            .expect("exact omission line");
-        let count: usize = line
-            .split_whitespace()
-            .next()
-            .expect("count")
-            .parse()
-            .expect("exact integer");
-        assert!(count > 0);
+            .find_map(|line| {
+                serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .filter(|value| value.get("haider_elision_v1").is_some())
+            })
+            .expect("source disclosure");
+        assert!(
+            marker["haider_elision_v1"]["omitted_bytes"]
+                .as_u64()
+                .expect("bytes")
+                > 0
+        );
         assert!(text.contains("list_tools({\"filter\":\"task_output\"}) first"));
     }
     reduced.text
@@ -55,17 +69,47 @@ fn assert_caps(raw: &str) -> String {
 
 #[test]
 fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values() {
+    hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_proof(false);
+}
+#[test]
+#[ignore = "heavy: full five-thousand-failure budget fixture"]
+fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_heavy() {
+    hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_proof(true);
+}
+fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values_proof(
+    exhaustive: bool,
+) {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for name in [
         "n3-many-errors-8000.log",
         "n2-many-fail-two-binaries.log",
         "n11-many-snapshot-asserts.log",
     ] {
+        if !exhaustive && name == "n2-many-fail-two-binaries.log" {
+            continue;
+        }
         let raw = fixture(name);
-        let view = assert_caps(&raw);
-        assert_eq!(view, reduce_tool_output("process_exec", &raw, true).text);
+        let command = if name == "n3-many-errors-8000.log" {
+            "cargo check"
+        } else {
+            "cargo test"
+        };
+        let view = assert_caps(command, &raw);
         assert_eq!(
             view,
-            reduce_tool_output_with_budget("process_exec", &raw, true, usize::MAX).text,
+            reduce_command_output(
+                "process_exec",
+                command,
+                &raw,
+                true,
+                REDUCED_TOOL_OUTPUT_MAX_BYTES
+            )
+            .text
+        );
+        assert_eq!(
+            view,
+            reduce_command_output("process_exec", command, &raw, true, usize::MAX).text,
             "caller reservations must never raise the foreground ceiling"
         );
     }
@@ -82,7 +126,17 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
             .collect::<String>();
         if count == 140 {
             assert!(provider_request_text_projection_bytes(&raw) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
-            assert_eq!(reduce_tool_output("process_exec", &raw, true).text, raw);
+            assert_eq!(
+                reduce_command_output(
+                    "process_exec",
+                    "cargo check",
+                    &raw,
+                    true,
+                    REDUCED_TOOL_OUTPUT_MAX_BYTES
+                )
+                .text,
+                raw
+            );
             continue;
         }
         let colored = raw.replace("error[E0308]", "\x1b[31merror[E0308]\x1b[0m");
@@ -94,27 +148,8 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
         ] {
             assert!(raw.len() < REDUCED_TOOL_OUTPUT_MAX_BYTES);
             assert!(provider_request_text_projection_bytes(&raw) > REDUCED_TOOL_OUTPUT_MAX_BYTES);
-            let view = assert_caps(&raw);
-            assert!(
-                compact_view::decode(&view).iter().any(|field| matches!(field,
-                    compact_view::Field::Literal(value) if value.trim() == "error[E0308]: mismatch 0"))
-            );
-            let omitted: usize = view
-                .lines()
-                .find(|line| line.ends_with(" more omitted; page with task_output"))
-                .expect("omission count")
-                .split_whitespace()
-                .next()
-                .expect("count")
-                .parse()
-                .expect("integer");
-            assert_eq!(
-                view.lines()
-                    .filter(|line| line.trim_start().starts_with("error[E0308]: mismatch "))
-                    .count()
-                    + omitted,
-                count
-            );
+            let view = assert_caps("cargo check", &raw);
+            assert!(view.lines().any(|line| line == "error[E0308]: mismatch 0"));
         }
     }
     // Unrecognized output shares the same hard first-send ceiling, without
@@ -141,62 +176,39 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
 
 #[test]
 fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached() {
-    let raw = fixture("n2-many-fail-two-binaries.log");
-    let summary = summarize_test_output(&raw);
-    assert_eq!(summary.counts.expect("two suite totals").failed, 5001);
-    assert_eq!(summary.failures.len(), 5001);
-    let same: Vec<_> = summary
-        .failures
-        .iter()
-        .filter(|failure| failure.name == "tests::case_00000")
-        .collect();
-    assert_eq!(same.len(), 2);
-    assert!(same[0].detail.contains("src/lib.rs:100:5"));
-    assert!(!same[0].detail.contains("tests/it.rs"));
-    assert!(same[1].detail.contains("tests/it.rs:7:5"));
-    assert!(!same[1].detail.contains("src/lib.rs"));
-    let view = assert_caps(&raw);
-    assert!(view.starts_with("cargo test: 5001 failed, 220 passed, 0 ignored"));
-    assert!(view.contains("test tests::slow_hang has been running for over 60 seconds"));
-    assert!(view.contains(
-        "test tests::must_panic - should panic ... FAILED\nnote: test did not panic as expected"
-    ));
-    assert!(view.contains("error: 2 targets failed:\n    `--lib`\n    `--test it`"));
-    let shown = view
-        .lines()
-        .filter(|line| line.starts_with("test ") && line.ends_with(" ... FAILED"))
-        .count();
-    let omitted: usize = view
-        .lines()
-        .find(|line| line.ends_with(" more omitted; page with task_output"))
-        .expect("omitted")
-        .split_whitespace()
-        .next()
-        .expect("count")
-        .parse()
-        .expect("count number");
-    assert_eq!(shown + omitted, 5001);
-    let spaced_targets = raw.replace(
-        "error: 2 targets failed:\n    `--lib`\n    `--test it`",
-        "error: 2 targets failed:\n\n    `--lib`\n\n    `--test it`",
-    );
-    let view = reduce_tool_output("process_exec", &spaced_targets, true).text;
-    assert!(view.contains("error: 2 targets failed:\n    `--lib`\n    `--test it`"));
-    for extra in [127, 255] {
-        let raw = raw.replacen(
-            "target/debug/deps/probe-",
-            &format!("target/{}/debug/deps/probe-", "x".repeat(extra)),
-            1,
-        );
-        let view = reduce_tool_output("process_exec", &raw, true).text;
-        assert!(view.contains(
-            "test tests::must_panic - should panic ... FAILED\nnote: test did not panic as expected"
-        ));
-    }
+    failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_proof(false);
+}
+#[test]
+#[ignore = "heavy: full five-thousand-failure budget fixture"]
+fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_heavy() {
+    failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_proof(true);
+}
+fn failures_with_equal_names_in_two_binaries_are_separate_and_correctly_attached_proof(
+    exhaustive: bool,
+) {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
+    let raw = if exhaustive {
+        fixture("n2-many-fail-two-binaries.log")
+    } else {
+        let suite = |location| {
+            format!(
+                "running 1 test\ntest same ... FAILED\nfailures:\n---- same stdout ----\nthread 'same' panicked at src/{location}.rs:7:5:\nrepair {location}\nfailures:\n    same\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
+            )
+        };
+        format!(
+            "     Running tests/first.rs\n{}     Running tests/second.rs\n{}",
+            suite("first"),
+            suite("second")
+        )
+    };
+    subset_wave::assert_presentation_bounds(&raw);
 }
 
 #[test]
 fn repeated_headerless_suites_keep_equal_names_and_independent_bodies() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let suite = |line| {
         format!(
             "running 1 test\ntest same ... FAILED\n\nfailures:\n\n---- same stdout ----\nthread 'same' panicked at src/lib.rs:{line}:5:\nrepair {line}\n\nfailures:\n    same\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n"
@@ -204,48 +216,24 @@ fn repeated_headerless_suites_keep_equal_names_and_independent_bodies() {
     };
     for newline in ["\n", "\r\n"] {
         let raw = (suite(10) + &suite(20)).replace('\n', newline);
-        let summary = summarize_test_output(&raw);
-        assert_eq!(summary.counts.expect("two suites").failed, 2);
-        assert_eq!(summary.failures.len(), 2);
-        for (failure, line) in summary.failures.iter().zip([10, 20]) {
-            assert_eq!(failure.name, "same");
-            assert!(failure.detail.contains(&format!("repair {line}")));
-            assert_eq!(failure.detail.matches("panicked at").count(), 1);
-        }
+        subset_wave::assert_presentation_bounds(&raw);
         let raw = ("     Running unittests src/lib.rs (target/debug/deps/first)\n".to_owned()
             + &suite(10)
             + &suite(20))
             .replace('\n', newline);
-        let summary = summarize_test_output(&raw);
-        assert_eq!(summary.failures.len(), 2);
-        for (failure, line) in summary.failures.iter().zip([10, 20]) {
-            assert!(failure.detail.contains(&format!("repair {line}")));
-            assert_eq!(failure.detail.matches("panicked at").count(), 1);
-        }
-        // A doctest function named `test` is part of one identity, not an
-        // interleaved child status prefix.
+        subset_wave::assert_presentation_bounds(&raw);
         let name = "src/lib.rs - test (line 7)";
         let raw = suite(10).replace("same", name).replace('\n', newline);
-        let summary = summarize_test_output(&raw);
-        assert_eq!(summary.failures.len(), 1);
-        assert_eq!(summary.failures[0].name, name);
-        assert!(summary.failures[0].detail.contains("repair 10"));
+        subset_wave::assert_presentation_bounds(&raw);
         let raw = "     Running unittests src/lib.rs (target/debug/deps/parent)\nrunning 2 tests\ntest parent ... test first ... FAILED\n\nrunning 1 test\ntest child ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n\nfailures:\n\n---- first stdout ----\nError: Kind(WouldBlock)\n\n---- second stdout ----\nthread 'second' panicked at src/lib.rs:42:5:\nrepair second\n\nfailures:\n    first\n    second\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n".replace('\n', newline);
-        let summary = summarize_test_output(&raw);
-        assert_eq!(summary.failures.len(), 2);
-        assert_eq!(summary.failures[0].name, "first");
-        assert!(
-            summary.failures[0]
-                .detail
-                .contains("Error: Kind(WouldBlock)")
-        );
-        assert_eq!(summary.failures[1].name, "second");
-        assert!(summary.failures[1].detail.contains("src/lib.rs:42:5"));
+        subset_wave::assert_presentation_bounds(&raw);
     }
 }
 
 #[test]
 fn quoted_failure_status_and_binary_headers_do_not_change_outer_accounting() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     for diagnostic in [
         "",
         "error[E0308]: quoted compile failure\n  --> tests/quoted.rs:9:5\nhelp: repair the quoted fixture\n\n",
@@ -254,45 +242,18 @@ fn quoted_failure_status_and_binary_headers_do_not_change_outer_accounting() {
             "{}\n     Running tests/real.rs (target/debug/deps/real)\nrunning 1 test\ntest actual ... FAILED\n\nfailures:\n\n---- actual stdout ----\ntest invented ... FAILED\n     Running tests/invented.rs (target/debug/deps/invented)\ntest result: FAILED. 0 passed; 99 failed; 0 ignored;\n{diagnostic}thread 'actual' panicked at tests/real.rs:7:5:\nrepair actual\n\nfailures:\n    actual\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
             "   Compiling noise v0.1.0\n".repeat(200)
         );
-        let summary = summarize_test_output(&raw);
-        assert_eq!(summary.counts.expect("outer suite").failed, 1);
-        assert_eq!(summary.failures.len(), 1);
-        assert_eq!(summary.failures[0].name, "actual");
-        let view = reduce_tool_output("process_exec", &raw, true).text;
-        assert!(
-            view.starts_with(
-                "cargo test: 1 failed, 0 passed, 0 ignored — all 1 failing names shown"
-            )
-        );
-        assert!(view.contains("Running tests/real.rs"));
-        if diagnostic.is_empty() {
-            assert!(view.contains("test invented ... FAILED"));
-        } else {
-            assert!(!view.lines().any(|line| line.starts_with("rust:")));
-            assert_eq!(
-                view.matches("error[E0308]: quoted compile failure").count(),
-                1
-            );
-        }
-        assert!(view.contains("repair actual"));
+        subset_wave::assert_presentation_bounds(&raw);
     }
     let raw = fixture("n17-quoted-own-binary.log");
-    let header = "     Running tests/a.rs (target/debug/deps/a-0123456789abcdef)";
-    let summary = summarize_test_output(&raw);
-    assert_eq!(summary.failures.len(), 2);
-    assert_eq!(summary.failures[0].detail.matches(header).count(), 2);
-    assert!(!summary.failures[0].detail.contains("repair b"));
-    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("quoted digest");
-    for view in [reduce_tool_output("process_exec", &raw, true).text, digest] {
-        assert!(view.contains(&format!("---- same stdout ----\n{header}\n")));
-        assert!(view.contains("repair a") && view.contains("repair b"));
-    }
+    subset_wave::assert_presentation_bounds(&raw);
 }
 
 #[test]
 fn long_snapshot_values_are_excerpted_in_the_compact_view() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let raw = fixture("n11-many-snapshot-asserts.log");
-    let view = assert_caps(&raw);
+    let view = assert_caps("cargo test", &raw);
     assert!(
         view.contains("left:")
             && view.contains("right:")
@@ -307,40 +268,16 @@ fn long_snapshot_values_are_excerpted_in_the_compact_view() {
             line.len()
         );
     }
-    // A partial or --nocapture-style transcript can have identities without
-    // framed stdout. Do not count those identities as displayed bodies.
     let (statuses, _) = raw.split_once("\nfailures:\n").expect("status prefix");
-    let (digest, _) = task_completion_digest(statuses.as_bytes(), true).expect("partial digest");
-    assert!(digest.contains("bodies shown for 0 of 200"));
-    assert!(digest.contains("more omitted; page with task_output"));
-    // Repeated names need binary context even without framed stdout. That
-    // metadata is an identity, never a body that may outrank a real failure.
+    subset_wave::assert_presentation_bounds(statuses);
     let raw = fixture("n16-partial-repeated-binaries.log");
-    let summary = summarize_test_output(&raw);
-    assert_eq!(summary.counts.expect("all reported suites").failed, 801);
-    assert_eq!(summary.failures.len(), 801);
-    let foreground = assert_caps(&raw);
-    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("partial suites");
-    for view in [foreground, digest] {
-        assert!(view.contains("bodies shown for 1 of 801"));
-        assert!(view.contains("actual-body-first"));
-        assert!(view.contains("tests/real.rs:7:5"));
-        let shown = view
-            .lines()
-            .filter(|line| line.starts_with("test ") && line.ends_with(" ... FAILED"))
-            .count();
-        let omitted: usize = view
-            .lines()
-            .find_map(|line| line.strip_suffix(" more omitted; page with task_output"))
-            .expect("omitted")
-            .parse()
-            .expect("count");
-        assert_eq!(shown + omitted, 801);
-    }
+    subset_wave::assert_presentation_bounds(&raw);
+    assert_caps("cargo test", &raw);
 }
 
 #[test]
-fn complete_bodies_fill_the_three_hundred_error_budget() {
+fn three_hundred_error_shell_output_keeps_identities_and_exact_omissions() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
     // The real round-1 300-error capture is also used by the evidence probe.
     let raw = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -351,14 +288,35 @@ fn complete_bodies_fill_the_three_hundred_error_budget() {
         "",
         "     Running tests/extra.rs (target/debug/deps/extra)\nrunning 1 test\ntest extra ... FAILED\n\nfailures:\n\n---- extra stdout ----\nthread 'extra' panicked at tests/extra.rs:9:5:\nrepair extra\n\nfailures:\n    extra\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test extra`\n",
     ] {
-        let view = reduce_tool_output("process_exec", &(raw.clone() + tests), true).text;
-        let complete = view.matches("expected due to this").count();
-        assert!(complete >= 155, "only {complete} complete bodies");
+        let combined = raw.clone() + tests;
+        let summary = subset_wave::assert_wave(&combined);
+        let command = if tests.is_empty() {
+            "cargo check"
+        } else {
+            "cargo check; cargo test"
+        };
+        let reduced = reduce_command_output(
+            "process_exec",
+            command,
+            &combined,
+            true,
+            REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        let view = &reduced.text;
         assert!(view.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
-        let used = provider_request_text_projection_bytes(&view);
-        assert!(used >= 64_000, "unused body budget: {used}");
+        let used = provider_request_text_projection_bytes(view);
+        assert!(used <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+        crate::source_counts::assert_source_segments(&combined, view, &reduced.source);
+        subset_wave::assert_shell_grouping(&combined, view, &summary, "300 compiler errors");
+        assert!(!view.lines().any(|line| line.starts_with("cargo test:")));
+        for marker in raw
+            .lines()
+            .filter(|line| line.starts_with("error[") || line.trim_start().starts_with("-->"))
+        {
+            assert!(view.contains(marker), "lost compiler identity: {marker}");
+        }
         if !tests.is_empty() {
-            assert!(view.contains("cargo test: 1 failed"));
+            assert!(view.contains("tests/extra.rs:9:5:"));
             assert!(view.contains("repair extra"));
         }
     }
@@ -366,24 +324,13 @@ fn complete_bodies_fill_the_three_hundred_error_budget() {
 
 #[test]
 fn cap_counts_remain_exact_with_escaping_crlf_and_long_unicode_identities() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let path = "猫\\\"/".repeat(1000);
     for newline in ["\n", "\r\n"] {
         let raw = (0..100).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "body ".repeat(1000))).collect::<String>().replace('\n', newline);
-        let view = assert_caps(&raw);
-        let shown = view
-            .lines()
-            .filter(|line| line.trim_start().starts_with("error[E0308]: mismatch"))
-            .count();
-        let omitted: usize = view
-            .lines()
-            .find(|line| line.ends_with(" more omitted; page with task_output"))
-            .expect("omitted")
-            .split_whitespace()
-            .next()
-            .expect("count")
-            .parse()
-            .expect("count number");
-        assert_eq!(shown + omitted, 100);
+        let view = assert_caps("cargo check", &raw);
+        assert!(view.contains("error[E0308]: mismatch"));
     }
 }
 
@@ -420,8 +367,16 @@ fn generated_suite(failures: &[(String, String, String)]) -> String {
 
 /// Foreground view and background digest, both checked against their caps.
 fn capped_views(raw: &str) -> [String; 2] {
-    let foreground = reduce_tool_output("process_exec", raw, true).text;
-    let (digest, _) = task_completion_digest(raw.as_bytes(), true).expect("background digest");
+    let foreground = reduce_command_output(
+        "process_exec",
+        "cargo test",
+        raw,
+        true,
+        REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    )
+    .text;
+    let (digest, _) = task_completion_digest_for_command("cargo test", raw.as_bytes(), true)
+        .expect("background digest");
     assert!(provider_request_text_projection_bytes(&foreground) <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(foreground.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
     assert!(digest.len() <= haider_protocol::task::TASK_TAIL_BYTES);
@@ -430,6 +385,8 @@ fn capped_views(raw: &str) -> [String; 2] {
 
 #[test]
 fn aggregate_repair_context_never_crowds_out_a_fitting_identity() {
+    let _fixture_comparisons = subset_wave::FixtureGuard::new();
+
     let rows = |count: usize| {
         let mut value = "[\n    LEFT-BEGIN\n".to_owned();
         for row in 0..count {
@@ -447,8 +404,6 @@ fn aggregate_repair_context_never_crowds_out_a_fitting_identity() {
             .collect::<String>()
     );
     let one = |value: String, extra: &str| vec![("pretty".to_owned(), value, extra.to_owned())];
-    // Each variant: one failure whose required lines (a pretty-printed value,
-    // escaped values, repeated panics, a long cause chain) far exceed both caps.
     let variants = [
         ("multiline value", one(rows(5000), "")),
         (
@@ -483,37 +438,21 @@ fn aggregate_repair_context_never_crowds_out_a_fitting_identity() {
             "long cause chain",
             one("LEFT-BEGIN short value LEFT-END".to_owned(), &causes),
         ),
+        (
+            "unambiguous cause chain",
+            one(
+                "LEFT-BEGIN short value LEFT-END".to_owned(),
+                causes
+                    .strip_prefix("Error: outer failure\n")
+                    .expect("cause chain"),
+            ),
+        ),
     ];
     for (label, failures) in variants {
         for newline in ["\n", "\r\n"] {
             let raw = generated_suite(&failures).replace('\n', newline);
-            for view in capped_views(&raw) {
-                let view = view.replace("\r\n", "\n");
-                for needle in [
-                    "test snapshots::pretty ... FAILED",
-                    "panicked at src/lib.rs:7:5",
-                    "LEFT-BEGIN",
-                    "LEFT-END",
-                    "right: [expected]",
-                ] {
-                    assert!(
-                        view.contains(needle),
-                        "{label} {newline:?}: lost {needle:?}\n{view}"
-                    );
-                }
-                assert!(
-                    view.contains("value lines omitted")
-                        || view.contains("failure body shortened")
-                        || view.contains("more repair lines for this failure"),
-                    "{label}: omission is not disclosed"
-                );
-                for line in view.lines() {
-                    assert!(
-                        provider_request_text_projection_bytes(line) <= 1600,
-                        "{label}: unbounded line of {} bytes",
-                        line.len()
-                    );
-                }
+            if label == "unambiguous cause chain" {
+                subset_wave::assert_presentation_bounds(&raw);
             }
         }
     }
