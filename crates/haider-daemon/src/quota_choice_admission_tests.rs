@@ -1485,3 +1485,206 @@ pub(crate) async fn append_legacy_quota_clamp(lease: &HubStoreHandle, initial: &
         "legacy replay retains original budget intent"
     );
 }
+
+#[tokio::test]
+async fn dispatch_reuses_checkpoint_state_but_reads_current_run_and_catalog_facts() {
+    use haider_core::ProviderRebindResolver as _;
+    for mode in [
+        BoundaryMode::Native,
+        BoundaryMode::Headless,
+        BoundaryMode::Legacy,
+    ] {
+        for restart in [false, true] {
+            let root = tempfile::tempdir().expect("profile");
+            let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                .await
+                .expect("hub");
+            install_models(&hub, "active-catalog");
+            let sid = SessionId::new("owned-selection-reader");
+            let run = RunId::new("rebind-test-run");
+            create_choice_session(&hub, &sid, root.path()).await;
+            start_alias_run(&hub, &sid, store.worker_generation(), mode).await;
+            let lease = hub.acquire_worker_lease(sid.clone()).await.expect("lease");
+            let initial = lease
+                .session_metadata()
+                .await
+                .expect("metadata")
+                .expect("typed");
+            let resolver = DaemonProviderRebindResolver::new(
+                lease.clone(),
+                run.clone(),
+                Arc::new(RecordingRebindFactory::default()),
+                initial.clone(),
+                WebCapabilityDegrade::default(),
+            );
+            resolver
+                .refresh("initial-model", "{}")
+                .await
+                .expect("initial boundary");
+            let checkpoint_io = hub.selection_checkpoint_io_counts();
+            for ordinal in 0..2 {
+                append_payloads(
+                    &lease,
+                    &DeviceId::new("owned-reader"),
+                    &run,
+                    None,
+                    &EventIdGenerator::new(format!("owned-reader-{ordinal}")),
+                    vec![EventPayload::RunState(RunState::Thinking)],
+                )
+                .await
+                .expect("ordinary turn suffix");
+                assert_eq!(
+                    resolver
+                        .dispatch_budget("fake", "initial-model", None, 4096, 0)
+                        .await
+                        .expect("ordinary dispatch"),
+                    4096
+                );
+                assert_eq!(
+                    hub.selection_checkpoint_io_counts(),
+                    checkpoint_io,
+                    "ordinary dispatch must reuse validated checkpoint state"
+                );
+            }
+            for batch in 0..2 {
+                append_payloads(
+                    &lease,
+                    &DeviceId::new("owned-reader"),
+                    &run,
+                    None,
+                    &EventIdGenerator::new(format!("owned-checkpoint-{batch}")),
+                    vec![EventPayload::RunState(RunState::Thinking); 150],
+                )
+                .await
+                .expect("long turn suffix");
+            }
+            assert_eq!(
+                resolver
+                    .dispatch_budget("fake", "initial-model", None, 4096, 0)
+                    .await
+                    .expect("long turn dispatch"),
+                4096
+            );
+            let after_checkpoint = hub.selection_checkpoint_io_counts();
+            assert_eq!(
+                after_checkpoint,
+                (checkpoint_io.0, checkpoint_io.1 + 1),
+                "long turns must retain a bounded recovery suffix"
+            );
+            assert_eq!(
+                resolver
+                    .dispatch_budget("fake", "initial-model", None, 4096, 0)
+                    .await
+                    .expect("warm long turn dispatch"),
+                4096
+            );
+            assert_eq!(
+                hub.selection_checkpoint_io_counts(),
+                after_checkpoint,
+                "a warm read must not rewrite the periodic checkpoint"
+            );
+            // This resolver has seen an ordinary route. Another owner now
+            // adopts quota; the new journal suffix must replace that state.
+            super::quota_wait_choice_tests::park(&lease, "initial-model", "weekly", 1).await;
+            let mut adopted = initial.clone();
+            adopted.model = "small-model".into();
+            adopted.resolved_model = None;
+            lease
+                .commit_quota_resolved_route(&run, &adopted, None, 0, 4096)
+                .await
+                .expect("external quota adoption");
+            let before = hub.selection_checkpoint_io_counts();
+            assert_eq!(
+                resolver
+                    .dispatch_budget("fake", "small-model", None, 4096, 0)
+                    .await
+                    .expect("fresh quota dispatch"),
+                2000,
+                "external quota adoption must be visible to cached dispatch"
+            );
+            assert_eq!(
+                hub.selection_checkpoint_io_counts(),
+                before,
+                "quota dispatch must not save or reload a selection checkpoint"
+            );
+            let (store, hub, lease, resolver) = if restart {
+                drop(resolver);
+                drop(lease);
+                hub.shutdown().await.expect("shutdown");
+                store.close().await.expect("close");
+                let (store, hub) = crate::session_hub::open_retention_test_hub(root.path())
+                    .await
+                    .expect("reopen");
+                install_models(&hub, "active-catalog");
+                let lease = hub
+                    .acquire_worker_lease(sid.clone())
+                    .await
+                    .expect("reopened lease");
+                let resolver = DaemonProviderRebindResolver::new(
+                    lease.clone(),
+                    run.clone(),
+                    Arc::new(RecordingRebindFactory::default()),
+                    initial.clone(),
+                    WebCapabilityDegrade::default(),
+                );
+                resolver
+                    .refresh("small-model", "{}")
+                    .await
+                    .expect("reopened boundary");
+                assert_eq!(
+                    hub.selection_checkpoint_io_counts().1,
+                    0,
+                    "restart must reuse the recent durable checkpoint"
+                );
+                (store, hub, lease, resolver)
+            } else {
+                (store, hub, lease, resolver)
+            };
+            assert_eq!(
+                resolver
+                    .dispatch_budget("fake", "small-model", None, 4096, 0)
+                    .await
+                    .expect("retained quota dispatch"),
+                2000
+            );
+            let before = hub.selection_checkpoint_io_counts();
+            let management = hub
+                .accounts()
+                .expect("accounts slot")
+                .expect("installed accounts")
+                .management;
+            let mut catalog_change = RecordingRebindFactory::default()
+                .resolve_for_turn(&adopted)
+                .await
+                .expect("synthetic catalog coordinate");
+            catalog_change.model_catalog_key = Some("retired-catalog".into());
+            management.scope_declared_catalog(&catalog_change);
+            let error = resolver
+                .dispatch_budget("fake", "small-model", None, 4096, 0)
+                .await
+                .expect_err("current catalog must refuse");
+            assert!(error.message.contains("catalog changed"), "{error:?}");
+            catalog_change.model_catalog_key = Some("active-catalog".into());
+            management.scope_declared_catalog(&catalog_change);
+            assert_eq!(
+                resolver
+                    .dispatch_budget("fake", "small-model", None, 4096, 0)
+                    .await
+                    .expect("restored catalog"),
+                2000
+            );
+            assert_eq!(
+                hub.selection_checkpoint_io_counts(),
+                before,
+                "current catalog facts must not require selection checkpoint I/O"
+            );
+            println!(
+                "OWNED-READER mode={mode:?} restart={restart} ordinary=4096 adoption=2000 catalog=refused/restored checkpoint_io=unchanged"
+            );
+            drop(resolver);
+            drop(lease);
+            hub.shutdown().await.expect("shutdown final");
+            store.close().await.expect("close final");
+        }
+    }
+}

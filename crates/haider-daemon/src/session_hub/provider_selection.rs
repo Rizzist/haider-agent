@@ -8,6 +8,7 @@ use super::*;
 const PROJECTION: &str = "provider-selection-v1";
 // Bump when retained fields or their reduction semantics change.
 const VERSION: u32 = 3;
+const READER_CHECKPOINT_ROWS: u64 = 256;
 
 #[derive(Default)]
 pub(super) struct SelectionReaders {
@@ -16,6 +17,10 @@ pub(super) struct SelectionReaders {
     pub history_reads: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub automatic_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub checkpoint_reads: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub checkpoint_writes: std::sync::atomic::AtomicU64,
 }
 
 impl SelectionReaders {
@@ -45,6 +50,9 @@ pub(super) struct ProviderSelectionFold {
     #[cfg(test)]
     #[serde(skip)]
     pub suffix_rows: usize,
+    // Last durable cursor; never part of the stored projection payload.
+    #[serde(skip)]
+    pub checkpoint_seq: u64,
     pub version: u32,
     pub head_seq: u64,
     pub boundary: Option<EventId>,
@@ -82,7 +90,21 @@ impl SessionHub {
         &self,
         session_id: &SessionId,
     ) -> Result<ProviderSelectionFold, HaiderError> {
+        let fold = self.load_provider_selection_fold(session_id).await?;
+        self.refresh_provider_selection_fold(session_id, fold, true)
+            .await
+    }
+
+    async fn load_provider_selection_fold(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<ProviderSelectionFold, HaiderError> {
         let store = &self.inner.store;
+        #[cfg(test)]
+        self.inner
+            .selection_readers
+            .checkpoint_reads
+            .fetch_add(1, Ordering::Relaxed);
         let checkpoint = match store
             .projection_checkpoint(session_id, PROJECTION.into(), "session".into())
             .await
@@ -103,6 +125,17 @@ impl SessionHub {
                     })
             })
             .unwrap_or_default();
+        fold.checkpoint_seq = fold.head_seq;
+        Ok(fold)
+    }
+
+    async fn refresh_provider_selection_fold(
+        &self,
+        session_id: &SessionId,
+        mut fold: ProviderSelectionFold,
+        persist: bool,
+    ) -> Result<ProviderSelectionFold, HaiderError> {
+        let store = &self.inner.store;
         loop {
             // A metadata-only page validates the retained prefix without
             // decoding it. Mutation generation also catches edits before it.
@@ -157,10 +190,27 @@ impl SessionHub {
             fold.version = VERSION;
             fold.boundary = Some(event_id.clone());
             fold.generation = boundary.observed_mutation_generation;
-            self.persist_provider_selection_fold(session_id, &fold)
-                .await?;
+            if persist {
+                self.persist_provider_selection_fold(session_id, &fold)
+                    .await?;
+                fold.checkpoint_seq = fold.head_seq;
+            }
             return Ok(fold);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selection_checkpoint_io_counts(&self) -> (u64, u64) {
+        (
+            self.inner
+                .selection_readers
+                .checkpoint_reads
+                .load(Ordering::Relaxed),
+            self.inner
+                .selection_readers
+                .checkpoint_writes
+                .load(Ordering::Relaxed),
+        )
     }
 
     async fn persist_provider_selection_fold(
@@ -182,6 +232,11 @@ impl SessionHub {
                 false,
             )
         })?;
+        #[cfg(test)]
+        self.inner
+            .selection_readers
+            .checkpoint_writes
+            .fetch_add(1, Ordering::Relaxed);
         self.inner
             .store
             .put_projection_checkpoint(haider_core::SessionProjectionCheckpoint {
@@ -223,42 +278,103 @@ impl SessionHub {
             haider_platform::phase_trace::Phase::ProviderSelection,
             async {
                 let _reader = self.inner.selection_readers.lock(session_id).await;
-                loop {
-                    let mut fold = self.provider_selection_fold(session_id).await?;
-                    let cached_boundaries = fold.historical.snapshots.len();
-                    let result = self
-                        .reduce_run_output_pair(session_id, requested_run, &mut fold)
-                        .await;
-                    if fold.historical.snapshots.len() == cached_boundaries {
-                        return result;
-                    }
-                    // Historical receipt witnesses are immutable under the same
-                    // journal seal as the suffix fold. Never retain one read
-                    // across a concurrent edit of that prefix.
-                    let boundary = self
-                        .inner
-                        .store
-                        .read_reducer_page_with_boundary_for(
-                            haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
-                            session_id,
-                            haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
-                            1,
-                            1,
-                            &["run_state"],
-                        )
-                        .await?;
-                    if !fold.boundary.as_ref().zip(fold.generation).is_some_and(
-                        |(id, generation)| boundary.confirms_fence(fold.head_seq, id, generation),
-                    ) {
-                        continue;
-                    }
-                    self.persist_provider_selection_fold(session_id, &fold)
-                        .await?;
-                    return result;
-                }
+                self.read_run_output_pair_fold(session_id, requested_run, None, true)
+                    .await
+                    .map(|(pair, _)| pair)
             },
         )
         .await
+    }
+
+    pub(crate) async fn run_output_pair_with_reader(
+        &self,
+        reader: &mut RunOutputPairReader,
+    ) -> Result<Option<ActiveRunOutputPairSnapshot>, HaiderError> {
+        haider_platform::phase_trace::measure_active(
+            haider_platform::phase_trace::Phase::ProviderSelection,
+            async {
+                let _operation = self.inner.selection_readers.lock(&reader.session_id).await;
+                let (pair, mut fold) = self
+                    .read_run_output_pair_fold(
+                        &reader.session_id,
+                        Some(&reader.run_id),
+                        reader.fold.take(),
+                        false,
+                    )
+                    .await?;
+                // Long turns keep a durable cursor within one journal page.
+                // Reusing a current checkpoint does not rewrite it.
+                if fold.head_seq.saturating_sub(fold.checkpoint_seq) >= READER_CHECKPOINT_ROWS {
+                    self.persist_provider_selection_fold(&reader.session_id, &fold)
+                        .await?;
+                    fold.checkpoint_seq = fold.head_seq;
+                }
+                reader.fold = Some(fold);
+                Ok(pair)
+            },
+        )
+        .await
+    }
+
+    async fn read_run_output_pair_fold(
+        &self,
+        session_id: &SessionId,
+        requested_run: Option<&RunId>,
+        mut cached_fold: Option<ProviderSelectionFold>,
+        persist: bool,
+    ) -> Result<(Option<ActiveRunOutputPairSnapshot>, ProviderSelectionFold), HaiderError> {
+        loop {
+            let mut fold = match cached_fold.take() {
+                Some(fold) => {
+                    self.refresh_provider_selection_fold(session_id, fold, persist)
+                        .await?
+                }
+                None if persist => self.provider_selection_fold(session_id).await?,
+                None => {
+                    let fold = self.load_provider_selection_fold(session_id).await?;
+                    self.refresh_provider_selection_fold(session_id, fold, persist)
+                        .await?
+                }
+            };
+            let cached_boundaries = fold.historical.snapshots.len();
+            let result = self
+                .reduce_run_output_pair(session_id, requested_run, &mut fold)
+                .await;
+            if fold.historical.snapshots.len() == cached_boundaries {
+                return result.map(|pair| (pair, fold));
+            }
+            // Historical receipt witnesses are immutable under the same
+            // journal seal as the suffix fold. Never retain one read
+            // across a concurrent edit of that prefix.
+            let boundary = self
+                .inner
+                .store
+                .read_reducer_page_with_boundary_for(
+                    haider_platform::phase_trace::StoreReadCaller::ProviderRebind,
+                    session_id,
+                    haider_core::ReducerPageCursor::fenced(i64::MAX as u64, fold.head_seq),
+                    1,
+                    1,
+                    &["run_state"],
+                )
+                .await?;
+            if !fold
+                .boundary
+                .as_ref()
+                .zip(fold.generation)
+                .is_some_and(|(id, generation)| {
+                    boundary.confirms_fence(fold.head_seq, id, generation)
+                })
+            {
+                continue;
+            }
+            if persist {
+                self.persist_provider_selection_fold(session_id, &fold)
+                    .await?;
+                fold.checkpoint_seq = fold.head_seq;
+            }
+            return result.map(|pair| (pair, fold));
+        }
     }
 
     async fn selection_history_snapshot(

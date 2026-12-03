@@ -1012,6 +1012,24 @@ pub(crate) struct ResolvedRouteCommitProbe {
     pub pair_switch_release: tokio::sync::Notify,
 }
 
+/// Rebuildable selection state owned by one run's resolver. The journal seal
+/// and every new suffix are checked before this state is used again.
+pub(crate) struct RunOutputPairReader {
+    session_id: SessionId,
+    run_id: RunId,
+    fold: Option<provider_selection::ProviderSelectionFold>,
+}
+
+impl RunOutputPairReader {
+    pub(crate) fn new(session_id: SessionId, run_id: RunId) -> Self {
+        Self {
+            session_id,
+            run_id,
+            fold: None,
+        }
+    }
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ActiveRunOutputPairSnapshot {
     pub resolved_model: Option<String>,

@@ -294,6 +294,7 @@ pub(crate) struct DaemonProviderRebindResolver {
     parked_resolution: tokio::sync::Mutex<Option<AdmittedQuotaRoute>>,
     initialized: AtomicBool,
     quota_budget_owned: AtomicBool,
+    run_pair_reader: tokio::sync::Mutex<crate::session_hub::RunOutputPairReader>,
 }
 
 impl std::fmt::Debug for DaemonProviderRebindResolver {
@@ -311,6 +312,10 @@ impl DaemonProviderRebindResolver {
         metadata: SessionMetadataV1,
         web_degrade: WebCapabilityDegrade,
     ) -> Self {
+        let run_pair_reader = crate::session_hub::RunOutputPairReader::new(
+            store.session_id().clone(),
+            run_id.clone(),
+        );
         Self {
             store,
             run_id,
@@ -328,7 +333,18 @@ impl DaemonProviderRebindResolver {
             parked_resolution: tokio::sync::Mutex::new(None),
             initialized: AtomicBool::new(false),
             quota_budget_owned: AtomicBool::new(false),
+            run_pair_reader: tokio::sync::Mutex::new(run_pair_reader),
         }
+    }
+
+    async fn current_run_output_pair(
+        &self,
+    ) -> Result<Option<crate::session_hub::ActiveRunOutputPairSnapshot>, HaiderError> {
+        let mut reader = self.run_pair_reader.lock().await;
+        self.store
+            .hub()
+            .run_output_pair_with_reader(&mut reader)
+            .await
     }
 
     async fn active_metadata(&self) -> Result<SessionMetadataV1, HaiderError> {
@@ -377,12 +393,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
         ceiling: u64,
         input_tokens: u64,
     ) -> Result<u64, HaiderError> {
-        let Some(pair) = self
-            .store
-            .hub()
-            .run_output_pair(self.store.session_id(), &self.run_id)
-            .await?
-        else {
+        let Some(pair) = self.current_run_output_pair().await? else {
             return Err(HaiderError::new(
                 ErrorCode::RunNotActive,
                 "quota wait dispatch has no active run",
@@ -696,11 +707,7 @@ impl haider_core::ProviderRebindResolver for DaemonProviderRebindResolver {
                 .hub()
                 .lock_workflow_selection(self.store.session_id())
                 .await;
-            let pair = self
-                .store
-                .hub()
-                .run_output_pair(self.store.session_id(), &self.run_id)
-                .await?;
+            let pair = self.current_run_output_pair().await?;
             let metadata = if parked_selection {
                 match self
                     .parked_resolution

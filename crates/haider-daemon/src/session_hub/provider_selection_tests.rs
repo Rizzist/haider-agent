@@ -580,6 +580,45 @@ async fn provider_selection_reads_legacy_receipts_only_when_needed() {
         2,
         "a full replay also shares its legacy lookup"
     );
+    let mut reader = RunOutputPairReader::new(session.clone(), run.clone());
+    let checkpoint_io = hub.selection_checkpoint_io_counts();
+    let cached = hub
+        .run_output_pair_with_reader(&mut reader)
+        .await
+        .expect("owned reader")
+        .expect("cached pair");
+    assert_eq!(cached.model, "automatic-1");
+    assert_eq!(
+        hub.selection_checkpoint_io_counts(),
+        (checkpoint_io.0 + 1, checkpoint_io.1),
+        "a cold reader must reuse an already current durable checkpoint"
+    );
+    assert!(
+        serde_json::to_value(reader.fold.as_ref().expect("cached fold"))
+            .expect("serialized fold")
+            .get("checkpoint_seq")
+            .is_none(),
+        "runtime checkpoint position must not change the stored format"
+    );
+    let fold = reader.fold.as_mut().expect("cached fold");
+    fold.generation = Some(u64::MAX);
+    fold.changes.clear();
+    let rebuilt = hub
+        .run_output_pair_with_reader(&mut reader)
+        .await
+        .expect("invalid cache rebuild")
+        .expect("rebuilt pair");
+    assert_eq!(
+        rebuilt.model, "automatic-1",
+        "owned reader must rebuild an invalid cached prefix"
+    );
+    let mut unknown = RunOutputPairReader::new(session.clone(), RunId::new("unknown-run"));
+    assert!(
+        hub.run_output_pair_with_reader(&mut unknown)
+            .await
+            .expect("unknown run")
+            .is_none()
+    );
     println!(
         "LEGACY-LOOKUP ordinary=0 owned=0 unowned=1 automatic=preserved restart=preserved suffix=fresh full=equal"
     );
