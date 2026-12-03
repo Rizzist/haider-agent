@@ -3,6 +3,15 @@ use super::*;
 use haider_protocol::session::RunOutputRouteSnapshotV1;
 use std::collections::BTreeMap;
 
+pub(super) const AUTOMATIC_SWITCHES_AFTER_SQL: &str =
+    "SELECT accepted_seq, request_json FROM command_receipts
+             WHERE session_id = ?1 AND method = 'session.select_model'
+             AND state = 'committed' AND accepted_seq > ?2 ORDER BY accepted_seq";
+pub(super) const AUTOMATIC_SWITCHES_ALL_SQL: &str =
+    "SELECT accepted_seq, request_json FROM command_receipts
+             WHERE session_id = ?1 AND method = 'session.select_model'
+             AND state = 'committed' AND accepted_seq IS NOT NULL ORDER BY accepted_seq";
+
 use haider_protocol::session::run_route_history_unavailable as unavailable;
 
 pub(super) fn at(
@@ -138,16 +147,35 @@ pub(super) fn automatic_run_switches(
     connection: &Connection,
     session_id: &SessionId,
 ) -> StoreResult<std::collections::BTreeMap<u64, RunId>> {
+    automatic_run_switches_from(connection, session_id, None)
+}
+
+pub(super) fn automatic_run_switches_after(
+    connection: &Connection,
+    session_id: &SessionId,
+    after_seq: u64,
+) -> StoreResult<std::collections::BTreeMap<u64, RunId>> {
+    automatic_run_switches_from(connection, session_id, Some(to_sqlite_integer(after_seq)?))
+}
+
+fn automatic_run_switches_from(
+    connection: &Connection,
+    session_id: &SessionId,
+    after_seq: Option<i64>,
+) -> StoreResult<std::collections::BTreeMap<u64, RunId>> {
     let mut statement = connection
-        .prepare(
-            "SELECT accepted_seq, request_json FROM command_receipts
-             WHERE session_id = ?1 AND method = 'session.select_model'
-             AND state = 'committed' AND accepted_seq IS NOT NULL ORDER BY accepted_seq",
-        )
+        .prepare_cached(if after_seq.is_some() {
+            AUTOMATIC_SWITCHES_AFTER_SQL
+        } else {
+            AUTOMATIC_SWITCHES_ALL_SQL
+        })
         .map_err(map_sqlite_error)?;
-    let mut rows = statement
-        .query([session_id.as_str()])
-        .map_err(map_sqlite_error)?;
+    let mut rows = if let Some(after_seq) = after_seq {
+        statement.query(params![session_id.as_str(), after_seq])
+    } else {
+        statement.query([session_id.as_str()])
+    }
+    .map_err(map_sqlite_error)?;
     let mut selections = std::collections::BTreeMap::new();
     while let Some(row) = rows.next().map_err(map_sqlite_error)? {
         let request: String = row.get(1).map_err(map_sqlite_error)?;
@@ -194,4 +222,114 @@ pub(super) fn latest_rebind_seq(
         }
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    #[test]
+    fn automatic_selection_receipts_respect_the_durable_cursor() {
+        let connection = Connection::open_in_memory().expect("database");
+        connection
+            .execute_batch(
+                "CREATE TABLE command_receipts (
+            session_id TEXT, method TEXT, state TEXT, accepted_seq INTEGER, request_json TEXT
+        )",
+            )
+            .expect("receipt table");
+        for (session, method, state, seq, request) in [
+            (
+                "s",
+                "session.select_model",
+                "committed",
+                0,
+                r#"{"automatic":true,"run_id":"zero"}"#,
+            ),
+            (
+                "s",
+                "session.select_model",
+                "committed",
+                1,
+                r#"{"automatic":true,"run_id":"first"}"#,
+            ),
+            (
+                "s",
+                "session.select_model",
+                "committed",
+                2,
+                r#"{"automatic":false,"run_id":"ordinary"}"#,
+            ),
+            (
+                "s",
+                "session.select_model",
+                "committed",
+                3,
+                r#"{"automatic":true,"run_id":"next"}"#,
+            ),
+            (
+                "other",
+                "session.select_model",
+                "committed",
+                4,
+                r#"{"automatic":true,"run_id":"other"}"#,
+            ),
+            (
+                "s",
+                "session.create",
+                "committed",
+                5,
+                r#"{"automatic":true,"run_id":"wrong-method"}"#,
+            ),
+            (
+                "s",
+                "session.select_model",
+                "pending",
+                6,
+                r#"{"automatic":true,"run_id":"pending"}"#,
+            ),
+            (
+                "s",
+                "session.select_model",
+                "committed",
+                7,
+                r#"{"automatic":true}"#,
+            ),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO command_receipts VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![session, method, state, seq, request],
+                )
+                .expect("receipt");
+        }
+        let id = SessionId::new("s");
+        assert_eq!(
+            automatic_run_switches(&connection, &id)
+                .expect("legacy query")
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![0, 1, 3]
+        );
+        assert_eq!(
+            automatic_run_switches_after(&connection, &id, 1)
+                .expect("suffix")
+                .into_values()
+                .collect::<Vec<_>>(),
+            vec![RunId::new("next")],
+            "only new automatic receipts may be folded"
+        );
+        assert!(
+            automatic_run_switches_after(&connection, &id, 3)
+                .expect("same cursor")
+                .is_empty()
+        );
+        connection.execute("INSERT INTO command_receipts VALUES ('s', 'session.select_model', 'committed', -1, '{\"automatic\":true,\"run_id\":\"invalid\"}')", []).expect("invalid receipt");
+        assert!(
+            automatic_run_switches(&connection, &id).is_err(),
+            "full replay must still reject negative sequences"
+        );
+    }
 }

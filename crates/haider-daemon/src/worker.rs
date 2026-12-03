@@ -5030,7 +5030,7 @@ async fn run_supervisor(
     // A nudge's accepted user-message sequence is its process-stable delivery
     // key. Existing messages are already part of a restarted turn's compiled
     // prompt; new messages are inserted when they cross into the live harness.
-    let mut delivered_nudges = durable_user_message_seqs(&lease).await.unwrap_or_default();
+    let mut delivered_nudges = durable_delivered_nudges(&lease).await.unwrap_or_default();
     // W-A: rebuild this session's background-task projection and reap
     // prior-generation orphans as soon as the session becomes live again.
     let mut adoption = {
@@ -5052,7 +5052,7 @@ async fn run_supervisor(
             let durably_quiescent = queue.is_empty()
                 && deferred_shell.is_empty()
                 && !rescan_needed
-                && durable_runs(&lease).await.is_ok_and(|runs| {
+                && durable_live_runs(&lease).await.is_ok_and(|runs| {
                     runs.iter()
                         .all(|(_, state, _, _, _)| run_state_allows_supervisor_retirement(state))
                 });
@@ -5106,7 +5106,7 @@ async fn run_supervisor(
             if queue.is_empty() && rescan_needed {
                 rescan_needed = refill_queued_turns(&lease, &mut queue, None).await;
             }
-            let direct_shell_owns_session = durable_runs(&lease).await.is_ok_and(|runs| {
+            let direct_shell_owns_session = durable_live_runs(&lease).await.is_ok_and(|runs| {
                 runs.into_iter()
                     .any(|(_, state, _, _, _)| state == RunState::RunningTool)
             });
@@ -5351,7 +5351,7 @@ async fn run_supervisor(
             && !stopping
             && idle_deadline.is_none()
             && !idle_expired
-            && durable_runs(&lease).await.is_ok_and(|runs| {
+            && durable_live_runs(&lease).await.is_ok_and(|runs| {
                 runs.iter()
                     .all(|(_, state, _, _, _)| run_state_allows_supervisor_retirement(state))
             })
@@ -6077,7 +6077,7 @@ async fn run_supervisor(
 fn deliver_mid_turn_to_active(
     turn: &mut ActiveTurn,
     active_run: &RunId,
-    delivered_nudges: &mut HashSet<u64>,
+    delivered_nudges: &mut DeliveredNudges,
     run_id: RunId,
     accepted_seq: u64,
     text: MidTurnInput,
@@ -6090,10 +6090,7 @@ fn deliver_mid_turn_to_active(
             false,
         ));
     }
-    if delivered_nudges.contains(&accepted_seq) {
-        return Ok(());
-    }
-    let result = match (mode, text) {
+    delivered_nudges.deliver(accepted_seq, || match (mode, text) {
         (DeliveryMode::Steer, MidTurnInput::Human(text)) => turn.harness.nudge(text),
         (DeliveryMode::Steer, MidTurnInput::Agent(message)) => turn.harness.nudge_peer(*message),
         (DeliveryMode::Subturn, MidTurnInput::Human(text)) => turn.harness.subturn(text),
@@ -6107,11 +6104,7 @@ fn deliver_mid_turn_to_active(
             "input mode cannot target this active harness",
             false,
         )),
-    };
-    if result.is_ok() {
-        delivered_nudges.insert(accepted_seq);
-    }
-    result
+    })
 }
 
 /// Chooses the one `Idle { interrupted }` meaning after a live outcome.
@@ -6157,13 +6150,16 @@ async fn admit_pending(
     }
     let run_id = pending.accepted.run_id.clone();
     let branch_id = pending.accepted.branch_id.clone();
-    let (state, scan_failed) = match durable_runs(store).await {
-        Ok(runs) => (
-            runs.into_iter()
-                .find_map(|(candidate, state, _, _, _)| (candidate == run_id).then_some(state)),
-            false,
-        ),
-        Err(_) => (None, true),
+    let (state, scan_failed) = match store.run_state(&run_id).await {
+        Ok(state) => (state, false),
+        Err(_) => match durable_runs(store).await {
+            Ok(runs) => (
+                runs.into_iter()
+                    .find_map(|(candidate, state, _, _, _)| (candidate == run_id).then_some(state)),
+                false,
+            ),
+            Err(_) => (None, true),
+        },
     };
     match state {
         Some(RunState::Queued) => {
@@ -6270,7 +6266,7 @@ async fn refill_queued_turns(
     queue: &mut VecDeque<PendingTurn>,
     active_run: Option<&RunId>,
 ) -> bool {
-    let Ok(runs) = durable_runs(store).await else {
+    let Ok(runs) = durable_live_runs(store).await else {
         return true;
     };
     let mut more = false;
@@ -6324,7 +6320,7 @@ async fn reconcile_durable_cancellations(
     event_ids: &EventIdGenerator,
     active: Option<(&RunId, &CancelToken)>,
 ) -> bool {
-    let Ok(runs) = durable_runs(store).await else {
+    let Ok(runs) = durable_live_runs(store).await else {
         // The watch version proves durable state changed even when the read
         // failed. Re-arm so the next select entry repairs from the journal.
         return true;
@@ -6565,14 +6561,9 @@ async fn durable_user_command_scope(
     let mut marker = None::<(UserCommandOriginV1, Option<BranchId>, Option<AgentId>)>;
     let mut command_items = HashMap::<ItemId, (String, Option<BranchId>, Option<AgentId>)>::new();
     loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerUserCommand,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
+        let page = store.run_user_command_events(run_id, cursor, 256).await?;
+        #[cfg(test)]
+        WORKER_USER_COMMAND_ROWS.with(|rows| rows.set(rows.get().saturating_add(page.len())));
         if page.is_empty() {
             break;
         }
@@ -6648,33 +6639,51 @@ async fn durable_user_command_scope(
     }))
 }
 
-async fn durable_user_message_seqs(store: &HubStoreHandle) -> Result<HashSet<u64>, HaiderError> {
-    let mut cursor = 0;
-    let mut sequences = HashSet::new();
-    loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerUserMessages,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
-        if page.is_empty() {
-            return Ok(sequences);
-        }
-        cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-        for envelope in page {
-            if envelope.payload.decode_event().is_ok_and(|payload| {
-                matches!(
-                    payload,
-                    EventPayload::UserMessage { .. } | EventPayload::PeerMessage(_)
-                )
-            }) {
-                sequences.insert(envelope.seq);
-            }
+/// Before a supervisor starts, accepted messages are already available to the
+/// compiled prompt. Their durable sequence boundary replaces retaining every
+/// historical message ID. Only successful deliveries after that boundary need
+/// individual keys; failed deliveries remain retryable.
+#[derive(Default)]
+pub(crate) struct DeliveredNudges {
+    through_seq: u64,
+    later_sequences: HashSet<u64>,
+}
+
+impl DeliveredNudges {
+    pub(crate) fn contains(&self, sequence: &u64) -> bool {
+        (*sequence != 0 && *sequence <= self.through_seq) || self.later_sequences.contains(sequence)
+    }
+
+    fn insert(&mut self, sequence: u64) {
+        if sequence == 0 || sequence > self.through_seq {
+            self.later_sequences.insert(sequence);
         }
     }
+
+    pub(crate) fn deliver(
+        &mut self,
+        sequence: u64,
+        dispatch: impl FnOnce() -> Result<(), HaiderError>,
+    ) -> Result<(), HaiderError> {
+        if self.contains(&sequence) {
+            return Ok(());
+        }
+        let result = dispatch();
+        if result.is_ok() {
+            self.insert(sequence);
+        }
+        result
+    }
+}
+
+async fn durable_delivered_nudges(store: &HubStoreHandle) -> Result<DeliveredNudges, HaiderError> {
+    // Manager delivery keys are daemon-minted UserMessage/PeerMessage seqs.
+    // No journal decode is needed to establish which keys predate startup.
+    let through_seq = StoreHandle::latest_seq(store, store.session_id()).await?;
+    Ok(DeliveredNudges {
+        through_seq,
+        later_sequences: HashSet::new(),
+    })
 }
 
 /// How a caller settles dispatched effects that lack a durable outcome.
@@ -6751,6 +6760,83 @@ async fn reconcile_unknown_effects(
     append_unknown_effect_scan(store, device_id, run_id, branch_id, event_ids, mode, scan).await
 }
 
+#[cfg(test)]
+thread_local! {
+    static WORKER_BUDGET_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_EFFECT_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_USER_COMMAND_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_NUDGE_TRACKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static WORKER_NUDGE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WORKER_QUEUE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn count_worker_nudge_read(count: usize) {
+    if WORKER_NUDGE_TRACKING.with(std::cell::Cell::get) {
+        WORKER_NUDGE_ROWS.with(|rows| rows.set(rows.get().saturating_add(count)));
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_delivered_nudges_for_test(
+    store: &HubStoreHandle,
+) -> (usize, Result<DeliveredNudges, HaiderError>) {
+    WORKER_NUDGE_ROWS.with(|rows| rows.set(0));
+    WORKER_NUDGE_TRACKING.with(|tracking| tracking.set(true));
+    let result = durable_delivered_nudges(store).await;
+    WORKER_NUDGE_TRACKING.with(|tracking| tracking.set(false));
+    (WORKER_NUDGE_ROWS.with(std::cell::Cell::get), result)
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_queue_consumed_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> (usize, Result<bool, HaiderError>) {
+    WORKER_QUEUE_ROWS.with(|rows| rows.set(0));
+    let consumed = durable_queue_consumed(store, run_id).await;
+    (WORKER_QUEUE_ROWS.with(std::cell::Cell::get), consumed)
+}
+
+#[cfg(test)]
+pub(crate) type WorkerUserCommandScope = Option<(Option<BranchId>, Option<AgentId>)>;
+
+#[cfg(test)]
+pub(crate) async fn worker_user_command_scope_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> (usize, Result<WorkerUserCommandScope, HaiderError>) {
+    WORKER_USER_COMMAND_ROWS.with(|rows| rows.set(0));
+    let scope = durable_user_command_scope(store, run_id)
+        .await
+        .map(|scope| scope.map(|scope| (scope.branch_id, scope.agent_id)));
+    (WORKER_USER_COMMAND_ROWS.with(std::cell::Cell::get), scope)
+}
+
+#[cfg(test)]
+pub(crate) async fn worker_run_fact_reads_for_test(
+    store: &HubStoreHandle,
+    run_id: &RunId,
+) -> Result<(usize, usize, u64, Option<RunState>), HaiderError> {
+    WORKER_BUDGET_ROWS.with(|rows| rows.set(0));
+    WORKER_EFFECT_ROWS.with(|rows| rows.set(0));
+    let usage = run_budget_usage(store, run_id, "budget-model", 0).await?;
+    let scans = scan_unknown_effects(
+        store,
+        &[UnknownReconcileTarget {
+            run_id,
+            branch_id: None,
+        }],
+    )
+    .await?;
+    Ok((
+        WORKER_BUDGET_ROWS.with(std::cell::Cell::get),
+        WORKER_EFFECT_ROWS.with(std::cell::Cell::get),
+        usage.logical_input_tokens,
+        scans.into_iter().next().and_then(|scan| scan.durable_state),
+    ))
+}
+
 async fn scan_unknown_effects(
     store: &HubStoreHandle,
     targets: &[UnknownReconcileTarget<'_>],
@@ -6766,95 +6852,99 @@ async fn scan_unknown_effects(
     let mut scans = std::iter::repeat_with(UnknownEffectScan::default)
         .take(targets.len())
         .collect::<Vec<_>>();
-    let mut cursor = 0;
-    loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerEffects,
-            store.session_id(),
-            cursor,
-            512,
-        )
-        .await?;
-        if page.is_empty() {
-            break;
+    let mut seen = HashSet::new();
+    for target in targets {
+        if !seen.insert(target.run_id) {
+            continue;
         }
-        cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-        for mut envelope in page {
-            let Some(run_id) = envelope.run_id.as_ref() else {
-                continue;
-            };
-            let Some(&(index, expected_branch)) = target_indices.get(run_id.as_str()) else {
-                continue;
-            };
-            let effect_scoped = envelope.branch_id.as_ref() == expected_branch;
-            let payload_kind = envelope
-                .payload
-                .get("type")
-                .and_then(serde_json::Value::as_str);
-            let scan = &mut scans[index];
-            if payload_kind == Some("user_message") {
-                // The message body and attachments are irrelevant to durable
-                // run-state reduction; avoid materializing them just to infer
-                // the acceptance-time Queued default.
-                scan.observe_durable_state(envelope.branch_id.as_ref(), None);
-                continue;
+        let mut cursor = 0;
+        loop {
+            let page = store.run_effect_events(target.run_id, cursor, 512).await?;
+            if page.is_empty() {
+                break;
             }
-            if payload_kind == Some("run_state") {
-                let Some(state) = envelope
-                    .payload
-                    .get_mut("state")
-                    .map(serde_json::Value::take)
-                else {
+            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
+            for mut envelope in page {
+                #[cfg(test)]
+                WORKER_EFFECT_ROWS.with(|rows| rows.set(rows.get().saturating_add(1)));
+                let Some(run_id) = envelope.run_id.as_ref() else {
                     continue;
                 };
-                if let Ok(state) = serde_json::from_value::<RunState>(state) {
-                    scan.observe_durable_state(envelope.branch_id.as_ref(), Some(state));
+                let Some(&(index, expected_branch)) = target_indices.get(run_id.as_str()) else {
+                    continue;
+                };
+                let effect_scoped = envelope.branch_id.as_ref() == expected_branch;
+                let payload_kind = envelope
+                    .payload
+                    .get("type")
+                    .and_then(serde_json::Value::as_str);
+                let scan = &mut scans[index];
+                if payload_kind == Some("user_message") {
+                    // The message body and attachments are irrelevant to durable
+                    // run-state reduction; avoid materializing them just to infer
+                    // the acceptance-time Queued default.
+                    scan.observe_durable_state(envelope.branch_id.as_ref(), None);
+                    continue;
                 }
-                continue;
-            }
-            if !effect_scoped
-                || !matches!(
-                    payload_kind,
-                    Some("effect" | "menu_opened" | "menu_answered" | "menu_closed")
-                )
-            {
-                continue;
-            }
-            let payload = envelope.payload.decode_event().map_err(|error| {
-                HaiderError::new(
-                    ErrorCode::StoreCorrupt,
-                    format!(
-                        "invalid effect payload in session {}, seq {}: {error}",
-                        store.session_id(),
-                        envelope.seq
-                    ),
-                    false,
-                )
-            })?;
-            match payload {
-                EventPayload::Effect(EffectPhase::Intent(intent)) => {
-                    scan.summaries.insert(intent.effect, intent.summary);
-                }
-                EventPayload::Effect(EffectPhase::Dispatched { effect }) => {
-                    scan.dispatched.insert(effect);
-                }
-                EventPayload::Effect(EffectPhase::Outcome {
-                    effect, outcome, ..
-                }) => {
-                    scan.outcomes
-                        .insert(effect, matches!(outcome, EffectOutcome::Unknown));
-                }
-                EventPayload::MenuOpened(menu) => {
-                    if let MenuKind::Recovery { effect, .. } = menu.kind {
-                        scan.open_recovery.insert(menu.id, effect);
+                if payload_kind == Some("run_state") {
+                    // Canonical run-state tags are flattened into the payload.
+                    // Keep the nested shape accepted by the legacy reader too.
+                    let state = match envelope.payload.decode_event() {
+                        Ok(EventPayload::RunState(state)) => Some(state),
+                        _ => envelope
+                            .payload
+                            .get_mut("state")
+                            .map(serde_json::Value::take)
+                            .and_then(|state| serde_json::from_value::<RunState>(state).ok()),
+                    };
+                    if let Some(state) = state {
+                        scan.observe_durable_state(envelope.branch_id.as_ref(), Some(state));
                     }
+                    continue;
                 }
-                EventPayload::MenuAnswered(MenuAnswer { menu, .. })
-                | EventPayload::MenuClosed { menu, .. } => {
-                    scan.open_recovery.remove(&menu);
+                if !effect_scoped
+                    || !matches!(
+                        payload_kind,
+                        Some("effect" | "menu_opened" | "menu_answered" | "menu_closed")
+                    )
+                {
+                    continue;
                 }
-                _ => {}
+                let payload = envelope.payload.decode_event().map_err(|error| {
+                    HaiderError::new(
+                        ErrorCode::StoreCorrupt,
+                        format!(
+                            "invalid effect payload in session {}, seq {}: {error}",
+                            store.session_id(),
+                            envelope.seq
+                        ),
+                        false,
+                    )
+                })?;
+                match payload {
+                    EventPayload::Effect(EffectPhase::Intent(intent)) => {
+                        scan.summaries.insert(intent.effect, intent.summary);
+                    }
+                    EventPayload::Effect(EffectPhase::Dispatched { effect }) => {
+                        scan.dispatched.insert(effect);
+                    }
+                    EventPayload::Effect(EffectPhase::Outcome {
+                        effect, outcome, ..
+                    }) => {
+                        scan.outcomes
+                            .insert(effect, matches!(outcome, EffectOutcome::Unknown));
+                    }
+                    EventPayload::MenuOpened(menu) => {
+                        if let MenuKind::Recovery { effect, .. } = menu.kind {
+                            scan.open_recovery.insert(menu.id, effect);
+                        }
+                    }
+                    EventPayload::MenuAnswered(MenuAnswer { menu, .. })
+                    | EventPayload::MenuClosed { menu, .. } => {
+                        scan.open_recovery.remove(&menu);
+                    }
+                    _ => {}
+                }
             }
         }
     }
@@ -6943,7 +7033,45 @@ async fn append_unknown_effect_scan(
     Ok(durable_state)
 }
 
+/// Ordinary supervisor decisions need only the live set. A projection error
+/// retains the journal-derived recovery path used before the indexed query.
+async fn durable_live_runs(
+    store: &HubStoreHandle,
+) -> Result<
+    Vec<(
+        RunId,
+        RunState,
+        Option<u64>,
+        Option<BranchId>,
+        Option<RunId>,
+    )>,
+    HaiderError,
+> {
+    match store.live_run_heads().await {
+        Ok(heads) => Ok(heads
+            .into_iter()
+            .map(|head| {
+                (
+                    head.run_id,
+                    head.state,
+                    head.accepted_seq,
+                    head.branch_id,
+                    head.prompt_run_id,
+                )
+            })
+            .collect()),
+        Err(_) => Ok(durable_runs(store)
+            .await?
+            .into_iter()
+            .filter(|(_, state, _, _, _)| !state.is_terminal())
+            .collect()),
+    }
+}
+
 async fn durable_run_state(store: &HubStoreHandle, run_id: &RunId) -> Option<RunState> {
+    if let Ok(state) = store.run_state(run_id).await {
+        return state;
+    }
     durable_runs(store).await.ok().and_then(|runs| {
         runs.into_iter()
             .find_map(|(candidate, state, _, _, _)| (candidate == *run_id).then_some(state))
@@ -6957,14 +7085,9 @@ async fn durable_queue_consumed(
     let mut cursor = 0;
     let mut consumed = false;
     loop {
-        let page = StoreHandle::read_for(
-            store,
-            haider_platform::phase_trace::StoreReadCaller::WorkerQueue,
-            store.session_id(),
-            cursor,
-            256,
-        )
-        .await?;
+        let page = store.run_queue_events(run_id, cursor, 256).await?;
+        #[cfg(test)]
+        WORKER_QUEUE_ROWS.with(|rows| rows.set(rows.get().saturating_add(page.len())));
         if page.is_empty() {
             return Ok(consumed);
         }
@@ -7149,7 +7272,7 @@ async fn cancel_durable_queued_turns(
     active_run: Option<&RunId>,
 ) -> Option<RunId> {
     let mut last = None;
-    for (run_id, state, _, branch_id, _) in durable_runs(store).await.unwrap_or_default() {
+    for (run_id, state, _, branch_id, _) in durable_live_runs(store).await.unwrap_or_default() {
         if active_run == Some(&run_id) || state != RunState::Queued {
             continue;
         }
@@ -7550,7 +7673,7 @@ pub(crate) async fn perform_manual_compaction(
             false,
         ));
     }
-    let durable_run_heads = durable_runs(lease).await?;
+    let durable_run_heads = durable_live_runs(lease).await?;
     if existing.is_none()
         && durable_run_heads
             .iter()
@@ -7637,7 +7760,7 @@ pub(crate) async fn perform_manual_compaction(
                 drop(selection);
                 continue;
             }
-            if durable_runs(lease)
+            if durable_live_runs(lease)
                 .await?
                 .iter()
                 .any(|(_, state, _, _, _)| !state.is_terminal())
@@ -8799,6 +8922,9 @@ fn strip_foreign_provider_opaque_projection(
     projection: &mut CompiledPromptProjection,
     provider_name: &str,
 ) {
+    let _phase = haider_platform::phase_trace::scope(
+        haider_platform::phase_trace::Phase::ProviderViewCompile,
+    );
     let stable_before = projection.stable_history_end;
     let current_before = projection.current_user_start;
     let summary_before = projection.latest_compaction_summary_end;
@@ -10093,15 +10219,14 @@ async fn start_turn(
             lockdown_tools: lockdown.as_ref().map(|turn| turn.tools_allowed.as_slice()),
             registry_revision: tool_registry_revision,
             mobile_use_active,
+            orchestration_child_tools: Some(&orchestration_child_tools),
         },
     );
-    let shared_tool_packs =
-        scoped_orchestration_tool_packs(shared_tool_packs.as_ref(), &orchestration_child_tools);
     config.tool_catalog_projection = Some(tool_catalog_projection_for_turn(
         dispatcher.as_ref(),
         &orchestration_child_tools,
     ));
-    config.install_shared_tool_packs(shared_tool_packs, &provider_request_state);
+    config.install_shared_tool_packs((*shared_tool_packs).clone(), &provider_request_state);
     if let Some(configured) = initial_tool_exposure_for_turn(
         dependencies.tool_factory.as_ref(),
         provider_grant,
@@ -10578,6 +10703,8 @@ struct WarmHeadlessRunProjection {
 
 #[derive(Default)]
 struct WarmJournalProjection {
+    #[cfg(test)]
+    payload_decodes: usize,
     headless_runs: HashMap<RunId, WarmHeadlessRunProjection>,
     latest_context_savings: Option<ContextSavingsEvent>,
     last_conversation_savings: Option<ContextSavingsEvent>,
@@ -10587,6 +10714,30 @@ struct WarmJournalProjection {
 
 impl WarmJournalProjection {
     fn observe_envelope(&mut self, envelope: &RawEnvelope) -> Result<(), HaiderError> {
+        let kind = envelope
+            .payload
+            .get("type")
+            .and_then(serde_json::Value::as_str);
+        // Commit publication visits every fact, including large provider-view
+        // ledgers and child metric mirrors. Only these discriminators belong
+        // to this reducer; decoding other payload unions clones their whole
+        // JSON value before discovering that they are irrelevant.
+        let context_savings = matches!(
+            crate::payload_select::completed_extension_kind(&envelope.payload),
+            Some(
+                haider_protocol::context::CONTEXT_SAVINGS_EXTENSION_KIND
+                    | haider_protocol::context::CONTEXT_SAVINGS_OUTPUT_EXTENSION_KIND
+            )
+        );
+        let payload = if kind == Some("run_state") || context_savings {
+            #[cfg(test)]
+            {
+                self.payload_decodes += 1;
+            }
+            envelope.payload.decode_event().ok()
+        } else {
+            None
+        };
         if let Some(run_id) = envelope.run_id.as_ref() {
             let remove_non_headless_terminal = {
                 let run = self.headless_runs.entry(run_id.clone()).or_insert_with(|| {
@@ -10598,7 +10749,23 @@ impl WarmJournalProjection {
                         deadline_exceeded: None,
                     }
                 });
-                match HeadlessRunEventPayload::from_payload_value(&envelope.payload) {
+                let headless = if matches!(
+                    kind,
+                    Some(
+                        "headless_run_configured"
+                            | "run_budget_exhausted"
+                            | "run_deadline_exceeded"
+                    )
+                ) {
+                    #[cfg(test)]
+                    {
+                        self.payload_decodes += 1;
+                    }
+                    HeadlessRunEventPayload::from_payload_value(&envelope.payload)
+                } else {
+                    None
+                };
+                match headless {
                     Some(HeadlessRunEventPayload::HeadlessRunConfigured(configured)) => {
                         run.spec = Some(configured);
                     }
@@ -10612,8 +10779,8 @@ impl WarmJournalProjection {
                 }
                 run.spec.is_none()
                     && matches!(
-                        envelope.payload.decode_event(),
-                        Ok(EventPayload::RunState(state)) if state.is_terminal()
+                        payload.as_ref(),
+                        Some(EventPayload::RunState(state)) if state.is_terminal()
                     )
             };
             if remove_non_headless_terminal {
@@ -10621,9 +10788,7 @@ impl WarmJournalProjection {
             }
         }
 
-        let Ok(EventPayload::Item(ItemEvent::Completed { item, .. })) =
-            envelope.payload.decode_event()
-        else {
+        let Some(EventPayload::Item(ItemEvent::Completed { item, .. })) = payload else {
             return Ok(());
         };
         if self.context_savings_error.is_some() {
@@ -11822,153 +11987,159 @@ async fn resolve_prompt_attachments(
     vision: FeatureResolve,
     pdf_documents: FeatureResolve,
 ) -> Result<(Vec<ResolvedAttachment>, ToolResultImageProjection), HaiderError> {
-    validate_durable_tool_images(store, messages).await?;
-    let projection = apply_tool_result_image_budget(messages);
-    let mut resolved = Vec::<ResolvedAttachment>::new();
-    for message in &mut *messages {
-        for block in &mut message.blocks {
-            match block {
-                haider_protocol::provider::Block::ToolResult { images, .. } => {
-                    for image in images {
-                        if vision == FeatureResolve::Unsupported {
-                            continue;
-                        }
-                        if resolved
-                            .iter()
-                            .any(|attachment| attachment.artifact == image.artifact)
-                        {
-                            continue;
-                        }
-                        let bytes = store.read_artifact(&image.artifact).await.map_err(|_| {
-                            HaiderError::new(
-                                ErrorCode::StoreCorrupt,
-                                format!("tool image {} is missing from the CAS", image.artifact),
-                                false,
-                            )
-                        })?;
-                        resolved.push(ResolvedAttachment {
-                            artifact: image.artifact.clone(),
-                            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-                        });
-                    }
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Image { artifact, .. },
-                ) => {
-                    if resolved
-                        .iter()
-                        .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
-                    {
-                        continue;
-                    }
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    resolved.push(ResolvedAttachment {
-                        artifact,
-                        data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-                    });
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::PastedText { artifact, .. },
-                ) => {
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::InvalidArgument,
-                            format!("pasted-text attachment {artifact} is not UTF-8"),
-                            false,
-                        )
-                    })?;
-                    *block = haider_protocol::provider::Block::Text { text: text.into() };
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::File {
-                        artifact,
-                        name,
-                        lines,
-                    },
-                ) => {
-                    // G2: a text-file attachment is inlined IN PLACE like
-                    // PastedText, with a header naming the file — providers
-                    // must never see a File block.
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        HaiderError::new(
-                            ErrorCode::InvalidArgument,
-                            format!("file attachment {artifact} is not UTF-8"),
-                            false,
-                        )
-                    })?;
-                    *block = haider_protocol::provider::Block::Text {
-                        text: file_attachment_text(name, *lines, &text).into(),
-                    };
-                }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Pdf {
-                        artifact,
-                        name,
-                        pages,
-                        delivery,
-                    },
-                ) => {
-                    let artifact = artifact.clone();
-                    let bytes = store.read_artifact(&artifact).await?;
-                    match delivery {
-                        haider_protocol::tool::PdfDeliveryMode::NativeDocument => {
-                            if pdf_documents != FeatureResolve::Native {
-                                return Err(HaiderError::new(
-                                    ErrorCode::InvalidArgument,
-                                    "the durable PDF payload requires native document support from the selected provider",
-                                    false,
-                                )
-                                .with_presentation(
-                                    haider_protocol::error::ErrorPresentation::new(
-                                        "pdf-native-document-unsupported",
-                                        "Provider cannot receive this PDF",
-                                        "This turn was admitted for native PDF delivery, but the selected provider no longer supports native document blocks. Switch back to the original provider or attach the PDF again.",
-                                        haider_protocol::error::ErrorScope::Turn,
-                                        [haider_protocol::error::ErrorAction::None],
-                                    ),
-                                ));
-                            }
-                            if !resolved
-                                .iter()
-                                .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
-                            {
+    haider_platform::phase_trace::measure_active(
+        haider_platform::phase_trace::Phase::ProviderViewCompile,
+        async {
+            validate_durable_tool_images(store, messages).await?;
+            let projection = apply_tool_result_image_budget(messages);
+            let mut resolved = Vec::<ResolvedAttachment>::new();
+            for message in &mut *messages {
+                for block in &mut message.blocks {
+                    match block {
+                        haider_protocol::provider::Block::ToolResult { images, .. } => {
+                            for image in images {
+                                if vision == FeatureResolve::Unsupported {
+                                    continue;
+                                }
+                                if resolved
+                                    .iter()
+                                    .any(|attachment| attachment.artifact == image.artifact)
+                                {
+                                    continue;
+                                }
+                                let bytes = store.read_artifact(&image.artifact).await.map_err(|_| {
+                                    HaiderError::new(
+                                        ErrorCode::StoreCorrupt,
+                                        format!("tool image {} is missing from the CAS", image.artifact),
+                                        false,
+                                    )
+                                })?;
                                 resolved.push(ResolvedAttachment {
-                                    artifact,
-                                    data_base64: base64::engine::general_purpose::STANDARD
-                                        .encode(bytes),
+                                    artifact: image.artifact.clone(),
+                                    data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
                                 });
                             }
                         }
-                        haider_protocol::tool::PdfDeliveryMode::ExtractedText => {
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Image { artifact, .. },
+                        ) => {
+                            if resolved
+                                .iter()
+                                .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
+                            {
+                                continue;
+                            }
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            resolved.push(ResolvedAttachment {
+                                artifact,
+                                data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+                            });
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::PastedText { artifact, .. },
+                        ) => {
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            let text = String::from_utf8(bytes).map_err(|_| {
+                                HaiderError::new(
+                                    ErrorCode::InvalidArgument,
+                                    format!("pasted-text attachment {artifact} is not UTF-8"),
+                                    false,
+                                )
+                            })?;
+                            *block = haider_protocol::provider::Block::Text { text: text.into() };
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::File {
+                                artifact,
+                                name,
+                                lines,
+                            },
+                        ) => {
+                            // G2: a text-file attachment is inlined IN PLACE like
+                            // PastedText, with a header naming the file — providers
+                            // must never see a File block.
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            let text = String::from_utf8(bytes).map_err(|_| {
+                                HaiderError::new(
+                                    ErrorCode::InvalidArgument,
+                                    format!("file attachment {artifact} is not UTF-8"),
+                                    false,
+                                )
+                            })?;
                             *block = haider_protocol::provider::Block::Text {
-                                text: extract_pdf_attachment(bytes, name, *pages).await?.into(),
+                                text: file_attachment_text(name, *lines, &text).into(),
                             };
                         }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Pdf {
+                                artifact,
+                                name,
+                                pages,
+                                delivery,
+                            },
+                        ) => {
+                            let artifact = artifact.clone();
+                            let bytes = store.read_artifact(&artifact).await?;
+                            match delivery {
+                                haider_protocol::tool::PdfDeliveryMode::NativeDocument => {
+                                    if pdf_documents != FeatureResolve::Native {
+                                        return Err(HaiderError::new(
+                                            ErrorCode::InvalidArgument,
+                                            "the durable PDF payload requires native document support from the selected provider",
+                                            false,
+                                        )
+                                        .with_presentation(
+                                            haider_protocol::error::ErrorPresentation::new(
+                                                "pdf-native-document-unsupported",
+                                                "Provider cannot receive this PDF",
+                                                "This turn was admitted for native PDF delivery, but the selected provider no longer supports native document blocks. Switch back to the original provider or attach the PDF again.",
+                                                haider_protocol::error::ErrorScope::Turn,
+                                                [haider_protocol::error::ErrorAction::None],
+                                            ),
+                                        ));
+                                    }
+                                    if !resolved
+                                        .iter()
+                                        .any(|attachment| attachment.artifact.as_str() == artifact.as_str())
+                                    {
+                                        resolved.push(ResolvedAttachment {
+                                            artifact,
+                                            data_base64: base64::engine::general_purpose::STANDARD
+                                                .encode(bytes),
+                                        });
+                                    }
+                                }
+                                haider_protocol::tool::PdfDeliveryMode::ExtractedText => {
+                                    *block = haider_protocol::provider::Block::Text {
+                                        text: extract_pdf_attachment(bytes, name, *pages).await?.into(),
+                                    };
+                                }
+                            }
+                        }
+                        haider_protocol::provider::Block::Attachment(
+                            haider_protocol::tool::AttachmentBlock::Skill { name, .. },
+                        ) => {
+                            let name = name.clone();
+                            return Err(HaiderError::new(
+                                ErrorCode::InvalidArgument,
+                                format!("skill attachment `{name}` is reserved but not yet supported"),
+                                false,
+                            ));
+                        }
+                        _ => {}
                     }
                 }
-                haider_protocol::provider::Block::Attachment(
-                    haider_protocol::tool::AttachmentBlock::Skill { name, .. },
-                ) => {
-                    let name = name.clone();
-                    return Err(HaiderError::new(
-                        ErrorCode::InvalidArgument,
-                        format!("skill attachment `{name}` is reserved but not yet supported"),
-                        false,
-                    ));
-                }
-                _ => {}
             }
-        }
-    }
-    if vision == FeatureResolve::Unsupported {
-        degrade_tool_result_images_to_placeholders(messages);
-    }
-    Ok((resolved, projection))
+            if vision == FeatureResolve::Unsupported {
+                degrade_tool_result_images_to_placeholders(messages);
+            }
+            Ok((resolved, projection))
+        },
+    )
+    .await
 }
 
 async fn validate_durable_tool_images<R>(store: &R, messages: &[Message]) -> Result<(), HaiderError>
@@ -12466,7 +12637,7 @@ async fn wait_for_queued_headless_budget(
 ) -> Result<HeadlessBudgetExpiry, HaiderError> {
     loop {
         let mut earliest = None;
-        for (run_id, state, _, branch_id, _) in durable_runs(&store).await? {
+        for (run_id, state, _, branch_id, _) in durable_live_runs(&store).await? {
             if run_id == active_run || state != RunState::Queued {
                 continue;
             }
@@ -12596,6 +12767,40 @@ struct RunBudgetUsageSnapshot {
     unresolved_attempts: usize,
 }
 
+/// The root, queued deadline and delegated-context paths share one scoped
+/// fact reader, so none can silently fall back to a whole-session replay.
+async fn collect_run_budget_usage(
+    hub: &SessionHub,
+    session_id: &SessionId,
+    run_id: &RunId,
+    fallback_model: &str,
+    chunks: &mut BudgetUsageChunks,
+) -> Result<usize, HaiderError> {
+    let mut attempts = 0_usize;
+    let mut cursor = 0;
+    loop {
+        let page = hub
+            .run_budget_events(session_id, run_id, cursor, 256)
+            .await?;
+        if page.is_empty() {
+            break;
+        }
+        let page_len = page.len();
+        cursor = page.last().map_or(cursor, |envelope| envelope.seq);
+        attempts = attempts.saturating_add(collect_budget_usage(
+            chunks,
+            session_id,
+            run_id,
+            fallback_model,
+            page,
+        ));
+        if page_len < 256 {
+            break;
+        }
+    }
+    Ok(attempts)
+}
+
 async fn run_budget_usage(
     store: &HubStoreHandle,
     run_id: &RunId,
@@ -12605,33 +12810,15 @@ async fn run_budget_usage(
     haider_platform::phase_trace::measure(
         haider_platform::phase_trace::Phase::ProjectionDigest,
         async {
-            let mut cursor = 0_u64;
             let mut chunks = BudgetUsageChunks::new();
-            loop {
-                let page = store
-                    .read_for(
-                        haider_platform::phase_trace::StoreReadCaller::WorkerBudget,
-                        store.session_id(),
-                        cursor,
-                        256,
-                    )
-                    .await?;
-                if page.is_empty() {
-                    break;
-                }
-                let page_len = page.len();
-                cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-                let _ = collect_budget_usage(
-                    &mut chunks,
-                    store.session_id(),
-                    run_id,
-                    fallback_model,
-                    page,
-                );
-                if page_len < 256 {
-                    break;
-                }
-            }
+            collect_run_budget_usage(
+                store.hub(),
+                store.session_id(),
+                run_id,
+                fallback_model,
+                &mut chunks,
+            )
+            .await?;
             Ok(finish_budget_usage(chunks, elapsed_ms))
         },
     )
@@ -12657,34 +12844,14 @@ async fn run_budget_usage_for_context(
             continue;
         }
         let usage_before = chunks.len();
-        let mut attempts = 0_usize;
-        let mut cursor = 0_u64;
-        loop {
-            let page = coordinator
-                .hub
-                .read_internal_session_for(
-                    haider_platform::phase_trace::StoreReadCaller::WorkerBudget,
-                    &session_id,
-                    cursor,
-                    256,
-                )
-                .await?;
-            if page.is_empty() {
-                break;
-            }
-            let page_len = page.len();
-            cursor = page.last().map_or(cursor, |envelope| envelope.seq);
-            attempts = attempts.saturating_add(collect_budget_usage(
-                &mut chunks,
-                &session_id,
-                &run_id,
-                &fallback_model,
-                page,
-            ));
-            if page_len < 256 {
-                break;
-            }
-        }
+        let attempts = collect_run_budget_usage(
+            &coordinator.hub,
+            &session_id,
+            &run_id,
+            &fallback_model,
+            &mut chunks,
+        )
+        .await?;
         let run_unresolved = attempts.saturating_sub(chunks.len().saturating_sub(usage_before));
         unresolved_attempts = unresolved_attempts.saturating_add(run_unresolved);
         if run_unresolved > 0 && unresolved.is_none() {
@@ -12718,6 +12885,8 @@ fn collect_budget_usage(
 ) -> usize {
     let mut attempts = 0_usize;
     for envelope in envelopes {
+        #[cfg(test)]
+        WORKER_BUDGET_ROWS.with(|rows| rows.set(rows.get().saturating_add(1)));
         let envelope_run = envelope.run_id.clone();
         let envelope_agent = envelope.agent_id.clone();
         let Ok(payload) = envelope.payload.decode_event() else {
@@ -15004,6 +15173,7 @@ struct TurnToolPackCacheKey {
     lockdown_tools: Option<Vec<String>>,
     registry: ToolRegistryRevision,
     mode: ToolPackModeRevision,
+    orchestration_child_tools: Option<Vec<String>>,
 }
 
 const TURN_TOOL_PACK_CACHE_CAPACITY: usize = 128;
@@ -15485,6 +15655,8 @@ fn orchestration_effectless_actor(route: RegisteredToolRoute) -> bool {
 }
 
 fn orchestration_wrapper_digest(entry: &RegisteredTool) -> String {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let bytes = haider_protocol::orchestration::canonical_json(&serde_json::json!({
         "version": 1,
         "name": entry.manifest.name,
@@ -15506,6 +15678,8 @@ fn orchestration_catalog_digest_for_names(
     entries: &[RegisteredTool],
     child_tools: Option<&[String]>,
 ) -> String {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"haider/orchestration/catalog/v1\0");
     for entry in entries
@@ -15797,6 +15971,8 @@ fn scoped_orchestration_tool_packs(
     packs: &SharedToolPacks,
     child_tools: &[String],
 ) -> SharedToolPacks {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCatalog);
     let definition = tool_script_definition_for_names(registered_tools(), Some(child_tools));
     let replace = |definitions: &Arc<[ToolDefinition]>| -> Arc<[ToolDefinition]> {
         definitions
@@ -16932,6 +17108,7 @@ struct TurnToolPackInputs<'a> {
     lockdown_tools: Option<&'a [String]>,
     registry_revision: Arc<[ToolDefinition]>,
     mobile_use_active: bool,
+    orchestration_child_tools: Option<&'a [String]>,
 }
 
 impl TurnToolPackInputs<'_> {
@@ -16951,6 +17128,7 @@ impl TurnToolPackInputs<'_> {
             mode: ToolPackModeRevision {
                 mobile_use_active: self.mobile_use_active,
             },
+            orchestration_child_tools: self.orchestration_child_tools.map(<[String]>::to_vec),
         }
     }
 }
@@ -16969,7 +17147,16 @@ fn cached_turn_tool_packs(
         }
     }
 
-    let packs = Arc::new(build_turn_tool_packs(&inputs));
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::ToolCacheBuild);
+    let packs = build_turn_tool_packs(&inputs);
+    // The scoped wrapper schema and all its digests are immutable for these
+    // inputs too. Retain them in the existing bounded cache instead of
+    // reconstructing every variant on each turn or child start.
+    let packs = Arc::new(match inputs.orchestration_child_tools {
+        Some(names) => scoped_orchestration_tool_packs(&packs, names),
+        None => packs,
+    });
     cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -17142,6 +17329,8 @@ fn active_lockdown_turn_snapshot(
     policy: crate::auto_hermetic::ProviderLockdownPolicy,
     save: &crate::session_hub::lockdown_save::SavePermit,
 ) -> Result<Option<crate::lockdown::LockdownTurn>, HaiderError> {
+    let _phase =
+        haider_platform::phase_trace::scope(haider_platform::phase_trace::Phase::LockdownSnapshot);
     let bound_policy = hub
         .bind_activate_lockdown_turn_owned(session_id, run_id, provider, policy, save)
         .map_err(hub_error)?;

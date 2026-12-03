@@ -48,12 +48,6 @@ fn catalog_config(
     });
     let mut config =
         HarnessConfig::for_session(SessionId::new("refresh"), DeviceId::new("refresh"), 0, 1);
-    config.tools = lockdown_tool_definition_pack(
-        authorized_tool_definition_pack(&factory, grant, false),
-        lockdown,
-    )
-    .definitions
-    .to_vec();
     let promoted = promoted
         .iter()
         .map(|name| (*name).to_owned())
@@ -66,18 +60,113 @@ fn catalog_config(
         &promoted,
         false,
     );
-    // Match turn setup: the full authorized pack already carries a scoped
-    // script definition before discovery selects its initial presentation.
-    let script = tool_script_definition_for_names(registered_tools(), Some(&children));
-    for tool in &mut config.tools {
-        if tool.name == "tool_script" {
-            *tool = script.clone();
-        }
-    }
+    let state = ProviderDerivedRequestState {
+        tool_result_images_supported: false,
+        local_web_tool_names: Vec::new(),
+        provider_fallback_local_web_tool_names: Vec::new(),
+    };
+    let cache = StdMutex::new(TurnToolPackCache::new());
+    let pack = || {
+        cached_turn_tool_packs(
+            &cache,
+            TurnToolPackInputs {
+                provider_name: "fake",
+                provider_request_state: &state,
+                grant: ToolPackGrantSnapshot::new(grant).expect("grant"),
+                lockdown_tools: lockdown,
+                registry_revision: factory.shared_definitions(),
+                mobile_use_active: false,
+                orchestration_child_tools: Some(&children),
+            },
+        )
+    };
+    let warmed = pack();
+    let reused = pack();
+    assert!(Arc::ptr_eq(&warmed, &reused), "warm turn tool cache");
+    config.install_shared_tool_packs((*reused).clone(), &state);
     let catalog = Arc::new(OrchestrationToolCatalog::new(&children));
     config.tool_catalog_projection = Some(catalog.clone());
     config.enable_tool_discovery_with_profile(profile, promoted);
     (config, catalog)
+}
+
+/// A discovery projection belongs to its turn. Updating it cannot mutate the
+/// cached initial pack, and the next turn may reuse either child-tool scope.
+#[test]
+fn turn_cache_reuse_keeps_catalog_projections_independent() {
+    let cache = StdMutex::new(TurnToolPackCache::new());
+    let state = ProviderDerivedRequestState::default();
+    let registry = registered_provider_definitions();
+    let packs = |names: &[String]| {
+        cached_turn_tool_packs(
+            &cache,
+            TurnToolPackInputs {
+                provider_name: "fake",
+                provider_request_state: &state,
+                grant: ToolPackGrantSnapshot::new(None).expect("root"),
+                lockdown_tools: None,
+                registry_revision: Arc::clone(&registry),
+                mobile_use_active: false,
+                orchestration_child_tools: Some(names),
+            },
+        )
+    };
+    let initial = vec![
+        "list_tools".to_owned(),
+        "fs_read".to_owned(),
+        "tool_script".to_owned(),
+    ];
+    let promoted = vec![
+        "list_tools".to_owned(),
+        "fs_read".to_owned(),
+        "tool_script".to_owned(),
+        "todo_write".to_owned(),
+    ];
+    let before = packs(&initial);
+    let after = packs(&promoted);
+    assert!(
+        !Arc::ptr_eq(&before, &after),
+        "discovery changes the cache key"
+    );
+    for names in [&initial, &promoted, &initial] {
+        let reused = packs(names);
+        let expected = if names == &initial { &before } else { &after };
+        assert!(
+            Arc::ptr_eq(&reused, expected),
+            "same children hit the cache"
+        );
+        let catalog = Arc::new(OrchestrationToolCatalog::new(names));
+        let mut config = HarnessConfig::for_session(
+            SessionId::new("cache-projection"),
+            DeviceId::new("cache-projection"),
+            0,
+            1,
+        );
+        config.tool_catalog_projection = Some(catalog.clone());
+        config.install_shared_tool_packs((*reused).clone(), &state);
+        config.enable_tool_discovery_with_profile(
+            ToolCapabilityProfile::HeadlessCoding,
+            names.clone(),
+        );
+        assert_eq!(
+            catalog
+                .snapshot()
+                .wrappers
+                .keys()
+                .cloned()
+                .collect::<BTreeSet<_>>(),
+            wrapper_names(config.tool_definitions()),
+            "reused pack and active projection match",
+        );
+        assert_eq!(
+            wrapper_names(config.tool_definitions()).contains("todo_write"),
+            names == &promoted
+        );
+    }
+    assert!(
+        !wrapper_names(&before.current).contains("todo_write"),
+        "discovery leaves the cached initial catalog immutable"
+    );
 }
 
 async fn discover(filters: &[&str], profile: ToolCapabilityProfile, resume: bool) {

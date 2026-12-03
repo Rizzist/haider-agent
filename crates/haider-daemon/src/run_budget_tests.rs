@@ -2557,3 +2557,120 @@ async fn never_opening_provider_terminalizes_before_headless_run_deadline() {
     assert!(terminal_observed_at < Instant::now());
     assert_eq!(Instant::now(), deadline);
 }
+
+async fn worker_fact_read_case(
+    terminal_runs: u64,
+    state_payload: serde_json::Value,
+) -> (usize, usize, u64, Option<RunState>) {
+    let root = tempfile::tempdir().expect("worker fact profile");
+    let store = SqliteStoreHandle::open(root.path())
+        .await
+        .expect("worker fact store");
+    let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("worker fact hub");
+    let session_id = SessionId::new("budget-session");
+    hub.create_internal_session(SessionCreateCommand {
+        command_id: "fact-read-create".into(),
+        resolved_model: None,
+        model_catalog_key: None,
+        request_digest: "fact-read-create-digest".into(),
+        request_json: "{}".into(),
+        session_id: session_id.clone(),
+        cwd: root.path().to_string_lossy().into_owned(),
+        provider: "fake".into(),
+        model: "budget-model".into(),
+        max_tokens: 64,
+        max_tokens_source: None,
+        permission_overrides: None,
+        effort: None,
+        fast: false,
+        cache_policy: Default::default(),
+        system_prompt_version: crate::worker::SystemPromptBuilder::VERSION.into(),
+        event_id: EventId::new("fact-read-created"),
+        device_id: DeviceId::new("budget-device"),
+    })
+    .await
+    .expect("create worker fact session");
+    let usage = |input| {
+        serde_json::json!({"type":"usage","input":input,"output":1,
+        "source":"provider_reported"})
+    };
+    let mut journal = Vec::new();
+    for index in 0..terminal_runs {
+        let run = RunId::new(format!("old-fact-run-{index}"));
+        journal.push(envelope(index * 2 + 1, &run, usage(999)));
+        journal.push(envelope(
+            index * 2 + 2,
+            &run,
+            serde_json::to_value(EventPayload::RunState(RunState::Done)).expect("old state"),
+        ));
+    }
+    let target = RunId::new("current-fact-run");
+    journal.push(envelope(terminal_runs * 2 + 1, &target, state_payload));
+    journal.push(envelope(terminal_runs * 2 + 2, &target, usage(7)));
+    for event in &mut journal {
+        event.worker_generation = store.worker_generation();
+    }
+    store
+        .append(&mut journal)
+        .await
+        .expect("seed terminal history and current facts");
+    let lease = hub
+        .acquire_worker_lease(session_id)
+        .await
+        .expect("worker lease");
+    let facts = crate::worker::worker_run_fact_reads_for_test(&lease, &target)
+        .await
+        .expect("worker fact read");
+    hub.shutdown().await.expect("worker fact hub stops");
+    store.close().await.expect("worker fact store closes");
+    facts
+}
+
+/// MUTATION: restore the whole-session worker budget scan; the received row
+/// count grows with old turns even though their usage must not be charged.
+#[tokio::test]
+async fn worker_budget_check_decodes_no_prior_terminal_turns() {
+    for terminal_runs in [10, 100, 1000] {
+        let state = serde_json::to_value(EventPayload::RunState(RunState::Thinking))
+            .expect("current state");
+        let (budget_rows, _, input, _) = worker_fact_read_case(terminal_runs, state).await;
+        assert_eq!(
+            input, 7,
+            "prior terminal usage must not affect the active run"
+        );
+        assert_eq!(
+            budget_rows, 1,
+            "{terminal_runs} prior runs decoded budget history"
+        );
+    }
+}
+
+/// MUTATION: restore the whole-session effect scan; a current-run settle
+/// must not decode terminal states belonging to earlier runs.
+#[tokio::test]
+async fn worker_effect_reconciliation_decodes_no_prior_terminal_turns() {
+    for expected_state in [
+        RunState::Thinking,
+        RunState::Waiting {
+            reason: haider_protocol::state::WaitReason::ProviderBackoff,
+        },
+    ] {
+        for nested_legacy in [false, true] {
+            for terminal_runs in [10, 100, 1000] {
+                let payload = if nested_legacy {
+                    serde_json::json!({"type":"run_state","state":expected_state})
+                } else {
+                    serde_json::to_value(EventPayload::RunState(expected_state.clone()))
+                        .expect("canonical current state")
+                };
+                let (_, effect_rows, _, state) =
+                    worker_fact_read_case(terminal_runs, payload).await;
+                assert_eq!(state, Some(expected_state.clone()));
+                assert_eq!(
+                    effect_rows, 1,
+                    "{terminal_runs} prior runs decoded effect history"
+                );
+            }
+        }
+    }
+}

@@ -512,7 +512,7 @@ async fn replay_range(
             haider_platform::phase_trace::StoreReadCaller::AttachmentReplay,
             session_id,
             *last_sent_seq,
-            REPLAY_PAGE_SIZE,
+            crate::sealed_read::limit(*last_sent_seq, high_water, REPLAY_PAGE_SIZE),
             hub.inner.config.replay_page_byte_budget,
         );
         // SQLite runs this page in spawn_blocking; dropping its async read
@@ -536,7 +536,10 @@ async fn replay_range(
             return ReplayStep::ReceiverLagged;
         }
         let page = match page {
-            Ok(page) => page,
+            Ok(page) => {
+                crate::sealed_read::observed(&page, high_water);
+                page
+            }
             Err(error) => {
                 tracing::warn!(
                     session_id = %session_id,

@@ -113,9 +113,24 @@ pub enum Phase {
     ClientControl,
     TurnControl,
     TurnSetup,
+    ProviderSelection,
+    PromptHistoryReplay,
     LockdownBindActivate,
     StoreAccess,
     StoreOther,
+    StoreRunJournal,
+    StoreProjectionCheckpoint,
+    StoreIdleSettlement,
+    StoreMemoryRelease,
+    RunStatus,
+    ToolCatalog,
+    LockdownSnapshot,
+    ObserveAdmission,
+    AllocatorRelief,
+    EventEncode,
+    EventDecode,
+    StoreHookDispatch,
+    StoreReplyProjection,
     StoreOwnerLockWait,
     StoreConnectionLockWait,
     StoreQueryReplay,
@@ -132,11 +147,18 @@ pub enum Phase {
     DirectoryPrep,
     SocketHandshake,
     CapabilityCatalog,
+    ToolCacheBuild,
     Submit,
     Rpc,
     StoreJournal,
     ProjectionDigest,
     ProviderAssembly,
+    /// Compiling, revalidating or compacting the conversation the provider
+    /// sees (prompt-history projection, tree head, append-prefix compaction).
+    ProviderViewCompile,
+    /// Shaping one provider request from that view outside provider
+    /// preparation: footprint/token estimates and the attempt-ledger fact.
+    ProviderViewRequest,
     StreamDecode,
     ToolDispatch,
     CompletionRender,
@@ -150,9 +172,24 @@ impl Phase {
             Self::ClientControl => "client_control",
             Self::TurnControl => "turn_control",
             Self::TurnSetup => "turn_setup",
+            Self::ProviderSelection => "provider_selection",
+            Self::PromptHistoryReplay => "prompt_history_replay",
             Self::LockdownBindActivate => "lockdown_bind_activate",
             Self::StoreAccess => "store_access",
             Self::StoreOther => "store_other",
+            Self::StoreRunJournal => "store_run_journal",
+            Self::StoreProjectionCheckpoint => "store_projection_checkpoint",
+            Self::StoreIdleSettlement => "store_idle_settlement",
+            Self::StoreMemoryRelease => "store_memory_release",
+            Self::RunStatus => "run_status",
+            Self::ToolCatalog => "tool_catalog",
+            Self::LockdownSnapshot => "lockdown_snapshot",
+            Self::ObserveAdmission => "observe_admission",
+            Self::AllocatorRelief => "allocator_relief",
+            Self::EventEncode => "event_encode",
+            Self::EventDecode => "event_decode",
+            Self::StoreHookDispatch => "store_hook_dispatch",
+            Self::StoreReplyProjection => "store_reply_projection",
             Self::StoreOwnerLockWait => "store_owner_lock_wait",
             Self::StoreConnectionLockWait => "store_connection_lock_wait",
             Self::StoreQueryReplay => "store_query_replay",
@@ -169,11 +206,14 @@ impl Phase {
             Self::DirectoryPrep => "directory_prep",
             Self::SocketHandshake => "socket_handshake",
             Self::CapabilityCatalog => "capability_catalog",
+            Self::ToolCacheBuild => "tool_cache_build",
             Self::Submit => "submit",
             Self::Rpc => "rpc",
             Self::StoreJournal => "store_journal",
             Self::ProjectionDigest => "projection_digest",
             Self::ProviderAssembly => "provider_assembly",
+            Self::ProviderViewCompile => "provider_view_compile",
+            Self::ProviderViewRequest => "provider_view_request",
             Self::StreamDecode => "stream_decode",
             Self::ToolDispatch => "tool_dispatch",
             Self::CompletionRender => "completion_render",
@@ -292,6 +332,12 @@ pub fn store_scope_for(phase: Phase, caller: StoreReadCaller) -> StoreScope {
     debug_assert!(matches!(
         phase,
         Phase::StoreOther
+            | Phase::StoreRunJournal
+            | Phase::StoreProjectionCheckpoint
+            | Phase::StoreIdleSettlement
+            | Phase::StoreMemoryRelease
+            | Phase::StoreHookDispatch
+            | Phase::StoreReplyProjection
             | Phase::StoreOwnerLockWait
             | Phase::StoreConnectionLockWait
             | Phase::StoreQueryReplay
