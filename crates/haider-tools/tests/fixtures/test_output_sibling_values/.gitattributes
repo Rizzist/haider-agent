@@ -1,0 +1,2 @@
+# Real Cargo captures retain original line endings and printed whitespace.
+*.raw -text -eol -whitespace

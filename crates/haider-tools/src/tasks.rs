@@ -467,29 +467,120 @@ impl EffectBroker {
     }
 }
 
-/// Deterministic completion digest for one background task: the SAME
-/// reduced inline view a foreground `process_exec` result would show for
-/// these secret-redacted retained bytes ([`crate::reduce_tool_output`] is
-/// the single reduction path — no second reducer), then byte-capped to the
-/// notice tail budget with the shared head/tail elision. The boolean reports
+/// Deterministic completion digest for one background task, using the same
+/// adapter as foreground `process_exec` for secret-redacted retained bytes
+/// ([`crate::reduce_tool_output`] is the shared reduction path). Rust uses
+/// the smaller notice budget while
+/// selecting whole diagnostics and failure details; other adapters keep the
+/// shared head/tail cap after reduction. The boolean reports
 /// whether the digest displays the complete retained output; only an
 /// incomplete display earns a paging pointer (row-63 policy). Reapplying to
 /// the same bytes always produces byte-identical output.
 #[must_use]
 pub fn task_completion_digest(retained: &[u8], failed: bool) -> Option<(String, bool)> {
+    task_completion_digest_for_command("", retained, failed)
+}
+
+/// Completion digest using the same output route as foreground shell output.
+#[must_use]
+pub fn task_completion_digest_for_command(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+) -> Option<(String, bool)> {
+    task_completion_digest_with_source(command, retained, failed, None)
+}
+
+/// Complete observed safe-source counts survive the live retention cap.
+#[must_use]
+pub fn task_completion_digest_with_source(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+    source_totals: Option<(usize, usize)>,
+) -> Option<(String, bool)> {
+    task_completion_digest_with_segments(command, retained, failed, source_totals)
+        .map(|(view, complete)| (view.text, complete))
+}
+
+/// Completion text with structural source identities before task serialization.
+#[must_use]
+pub fn task_completion_digest_with_segments(
+    command: &str,
+    retained: &[u8],
+    failed: bool,
+    source_totals: Option<(usize, usize)>,
+) -> Option<(crate::RenderedOutput, bool)> {
     if retained.is_empty() {
         return None;
     }
+    let digest_budget = haider_protocol::task::TASK_TAIL_BYTES.saturating_sub(1024);
+    if let Err(error) = std::str::from_utf8(retained) {
+        let totals = source_totals.unwrap_or((
+            retained.len(),
+            retained.iter().filter(|&&byte| byte == b'\n').count()
+                + usize::from(!retained.ends_with(b"\n")),
+        ));
+        if error.error_len().is_none() {
+            // The retention cap split one UTF-8 character. Keep the wave's
+            // lossy text and route, excluding its generated replacement from
+            // every subsequent source selection.
+            let text = String::from_utf8_lossy(retained);
+            let reduced = crate::shell::reduce_command_output_with_source_tail(
+                "process_exec",
+                command,
+                &text,
+                failed,
+                digest_budget,
+                Some(totals),
+                3,
+            );
+            return Some((
+                crate::RenderedOutput {
+                    text: reduced.text,
+                    source: reduced.source,
+                },
+                false,
+            ));
+        }
+        // Binary output keeps its normal lossy display with explicit origin
+        // spans, so replacements never become retained source bytes.
+        let (text, mut source) = crate::OutputSource::from_bytes(retained);
+        source.bytes = totals.0;
+        source.lines = totals.1;
+        let capped = source.cap(
+            &text,
+            digest_budget,
+            "background_task_digest_byte_cap",
+            true,
+        );
+        let source = source.after_cap(text.len(), &capped);
+        return Some((
+            crate::RenderedOutput {
+                text: capped.text,
+                source,
+            },
+            false,
+        ));
+    }
     let output = String::from_utf8_lossy(retained).into_owned();
-    let reduced = crate::reduce_tool_output("process_exec", &output, failed);
-    let digest = haider_protocol::context::elide_text_head_tail(
-        &reduced.text,
-        haider_protocol::task::TASK_TAIL_BYTES,
-        "background_task_digest_byte_cap",
-    )
-    .map_or(reduced.text, |elided| elided.text);
-    let complete = digest == output;
-    Some((digest, complete))
+    // Select directly from the safe retained source at the final budget.
+    let digest = crate::reduce_command_output_with_source(
+        "process_exec",
+        command,
+        &output,
+        failed,
+        digest_budget,
+        source_totals,
+    );
+    let complete = digest.source.retained_counts().0 == digest.source.bytes;
+    Some((
+        crate::RenderedOutput {
+            text: digest.text,
+            source: digest.source,
+        },
+        complete,
+    ))
 }
 
 /// Bounded combined stdout+stderr for one background task: a retained head
@@ -505,6 +596,8 @@ pub struct TaskOutputBuffer {
     tail: VecDeque<u8>,
     tail_cap: usize,
     total: u64,
+    source_newlines: usize,
+    source_ends_with_newline: bool,
     progress_stdout: TaskProgressLine,
     progress_stderr: TaskProgressLine,
     progress_stream: Option<OutputStream>,
@@ -585,6 +678,8 @@ impl TaskOutputBuffer {
             tail: VecDeque::new(),
             tail_cap,
             total: 0,
+            source_newlines: 0,
+            source_ends_with_newline: false,
             progress_stdout: TaskProgressLine::default(),
             progress_stderr: TaskProgressLine::default(),
             progress_stream: None,
@@ -636,6 +731,12 @@ impl TaskOutputBuffer {
         use sha2::Digest as _;
         self.original_hasher.update(bytes);
         self.total = self.total.saturating_add(bytes.len() as u64);
+        self.source_newlines = self
+            .source_newlines
+            .saturating_add(bytes.iter().filter(|&&byte| byte == b'\n').count());
+        if !bytes.is_empty() {
+            self.source_ends_with_newline = bytes.ends_with(b"\n");
+        }
         let room = self.retain_cap.saturating_sub(self.retained.len());
         self.retained
             .extend_from_slice(&bytes[..bytes.len().min(room)]);
@@ -648,6 +749,12 @@ impl TaskOutputBuffer {
     #[must_use]
     pub fn total_bytes(&self) -> u64 {
         self.total
+    }
+
+    /// Exact source lines observed before retention, including a final partial line.
+    #[must_use]
+    pub fn source_lines(&self) -> usize {
+        self.source_newlines + usize::from(self.total > 0 && !self.source_ends_with_newline)
     }
 
     /// Bytes in the current safe rendering, including unfinished lines after

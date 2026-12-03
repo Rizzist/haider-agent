@@ -1,0 +1,42 @@
+[
+  {
+    "name": "assignment",
+    "command": "A=x ! cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970",
+    "bytes": 68460
+  },
+  {
+    "name": "redirection",
+    "command": ">neg.out ! cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970",
+    "bytes": 68460
+  },
+  {
+    "name": "double-negation",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'\ncargo check --offline\n! ! cargo test",
+    "expected": "Compiler",
+    "rc": 2,
+    "sha256": "c87387afd9f7f20ded8be46261ac3689d61e9bdc249cbe1b3c133b7bdbb78c47",
+    "bytes": 68528
+  },
+  {
+    "name": "missing-command",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'\ncargo check --offline\ncargo test &&",
+    "expected": "Compiler",
+    "rc": 2,
+    "sha256": "588b5260059bdbda30f2a00367a1c1e2401a7ae3560e360d67c5bbf37107e2ff",
+    "bytes": 68488
+  },
+  {
+    "name": "quoted-control",
+    "command": "'!' cargo test; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline",
+    "expected": "Compiler",
+    "rc": 101,
+    "sha256": "70b0651602972a0aac101348d198aee1a7501cf6764bb1e5252bb24007fad970",
+    "bytes": 68460
+  }
+]

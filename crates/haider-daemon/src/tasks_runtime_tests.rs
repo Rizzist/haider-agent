@@ -1137,6 +1137,36 @@ async fn run_task_to_completion(label: &str, command: &str) -> (TaskCompleted, V
     };
     dispatcher.close().await.expect("dispatcher close");
     hub.shutdown().await.expect("hub shutdown");
+    let reloaded = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("reload hub");
+    let facade = TaskFacade::with_kill_grace(reloaded.clone(), Duration::from_millis(200));
+    facade
+        .adopt_session_with_probe(&session_id, |_| PidLiveness::Dead)
+        .await
+        .expect("reload task");
+    assert!(
+        reloaded.task_registry().get(&session_id, &task).is_none(),
+        "completed tasks stay lazy after adoption"
+    );
+    let status = facade
+        .task_output(&session_id, task.as_str(), None)
+        .await
+        .expect("reload task status");
+    let entry = reloaded
+        .task_registry()
+        .get(&session_id, &task)
+        .expect("reloaded task");
+    assert_eq!(
+        entry.command, command,
+        "durable command survives task reload"
+    );
+    let status: serde_json::Value =
+        serde_json::from_str(status.payload_text()).expect("reloaded status JSON");
+    assert_eq!(
+        status["digest"].as_str(),
+        completed.output_digest.as_deref(),
+        "completion digest survives lazy reload"
+    );
+    reloaded.shutdown().await.expect("shutdown reloaded hub");
     store.close().await.expect("store close");
     (completed, bytes)
 }
@@ -2739,4 +2769,70 @@ async fn test_run_permission_parity_with_process_exec() {
     fenced.close().await.expect("close fenced dispatcher");
     hub.shutdown().await.expect("shutdown");
     store.close().await.expect("close store");
+}
+
+fn cargo_output_fixture(body: &str) -> (tempfile::TempDir, String) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let directory = tempfile::tempdir().expect("Cargo fixture directory");
+    let program = directory.path().join("cargo");
+    std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).expect("Cargo fixture");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+        .expect("executable Cargo fixture");
+    let quoted = format!("'{}'", program.to_string_lossy().replace('\'', "'\\''"));
+    (directory, quoted)
+}
+
+#[tokio::test]
+async fn unframed_shell_test_completion_uses_wave_output_route() {
+    // The program produces test output before any libtest framing. The
+    // recorded command still invokes Cargo in program position.
+    let (_fixture, cargo) = cargo_output_fixture(
+        "i=0; while [ $i -lt 80 ]; do printf 'error[E0308]: background_%s\\n --> src/lib.rs:%s:59\\n' $i $i; i=$((i+1)); done",
+    );
+    let command = format!("{cargo} bench");
+    let (completed, bytes) = run_task_to_completion("unframed-bench", &command).await;
+    let digest = completed.output_digest.expect("digest");
+    assert!(
+        !digest.lines().any(|line| line.starts_with("rust:")),
+        "{digest}"
+    );
+    assert!(digest.contains("error[E0308]") && digest.contains("src/lib.rs:"));
+    assert!(digest.contains("omitted") && digest.contains("task_output"));
+    let expected = haider_tools::task_completion_digest_for_command(&command, &bytes, false)
+        .expect("digest")
+        .0;
+    assert_eq!(digest, expected);
+}
+
+#[tokio::test]
+async fn shell_output_route_survives_background_completion() {
+    let (_fixture, cargo) =
+        cargo_output_fixture("printf 'error[E0308]: mismatched types\\n --> src/lib.rs:2:43\\n'");
+    for (name, command) in [
+        (
+            "compiler-framing",
+            format!("printf 'running 1 test\\n'; {cargo} check"),
+        ),
+        (
+            "unknown-framing",
+            "printf 'running 1 test\\nerror[E0308]: printed example\\n --> src/lib.rs:2:43\\n'".to_owned(),
+        ),
+        (
+            "test-command",
+            format!("{cargo} test"),
+        ),
+        (
+            "wrapped-test",
+            "cargo() { printf 'error[E0308]: printed example\\n --> src/lib.rs:2:43\\n'; }; wrapper() { cargo test; }; wrapper cargo test".to_owned(),
+        ),
+    ] {
+        let (completed, bytes) = run_task_to_completion(name, &command).await;
+        let digest = completed.output_digest.expect("digest");
+        let expected = haider_tools::task_completion_digest_for_command(&command, &bytes, false)
+            .expect("digest")
+            .0;
+        assert_eq!(digest, expected, "{name}");
+        assert!(!digest.lines().any(|line| line.starts_with("rust:")), "{digest}");
+    }
 }

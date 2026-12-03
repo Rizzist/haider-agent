@@ -136,3 +136,39 @@ The policy was informed by Command Code's public [context management
 documentation](https://commandcode.ai/docs/context), but the thresholds,
 minimum-yield guard, durable structural-selection replay, and typed accounting
 surface are Haider's own design.
+
+## Rust process output
+
+Rust compiler and libtest reduction selects complete failure/error bodies first,
+then a compact headline/location or test name/panic/assertion index. Long
+assertion values retain their labels and both ends with an excerpt marker;
+a pretty-printed multi-line value keeps its opening and closing rows. Within one
+failure, the name and primary panic location are identity. Other required repair
+lines (assertion messages, values, repeated panics, `Caused by:` chains) share a
+per-failure budget measured as escaped bytes, and the rest are counted in a
+`more repair lines for this failure` marker, so one failure cannot crowd out the
+identities after it. Short repair values stay whole; longer context may shrink
+to the remaining budget. Omitted optional output lines are counted separately.
+Failure owners, counts and per-owner reports follow the wave test parser,
+including its behavior for repeated names and printed Cargo framing. Bounded
+verbatim excerpts can retain additional raw lines without assigning a failure
+owner. Attribution improvements are deferred to 974.
+Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
+
+The 64 KiB foreground output and 4 KiB background-notice caps are hard ceilings,
+including all accounting and elision markers and terminal diagnoses. The worker
+reserves the actor's appended exit/reason line, paging hint and typed truncation
+footer before selecting complete bodies. If their combined size requires a smaller
+budget, it selects bodies again from the safe capture in one linear pass. The actor
+enforces the ceiling again for legacy journal projections. Background digests reserve room
+for the notice metadata and paging pointer, and the complete notice is clamped
+again for legacy facts. If the remaining identity index
+cannot fit, it keeps the first N remaining identities and an exact
+`K more omitted; page with task_output` line. The capture remains pageable;
+hints instruct the agent to discover `task_output` with `list_tools` first.
+Medium Rust captures stay verbatim when their provider projection fits the cap
+and reduction plus paging/accounting overhead would grow the view.
+Generic and unrecognized adapters keep their
+existing adapter rules.
+When an oversized generic or legacy view needs a final head/tail cap, the
+presenter measures JSON escaping to fill the available provider byte budget.

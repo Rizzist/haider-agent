@@ -1,0 +1,10 @@
+warning: /Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r13/native-class/Cargo.toml: file `/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r13/native-class/runner.rs` found to be present in multiple build targets:
+  * `integration-test` target `custom`
+  * `bench` target `custom`
+   Compiling r13_class v0.1.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/astra-r13/native-class)
+    Finished `test` profile [unoptimized] target(s) in 2.44s
+     Running runner.rs (target/debug/deps/custom-9dc4e3df69738578)
+error[E0999]: R13_PRINTED_00 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails
+ --> printed_00.rs:99:1
+warning: R13_PRINTED_WARNING_00
+error[E0999]: R13_PRINTED_01 detailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetailsdetails

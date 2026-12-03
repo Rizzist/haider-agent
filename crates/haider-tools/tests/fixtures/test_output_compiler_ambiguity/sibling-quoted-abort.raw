@@ -1,0 +1,32 @@
+   Compiling quoted-abort-probe v0.0.0 (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r20-quoted-probe/producer)
+    Finished `test` profile [unoptimized] target(s) in 0.32s
+     Running unittests src/lib.rs (/Users/rizzist/Developer/haiderharness/worktrees/973-output-reducers/target/sol-r20-quoted-probe/target/debug/deps/quoted_abort_probe-9bcff3562f79888e)
+
+running 1 test
+test actual ... FAILED
+
+failures:
+
+---- actual stdout ----
+thread 'actual' panicked at printed.rs:123:4:
+R20_PRINTED_PANIC
+assertion `left == right` failed
+  left: "quoted example starts
+process didn't exit successfully: printed-process (signal: 6, SIGABRT: process abort signal)
+error[E0999]: printed compiler example
+ --> printed-quoted.rs:40:2
+error: could not compile `printed_example` (lib) due to 1 previous error
+quoted example ends"
+ right: "another value"
+
+thread 'actual' (60381086) panicked at src/lib.rs:8:5:
+R20_REAL_REPAIR
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    actual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

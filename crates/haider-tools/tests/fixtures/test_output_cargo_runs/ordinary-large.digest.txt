@@ -1,0 +1,12 @@
+cargo test: 1 failed, 0 passed, 0 ignored — 1 failing names indexed; bodies shown for 0 of 1 (other bodies indexed or omitted; long assertion values excerpted)
+     Running unittests src/lib.rs (target/astra-r2/reference/debug/deps/astra_reducer_fixture-112cf07175362c54)
+test actual ... FAILED
+thread 'actual' (26347031) panicked at src/lib.rs:23:5:
+Caused by:
+  process didn't exit successfully: `target/debug/deps/printed` (signal: 9, SIGKILL: kill)
+     Running tests/printed.rs
+REAL_REPAIR_MARKER
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`
+call list_tools({"filter":"task_output"}) first, then task_output for the capture
+{"haider_elision_v1":{"omitted_bytes":129125,"omitted_bytes_exact":false,"retained_head_bytes":725,"retained_tail_bytes":0,"scope":"process_output_adapter:test"}}

@@ -165,14 +165,24 @@ pub fn append_peer_message_to_provider_tail(messages: &mut Vec<Message>, message
 /// first-send and replay views use the same deterministic byte cap while the
 /// journal retains the raw JSON.
 struct ModelToolResultProjection {
+    source: Option<haider_tools::OutputSource>,
     preview: String,
     truncated: bool,
     savings: Option<OutputSavings>,
 }
 
+#[cfg(test)]
 fn model_tool_result_projection(
     tool_name: &str,
     result: &BoundedResult,
+) -> ModelToolResultProjection {
+    model_tool_result_projection_for_call(tool_name, result, "projection-call")
+}
+
+fn model_tool_result_projection_for_call(
+    tool_name: &str,
+    result: &BoundedResult,
+    call_id: &str,
 ) -> ModelToolResultProjection {
     // Old journals and explicitly configured catalogs still dispatch `exec`.
     let tool_name = if tool_name == "exec" {
@@ -188,11 +198,18 @@ fn model_tool_result_projection(
         let mut payload = result.clone();
         payload.preview = output;
         payload.truncation = None;
-        let mut projection = if let Some(savings) =
-            trusted_process_output_savings(result.payload_text())
-                .filter(|_| tool_name == "process_exec")
+        let mut projection = if tool_name == "process_exec" && !remote {
+            ModelToolResultProjection {
+                source: None,
+                preview: payload.preview.clone(),
+                truncated: result.truncated,
+                savings: trusted_process_output_savings(result.payload_text()),
+            }
+        } else if let Some(savings) = trusted_process_output_savings(result.payload_text())
+            .filter(|_| tool_name == "process_exec")
         {
             ModelToolResultProjection {
+                source: None,
                 preview: payload.preview,
                 truncated: result.truncated,
                 savings: Some(savings),
@@ -206,22 +223,134 @@ fn model_tool_result_projection(
             projection.preview = payload.preview;
             projection.truncated = true;
         }
-        if let Some(savings) = projection.savings.as_mut() {
-            let cost = OutputSavings::from_provider_request_bytes(
-                &savings.scope,
-                savings.input_bytes as usize,
-                haider_tools::provider_request_text_projection_bytes(&projection.preview),
-                savings.omitted_bytes as usize,
-                savings.omitted_bytes_exact,
-            );
-            savings.output_bytes = cost.output_bytes;
-            savings.estimated_tokens_after = cost.estimated_tokens_after;
-            savings.estimated_net_tokens_saved = cost.estimated_net_tokens_saved;
-            savings.estimated_tokens_saved = cost.estimated_tokens_saved;
+        if tool_name == "process_exec" {
+            enforce_process_model_cap(&mut projection, call_id, Some(result));
         }
+        refresh_model_projection_savings(&mut projection);
         return projection;
     }
-    model_tool_payload_projection(tool_name, result)
+    let mut projection = model_tool_payload_projection(tool_name, result);
+    if tool_name == "process_exec" {
+        enforce_process_model_cap(&mut projection, call_id, None);
+        refresh_model_projection_savings(&mut projection);
+    }
+    projection
+}
+
+fn enforce_process_model_cap(
+    projection: &mut ModelToolResultProjection,
+    call_id: &str,
+    result: Option<&BoundedResult>,
+) -> bool {
+    // Old journal envelopes can predate the worker's hard ceiling. Terminal
+    // diagnoses and typed footers are part of the complete provider view.
+    if haider_tools::provider_request_text_projection_bytes(&projection.preview)
+        <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+    {
+        return false;
+    }
+    // Printed paging instructions are data. The actual hint always names
+    // this tool call, even when the retained output prints a different hint.
+    let mut paging = format!(
+        "[Retained output: call list_tools({{\"filter\":\"task_output\"}}), then task_output({}); follow next_cursor until exhausted.]",
+        serde_json::json!({"task_id": format!("cap:{call_id}"), "cursor": 0}),
+    );
+    if haider_tools::provider_request_text_projection_bytes(&paging)
+        > haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES / 4
+    {
+        paging = "[Retained output: call list_tools({\"filter\":\"task_output\"}); page this call's capture with task_output.]".into();
+    }
+    let envelope = result
+        .and_then(|value| serde_json::from_str::<serde_json::Value>(value.payload_text()).ok());
+    let original = envelope
+        .as_ref()
+        .and_then(|value| value.get("output"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(&projection.preview);
+    let terminal = envelope
+        .as_ref()
+        .and_then(|value| value.get("exit_code"))
+        .and_then(serde_json::Value::as_i64)
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| {
+            result
+                .filter(|value| value.status != ToolResultStatus::Completed)
+                .and_then(|value| value.reason.clone())
+        });
+    let footer = result
+        .and_then(|value| value.truncation.as_ref())
+        .map(|value| value.marker())
+        .unwrap_or_default();
+    let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        .saturating_sub(haider_tools::provider_request_text_projection_bytes(
+            &paging,
+        ))
+        .saturating_sub(haider_tools::provider_request_text_projection_bytes(
+            terminal.as_deref().unwrap_or(""),
+        ))
+        .saturating_sub(haider_tools::provider_request_text_projection_bytes(
+            &footer,
+        ));
+    // Legacy preview flags and saved range unions do not locate SOURCE in a
+    // later cut. Only a complete capture matching the typed byte provenance
+    // lets this path build fresh ranges from the visible raw output.
+    let complete_source = result
+        .and_then(|value| value.truncation.as_ref())
+        .is_some_and(|marker| {
+            let full = haider_protocol::tool::ToolTruncation::from_bytes(original.as_bytes(), 0);
+            marker.original_bytes == full.original_bytes && marker.sha256 == full.sha256
+        });
+    let source = if complete_source {
+        haider_tools::OutputSource::complete(original)
+    } else {
+        // An old view can contain generated labels. Its display bytes cannot
+        // establish a lower bound on original SOURCE bytes omitted by this cut.
+        haider_tools::OutputSource::default()
+    };
+    let elided = source.cap(
+        original,
+        budget,
+        "process_provider_projection_byte_cap",
+        true,
+    );
+    projection.source = complete_source.then(|| source.after_cap(original.len(), &elided));
+    projection.preview = format!("{}\n{paging}", elided.text);
+    if let Some(terminal) = terminal {
+        append_tool_output_line(&mut projection.preview, &terminal);
+    }
+    if let Some((original, marker)) =
+        result.and_then(|value| value.truncation.clone().map(|marker| (value, marker)))
+    {
+        let mut payload = original.clone();
+        payload.preview = projection.preview.clone();
+        payload.truncation = None;
+        payload.declare_truncation(marker);
+        projection.preview = payload.preview;
+    }
+    projection.truncated = true;
+    projection.savings = Some(elided.savings);
+    true
+}
+
+fn refresh_model_projection_savings(projection: &mut ModelToolResultProjection) {
+    if let Some(savings) = projection.savings.as_mut() {
+        if let Some(source) = &projection.source {
+            savings.source_ranges = Some(source.source_ranges());
+        }
+        haider_tools::OutputSource::refresh_savings(savings);
+        let cost = OutputSavings::from_provider_request_bytes(
+            &savings.scope,
+            savings.input_bytes as usize,
+            haider_tools::provider_request_text_projection_bytes(&projection.preview),
+            savings.omitted_bytes as usize,
+            savings.omitted_bytes_exact,
+        );
+        savings.output_bytes = cost.output_bytes;
+        savings.estimated_tokens_after = cost.estimated_tokens_after;
+        savings.estimated_net_tokens_saved = cost.estimated_net_tokens_saved;
+        savings.estimated_tokens_saved = cost.estimated_tokens_saved;
+    }
 }
 
 /// Recognize only daemon-owned envelopes for the corresponding tool route.
@@ -357,6 +486,7 @@ fn model_tool_payload_projection(
             }
         });
         return ModelToolResultProjection {
+            source: None,
             preview: projected.preview,
             truncated: true,
             savings,
@@ -388,6 +518,7 @@ fn model_tool_payload_projection(
             )
         });
         return ModelToolResultProjection {
+            source: None,
             preview: result.preview.clone(),
             truncated: result.truncated,
             savings,
@@ -399,9 +530,26 @@ fn model_tool_payload_projection(
         && let Some(savings) = trusted_process_output_savings(&result.preview)
     {
         return ModelToolResultProjection {
+            source: None,
             preview: result.preview.clone(),
             truncated: true,
             savings: Some(savings),
+        };
+    }
+    if tool_name == "process_exec" && result.truncated {
+        // Serialized legacy markers are opaque data without original ranges.
+        // Never use their scalar count to create a new exact disclosure.
+        let elided = haider_tools::OutputSource::default().cap(
+            &result.preview,
+            INVENTORY_MODEL_PREVIEW_MAX_BYTES,
+            "bounded_tool_result",
+            true,
+        );
+        return ModelToolResultProjection {
+            source: None,
+            preview: elided.text,
+            truncated: true,
+            savings: Some(elided.savings),
         };
     }
     let scope = match tool_name {
@@ -432,6 +580,7 @@ fn model_tool_payload_projection(
                     omitted_bytes_exact,
                 );
                 return ModelToolResultProjection {
+                    source: None,
                     preview: elided.text,
                     truncated: true,
                     savings: Some(elided.savings),
@@ -476,12 +625,14 @@ fn model_tool_payload_projection(
                     },
                 );
                 return ModelToolResultProjection {
+                    source: None,
                     preview: elided.text,
                     truncated: true,
                     savings: Some(elided.savings),
                 };
             }
             return ModelToolResultProjection {
+                source: None,
                 preview: result.preview.clone(),
                 truncated: result.truncated,
                 savings: None,
@@ -500,12 +651,14 @@ fn model_tool_payload_projection(
                 omitted_bytes_exact,
             );
             return ModelToolResultProjection {
+                source: None,
                 preview: elided.text,
                 truncated: true,
                 savings: Some(elided.savings),
             };
         }
         return ModelToolResultProjection {
+            source: None,
             preview: result.preview.clone(),
             truncated: result.truncated,
             savings: None,
@@ -531,6 +684,7 @@ fn model_tool_payload_projection(
         },
     );
     ModelToolResultProjection {
+        source: None,
         preview: elided.text,
         truncated: true,
         savings: Some(elided.savings),
@@ -598,9 +752,10 @@ fn trusted_process_output_savings(preview: &str) -> Option<OutputSavings> {
     if !has_machine_marker {
         return None;
     }
-    let savings =
+    let mut savings =
         serde_json::from_value::<OutputSavings>(value.get("context_savings_detail")?.clone())
             .ok()?;
+    haider_tools::OutputSource::refresh_savings(&mut savings);
     (savings.scope == "process_result_model_boundary"
         && savings.output_bytes
             == u64::try_from(haider_tools::provider_request_text_projection_bytes(
@@ -610,8 +765,17 @@ fn trusted_process_output_savings(preview: &str) -> Option<OutputSavings> {
     .then_some(savings)
 }
 
+#[cfg(test)]
 pub(crate) fn model_tool_result_preview(tool_name: &str, result: &BoundedResult) -> (String, bool) {
-    let projection = model_tool_result_projection(tool_name, result);
+    model_tool_result_preview_for_call(tool_name, result, "projection-call")
+}
+
+pub(crate) fn model_tool_result_preview_for_call(
+    tool_name: &str,
+    result: &BoundedResult,
+    call_id: &str,
+) -> (String, bool) {
+    let projection = model_tool_result_projection_for_call(tool_name, result, call_id);
     (projection.preview, projection.truncated)
 }
 use haider_tools::{Plan, RequestInput, TodoWrite};
@@ -5823,7 +5987,11 @@ impl HarnessActor {
                                 },
                             });
                             if let Some(result) = tool.result.as_ref() {
-                                let projection = model_tool_result_projection(&tool.name, result);
+                                let projection = model_tool_result_projection_for_call(
+                                    &tool.name,
+                                    result,
+                                    &tool.call_id,
+                                );
                                 tool_results.push(Message::tool_result_with_receipt(
                                     tool.call_id.clone(),
                                     projection.preview,
@@ -11343,7 +11511,11 @@ impl HarnessActor {
                 .note_committed_tool_result(&result)
                 .await
                 .map_err(DriveError::Store)?;
-            let projection = model_tool_result_projection(&tools[index].name, &result);
+            let projection = model_tool_result_projection_for_call(
+                &tools[index].name,
+                &result,
+                &tools[index].call_id,
+            );
             tools.remove(index);
             return Ok(CompletedTool::Continue(Some(
                 Message::tool_result_with_receipt(
@@ -12294,7 +12466,11 @@ impl HarnessActor {
         let call_id = tools[index].call_id.clone();
         self.commit_tool_settlement_and_streaming(run_id, &tools[index], &result)
             .await?;
-        let projection = model_tool_result_projection(&tools[index].name, &result);
+        let projection = model_tool_result_projection_for_call(
+            &tools[index].name,
+            &result,
+            &tools[index].call_id,
+        );
         tools.remove(index);
         Ok(Message::tool_result_with_receipt(
             call_id,
@@ -12894,7 +13070,11 @@ impl HarnessActor {
                 .await?;
                 pending.item_completed = true;
             }
-            let projection = model_tool_result_projection(&tools[tool_index].name, &result);
+            let projection = model_tool_result_projection_for_call(
+                &tools[tool_index].name,
+                &result,
+                &tools[tool_index].call_id,
+            );
             tools.remove(tool_index);
             if child_still_running {
                 dispatcher
@@ -13203,7 +13383,9 @@ impl HarnessActor {
             },
         };
         let economy_update = savings_source
-            .and_then(|result| model_tool_result_projection(&tool.name, result).savings)
+            .and_then(|result| {
+                model_tool_result_projection_for_call(&tool.name, result, &tool.call_id).savings
+            })
             .map(|mut output| {
                 output.source_item_id = Some(tool.item_id.to_string());
                 self.config.context_economy.record_tool_output(output)

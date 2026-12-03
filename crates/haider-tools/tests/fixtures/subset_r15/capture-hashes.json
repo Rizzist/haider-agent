@@ -1,0 +1,879 @@
+[
+  {
+    "path": "large-compiler-commands.json",
+    "sha256": "855ccbe16430af6f728d3911c4003fb27d6401337a02a99cbc1f7cab06071733"
+  },
+  {
+    "path": "fresh-syntax-results.json",
+    "sha256": "5b8ed3bf2e7cc369c166dab3e0af67dee0b74684b93818b6b28db4c819e6a787"
+  },
+  {
+    "path": "brace-native-commands.unix.json",
+    "sha256": "acada382d73c6fba1619660c2499c0c7673ade82a202097fa3221706eb534a0a",
+    "source": "brace-native-commands.json"
+  },
+  {
+    "path": "syntax-siblings-results.json",
+    "sha256": "530f171c955d073b2a59ca364896407dc85f1dcc9681266fae18bf8341906bf1"
+  },
+  {
+    "path": "large-compiler/env-s.raw",
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4"
+  },
+  {
+    "path": "large-compiler/quoted-brace.raw",
+    "sha256": "085b85b260a974041b4d565bbb0f540c394d61cb5082611e4e6672a06d74984e"
+  },
+  {
+    "path": "large-compiler/nice.raw",
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4"
+  },
+  {
+    "path": "large-compiler/direct.raw",
+    "sha256": "d1d942d4fda41aa70c7b5f3c50803681648ffb454612421cb0d9c622f46ec0c4"
+  },
+  {
+    "path": "large-compiler/literal-brace.raw",
+    "sha256": "085b85b260a974041b4d565bbb0f540c394d61cb5082611e4e6672a06d74984e"
+  },
+  {
+    "path": "brace-native/zsh-redirection-and-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/bash-escaped-control-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-ordinary-control-crlf.raw",
+    "sha256": "d596e2ddd9670fe69722125779d0c388fce137fbbc372985b8c07128c9cfcae9"
+  },
+  {
+    "path": "brace-native/bash-redirection-and.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/bash-real-compiler-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/bash-close-argument-and-crlf.raw",
+    "sha256": "613ce9d21154a97e4a40c9bb9a1117cc7af0dc7a9b9e37b0c4be14a5a7980db3"
+  },
+  {
+    "path": "brace-native/zsh-cargo-build-close-crlf.raw",
+    "sha256": "57b20e921b9cbee56daba8a300fef1b2cb0c0dce838af55f426531a1899c473e"
+  },
+  {
+    "path": "brace-native/zsh-real-compiler-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/bash-env-value.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/sh-close-attached.raw",
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "path": "brace-native/zsh-cargo-build-close.raw",
+    "sha256": "4d06c2d64640ddfad7d228a797e01de5bd43978969b87146290d74c44a7c708d"
+  },
+  {
+    "path": "brace-native/zsh-close-attached.raw",
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "path": "brace-native/zsh-env-value.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/sh-nested-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-ordinary-control-and.raw",
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "path": "brace-native/bash-redirection-and-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/zsh-escaped-control-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-cargo-build-open-crlf.raw",
+    "sha256": "42016c23d5af1a046491e0ead6da306747798b7b2cc0d74b9111080b14b2c9ef"
+  },
+  {
+    "path": "brace-native/sh-rustc-version-close.raw",
+    "sha256": "27059715eddc0fa3dd1c229b55487ed5bcc483b5fd13c6a600ec2a9c43c3a526"
+  },
+  {
+    "path": "brace-native/bash-cargo-check-close-crlf.raw",
+    "sha256": "debefe6397e44b03b164e0994acfba849a095221289777bdac77501c5b9baef1"
+  },
+  {
+    "path": "brace-native/sh-real-subshell.raw",
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "path": "brace-native/sh-cargo-check-close.raw",
+    "sha256": "0e2b819862d0e03ed5e9f2dd4cb8e4df6a23e564342faf319da1a3ebd8283e87"
+  },
+  {
+    "path": "brace-native/bash-rustc-version-close.raw",
+    "sha256": "27059715eddc0fa3dd1c229b55487ed5bcc483b5fd13c6a600ec2a9c43c3a526"
+  },
+  {
+    "path": "brace-native/sh-redirection-and.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/sh-real-compiler-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/bash-assignment-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/sh-open-attached-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-braces-both-and.raw",
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "path": "brace-native/zsh-nested-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-case-cargo-crlf.raw",
+    "sha256": "7f1141007bb37c401b7f564a430bfa1ebb499c1f618a6013fab08fb33ce6f967"
+  },
+  {
+    "path": "brace-native/bash-real-subshell.raw",
+    "sha256": "d608a49add6ccb7f1da4f7093eb0ae91725a95258eee61cae0097959ff90ef74"
+  },
+  {
+    "path": "brace-native/zsh-assignment.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/zsh-real-group-crlf.raw",
+    "sha256": "9a52d16469b77533ea29fc1c92587ea6afc81d2427f52c706156a4b7e8919a2d"
+  },
+  {
+    "path": "brace-native/sh-ordinary-control-crlf.raw",
+    "sha256": "d596e2ddd9670fe69722125779d0c388fce137fbbc372985b8c07128c9cfcae9"
+  },
+  {
+    "path": "brace-native/zsh-real-compiler.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/zsh-braces-both.raw",
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "path": "brace-native/sh-rustc-version-open-crlf.raw",
+    "sha256": "eba5414fa2d90fefc6fd475ddbc23005271388070796bc7ba62dc47da6be8ce2"
+  },
+  {
+    "path": "brace-native/zsh-rustc-version-close.raw",
+    "sha256": "27059715eddc0fa3dd1c229b55487ed5bcc483b5fd13c6a600ec2a9c43c3a526"
+  },
+  {
+    "path": "brace-native/zsh-open-argument-and-crlf.raw",
+    "sha256": "c2324505600075a4e5cad7808d1e8e82922eb8634638c65f04163f0252b76519"
+  },
+  {
+    "path": "brace-native/zsh-quoted-control-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-open-argument-and.raw",
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "path": "brace-native/bash-nested.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/sh-case-cargo-crlf.raw",
+    "sha256": "7f1141007bb37c401b7f564a430bfa1ebb499c1f618a6013fab08fb33ce6f967"
+  },
+  {
+    "path": "brace-native/sh-quoted-control-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-redirection-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/bash-escaped-control-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-assignment-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/sh-redirection-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/zsh-rustc-version-open-crlf.raw",
+    "sha256": "eba5414fa2d90fefc6fd475ddbc23005271388070796bc7ba62dc47da6be8ce2"
+  },
+  {
+    "path": "brace-native/sh-open-attached-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-braces-both-and-crlf.raw",
+    "sha256": "7bef7e24a413ab04f5ffef17dd4faa5eb2bc2348dfbe16ba087d1502fa482654"
+  },
+  {
+    "path": "brace-native/bash-quoted-control-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-close-argument-crlf.raw",
+    "sha256": "7bef7e24a413ab04f5ffef17dd4faa5eb2bc2348dfbe16ba087d1502fa482654"
+  },
+  {
+    "path": "brace-native/zsh-open-attached.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-quoted-control-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-cargo-check-open-crlf.raw",
+    "sha256": "dd9b58d3844a3616fa76e9fba3f1387766be80ef587ebb77392ac419d1c55862"
+  },
+  {
+    "path": "brace-native/zsh-function-cargo-crlf.raw",
+    "sha256": "71aa1f33d638749274c82b96b9d9c9d738b27b7b8741ca8156866eecec5a18d6"
+  },
+  {
+    "path": "brace-native/sh-open-attached-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-ordinary-control-and-crlf.raw",
+    "sha256": "d596e2ddd9670fe69722125779d0c388fce137fbbc372985b8c07128c9cfcae9"
+  },
+  {
+    "path": "brace-native/zsh-case-rustc-crlf.raw",
+    "sha256": "7f1141007bb37c401b7f564a430bfa1ebb499c1f618a6013fab08fb33ce6f967"
+  },
+  {
+    "path": "brace-native/bash-close-attached.raw",
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "path": "brace-native/bash-braces-both-and-crlf.raw",
+    "sha256": "40568ffee9d63c2a583d4cfb283ed6839cce1a883cef9b213c9adf574024d153"
+  },
+  {
+    "path": "brace-native/bash-real-group.raw",
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "path": "brace-native/bash-open-argument.raw",
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "path": "brace-native/bash-open-attached-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-quoted-control-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-case-cargo.raw",
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "path": "brace-native/bash-open-argument-and-crlf.raw",
+    "sha256": "c2324505600075a4e5cad7808d1e8e82922eb8634638c65f04163f0252b76519"
+  },
+  {
+    "path": "brace-native/sh-quoted-control-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-open-attached-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-nested-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-cargo-check-close.raw",
+    "sha256": "0e2b819862d0e03ed5e9f2dd4cb8e4df6a23e564342faf319da1a3ebd8283e87"
+  },
+  {
+    "path": "brace-native/sh-braces-both-crlf.raw",
+    "sha256": "40568ffee9d63c2a583d4cfb283ed6839cce1a883cef9b213c9adf574024d153"
+  },
+  {
+    "path": "brace-native/bash-rustc-version-close-crlf.raw",
+    "sha256": "23adfd89ea2f15d69bf2f2acbab5b195cf0ec795475890c23a4d753310a9dd2e"
+  },
+  {
+    "path": "brace-native/sh-cargo-check-open-crlf.raw",
+    "sha256": "9b99d990188c63878be654c6078d2b2f66746f0273b9ba8d3e83e8351735e6ef"
+  },
+  {
+    "path": "brace-native/bash-cargo-check-open.raw",
+    "sha256": "f9fa7f46f7f08757008a3ac10fdc911138f162f38ea5346919f0995a6c3a8b8e"
+  },
+  {
+    "path": "brace-native/sh-close-argument-crlf.raw",
+    "sha256": "613ce9d21154a97e4a40c9bb9a1117cc7af0dc7a9b9e37b0c4be14a5a7980db3"
+  },
+  {
+    "path": "brace-native/bash-function-cargo-crlf.raw",
+    "sha256": "71aa1f33d638749274c82b96b9d9c9d738b27b7b8741ca8156866eecec5a18d6"
+  },
+  {
+    "path": "brace-native/zsh-case-rustc.raw",
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "path": "brace-native/bash-braces-both.raw",
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "path": "brace-native/zsh-braces-both-crlf.raw",
+    "sha256": "7bef7e24a413ab04f5ffef17dd4faa5eb2bc2348dfbe16ba087d1502fa482654"
+  },
+  {
+    "path": "brace-native/bash-cargo-build-close-crlf.raw",
+    "sha256": "57b20e921b9cbee56daba8a300fef1b2cb0c0dce838af55f426531a1899c473e"
+  },
+  {
+    "path": "brace-native/bash-cargo-build-open.raw",
+    "sha256": "52b4b804b64d8c827e7b631fb0e8020e3678757156e9a688358c6390ef34a31d"
+  },
+  {
+    "path": "brace-native/bash-close-argument-crlf.raw",
+    "sha256": "613ce9d21154a97e4a40c9bb9a1117cc7af0dc7a9b9e37b0c4be14a5a7980db3"
+  },
+  {
+    "path": "brace-native/sh-function-cargo-crlf.raw",
+    "sha256": "71aa1f33d638749274c82b96b9d9c9d738b27b7b8741ca8156866eecec5a18d6"
+  },
+  {
+    "path": "brace-native/sh-open-argument.raw",
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "path": "brace-native/sh-open-argument-and.raw",
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "path": "brace-native/sh-nested-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-close-attached-and-crlf.raw",
+    "sha256": "2a7af0dd3af541a69c8a6b7965ac2f964578bcf61570e672d087ef5421e299d9"
+  },
+  {
+    "path": "brace-native/zsh-escaped-control.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-open-attached-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-quoted-control-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-cargo-check-close-crlf.raw",
+    "sha256": "debefe6397e44b03b164e0994acfba849a095221289777bdac77501c5b9baef1"
+  },
+  {
+    "path": "brace-native/sh-quoted-control-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-ordinary-control.raw",
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "path": "brace-native/zsh-ordinary-control.raw",
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "path": "brace-native/sh-real-group.raw",
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "path": "brace-native/sh-close-attached-and-crlf.raw",
+    "sha256": "2a7af0dd3af541a69c8a6b7965ac2f964578bcf61570e672d087ef5421e299d9"
+  },
+  {
+    "path": "brace-native/sh-redirection.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/sh-env-value.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/zsh-ordinary-control-and.raw",
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "path": "brace-native/bash-ordinary-control.raw",
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "path": "brace-native/zsh-open-attached-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-assignment.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/zsh-redirection.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/zsh-ordinary-control-and-crlf.raw",
+    "sha256": "d596e2ddd9670fe69722125779d0c388fce137fbbc372985b8c07128c9cfcae9"
+  },
+  {
+    "path": "brace-native/bash-cargo-check-open-crlf.raw",
+    "sha256": "f7426fbb0a327abd0d86fbc57717a49752e61e05f33ffa0b499a81a618a924d8"
+  },
+  {
+    "path": "brace-native/zsh-rustc-version-close-crlf.raw",
+    "sha256": "23adfd89ea2f15d69bf2f2acbab5b195cf0ec795475890c23a4d753310a9dd2e"
+  },
+  {
+    "path": "brace-native/sh-close-argument-and.raw",
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "path": "brace-native/sh-escaped-control.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/sh-redirection-and-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/sh-escaped-control-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-close-argument-and.raw",
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "path": "brace-native/zsh-open-argument-and.raw",
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "path": "brace-native/sh-close-argument.raw",
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "path": "brace-native/bash-ordinary-control-and.raw",
+    "sha256": "ca4a0e4467aed7d2aeca63db4042feb75ff28a7ce733bd9da624cc0856d5ef3d"
+  },
+  {
+    "path": "brace-native/zsh-cargo-build-open.raw",
+    "sha256": "52b4b804b64d8c827e7b631fb0e8020e3678757156e9a688358c6390ef34a31d"
+  },
+  {
+    "path": "brace-native/bash-escaped-control.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/sh-open-argument-and-crlf.raw",
+    "sha256": "c2324505600075a4e5cad7808d1e8e82922eb8634638c65f04163f0252b76519"
+  },
+  {
+    "path": "brace-native/sh-nested.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-close-argument.raw",
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "path": "brace-native/sh-cargo-build-open.raw",
+    "sha256": "52b4b804b64d8c827e7b631fb0e8020e3678757156e9a688358c6390ef34a31d"
+  },
+  {
+    "path": "brace-native/bash-function-cargo.raw",
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "path": "brace-native/sh-real-compiler.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/zsh-close-argument-and.raw",
+    "sha256": "c336ada7f7c2a87fbb5343064b2796bed7f248b6eca6a9f2584b989ae483afd6"
+  },
+  {
+    "path": "brace-native/bash-quoted-control.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-cargo-check-open.raw",
+    "sha256": "6e1bb2448a123e772a1042fa2a66b096d47f5b58b890d9f5b737ec33fc24fbea"
+  },
+  {
+    "path": "brace-native/sh-cargo-check-open.raw",
+    "sha256": "7cefffe8bf3ddbe425f1b4fa34a3687d3e41427ab58a4bc52f6512936abda0e3"
+  },
+  {
+    "path": "brace-native/bash-braces-both-crlf.raw",
+    "sha256": "40568ffee9d63c2a583d4cfb283ed6839cce1a883cef9b213c9adf574024d153"
+  },
+  {
+    "path": "brace-native/sh-escaped-control-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-cargo-build-close-crlf.raw",
+    "sha256": "d3afbe478c2adaf713b78928fd7ea1aa5d41d5249f67fe23d0869c59dd491f5b"
+  },
+  {
+    "path": "brace-native/bash-cargo-build-close.raw",
+    "sha256": "4d06c2d64640ddfad7d228a797e01de5bd43978969b87146290d74c44a7c708d"
+  },
+  {
+    "path": "brace-native/bash-real-compiler.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/sh-assignment.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/zsh-real-subshell.raw",
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "path": "brace-native/bash-function-rustc.raw",
+    "sha256": "bc9797bdd50eaeaf5aa103745aa5f6515f5f118fdfddd208afa7288fd1e8152c"
+  },
+  {
+    "path": "brace-native/bash-case-rustc-crlf.raw",
+    "sha256": "8ab9171a20f5e7899bb960d581c820bab01ea3f072b9ce584e9b3f270eeea469"
+  },
+  {
+    "path": "brace-native/bash-env-value-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/bash-nested-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-close-attached-and-crlf.raw",
+    "sha256": "2a7af0dd3af541a69c8a6b7965ac2f964578bcf61570e672d087ef5421e299d9"
+  },
+  {
+    "path": "brace-native/sh-case-rustc-crlf.raw",
+    "sha256": "7f1141007bb37c401b7f564a430bfa1ebb499c1f618a6013fab08fb33ce6f967"
+  },
+  {
+    "path": "brace-native/zsh-nested.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-ordinary-control-crlf.raw",
+    "sha256": "d596e2ddd9670fe69722125779d0c388fce137fbbc372985b8c07128c9cfcae9"
+  },
+  {
+    "path": "brace-native/bash-nested-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-close-argument-and-crlf.raw",
+    "sha256": "7bef7e24a413ab04f5ffef17dd4faa5eb2bc2348dfbe16ba087d1502fa482654"
+  },
+  {
+    "path": "brace-native/zsh-case-cargo-crlf.raw",
+    "sha256": "7f1141007bb37c401b7f564a430bfa1ebb499c1f618a6013fab08fb33ce6f967"
+  },
+  {
+    "path": "brace-native/zsh-real-subshell-crlf.raw",
+    "sha256": "9a52d16469b77533ea29fc1c92587ea6afc81d2427f52c706156a4b7e8919a2d"
+  },
+  {
+    "path": "brace-native/sh-close-attached-and.raw",
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "path": "brace-native/bash-redirection.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/bash-escaped-control-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-redirection-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/zsh-function-rustc-crlf.raw",
+    "sha256": "b654e43c315111dcfe94d8d8cd3d6cbcb661fe0d5936663712e8544423feb4ef"
+  },
+  {
+    "path": "brace-native/zsh-assignment-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/bash-case-rustc.raw",
+    "sha256": "26741cceb3df24bf422a1cc0d325fdfa53b22cf6cff06b2fc263677d24d3a48c"
+  },
+  {
+    "path": "brace-native/bash-open-argument-crlf.raw",
+    "sha256": "c2324505600075a4e5cad7808d1e8e82922eb8634638c65f04163f0252b76519"
+  },
+  {
+    "path": "brace-native/bash-rustc-version-open.raw",
+    "sha256": "db7b7208cfd7e81ba424014b4df831e6a9729106f78836b59635a44366dc4ed8"
+  },
+  {
+    "path": "brace-native/bash-braces-both-and.raw",
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "path": "brace-native/bash-real-subshell-crlf.raw",
+    "sha256": "846ffbe742b26631b22185b4f44d0e4cb57b3b26912798f2cd3307f64cb1e6b8"
+  },
+  {
+    "path": "brace-native/bash-open-attached.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-real-group-crlf.raw",
+    "sha256": "9a52d16469b77533ea29fc1c92587ea6afc81d2427f52c706156a4b7e8919a2d"
+  },
+  {
+    "path": "brace-native/zsh-rustc-version-open.raw",
+    "sha256": "db7b7208cfd7e81ba424014b4df831e6a9729106f78836b59635a44366dc4ed8"
+  },
+  {
+    "path": "brace-native/sh-escaped-control-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/sh-braces-both-and-crlf.raw",
+    "sha256": "40568ffee9d63c2a583d4cfb283ed6839cce1a883cef9b213c9adf574024d153"
+  },
+  {
+    "path": "brace-native/zsh-open-argument-crlf.raw",
+    "sha256": "c2324505600075a4e5cad7808d1e8e82922eb8634638c65f04163f0252b76519"
+  },
+  {
+    "path": "brace-native/sh-close-argument-and-crlf.raw",
+    "sha256": "613ce9d21154a97e4a40c9bb9a1117cc7af0dc7a9b9e37b0c4be14a5a7980db3"
+  },
+  {
+    "path": "brace-native/sh-real-group-crlf.raw",
+    "sha256": "9a52d16469b77533ea29fc1c92587ea6afc81d2427f52c706156a4b7e8919a2d"
+  },
+  {
+    "path": "brace-native/zsh-cargo-build-open-crlf.raw",
+    "sha256": "42016c23d5af1a046491e0ead6da306747798b7b2cc0d74b9111080b14b2c9ef"
+  },
+  {
+    "path": "brace-native/sh-real-subshell-crlf.raw",
+    "sha256": "9a52d16469b77533ea29fc1c92587ea6afc81d2427f52c706156a4b7e8919a2d"
+  },
+  {
+    "path": "brace-native/zsh-close-attached-and.raw",
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "path": "brace-native/bash-close-argument.raw",
+    "sha256": "c636029a89cc6c617c6c622f7aeb0d906c150cf3f23d124ce07e9e2aa1897fc0"
+  },
+  {
+    "path": "brace-native/sh-rustc-version-close-crlf.raw",
+    "sha256": "23adfd89ea2f15d69bf2f2acbab5b195cf0ec795475890c23a4d753310a9dd2e"
+  },
+  {
+    "path": "brace-native/zsh-close-attached-crlf.raw",
+    "sha256": "2a7af0dd3af541a69c8a6b7965ac2f964578bcf61570e672d087ef5421e299d9"
+  },
+  {
+    "path": "brace-native/sh-case-cargo.raw",
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "path": "brace-native/zsh-escaped-control-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/zsh-quoted-control.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/sh-braces-both.raw",
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "path": "brace-native/sh-open-argument-crlf.raw",
+    "sha256": "c2324505600075a4e5cad7808d1e8e82922eb8634638c65f04163f0252b76519"
+  },
+  {
+    "path": "brace-native/zsh-function-cargo.raw",
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "path": "brace-native/sh-braces-both-and.raw",
+    "sha256": "45e20d935c58b55eb1565a8a0eaefbb35eb02353beb547dc8c2c5c963b56d62b"
+  },
+  {
+    "path": "brace-native/sh-rustc-version-open.raw",
+    "sha256": "db7b7208cfd7e81ba424014b4df831e6a9729106f78836b59635a44366dc4ed8"
+  },
+  {
+    "path": "brace-native/sh-cargo-check-close-crlf.raw",
+    "sha256": "debefe6397e44b03b164e0994acfba849a095221289777bdac77501c5b9baef1"
+  },
+  {
+    "path": "brace-native/sh-function-cargo.raw",
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "path": "brace-native/zsh-open-argument.raw",
+    "sha256": "eab8bbfd74a37aaec1509709fc8c648e83805ead56572277213bd9883cbb95c2"
+  },
+  {
+    "path": "brace-native/sh-nested-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-quoted-control.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-open-attached-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-close-attached-and.raw",
+    "sha256": "06a007b689a552365bf804e9697ccfa274443276df16a245161a127943320ae1"
+  },
+  {
+    "path": "brace-native/bash-ordinary-control-and-crlf.raw",
+    "sha256": "d596e2ddd9670fe69722125779d0c388fce137fbbc372985b8c07128c9cfcae9"
+  },
+  {
+    "path": "brace-native/sh-function-rustc.raw",
+    "sha256": "136845d2223985392c58c169384233288a5dd90c8ce695aefb52f14014615a80"
+  },
+  {
+    "path": "brace-native/zsh-function-rustc.raw",
+    "sha256": "bc9797bdd50eaeaf5aa103745aa5f6515f5f118fdfddd208afa7288fd1e8152c"
+  },
+  {
+    "path": "brace-native/sh-function-rustc-crlf.raw",
+    "sha256": "71aa1f33d638749274c82b96b9d9c9d738b27b7b8741ca8156866eecec5a18d6"
+  },
+  {
+    "path": "brace-native/zsh-redirection-and.raw",
+    "sha256": "ed0397c2ca70418a1a2ff07be0d737b747200f6e2ed71b9d7e8a5708a41a8dbc"
+  },
+  {
+    "path": "brace-native/bash-open-attached-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-env-value-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/sh-case-rustc.raw",
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "path": "brace-native/sh-cargo-build-close.raw",
+    "sha256": "26a308a20e2148ec9d257e70deeea8ad63e1165ec49f3c66652632ce5183a554"
+  },
+  {
+    "path": "brace-native/bash-function-rustc-crlf.raw",
+    "sha256": "b654e43c315111dcfe94d8d8cd3d6cbcb661fe0d5936663712e8544423feb4ef"
+  },
+  {
+    "path": "brace-native/zsh-escaped-control-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-env-value-crlf.raw",
+    "sha256": "891d7df936066e719d363b7ebf5f5577df59c3cbf4dcf9c20693c5b9682371ae"
+  },
+  {
+    "path": "brace-native/zsh-real-group.raw",
+    "sha256": "b79f27601f12364295a13243a99aafae7cacd1ec05d0d19d3b86109434bf852b"
+  },
+  {
+    "path": "brace-native/sh-open-attached.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/zsh-cargo-check-close.raw",
+    "sha256": "0e2b819862d0e03ed5e9f2dd4cb8e4df6a23e564342faf319da1a3ebd8283e87"
+  },
+  {
+    "path": "brace-native/bash-quoted-control-and-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/sh-close-attached-crlf.raw",
+    "sha256": "2a7af0dd3af541a69c8a6b7965ac2f964578bcf61570e672d087ef5421e299d9"
+  },
+  {
+    "path": "brace-native/bash-close-attached-crlf.raw",
+    "sha256": "2a7af0dd3af541a69c8a6b7965ac2f964578bcf61570e672d087ef5421e299d9"
+  },
+  {
+    "path": "brace-native/zsh-nested-crlf.raw",
+    "sha256": "9fc1c52a4830c9304a1ed4e5bf01894f56e496da3d2a33e6a40194826f226f63"
+  },
+  {
+    "path": "brace-native/bash-case-cargo.raw",
+    "sha256": "35c8a48b9ef34d36a3a7d4ab3e75d1fbb3ae9665653142f4b58d61a86e744051"
+  },
+  {
+    "path": "brace-native/sh-cargo-build-open-crlf.raw",
+    "sha256": "42016c23d5af1a046491e0ead6da306747798b7b2cc0d74b9111080b14b2c9ef"
+  },
+  {
+    "path": "brace-native/zsh-nested-and.raw",
+    "sha256": "99bf5dfccd7ce5c60aa03b84cbf1f94bf86aed1b872db6849dd96b4b37fbdab3"
+  },
+  {
+    "path": "brace-native/bash-rustc-version-open-crlf.raw",
+    "sha256": "eba5414fa2d90fefc6fd475ddbc23005271388070796bc7ba62dc47da6be8ce2"
+  }
+]

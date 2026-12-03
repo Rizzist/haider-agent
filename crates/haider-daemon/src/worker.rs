@@ -8755,7 +8755,8 @@ async fn perform_shell_exec(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
     )
-    .finish(
+    .finish_for_command(
+        &pending.command,
         failed,
         u64::try_from(result.source_output_elided_bytes_at_least).unwrap_or(u64::MAX),
         source_complete,
@@ -24402,7 +24403,8 @@ impl ToolDispatcher for BrokerToolDispatcher {
                                                     Some(safe_output),
                                                 ))
                                             } else {
-                                                Ok(process_result_with_signal(
+                                                Ok(process_result_with_command(
+                                                    &operation.command,
                                                     result,
                                                     Some(&signal),
                                                     Some(safe_output),
@@ -27474,11 +27476,32 @@ fn process_output_preview(result: &ProcessResult) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+#[cfg(test)]
 fn process_result_with_signal(
     result: ProcessResult,
     signal: Option<&ProcessSignalRecorded>,
     complete_safe_output: Option<String>,
 ) -> BoundedResult {
+    process_result_with_command("", result, signal, complete_safe_output)
+}
+
+pub(crate) fn process_result_with_command(
+    command: &str,
+    result: ProcessResult,
+    signal: Option<&ProcessSignalRecorded>,
+    complete_safe_output: Option<String>,
+) -> BoundedResult {
+    process_result_with_segments(command, result, signal, complete_safe_output).0
+}
+
+/// The final output field and its source ranges pass through all provider and
+/// JSON fallback caps before the durable envelope becomes opaque.
+pub(crate) fn process_result_with_segments(
+    command: &str,
+    result: ProcessResult,
+    signal: Option<&ProcessSignalRecorded>,
+    complete_safe_output: Option<String>,
+) -> (BoundedResult, haider_tools::OutputSource) {
     const PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES: usize =
         haider_tools::ORCHESTRATION_PREVIEW_MAX_BYTES + 4096;
     let artifact = result.artifact.clone();
@@ -27500,13 +27523,41 @@ fn process_result_with_signal(
     });
     let redacted_capture_bytes = raw_output.len();
     let failed = result.status != haider_protocol::item::ToolStatus::Completed;
-    let reduced = haider_tools::reduce_tool_output("process_exec", &raw_output, failed);
-    let mut truncated = result.limit_reached.is_some()
-        || output_elided_bytes_at_least > 0
-        || reduced.text != raw_output;
+    let reduced = haider_tools::reduce_command_output(
+        "process_exec",
+        command,
+        &raw_output,
+        failed,
+        haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+    );
+    let rust_repair_view = matches!(
+        reduced.adapter,
+        haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
+    ) && reduced
+        .savings
+        .as_ref()
+        .is_some_and(|savings| savings.scope.starts_with("process_output_adapter:"));
+    let displays_complete = reduced.text == raw_output || reduced.text.ends_with(&raw_output);
+    let mut truncated =
+        result.limit_reached.is_some() || output_elided_bytes_at_least > 0 || !displays_complete;
     let reason = process_failure_reason(&result);
     let hard_limit_elision = (result.limit_reached.is_some() || output_elided_bytes_at_least > 0)
         .then(|| {
+            if rust_repair_view {
+                let elided = haider_protocol::context::mark_text_elision_preserving_content(
+                    &reduced.text,
+                    "process_output_execution_limit",
+                    output_elided_bytes_at_least,
+                    false,
+                );
+                // Append after whole selected bodies only when marker AND
+                // content fit. Preservation never raises either hard ceiling.
+                if haider_tools::provider_request_text_projection_bytes(&elided.text)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+                {
+                    return elided;
+                }
+            }
             haider_tools::mark_text_elision(
                 &reduced.text,
                 haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
@@ -27515,6 +27566,16 @@ fn process_result_with_signal(
                 false,
             )
         });
+    let mut model_source = hard_limit_elision.as_ref().map_or_else(
+        || reduced.source.clone(),
+        |elided| reduced.source.after_cap(reduced.text.len(), elided),
+    );
+    if hard_limit_elision.is_some() {
+        model_source.bytes = model_source
+            .bytes
+            .saturating_add(output_elided_bytes_at_least);
+        model_source.exact = false;
+    }
     let model_output = hard_limit_elision
         .as_ref()
         .map_or_else(|| reduced.text.clone(), |elided| elided.text.clone());
@@ -27530,25 +27591,38 @@ fn process_result_with_signal(
         },
         None,
     );
-    let baseline_source_bytes = baseline_preview
-        .len()
-        .saturating_add(output_elided_bytes_at_least);
     let baseline_input_bytes =
         haider_tools::provider_request_text_projection_bytes(&baseline_preview)
             .saturating_add(output_elided_bytes_at_least);
-    let omitted_bytes_exact = output_elided_bytes_at_least == 0
-        && result.limit_reached.is_none()
-        && reduced
-            .savings
-            .as_ref()
-            .is_none_or(|savings| savings.omitted_bytes_exact);
+    // Bound the complete presentation, including the later capture pointer.
+    // Keep the original baseline above intact for honest savings accounting.
+    let bounded_model_output = bound_process_output_for_paging(
+        command,
+        &result,
+        PresentedProcessOutput {
+            text: &model_output,
+            capture_bytes: redacted_capture_bytes,
+            displayed_complete: (model_output == raw_output || model_output.ends_with(&raw_output))
+                && output_elided_bytes_at_least == 0
+                && result.limit_reached.is_none(),
+        },
+        &raw_output,
+        &model_source,
+        output_elided_bytes_at_least,
+        truncated,
+    );
+    truncated |= bounded_model_output.text != model_output;
+    let mut output_source = bounded_model_output.source;
+    let model_output = bounded_model_output.text;
     // The paging pointer is earned only by an incomplete display: when the
     // model already received the entire secret-redacted output (accounting for
     // adapter reduction, not just a truncation flag), appending it would put
     // volatile bytes into otherwise deterministic provider content for no
     // capability gain (AHRB row 63).
     let displayed_complete = |output: &str| {
-        output == raw_output && output_elided_bytes_at_least == 0 && result.limit_reached.is_none()
+        (output == raw_output || output.ends_with(&raw_output))
+            && output_elided_bytes_at_least == 0
+            && result.limit_reached.is_none()
     };
     let mut presented_output = model_output.clone();
     let mut preview = if truncated {
@@ -27562,25 +27636,50 @@ fn process_result_with_signal(
                 capture_bytes: redacted_capture_bytes,
             },
             baseline_input_bytes,
-            baseline_source_bytes,
-            omitted_bytes_exact,
+            &output_source,
         )
         .0
+    } else if reduced.text != raw_output {
+        // A count header plus the complete small capture adds text, not an
+        // omission; it needs no savings fact and earns no paging pointer.
+        process_result_preview_json(
+            &result,
+            signal,
+            reduced.adapter,
+            PresentedProcessOutput {
+                text: &presented_output,
+                displayed_complete: true,
+                capture_bytes: redacted_capture_bytes,
+            },
+            None,
+        )
     } else {
         baseline_preview
     };
+    let model_preview_max_bytes =
+        if truncated || preview.len() > PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+            PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES.saturating_sub(
+                process_truncation(&result, PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES)
+                    .marker()
+                    .len()
+                    .saturating_add(1),
+            )
+        } else {
+            PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES
+        };
     for max_output_bytes in [32_768usize, 16_384, 8_192, 4_096, 2_048, 1_024, 512] {
-        if preview.len() <= PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+        if preview.len() <= model_preview_max_bytes {
             break;
         }
-        presented_output = haider_tools::mark_text_elision(
-            &model_output,
+        let selection = process_source_elision(
+            &raw_output,
             max_output_bytes,
             "process_result_json_byte_cap",
-            0,
-            true,
-        )
-        .text;
+            output_elided_bytes_at_least,
+            baseline_complete,
+        );
+        presented_output = selection.text;
+        output_source = selection.source;
         (preview, _) = process_result_preview_with_savings(
             &result,
             signal,
@@ -27591,27 +27690,25 @@ fn process_result_with_signal(
                 capture_bytes: redacted_capture_bytes,
             },
             baseline_input_bytes,
-            baseline_source_bytes,
-            omitted_bytes_exact,
+            &output_source,
         );
     }
     truncated |= presented_output != reduced.text;
-    if preview.len() > PROCESS_RESULT_MODEL_PREVIEW_MAX_BYTES {
+    if preview.len() > model_preview_max_bytes {
         truncated = true;
-        let bounded_output = haider_tools::mark_text_elision(
-            &model_output,
+        let selection = process_source_elision(
+            &raw_output,
             512,
             "process_result_json_byte_cap",
-            0,
-            true,
-        )
-        .text;
-        let mut savings = OutputSavings::from_provider_request_bytes(
+            output_elided_bytes_at_least,
+            baseline_complete,
+        );
+        let bounded_output = selection.text;
+        output_source = selection.source;
+        let mut savings = output_source.savings(
             "process_result_model_boundary",
             baseline_input_bytes,
             haider_tools::provider_request_text_projection_bytes(""),
-            baseline_source_bytes,
-            omitted_bytes_exact,
         );
         for _ in 0..32 {
             preview = process_result_minimal_preview_json(
@@ -27621,12 +27718,10 @@ fn process_result_with_signal(
                 redacted_capture_bytes,
                 &savings,
             );
-            let next = OutputSavings::from_provider_request_bytes(
+            let next = output_source.savings(
                 "process_result_model_boundary",
                 baseline_input_bytes,
                 haider_tools::provider_request_text_projection_bytes(&preview),
-                baseline_source_bytes.saturating_sub(preview.len()),
-                omitted_bytes_exact,
             );
             if next == savings {
                 break;
@@ -27658,17 +27753,48 @@ fn process_result_with_signal(
         orchestration: None,
     };
     if truncated {
-        bounded.declare_truncation(haider_protocol::tool::ToolTruncation {
-            truncated: true,
-            original_bytes: result
-                .output_bytes
-                .saturating_add(result.source_output_elided_bytes_at_least)
-                as u64,
-            payload_bytes: 0, // declare_truncation measures the unchanged payload.
-            sha256: result.output_sha256,
-        });
+        // declare_truncation measures the unchanged envelope payload.
+        bounded.declare_truncation(process_truncation(&result, 0));
     }
-    bounded
+    (bounded, output_source)
+}
+
+// Leave room for the rendered test output, process accounting and paging hint
+// in the public response. Full bodies and identities remain in the capture.
+fn public_test_run_summary(summary: &haider_tools::TestRunSummary) -> serde_json::Value {
+    let mut public_summary = serde_json::json!({
+        "format": summary.format,
+        "counts": summary.counts,
+        "failing_tests": summary
+            .failures
+            .iter()
+            .map(|failure| failure.name.as_str())
+            .collect::<Vec<_>>(),
+    });
+    const SUMMARY_BUDGET: usize = 16 * 1024;
+    if haider_tools::provider_request_text_projection_bytes(&public_summary.to_string())
+        <= SUMMARY_BUDGET
+    {
+        return public_summary;
+    }
+    let mut names = Vec::new();
+    for failure in &summary.failures {
+        names.push(&failure.name);
+        public_summary["failing_tests"] = serde_json::json!(names);
+        public_summary["failing_tests_omitted"] =
+            serde_json::json!(summary.failures.len() - names.len());
+        if haider_tools::provider_request_text_projection_bytes(&public_summary.to_string())
+            > SUMMARY_BUDGET
+        {
+            names.pop();
+            public_summary["failing_tests"] = serde_json::json!(names);
+            public_summary["failing_tests_omitted"] =
+                serde_json::json!(summary.failures.len() - names.len());
+            break;
+        }
+    }
+
+    public_summary
 }
 
 /// Builds the `test_run` result: the same durable process envelope as
@@ -27707,7 +27833,18 @@ fn test_run_result_with_signal(
     } else {
         haider_tools::summarize_test_output(&safe_output)
     };
-    let output = haider_tools::render_test_run_output(
+    let reason = process_failure_reason(&result);
+    let terminal = result
+        .exit_code
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| reason.clone());
+    let budget = haider_tools::TEST_RUN_FAILURE_DETAIL_MAX_BYTES.saturating_sub(
+        terminal
+            .as_deref()
+            .map_or(0, haider_tools::provider_request_text_projection_bytes),
+    );
+    let output = haider_tools::render_test_run_output_with_budget(
         &summary,
         &safe_output,
         &haider_tools::TestRunRenderContext {
@@ -27718,7 +27855,9 @@ fn test_run_result_with_signal(
             capture_retained: result.artifact.is_some(),
             limit_reached: limit_label,
         },
+        budget,
     );
+    let public_summary = public_test_run_summary(&summary);
     let preview = serde_json::json!({
         "status": result.status,
         "effect_id": result.effect,
@@ -27736,15 +27875,7 @@ fn test_run_result_with_signal(
         }),
         "output": output,
         "output_adapter": summary.format,
-        "test_summary": {
-            "format": summary.format,
-            "counts": summary.counts,
-            "failing_tests": summary
-                .failures
-                .iter()
-                .map(|failure| failure.name.as_str())
-                .collect::<Vec<_>>(),
-        },
+        "test_summary": public_summary,
         "artifact": result.artifact,
         "capture": surface_capture_handle(&result),
         "limit_reached": result.limit_reached,
@@ -27755,7 +27886,6 @@ fn test_run_result_with_signal(
         "escalation_note": result.escalation_note,
     })
     .to_string();
-    let reason = process_failure_reason(&result);
     BoundedResult {
         preview,
         // The summary IS the complete intended result page; the full
@@ -27796,6 +27926,155 @@ struct PresentedProcessOutput<'a> {
     capture_bytes: usize,
 }
 
+fn process_truncation(
+    result: &ProcessResult,
+    payload_bytes: usize,
+) -> haider_protocol::tool::ToolTruncation {
+    haider_protocol::tool::ToolTruncation {
+        truncated: true,
+        original_bytes: result
+            .output_bytes
+            .saturating_add(result.source_output_elided_bytes_at_least)
+            as u64,
+        payload_bytes: payload_bytes as u64,
+        sha256: result.output_sha256.clone(),
+    }
+}
+
+// The baseline renderer is deliberately unbounded: savings compare against
+// the original capture. Apply this guard only to actual provider content.
+fn process_source_elision(
+    raw_output: &str,
+    budget: usize,
+    scope: &str,
+    prior_omitted_bytes: usize,
+    complete: bool,
+) -> haider_tools::RenderedOutput {
+    let mut source = haider_tools::OutputSource::complete(raw_output);
+    source.bytes = source.bytes.saturating_add(prior_omitted_bytes);
+    source.exact = complete;
+    let capped = source.cap(raw_output, budget, scope, true);
+    let source = source.after_cap(raw_output.len(), &capped);
+    haider_tools::RenderedOutput {
+        text: capped.text,
+        source,
+    }
+}
+
+fn bound_process_output_for_paging(
+    command: &str,
+    result: &ProcessResult,
+    presented: PresentedProcessOutput<'_>,
+    raw_output: &str,
+    output_source: &haider_tools::OutputSource,
+    output_elided_bytes_at_least: usize,
+    truncated: bool,
+) -> haider_tools::RenderedOutput {
+    let output = presented.text;
+    let capture_bytes = presented.capture_bytes;
+    let complete = presented.displayed_complete;
+    let budget = haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES;
+    let cost = haider_tools::provider_request_text_projection_bytes(output);
+    // The actor appends this terminal diagnosis after extracting `output`.
+    // Its quoted projection includes the possible newline separator.
+    let terminal_line = result
+        .exit_code
+        .filter(|code| *code != 0)
+        .map(|code| format!("[exit_code={code}]"))
+        .or_else(|| process_failure_reason(result));
+    let terminal_cost = terminal_line.as_deref().map_or(0, |line| {
+        haider_tools::provider_request_text_projection_bytes(line)
+    });
+    // The actor re-declares the typed footer after extracting this output and
+    // appending its terminal line. Its payload can be at most the whole cap;
+    // using that byte count conservatively reserves the footer's digits too.
+    let footer_cost = if truncated || cost.saturating_add(terminal_cost) > budget {
+        let marker = process_truncation(result, budget).marker();
+        haider_tools::provider_request_text_projection_bytes(&marker)
+    } else {
+        0
+    };
+    let hint_cost = if result.artifact.is_some()
+        && (!complete || cost.saturating_add(terminal_cost) > budget)
+    {
+        haider_tools::provider_request_text_projection_bytes(&process_capture_paging_hint(
+            result,
+            capture_bytes,
+        ))
+    } else {
+        0
+    };
+    // The escaped newline separator cancels the hint's projected quotes.
+    let content_budget = budget
+        .saturating_sub(hint_cost)
+        .saturating_sub(terminal_cost)
+        .saturating_sub(footer_cost);
+    if cost <= content_budget {
+        haider_tools::RenderedOutput {
+            text: output.to_owned(),
+            source: output_source.clone(),
+        }
+    } else {
+        // Re-select from the safe full capture, rather than clipping already
+        // selected bodies. This is at most one additional linear adapter pass.
+        let execution_limited = result.limit_reached.is_some() || output_elided_bytes_at_least > 0;
+        let reduced = haider_tools::reduce_command_output(
+            "process_exec",
+            command,
+            raw_output,
+            result.status != haider_protocol::item::ToolStatus::Completed,
+            content_budget.saturating_sub(if execution_limited { 256 } else { 0 }),
+        );
+        if matches!(
+            reduced.adapter,
+            haider_tools::OutputAdapter::RustCompiler | haider_tools::OutputAdapter::Test
+        ) {
+            let mut source = reduced.source;
+            let text = if execution_limited {
+                let elided = haider_protocol::context::mark_text_elision_preserving_content(
+                    &reduced.text,
+                    "process_output_execution_limit",
+                    output_elided_bytes_at_least,
+                    false,
+                );
+                source = source.after_cap(reduced.text.len(), &elided);
+                source.bytes = source.bytes.saturating_add(output_elided_bytes_at_least);
+                source.exact = false;
+                elided.text
+            } else {
+                reduced.text
+            };
+            if haider_tools::provider_request_text_projection_bytes(&text) <= content_budget {
+                return haider_tools::RenderedOutput { text, source };
+            }
+        }
+        // Rust selection already fits; generic or pathological content uses
+        // the actual escaped cost to retain as much head/tail as the cap allows.
+        process_source_elision(
+            raw_output,
+            content_budget,
+            "process_output_with_paging_byte_cap",
+            output_elided_bytes_at_least,
+            !execution_limited,
+        )
+    }
+}
+
+fn process_capture_paging_hint(result: &ProcessResult, capture_bytes: usize) -> String {
+    let hint = haider_tools::capture_paging_hint(
+        &result.call_id,
+        capture_bytes as u64,
+        result.source_output_elided_bytes_at_least as u64,
+    );
+    if haider_tools::provider_request_text_projection_bytes(&hint)
+        <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES / 4
+    {
+        hint
+    } else {
+        "[Shown above is a reduced view; call list_tools({\"filter\":\"task_output\"}) first, then page this call's retained capture with task_output; follow next_cursor until exhausted.]".into()
+    }
+}
+
 /// Appends the deterministic paging pointer to an incomplete model-facing
 /// output. A complete display gets no pointer: the model holds every byte, and
 /// provider content must stay byte-identical across sessions (AHRB row 63).
@@ -27808,11 +28087,7 @@ fn process_capture_preview(result: &ProcessResult, output: PresentedProcessOutpu
     format!(
         "{}\n{}",
         output.text,
-        haider_tools::capture_paging_hint(
-            &result.call_id,
-            u64::try_from(output.capture_bytes).unwrap_or(u64::MAX),
-            result.source_output_elided_bytes_at_least as u64,
-        )
+        process_capture_paging_hint(result, output.capture_bytes)
     )
 }
 
@@ -27897,31 +28172,27 @@ fn process_result_preview_json(
 /// output and without the detail. The actor later nests this detail in the one
 /// authoritative `context_savings_v1` event. The result length includes JSON
 /// escaping, the inline elision marker, and this detail's own overhead.
+/// Source omissions come exclusively from the renderer's original ranges.
 fn process_result_preview_with_savings(
     result: &ProcessResult,
     signal: Option<&ProcessSignalRecorded>,
     output_adapter: haider_tools::OutputAdapter,
     output: PresentedProcessOutput<'_>,
     baseline_input_bytes: usize,
-    baseline_source_bytes: usize,
-    omitted_bytes_exact: bool,
+    source: &haider_tools::OutputSource,
 ) -> (String, OutputSavings) {
-    let mut savings = OutputSavings::from_provider_request_bytes(
+    let mut savings = source.savings(
         "process_result_model_boundary",
         baseline_input_bytes,
         haider_tools::provider_request_text_projection_bytes(""),
-        baseline_source_bytes,
-        omitted_bytes_exact,
     );
     let mut preview =
         process_result_preview_json(result, signal, output_adapter, output, Some(&savings));
     for _ in 0..32 {
-        let next = OutputSavings::from_provider_request_bytes(
+        let next = source.savings(
             "process_result_model_boundary",
             baseline_input_bytes,
             haider_tools::provider_request_text_projection_bytes(&preview),
-            baseline_source_bytes.saturating_sub(preview.len()),
-            omitted_bytes_exact,
         );
         if next == savings {
             return (preview, savings);

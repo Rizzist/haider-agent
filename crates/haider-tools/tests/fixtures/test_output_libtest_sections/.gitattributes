@@ -1,0 +1,2 @@
+# Byte-preserved captures from Astra; do not normalize CRLF or whitespace.
+*.raw -text -eol -whitespace

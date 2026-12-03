@@ -1,0 +1,38 @@
+{
+  "kind": "Native env split-string escape controls with printf argument data; no Cargo invocation/build.",
+  "rows": [
+    {
+      "command": "cargo test\\_filter",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo test\\_filter"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test>\n<filter>\n",
+      "stderr": ""
+    },
+    {
+      "command": "cargo\\_test",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo\\_test"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test>\n",
+      "stderr": ""
+    },
+    {
+      "command": "cargo test\\tfilter",
+      "argv": [
+        "/usr/bin/env",
+        "-S",
+        "/usr/bin/printf \"<%s>\\n\" cargo test\\tfilter"
+      ],
+      "rc": 0,
+      "stdout": "<cargo>\n<test\tfilter>\n",
+      "stderr": ""
+    }
+  ]
+}

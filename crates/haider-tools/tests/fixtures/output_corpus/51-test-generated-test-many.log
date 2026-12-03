@@ -1,0 +1,195 @@
+   Compiling output_test_many v0.1.0 (/work/haiderharness/state/scratch/output-reducers-gen/test-many)
+    Finished `test` profile [unoptimized] target(s) in 0.17s
+     Running unittests src/lib.rs (/work/haiderharness/state/priv-targets/output-reducers/debug/deps/output_test_many-ad3079c1fdc40548)
+
+running 163 tests
+test tests::pass_001 ... ok
+test tests::fails_should_panic - should panic ... FAILED
+test tests::pass_000 ... ok
+test tests::pass_002 ... ok
+test tests::pass_003 ... ok
+test tests::pass_005 ... ok
+test tests::pass_004 ... ok
+test tests::pass_006 ... ok
+test tests::pass_007 ... ok
+test tests::pass_008 ... ok
+test tests::pass_009 ... ok
+test tests::pass_010 ... ok
+test tests::fails_panic ... FAILED
+test tests::fails_assertion ... FAILED
+test tests::pass_011 ... ok
+test tests::pass_012 ... ok
+test tests::pass_013 ... ok
+test tests::pass_014 ... ok
+test tests::pass_015 ... ok
+test tests::pass_016 ... ok
+test tests::pass_017 ... ok
+test tests::pass_018 ... ok
+test tests::pass_019 ... ok
+test tests::pass_020 ... ok
+test tests::pass_021 ... ok
+test tests::pass_022 ... ok
+test tests::pass_023 ... ok
+test tests::pass_024 ... ok
+test tests::pass_025 ... ok
+test tests::pass_026 ... ok
+test tests::pass_027 ... ok
+test tests::pass_028 ... ok
+test tests::pass_029 ... ok
+test tests::pass_030 ... ok
+test tests::pass_031 ... ok
+test tests::pass_032 ... ok
+test tests::pass_033 ... ok
+test tests::pass_034 ... ok
+test tests::pass_035 ... ok
+test tests::pass_036 ... ok
+test tests::pass_037 ... ok
+test tests::pass_038 ... ok
+test tests::pass_039 ... ok
+test tests::pass_040 ... ok
+test tests::pass_041 ... ok
+test tests::pass_042 ... ok
+test tests::pass_043 ... ok
+test tests::pass_044 ... ok
+test tests::pass_045 ... ok
+test tests::pass_046 ... ok
+test tests::pass_047 ... ok
+test tests::pass_048 ... ok
+test tests::pass_049 ... ok
+test tests::pass_050 ... ok
+test tests::pass_051 ... ok
+test tests::pass_052 ... ok
+test tests::pass_053 ... ok
+test tests::pass_054 ... ok
+test tests::pass_055 ... ok
+test tests::pass_056 ... ok
+test tests::pass_057 ... ok
+test tests::pass_058 ... ok
+test tests::pass_059 ... ok
+test tests::pass_060 ... ok
+test tests::pass_061 ... ok
+test tests::pass_062 ... ok
+test tests::pass_063 ... ok
+test tests::pass_064 ... ok
+test tests::pass_065 ... ok
+test tests::pass_066 ... ok
+test tests::pass_067 ... ok
+test tests::pass_068 ... ok
+test tests::pass_069 ... ok
+test tests::pass_070 ... ok
+test tests::pass_071 ... ok
+test tests::pass_072 ... ok
+test tests::pass_073 ... ok
+test tests::pass_074 ... ok
+test tests::pass_076 ... ok
+test tests::pass_075 ... ok
+test tests::pass_077 ... ok
+test tests::pass_078 ... ok
+test tests::pass_079 ... ok
+test tests::pass_080 ... ok
+test tests::pass_081 ... ok
+test tests::pass_082 ... ok
+test tests::pass_083 ... ok
+test tests::pass_084 ... ok
+test tests::pass_086 ... ok
+test tests::pass_085 ... ok
+test tests::pass_087 ... ok
+test tests::pass_088 ... ok
+test tests::pass_089 ... ok
+test tests::pass_091 ... ok
+test tests::pass_090 ... ok
+test tests::pass_092 ... ok
+test tests::pass_093 ... ok
+test tests::pass_094 ... ok
+test tests::pass_095 ... ok
+test tests::pass_096 ... ok
+test tests::pass_097 ... ok
+test tests::pass_098 ... ok
+test tests::pass_099 ... ok
+test tests::pass_100 ... ok
+test tests::pass_101 ... ok
+test tests::pass_102 ... ok
+test tests::pass_103 ... ok
+test tests::pass_104 ... ok
+test tests::pass_105 ... ok
+test tests::pass_107 ... ok
+test tests::pass_106 ... ok
+test tests::pass_108 ... ok
+test tests::pass_109 ... ok
+test tests::pass_110 ... ok
+test tests::pass_111 ... ok
+test tests::pass_112 ... ok
+test tests::pass_113 ... ok
+test tests::pass_114 ... ok
+test tests::pass_115 ... ok
+test tests::pass_116 ... ok
+test tests::pass_117 ... ok
+test tests::pass_118 ... ok
+test tests::pass_119 ... ok
+test tests::pass_120 ... ok
+test tests::pass_121 ... ok
+test tests::pass_122 ... ok
+test tests::pass_123 ... ok
+test tests::pass_124 ... ok
+test tests::pass_125 ... ok
+test tests::pass_126 ... ok
+test tests::pass_127 ... ok
+test tests::pass_128 ... ok
+test tests::pass_129 ... ok
+test tests::pass_130 ... ok
+test tests::pass_131 ... ok
+test tests::pass_132 ... ok
+test tests::pass_133 ... ok
+test tests::pass_134 ... ok
+test tests::pass_135 ... ok
+test tests::pass_136 ... ok
+test tests::pass_137 ... ok
+test tests::pass_138 ... ok
+test tests::pass_139 ... ok
+test tests::pass_140 ... ok
+test tests::pass_141 ... ok
+test tests::pass_142 ... ok
+test tests::pass_143 ... ok
+test tests::pass_144 ... ok
+test tests::pass_146 ... ok
+test tests::pass_145 ... ok
+test tests::pass_147 ... ok
+test tests::pass_148 ... ok
+test tests::pass_149 ... ok
+test tests::pass_150 ... ok
+test tests::pass_152 ... ok
+test tests::pass_151 ... ok
+test tests::pass_153 ... ok
+test tests::pass_154 ... ok
+test tests::pass_155 ... ok
+test tests::pass_156 ... ok
+test tests::pass_157 ... ok
+test tests::pass_158 ... ok
+test tests::pass_159 ... ok
+
+failures:
+
+---- tests::fails_should_panic stdout ----
+note: test did not panic as expected at src/lib.rs:164:28
+---- tests::fails_panic stdout ----
+
+thread 'tests::fails_panic' (127034869) panicked at src/lib.rs:163:28:
+recover the missing branch
+
+---- tests::fails_assertion stdout ----
+
+thread 'tests::fails_assertion' (127034868) panicked at src/lib.rs:162:32:
+assertion `left == right` failed
+  left: 13
+ right: 21
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::fails_assertion
+    tests::fails_panic
+    tests::fails_should_panic
+
+test result: FAILED. 160 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

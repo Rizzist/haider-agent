@@ -1,0 +1,4150 @@
+[
+  {
+    "raw": "abort-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "abort-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "abort-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "abort.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "class-closed-string-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-closed-string-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-closed-string-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-closed-string-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-closed-string-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-closed-string-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-container-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-container-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-container-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-container-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-container-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-container-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-multiline-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-multiline-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-multiline-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-multiline-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-multiline-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-multiline-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-raw-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-raw-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-raw-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-raw-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-raw-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-raw-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-panic-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-panic-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-panic-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-panic-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-panic-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-panic-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-left-string-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-ordinary-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-ordinary-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-ordinary-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-ordinary-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-ordinary-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-ordinary-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-right-string-test-build-test-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-right-string-test-build-test.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-right-string-test-test-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-right-string-test-test-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-right-string-tests-crlf.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "class-right-string-tests.raw",
+    "markers": [],
+    "views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    },
+    "owners": [
+      "actual",
+      "second_failure"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "digest": [
+        "actual",
+        "second_failure",
+        "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+      ],
+      "test-run": [
+        "actual",
+        "second_failure"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)",
+      "second_failure": "Running tests/second.rs (target/debug/deps/second-e02a376446c09a17)"
+    }
+  },
+  {
+    "raw": "closed-string-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "closed-string-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "closed-string-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "closed-string.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "doc-mixed-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "src/lib.rs - doc_item (line 1)"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "src/lib.rs - doc_item (line 1)"
+      ]
+    },
+    "binaries": {
+      "src/lib.rs - doc_item (line 1)": "Doc-tests astra_r6_review"
+    }
+  },
+  {
+    "raw": "doc-mixed.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "src/lib.rs - doc_item (line 1)"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "src/lib.rs - doc_item (line 1)"
+      ]
+    },
+    "binaries": {
+      "src/lib.rs - doc_item (line 1)": "Doc-tests astra_r6_review"
+    }
+  },
+  {
+    "raw": "left-container-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-container-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-container-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-container.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-multiline-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-multiline-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-multiline-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-multiline.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-raw-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-raw-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-raw-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-raw.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string-panic-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string-panic-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string-panic-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string-panic.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "left-string.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "ordinary-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "ordinary-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "ordinary-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "ordinary.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "panic-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "panic-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "panic-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "panic.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "pass-fail-mix-crlf.raw",
+    "markers": [
+      "error: equality checks against true are unnecessary",
+      "--> src/lib.rs:10:44",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+    ],
+    "views": {
+      "foreground": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "test-run": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "pass-fail-mix.raw",
+    "markers": [
+      "error: equality checks against true are unnecessary",
+      "--> src/lib.rs:10:44",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+    ],
+    "views": {
+      "foreground": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "test-run": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-between-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-between.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-clippy-crlf.raw",
+    "markers": [
+      "error: equality checks against true are unnecessary",
+      "--> src/lib.rs:10:44",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+    ],
+    "views": {
+      "foreground": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "test-run": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-clippy.raw",
+    "markers": [
+      "error: equality checks against true are unnecessary",
+      "--> src/lib.rs:10:44",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+    ],
+    "views": {
+      "foreground": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ],
+      "test-run": [
+        "error: equality checks against true are unnecessary",
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-custom-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-custom.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-pass-build-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-pass-build.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-release-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quote-release.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quoted-abort-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quoted-abort-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quoted-abort-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "quoted-abort.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "right-string-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "right-string-large-crlf.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "right-string-large.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [],
+      "digest": [],
+      "test-run": [
+        "actual"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  },
+  {
+    "raw": "right-string.raw",
+    "markers": [
+      "error[E0425]: cannot find function `r6_missing_call` in this scope",
+      "--> src/lib.rs:8:20",
+      "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+    ],
+    "views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": [
+        "error[E0425]: cannot find function `r6_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r6_review` (lib) due to 1 previous error; 1 warning emitted"
+      ]
+    },
+    "owners": [
+      "actual"
+    ],
+    "view_owners": {
+      "foreground": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "digest": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ],
+      "test-run": [
+        "actual",
+        "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+      ]
+    },
+    "binaries": {
+      "actual": "Running unittests src/lib.rs (target/debug/deps/astra_r6_review-5d9ba8bea2326c01)"
+    }
+  }
+]

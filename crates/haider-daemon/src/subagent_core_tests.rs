@@ -1080,6 +1080,7 @@ fn test_run_provider_output_is_byte_identical_across_sessions() {
     assert_eq!(value["test_summary"]["format"], "cargo_test");
     assert_eq!(value["test_summary"]["counts"]["failed"], 1);
     assert_eq!(value["test_summary"]["failing_tests"][0], "tests::boom");
+    assert!(value["test_summary"].get("cargo_ambiguity").is_none());
     assert_eq!(
         first.status,
         haider_protocol::tool::ToolResultStatus::Failed
@@ -1089,6 +1090,81 @@ fn test_run_provider_output_is_byte_identical_across_sessions() {
         Some("process exited with code 1"),
         "same failure semantics as process_exec"
     );
+}
+
+/// Structured callers receive wave parser counts and failure names.
+#[test]
+fn test_run_keeps_possible_failures_in_its_structured_summary() {
+    let raw = include_str!(
+        "../../haider-tools/tests/fixtures/test_output_ambiguity/class-different-binary.raw"
+    );
+    let expected = haider_tools::summarize_test_output(raw);
+    let mut input = process_accounting_fixture("public-tiers", raw, true);
+    input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+        "blake3:public-tiers",
+    ));
+    let result = crate::worker::test_run_result(input);
+    let value: serde_json::Value =
+        serde_json::from_str(result.payload_text()).expect("preview JSON");
+    assert_eq!(
+        value["test_summary"]["counts"],
+        serde_json::json!(expected.counts)
+    );
+    assert_eq!(
+        value["test_summary"]["failing_tests"],
+        serde_json::json!(
+            expected
+                .failures
+                .iter()
+                .map(|f| &f.name)
+                .collect::<Vec<_>>()
+        )
+    );
+    assert!(value["test_summary"].get("cargo_ambiguity").is_none());
+    assert!(expected.counts.is_some() && !expected.failures.is_empty());
+    assert!(raw.len() <= haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    let output = value["output"].as_str().expect("output");
+    assert!(output.contains("full output (complete):\n"));
+    assert!(
+        output.ends_with(raw),
+        "the complete real capture stays inline"
+    );
+    assert!(!output.contains("cap:fixture-public-tiers"));
+}
+
+#[test]
+fn test_run_300_possible_failures_keeps_bounded_structured_tiers_and_paging() {
+    let raw = include_str!(
+        "../../haider-tools/tests/fixtures/test_output_ambiguity/300-possible-failures.raw"
+    );
+    let expected = haider_tools::summarize_test_output(raw);
+    let mut input = process_accounting_fixture("public-cap-tiers", raw, true);
+    input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+        "blake3:public-cap-tiers",
+    ));
+    let result = crate::worker::test_run_result(input);
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(result.payload_text()) <= 64 * 1024
+    );
+    let value: serde_json::Value =
+        serde_json::from_str(result.payload_text()).expect("whole preview JSON");
+    let summary = &value["test_summary"];
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(&summary.to_string()) <= 16 * 1024
+    );
+    assert_eq!(summary["counts"], serde_json::json!(expected.counts));
+    let shown = summary["failing_tests"].as_array().expect("names");
+    assert_eq!(
+        shown.len() as u64 + summary["failing_tests_omitted"].as_u64().unwrap_or(0),
+        expected.failures.len() as u64
+    );
+    for (actual, expected) in shown.iter().zip(&expected.failures) {
+        assert_eq!(actual, &expected.name);
+    }
+    let output = value["output"].as_str().expect("rendered output");
+    assert!(output.len() <= 16 * 1024);
+    assert!(output.contains("cap:fixture-public-cap-tiers"));
+    assert!(output.contains("task_output"));
 }
 
 /// Honesty floor: unrecognized output must degrade to `unknown` with no
@@ -1127,21 +1203,25 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
     );
     let file = "plain source line without adapter noise\n".repeat(80);
     let fixtures = [
-        ("listing", listing, false),
-        ("grep", grep, false),
-        ("cargo", cargo.to_owned(), true),
-        ("3kb-file", file, false),
+        ("listing", "", listing, false),
+        ("grep", "", grep, false),
+        ("cargo", "cargo check", cargo.to_owned(), true),
+        ("3kb-file", "", file, false),
     ];
     let mut total_before = 0u64;
     let mut total_after = 0u64;
     let mut total_net = 0i64;
-    for (name, output, failed) in fixtures {
+    for (name, command, output, failed) in fixtures {
         let input = process_accounting_fixture(name, &output, failed);
-        let result = crate::worker::process_result(input.clone());
-        let replay = crate::worker::process_result(input);
+        let result = crate::worker::process_result_with_command(command, input.clone(), None, None);
+        let replay = crate::worker::process_result_with_command(command, input, None, None);
         assert_eq!(result, replay, "same input must reproduce exactly: {name}");
         let value: serde_json::Value =
             serde_json::from_str(result.payload_text()).expect("process preview JSON");
+        if name == "cargo" {
+            assert_eq!(value["output"].as_str(), Some(output.as_str()));
+            assert_eq!(value["output_adapter"], "rust_compiler");
+        }
         let (before, after, net) = if let Some(savings_value) = value.get("context_savings_detail")
         {
             let savings: haider_protocol::context::OutputSavings =
@@ -1201,14 +1281,18 @@ fn process_model_boundary_accounting_is_signed_deterministic_and_full_projection
     assert!(total_net > 0);
     let saved_per_million_input_tokens = total_net.saturating_mul(1_000_000)
         / i64::try_from(total_before).expect("fixture tokens fit i64");
-    // 972 orchestration output fidelity: sub-retention-window process output
-    // remains byte-complete, so the two short fixtures no longer earn an
-    // adapter elision. Keep this signed aggregate pinned at the model boundary.
+    // Sub-retention-window process output remains byte-complete, as on the
+    // wave. The Cargo fixture contributes 196 tokens to each projection:
+    // command metadata no longer adds the 15-token Rust count header.
+    // Compact original range unions and line counts add 58 estimated tokens across
+    // listing and 3kb-file compared with the previous envelope. Grep and the
+    // complete Cargo output stay unchanged. Source omissions exclude this
+    // generated accounting overhead; only the envelope cost includes it.
     assert_eq!(
         (total_before, total_after, total_net),
-        (2_803, 1_347, 1_456)
+        (2_803, 1_433, 1_370)
     );
-    assert_eq!(saved_per_million_input_tokens, 519_443);
+    assert_eq!(saved_per_million_input_tokens, 488_762);
     eprintln!(
         "process-boundary cumulative measurement=provider_request_bytes_div_four_v1 before_tokens_estimate={total_before} after_tokens_estimate={total_after} net_tokens_saved_estimate={total_net} saved_per_1m_input_tokens_estimate={saved_per_million_input_tokens}"
     );
@@ -1261,7 +1345,7 @@ fn toolshape_one_mib_process_result_golden_preserves_payload_and_replays() {
     output.replace_range(..17, "ORIGINAL-STDOUT!\n");
     output.replace_range(output.len() - 16.., "\nORIGINAL-TAIL!!");
     let input = process_accounting_fixture("one-mib", &output, false);
-    let result = crate::worker::process_result(input);
+    let (result, source) = crate::worker::process_result_with_segments("", input, None, None);
     let marker = result.truncation.as_ref().expect("typed truncation");
     assert_eq!(marker.original_bytes, 1024 * 1024);
     assert_eq!(
@@ -1279,10 +1363,11 @@ fn toolshape_one_mib_process_result_golden_preserves_payload_and_replays() {
     assert!(selected.contains("ORIGINAL-STDOUT!"));
     assert!(selected.contains("ORIGINAL-TAIL!!"));
     assert!(
-        selected.len() > 8 * 1024,
+        selected.len() > 63 * 1024,
         "uses the larger orchestration preview"
     );
     assert!(selected.len() <= haider_tools::ORCHESTRATION_PREVIEW_MAX_BYTES);
+    source_counts::assert_source_segments(&output, selected, &source);
     let event = EventPayload::ToolResult {
         call_id: "fixture-one-mib".into(),
         result,
@@ -7156,6 +7241,219 @@ async fn activity_typed_spawn_freezes_display_identity_in_the_replayed_manifest(
     store.close().await.expect("close store");
 }
 
+#[test]
+fn process_repair_index_obeys_envelope_and_execution_limit_caps() {
+    let path = "directory/".repeat(600);
+    let output = (0..16).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "noise".repeat(1000))).collect::<String>();
+    for limit in [None, Some(haider_tools::ProcessLimit::OutputCap)] {
+        let mut input = process_accounting_fixture("repair-index", &output, true);
+        input.limit_reached = limit;
+        input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:index"));
+        let bounded = crate::worker::process_result_with_command("cargo check", input, None, None);
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let view = payload["output"].as_str().expect("model view");
+        assert!(view.len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES);
+        assert!(bounded.payload_text().len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(view)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+        assert_eq!(payload["output_adapter"], "rust_compiler");
+        let omitted: usize = view
+            .lines()
+            .find_map(|line| {
+                line.strip_suffix(" more compiler output lines omitted; page with task_output")
+            })
+            .expect("exact omitted source-line count and paging hint")
+            .parse()
+            .expect("omitted line count");
+        let source_lines: std::collections::HashSet<_> = output.lines().collect();
+        let shown = view
+            .lines()
+            .filter(|line| !line.is_empty() && source_lines.contains(line))
+            .count();
+        assert_eq!(shown + omitted, output.lines().count());
+        assert!(omitted > 0);
+        assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
+        assert!(view.contains("error[E0308]: mismatch 0\n"));
+        assert!(view.contains(&format!("  --> {path}src/lib.rs:0:2\n")));
+        assert!(view.contains("   | ^^^ wrong type\n"));
+        eprintln!("compiler-cap limit={limit:?} shown={shown} omitted={omitted}");
+    }
+}
+
+#[test]
+fn process_presentation_caps_include_paging_and_json_control_characters() {
+    let complete_view = |bounded: &haider_protocol::tool::BoundedResult, terminal: &str| {
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let mut projected = bounded.clone();
+        projected.preview = payload["output"].as_str().expect("model view").to_owned();
+        projected.truncation = None;
+        if !terminal.is_empty() {
+            if !projected.preview.is_empty() && !projected.preview.ends_with('\n') {
+                projected.preview.push('\n');
+            }
+            projected.preview.push_str(terminal);
+        }
+        if let Some(marker) = &bounded.truncation {
+            projected.declare_truncation(marker.clone());
+        }
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(&projected.preview)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+            "worker must budget the entire actor projection before its final safety cap"
+        );
+        assert!(bounded.preview.len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        projected.preview
+    };
+    let output = (0..150)
+        .map(|n| {
+            format!(
+                "error[E0308]: mismatch {n}\n  --> src/lib.rs:{n}:2\n   | ^^^ {}\n\n",
+                "\0".repeat(63)
+            )
+        })
+        .collect::<String>();
+    for artifact in [
+        None,
+        Some(haider_protocol::ids::ArtifactRef::new("blake3:controls")),
+    ] {
+        let has_artifact = artifact.is_some();
+        let mut input = process_accounting_fixture("controls", &output, true);
+        input.artifact = artifact;
+        let bounded = crate::worker::process_result_with_command("cargo check", input, None, None);
+        assert!(bounded.truncated);
+        let payload: serde_json::Value =
+            serde_json::from_str(bounded.payload_text()).expect("process envelope");
+        let view = payload["output"].as_str().expect("model view");
+        assert!(
+            haider_tools::provider_request_text_projection_bytes(view)
+                <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+        );
+        assert!(bounded.payload_text().len() <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES + 4096);
+        assert!(view.contains("error[E0308]: mismatch 0"));
+        assert!(view.contains("haider_elision_v1"));
+        complete_view(&bounded, "[exit_code=1]");
+        if has_artifact {
+            assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
+        }
+    }
+    // A complete output can fit exactly before the actor adds its exit line.
+    for (exit, status, signal, line) in [
+        (
+            Some(i32::MIN),
+            haider_protocol::item::ToolStatus::Failed,
+            None,
+            format!("[exit_code={}]", i32::MIN),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Failed,
+            None,
+            "process failed".into(),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Failed,
+            Some(9),
+            "process ended by signal 9".into(),
+        ),
+        (
+            None,
+            haider_protocol::item::ToolStatus::Cancelled,
+            None,
+            "process cancelled".into(),
+        ),
+    ] {
+        for artifact in [
+            None,
+            Some(haider_protocol::ids::ArtifactRef::new("blake3:terminal")),
+        ] {
+            let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
+            let mut input = process_accounting_fixture("terminal", &output, true);
+            input.exit_code = exit;
+            input.status = status;
+            input.signal = signal;
+            input.artifact = artifact;
+            let bounded = crate::worker::process_result(input);
+            let payload: serde_json::Value =
+                serde_json::from_str(bounded.payload_text()).expect("terminal envelope");
+            let mut view = payload["output"]
+                .as_str()
+                .expect("terminal view")
+                .to_owned();
+            if !view.ends_with('\n') {
+                view.push('\n');
+            }
+            view.push_str(&line);
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(&view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+            complete_view(&bounded, &line);
+        }
+    }
+    // The actual 400-failure CLI probe fit before its typed footer, then
+    // exceeded the cap by seven bytes and lost most bodies at the actor cap.
+    for (name, command, raw, minimum_bodies) in [
+        (
+            "gen-many-fail-tests",
+            "cargo test",
+            include_str!("../../haider-tools/tests/fixtures/output_budget/gen-many-fail-tests.log"),
+            155,
+        ),
+        (
+            "gen-over-cap-build",
+            "cargo build",
+            include_str!("../../haider-tools/tests/fixtures/output_budget/gen-over-cap-build.log"),
+            // The wave selects compiler output. The lane's source-line presentation
+            // retains 149 complete bodies after reserving paging and terminal
+            // metadata; 155 was the removed command-based compiler presentation.
+            149,
+        ),
+    ] {
+        let mut input = process_accounting_fixture(name, raw, true);
+        input.call_id = format!("sol3-{name}-exec");
+        input.exit_code = Some(101);
+        input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:footer"));
+        let terminal = format!("[exit_code={}]", input.exit_code.expect("failure exit"));
+        let wave_presentation = crate::worker::process_result(input.clone());
+        let bounded = crate::worker::process_result_with_command(command, input, None, None);
+        assert_eq!(
+            bounded, wave_presentation,
+            "{name}: command changed the output route"
+        );
+        let view = complete_view(&bounded, &terminal);
+        let bodies = if name == "gen-many-fail-tests" {
+            view.matches("assertion `left == right` failed:").count()
+        } else {
+            view.matches("expected due to this").count()
+        };
+        assert!(
+            bodies >= minimum_bodies,
+            "{name}: only {bodies} complete bodies"
+        );
+        let projected_bytes = haider_tools::provider_request_text_projection_bytes(&view);
+        assert!(projected_bytes >= 64_000);
+        assert!(view.contains("list_tools({\"filter\":\"task_output\"}) first"));
+        eprintln!(
+            "presentation-cap fixture={name} bodies={bodies} projected_bytes={projected_bytes} paging=true"
+        );
+    }
+    let output = "x".repeat(haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES - 2);
+    let bounded =
+        crate::worker::process_result(process_accounting_fixture("complete", &output, false));
+    let payload: serde_json::Value =
+        serde_json::from_str(bounded.payload_text()).expect("complete envelope");
+    assert_eq!(
+        payload["output"], output,
+        "complete success at the ceiling stays verbatim"
+    );
+    eprintln!("presentation-cap complete-success=true");
+}
+
 #[cfg(unix)]
 mod subagent_monitor_boundary_tests {
     use super::*;
@@ -8048,6 +8346,41 @@ async fn explicit_child_provider_pick_clears_inherited_route_and_reapplies_budge
     store.close().await.expect("close");
 }
 
+#[test]
+fn test_command_process_presentation_retains_unframed_diagnostics() {
+    let raw = (0..80)
+        .map(|n| format!("error[E0308]: process_{n}\n --> src/lib.rs:{n}:59\n"))
+        .collect::<String>();
+    assert!(raw.len() > haider_tools::PROCESS_INLINE_RETENTION_BYTES);
+    for command in [
+        "cargo check; cargo test --lib",
+        "cargo bench",
+        "cargo nextest run",
+        "cargo test",
+        "cargo check",
+        "printf diagnostics",
+        "",
+    ] {
+        let input = process_accounting_fixture("test-command", &raw, true);
+        let wave_presentation =
+            crate::worker::process_result_with_command("", input.clone(), None, Some(raw.clone()));
+        let result =
+            crate::worker::process_result_with_command(command, input, None, Some(raw.clone()));
+        let envelope: serde_json::Value =
+            serde_json::from_str(result.payload_text()).expect("process result");
+        assert_eq!(
+            result, wave_presentation,
+            "{command}: command changed the output route"
+        );
+        assert_eq!(envelope["output_adapter"], "rust_compiler");
+        let view = envelope["output"].as_str().expect("output");
+        assert!(!view.lines().any(|line| line.starts_with("rust:")));
+        for line in raw.lines() {
+            assert!(view.contains(line), "lost {line}");
+        }
+    }
+}
+
 /// Establishment commits the delegation before the actor can publish its
 /// AgentSpawned outcome. Resolve through that exact storage seam, including a
 /// nested parent, while rejecting unknown, ancestor and sibling ownership.
@@ -8148,4 +8481,195 @@ async fn committed_child_resolves_before_spawn_fact_for_root_and_nested_parent()
     drop(delegation);
     hub.shutdown().await.expect("hub close");
     store.close().await.expect("store close");
+}
+
+use haider_tools::output_source_test_support as source_counts;
+
+#[test]
+fn final_process_cap_declares_total_source_omissions_exactly() {
+    let rows = (0..1800)
+        .map(|i| format!("row {i:04} ordinary output with useful source context and details\n"))
+        .collect::<String>();
+    for (raw, hidden_labels) in [
+        rows.clone(),
+        rows.replace('\n', "\r\n"),
+        rows.trim_end_matches('\n').to_owned(),
+        "ordinary source value ".repeat(6000) + "\n",
+        (0..20)
+            .map(|i| format!("row {i:02} {}\n", "\t".repeat(2200)))
+            .collect(),
+        "ordinary ".to_owned() + &"a ".repeat(32757) + "\n",
+    ]
+    .into_iter()
+    .chain(source_counts::samples().into_iter().map(|(_, raw)| raw))
+    .map(|raw| (raw, false))
+    .chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
+        for exit in [None, Some(7)] {
+            let mut input = process_accounting_fixture("source-counts", &raw, exit.is_some());
+            input.exit_code = exit;
+            input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+                "blake3:source-counts",
+            ));
+            let (bounded, source) = crate::worker::process_result_with_segments(
+                "cat source",
+                input,
+                None,
+                Some(raw.clone()),
+            );
+            let envelope: serde_json::Value =
+                serde_json::from_str(bounded.payload_text()).expect("envelope");
+            let view = envelope["output"].as_str().expect("output");
+            assert_process_source_savings(&raw, view, &source, &envelope);
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(&raw, &source);
+            }
+            assert_eq!(
+                view.contains("task_output"),
+                view != raw,
+                "only an incomplete display earns paging"
+            );
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+        }
+    }
+    let raw = "ordinary source value ".repeat(6000) + "\n";
+    let mut input = process_accounting_fixture("long-call", &raw, true);
+    input.call_id = "\t\"".repeat(20000);
+    input.artifact = Some(haider_protocol::ids::ArtifactRef::new("blake3:long-call"));
+    let (bounded, source) =
+        crate::worker::process_result_with_segments("cat source", input, None, Some(raw.clone()));
+    let envelope: serde_json::Value =
+        serde_json::from_str(bounded.payload_text()).expect("envelope");
+    let view = envelope["output"].as_str().expect("output");
+    assert_process_source_savings(&raw, view, &source, &envelope);
+    assert!(view.contains("task_output"));
+    assert!(
+        haider_tools::provider_request_text_projection_bytes(view)
+            <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+    );
+    // Envelope metadata can force another source cut, then the minimal
+    // envelope fallback. Both must count from the same original capture.
+    for (raw, hidden_labels) in std::iter::once((raw, false)).chain(["\n", "\r\n"].map(|ending| {
+        (
+            source_counts::generated_label_collision_source(ending),
+            true,
+        )
+    })) {
+        for metadata_bytes in [8_000, 80_000] {
+            let mut input = process_accounting_fixture("metadata-cap", &raw, true);
+            input.exit_code = Some(7);
+            input.escalation_note = Some("m".repeat(metadata_bytes));
+            input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+                "blake3:metadata-cap",
+            ));
+            let (bounded, source) = crate::worker::process_result_with_segments(
+                "cat source",
+                input,
+                None,
+                Some(raw.clone()),
+            );
+            let envelope: serde_json::Value =
+                serde_json::from_str(bounded.payload_text()).expect("envelope");
+            let view = envelope["output"].as_str().expect("output");
+            assert!(view.contains("process_result_json_byte_cap"));
+            assert_eq!(
+                envelope.get("escalation_note").is_some(),
+                metadata_bytes == 8_000
+            );
+            assert_process_source_savings(&raw, view, &source, &envelope);
+            if hidden_labels {
+                source_counts::assert_generated_label_rows_omitted(&raw, &source);
+            }
+            assert!(view.contains("task_output"));
+            assert!(
+                haider_tools::provider_request_text_projection_bytes(view)
+                    <= haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES
+            );
+        }
+    }
+}
+
+#[test]
+fn final_process_cap_keeps_structural_repetition_counts() {
+    for ending in ["\n", "\r\n"] {
+        for width in [48, 8000] {
+            let row = format!("{}{ending}", "a".repeat(width));
+            let first = haider_tools::reduce_command_output(
+                "process_exec",
+                "",
+                &row.repeat(100),
+                false,
+                65536,
+            );
+            let label = first.text.lines().next().expect("generated repetition row");
+            let raw = format!("{}{label}{ending}", row.repeat(100));
+            for exit in [None, Some(7)] {
+                let mut input =
+                    process_accounting_fixture("source-collision", &raw, exit.is_some());
+                input.exit_code = exit;
+                input.artifact = Some(haider_protocol::ids::ArtifactRef::new(
+                    "blake3:source-collision",
+                ));
+                let (bounded, source) = crate::worker::process_result_with_segments(
+                    "cat source",
+                    input,
+                    None,
+                    Some(raw.clone()),
+                );
+                let envelope: serde_json::Value =
+                    serde_json::from_str(bounded.payload_text()).expect("envelope");
+                source_counts::assert_source_segments(
+                    &raw,
+                    envelope["output"].as_str().expect("output"),
+                    &source,
+                );
+                if exit.is_none() {
+                    source_counts::assert_declared_omissions(
+                        envelope["output"].as_str().expect("output"),
+                        99 * row.len(),
+                        99,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Independently count the copied byte/line identities at the process boundary.
+fn assert_process_source_savings(
+    raw: &str,
+    view: &str,
+    source: &haider_tools::OutputSource,
+    envelope: &serde_json::Value,
+) {
+    let (bytes, lines) = source_counts::assert_source_segments(raw, view, source);
+    if let Some(detail) = envelope.get("context_savings_detail") {
+        assert_eq!(
+            detail["omitted_bytes"], bytes as u64,
+            "process metadata source count"
+        );
+        assert_eq!(detail["omitted_bytes_exact"], true);
+        assert_eq!(detail["omitted_items_at_least"], lines as u64);
+        let mut savings: haider_protocol::context::OutputSavings =
+            serde_json::from_value(detail.clone()).expect("savings");
+        // Replay must derive these from ranges, even when envelope counts lie.
+        savings.omitted_bytes = u64::MAX;
+        savings.omitted_bytes_exact = false;
+        haider_tools::OutputSource::refresh_savings(&mut savings);
+        assert_eq!(savings.omitted_bytes, bytes as u64);
+        assert!(savings.omitted_bytes_exact);
+    } else {
+        assert_eq!(
+            (bytes, lines),
+            (0, 0),
+            "complete control has no savings detail"
+        );
+    }
 }

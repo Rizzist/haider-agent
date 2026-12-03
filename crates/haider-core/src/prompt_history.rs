@@ -1,7 +1,7 @@
 //! Deterministic reconstruction of provider messages from the durable history
 //! tree and its byte-preserving journal sidecars.
 
-use crate::actor::model_tool_result_preview;
+use crate::actor::model_tool_result_preview_for_call;
 use crate::{SessionProjectionCheckpoint, StoreHandle};
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -3957,6 +3957,8 @@ pub struct UserCommandOutput {
     tail: VecDeque<UserCommandOutputChunk>,
     tail_bytes: usize,
     total_bytes: u64,
+    source_newlines: usize,
+    source_ends_with_newline: bool,
     full_labels_bytes: u64,
     full_label_projection_content_bytes: u64,
     full_last_stream: Option<OutputStream>,
@@ -3965,11 +3967,14 @@ pub struct UserCommandOutput {
 
 struct UserCommandOutputChunk {
     stream: OutputStream,
+    source_byte: usize,
     bytes: Vec<u8>,
+    source_line: usize,
 }
 
 pub struct UserCommandOutputProjection {
     pub output_preview: String,
+    pub source: haider_tools::OutputSource,
     pub output_truncated: bool,
     pub output_lossy_utf8: bool,
     pub output_bytes: u64,
@@ -4069,13 +4074,25 @@ impl UserCommandOutput {
             self.full_last_stream = Some(stream);
         }
         self.full_text.push(bytes);
+        let source_byte = usize::try_from(self.total_bytes).unwrap_or(usize::MAX);
+        let source_line = self.source_newlines;
+        self.source_newlines += bytes.iter().filter(|&&byte| byte == b'\n').count();
+        if !bytes.is_empty() {
+            self.source_ends_with_newline = bytes.ends_with(b"\n");
+        }
         self.total_bytes = self
             .total_bytes
             .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
         let head_remaining = Self::HEAD_BYTES.saturating_sub(self.head_bytes);
         let head_len = bytes.len().min(head_remaining);
         if head_len > 0 {
-            Self::push_chunk(&mut self.head, stream, &bytes[..head_len]);
+            Self::push_chunk(
+                &mut self.head,
+                stream,
+                &bytes[..head_len],
+                source_line,
+                source_byte,
+            );
             self.head_bytes = self.head_bytes.saturating_add(head_len);
         }
         let tail = &bytes[head_len..];
@@ -4089,7 +4106,13 @@ impl UserCommandOutput {
         };
         self.tail.push_back(UserCommandOutputChunk {
             stream,
+            source_byte: source_byte.saturating_add(bytes.len() - tail.len()),
             bytes: tail.to_vec(),
+            source_line: source_line
+                + bytes[..bytes.len() - tail.len()]
+                    .iter()
+                    .filter(|&&byte| byte == b'\n')
+                    .count(),
         });
         self.tail_bytes = self.tail_bytes.saturating_add(tail.len());
         while self.tail_bytes > Self::TAIL_BYTES {
@@ -4102,27 +4125,51 @@ impl UserCommandOutput {
                 self.tail_bytes = self.tail_bytes.saturating_sub(front.bytes.len());
                 self.tail.pop_front();
             } else {
+                front.source_line += front.bytes[..excess]
+                    .iter()
+                    .filter(|&&byte| byte == b'\n')
+                    .count();
+                front.source_byte = front.source_byte.saturating_add(excess);
                 front.bytes.drain(..excess);
                 self.tail_bytes = self.tail_bytes.saturating_sub(excess);
             }
         }
     }
 
-    fn push_chunk(chunks: &mut Vec<UserCommandOutputChunk>, stream: OutputStream, bytes: &[u8]) {
+    fn push_chunk(
+        chunks: &mut Vec<UserCommandOutputChunk>,
+        stream: OutputStream,
+        bytes: &[u8],
+        source_line: usize,
+        source_byte: usize,
+    ) {
         if let Some(last) = chunks.last_mut()
             && last.stream == stream
+            && last.source_byte.saturating_add(last.bytes.len()) == source_byte
         {
             last.bytes.extend_from_slice(bytes);
         } else {
             chunks.push(UserCommandOutputChunk {
                 stream,
                 bytes: bytes.to_vec(),
+                source_line,
+                source_byte,
             });
         }
     }
 
     pub fn finish(
+        self,
+        failed: bool,
+        source_omitted_bytes_at_least: u64,
+        source_complete: bool,
+    ) -> UserCommandOutputProjection {
+        self.finish_for_command("", failed, source_omitted_bytes_at_least, source_complete)
+    }
+
+    pub fn finish_for_command(
         mut self,
+        command: &str,
         failed: bool,
         source_omitted_bytes_at_least: u64,
         source_complete: bool,
@@ -4136,7 +4183,29 @@ impl UserCommandOutput {
         let retained_bytes = self.head_bytes.saturating_add(self.tail_bytes);
         let mut truncated = self.total_bytes > retained_bytes as u64;
         let mut lossy_utf8 = false;
-        for (index, chunk) in self.head.into_iter().chain(self.tail).enumerate() {
+        let mut source = haider_tools::OutputSource {
+            repetitions: Vec::new(),
+            bytes: usize::try_from(
+                self.total_bytes
+                    .saturating_add(source_omitted_bytes_at_least),
+            )
+            .unwrap_or(usize::MAX),
+            lines: self.source_newlines
+                + usize::from(self.total_bytes > 0 && !self.source_ends_with_newline),
+            spans: Vec::new(),
+            exact: source_complete,
+        };
+        let mut tail = Vec::new();
+        for chunk in self.tail {
+            Self::push_chunk(
+                &mut tail,
+                chunk.stream,
+                &chunk.bytes,
+                chunk.source_line,
+                chunk.source_byte,
+            );
+        }
+        for (index, chunk) in self.head.into_iter().chain(tail).enumerate() {
             let label = match (index, chunk.stream) {
                 (0, OutputStream::Stdout) => "[stdout]\n",
                 (0, OutputStream::Stderr) => "[stderr]\n",
@@ -4144,30 +4213,104 @@ impl UserCommandOutput {
                 (_, OutputStream::Stderr) => "\n[stderr]\n",
             };
             preview.push_str(label);
-            let decoded = String::from_utf8_lossy(&chunk.bytes);
-            lossy_utf8 |= matches!(decoded, std::borrow::Cow::Owned(_));
+            let (decoded, selected) = haider_tools::OutputSource::from_bytes(&chunk.bytes);
+            lossy_utf8 |= std::str::from_utf8(&chunk.bytes).is_err();
+            let offset = preview.len();
+            for mut span in selected.spans {
+                span.range = span.range.start + offset..span.range.end + offset;
+                span.line += chunk.source_line;
+                span.origin =
+                    span.origin.start + chunk.source_byte..span.origin.end + chunk.source_byte;
+                source.spans.push(span);
+            }
             preview.push_str(&decoded);
         }
+        source.exact &= source_omitted_bytes_at_least == 0;
         // E4 content law: the journal remains the raw command transcript.
         // Deterministic output adapters apply only while constructing the
         // provider-facing record from those raw bytes.
-        let reduced = haider_tools::reduce_tool_output("shell_exec", &preview, failed);
-        truncated |= reduced.text != preview;
+        let reduced = haider_tools::reduce_command_output(
+            "shell_exec",
+            command,
+            &preview,
+            failed,
+            haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
+        );
+        truncated |= reduced.text != preview && !reduced.text.ends_with(&preview);
         lossy_utf8 |= full_output_lossy_utf8;
         let retained_elided_bytes = self
             .total_bytes
             .saturating_sub(u64::try_from(retained_bytes).unwrap_or(u64::MAX));
-        let model_preview = if retained_elided_bytes > 0 || source_omitted_bytes_at_least > 0 {
-            let omitted_bytes = retained_elided_bytes.saturating_add(source_omitted_bytes_at_least);
+        let omitted_bytes_exact = source.exact
+            && reduced
+                .savings
+                .as_ref()
+                .is_none_or(|savings| savings.omitted_bytes_exact);
+        let mut final_source = source.project(&reduced.source);
+        let decoding_omissions = source.bytes > source.retained_counts().0;
+        let final_cap = (decoding_omissions
+            || retained_elided_bytes > 0
+            || source_omitted_bytes_at_least > 0
+            || haider_tools::provider_request_text_projection_bytes(&preview)
+                > USER_COMMAND_OUTPUT_PREVIEW_BYTES)
+            .then(|| {
+                let cap = source.cap(
+                    &preview,
+                    USER_COMMAND_OUTPUT_PREVIEW_BYTES,
+                    "user_command_output_model_boundary",
+                    retained_elided_bytes > 0,
+                );
+                final_source = source.after_cap(preview.len(), &cap);
+                cap
+            })
+            .or_else(|| {
+                reduced.savings.as_ref().map(|savings| {
+                    // The reducer saw stream labels as presentation input. Re-map
+                    // its selected source to the stream bytes before declaring the
+                    // final count, so an omitted label is never a source omission.
+                    let head = savings.retained_head_bytes.unwrap_or(0) as usize;
+                    let tail = savings.retained_tail_bytes.unwrap_or(0) as usize;
+                    let selected = format!(
+                        "{}{}{}",
+                        &reduced.text[..head],
+                        if tail > 0 {
+                            "\n[... output omitted; page with task_output ...]\n"
+                        } else {
+                            ""
+                        },
+                        &reduced.text[reduced.text.len() - tail..]
+                    );
+                    let separator_len = if tail > 0 {
+                        "\n[... output omitted; page with task_output ...]\n".len()
+                    } else {
+                        0
+                    };
+                    let origins = reduced.source.select_ranges(&[
+                        (0..head, 0),
+                        (
+                            reduced.text.len() - tail..reduced.text.len(),
+                            head + separator_len,
+                        ),
+                    ]);
+                    let mapped = source.project(&origins);
+                    let (origins, text) = if mapped.exact {
+                        (&mapped, selected.as_str())
+                    } else {
+                        (&source, preview.as_str())
+                    };
+                    let cap = origins.cap(
+                        text,
+                        USER_COMMAND_OUTPUT_PREVIEW_BYTES,
+                        "user_command_output_model_boundary",
+                        false,
+                    );
+                    final_source = origins.after_cap(text.len(), &cap);
+                    cap
+                })
+            });
+        let model_preview = if let Some(cap) = final_cap.as_ref() {
             truncated = true;
-            haider_tools::mark_text_elision(
-                &reduced.text,
-                USER_COMMAND_OUTPUT_PREVIEW_BYTES,
-                "user_command_output_model_boundary",
-                usize::try_from(omitted_bytes).unwrap_or(usize::MAX),
-                source_complete && reduced.text == preview,
-            )
-            .text
+            cap.text.clone()
         } else {
             reduced.text
         };
@@ -4182,22 +4325,36 @@ impl UserCommandOutput {
                 "user_command_output_model_boundary",
                 usize::try_from(input_bytes).unwrap_or(usize::MAX),
                 haider_tools::provider_request_text_projection_bytes(&model_preview),
-                usize::try_from(
-                    full_preview_bytes
-                        .saturating_add(source_omitted_bytes_at_least)
-                        .saturating_sub(u64::try_from(model_preview.len()).unwrap_or(u64::MAX)),
-                )
-                .unwrap_or(usize::MAX),
-                source_complete,
+                final_cap.as_ref().map_or_else(
+                    || {
+                        usize::try_from(
+                            full_preview_bytes
+                                .saturating_add(source_omitted_bytes_at_least)
+                                .saturating_sub(
+                                    u64::try_from(model_preview.len()).unwrap_or(u64::MAX),
+                                ),
+                        )
+                        .unwrap_or(usize::MAX)
+                    },
+                    |cap| cap.savings.omitted_bytes as usize,
+                ),
+                omitted_bytes_exact,
             );
-            savings.retained_head_bytes = Some(u64::try_from(self.head_bytes).unwrap_or(u64::MAX));
-            savings.retained_tail_bytes = Some(u64::try_from(self.tail_bytes).unwrap_or(u64::MAX));
+            savings.retained_head_bytes = final_cap.as_ref().map_or(
+                Some(u64::try_from(self.head_bytes).unwrap_or(u64::MAX)),
+                |cap| cap.savings.retained_head_bytes,
+            );
+            savings.retained_tail_bytes = final_cap.as_ref().map_or(
+                Some(u64::try_from(self.tail_bytes).unwrap_or(u64::MAX)),
+                |cap| cap.savings.retained_tail_bytes,
+            );
             savings.source_omitted_bytes_at_least =
                 (source_omitted_bytes_at_least > 0).then_some(source_omitted_bytes_at_least);
             savings
         });
         UserCommandOutputProjection {
             output_preview: model_preview,
+            source: final_source,
             output_truncated: truncated,
             output_lossy_utf8: lossy_utf8,
             output_bytes: self.total_bytes,
@@ -4901,7 +5058,7 @@ fn render_journal_with_facts(
                     let source_complete =
                         recorded_savings.is_none_or(|savings| savings.omitted_bytes_exact);
                     let mut output =
-                        output.finish(failed, source_omitted_bytes_at_least, source_complete);
+                        output.finish_for_command(&command, failed, source_omitted_bytes_at_least, source_complete);
                     // A successfully completed capture that is displayed in
                     // full earns no paging pointer. Cancelled commands retain
                     // one even when their observed prefix fits inline: their
@@ -4958,7 +5115,7 @@ fn render_journal_with_facts(
                         args
                     };
                     let model_result = pending_tool_results.remove(&call_id).map(|result| {
-                        let (preview, truncated) = model_tool_result_preview(&name, &result);
+                        let (preview, truncated) = model_tool_result_preview_for_call(&name, &result, &call_id);
                         (result, preview, truncated)
                     });
                     messages.push(Message::assistant(vec![Block::ToolCall {
@@ -5106,130 +5263,182 @@ fn scoped(
     envelope.branch_id.as_ref() == branch_id && envelope.agent_id.as_ref() == agent_id
 }
 
+fn bounded_notice_header(text: &str, budget: usize) -> String {
+    let cost = haider_tools::provider_request_text_projection_bytes;
+    if cost(text) <= budget {
+        return text.to_owned();
+    }
+    let render = |bytes: usize| {
+        let mut head = bytes / 4;
+        while !text.is_char_boundary(head) {
+            head -= 1;
+        }
+        let mut tail = text.len().saturating_sub(bytes - head).max(head);
+        while !text.is_char_boundary(tail) {
+            tail += 1;
+        }
+        format!("{}…{}", &text[..head], &text[tail..])
+    };
+    let mut best = String::new();
+    let mut low = 0;
+    let mut high = text.len().min(budget);
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let candidate = render(middle);
+        if cost(&candidate) <= budget {
+            best = candidate;
+            low = middle + 1;
+        } else if middle == 0 {
+            break;
+        } else {
+            high = middle - 1;
+        }
+    }
+    best
+}
+
 /// One bounded user-role prompt notice for a background task fact. Every
-/// interpolated field is already bounded at journal time; the tail is
-/// re-clamped here defensively so the notice can never outgrow the fact.
+/// interpolated field is bounded at journal time. Clamp the complete notice,
+/// including metadata and paging, so old or oversized facts obey 4 KiB too.
 ///
 /// Public because the daemon's steer delivery reuses the SAME text: the
 /// mid-turn injection and the next-turn prompt notice must never diverge.
 pub fn task_event_notice(event: &TaskEventPayload) -> String {
-    match event {
-        TaskEventPayload::TaskStarted(started) => format!(
-            "[background task started] {} ({}) — {}",
-            started.name, started.task, started.command
-        ),
-        TaskEventPayload::TaskCompleted(completed) => {
-            let disposition = match &completed.state {
-                TaskTerminalState::Completed {
-                    exit_code: Some(code),
-                } => format!("exited with code {code}"),
-                TaskTerminalState::Completed { exit_code: None } => {
-                    "exited (ended by signal)".into()
-                }
-                TaskTerminalState::Failed { reason } => format!("failed: {reason}"),
-                TaskTerminalState::Killed => "was killed".into(),
-            };
-            // A fact journaled with a digest renders it: the event arrives
-            // with outcome + the single-consumer reduced view + byte counts
-            // + the paging handle (972 cross-report finding #1). Legacy
-            // digest-less facts keep their historical tail rendering
-            // byte-identically for replay.
-            if let Some(digest) = completed.output_digest.as_deref() {
-                let digest = haider_tools::elide_text_head_tail(
-                    digest,
-                    TASK_TAIL_BYTES,
-                    "background_task_digest_byte_cap",
-                )
-                .map_or_else(|| digest.to_owned(), |elided| elided.text);
-                let availability = if completed.full_output_unavailable {
-                    " (full output unavailable; bounded digest retained below)"
-                } else {
-                    ""
-                };
-                let digest_section = if digest.trim().is_empty() {
-                    String::new()
-                } else {
-                    format!("\noutput digest:\n{digest}")
-                };
-                // The paging pointer is earned only by an incomplete display
-                // with durable backing (row-63 policy). The retained byte
-                // count is exact: a truncated capture filled the retention
-                // cap; an untruncated one retained every output byte.
-                let paging = if completed.output_digest_complete || completed.artifact.is_none() {
-                    String::new()
-                } else {
-                    let captured = if completed.truncated {
-                        u64::try_from(TASK_OUTPUT_RETAIN_BYTES).unwrap_or(u64::MAX)
-                    } else {
-                        completed.output_bytes
-                    };
-                    format!(
-                        "\n{}",
-                        haider_tools::task_paging_hint(
-                            completed.task.as_str(),
-                            captured,
-                            completed.output_bytes.saturating_sub(captured),
-                        )
-                    )
-                };
-                return format!(
-                    "[background task finished] {} ({}) {} after {}s — {} output bytes{}{}{}",
-                    completed.name,
-                    completed.task,
-                    disposition,
-                    completed.elapsed_ms / 1000,
-                    completed.output_bytes,
-                    availability,
-                    digest_section,
-                    paging,
-                );
-            }
-            let availability = if completed.full_output_unavailable {
-                " (full output unavailable; bounded tail retained below)"
-            } else if completed.truncated {
-                " (truncated; full retained output in the task artifact)"
-            } else {
-                ""
-            };
-            let mut tail = haider_tools::elide_text_head_tail(
-                &completed.tail,
+    let completed = match event {
+        TaskEventPayload::TaskStarted(started) => {
+            let text = format!(
+                "[background task started] {} ({}) — {}",
+                started.name, started.task, started.command
+            );
+            return haider_tools::elide_text_head_tail(
+                &text,
                 TASK_TAIL_BYTES,
-                "background_task_tail_byte_cap",
+                "background_task_notice",
             )
-            .map_or_else(|| completed.tail.clone(), |elided| elided.text);
-            let omitted_bytes_at_least = completed
-                .output_bytes
-                .saturating_sub(u64::try_from(completed.tail.len()).unwrap_or(u64::MAX));
-            if omitted_bytes_at_least > 0
-                || completed.truncated
-                || completed.full_output_unavailable
-            {
-                tail = haider_tools::mark_text_elision(
-                    &tail,
-                    TASK_TAIL_BYTES,
-                    "background_task_notice",
-                    usize::try_from(omitted_bytes_at_least).unwrap_or(usize::MAX),
-                    false,
-                )
-                .text;
-            }
-            let tail_section = if tail.trim().is_empty() {
-                String::new()
-            } else {
-                format!("\noutput tail:\n{tail}")
-            };
-            format!(
-                "[background task finished] {} ({}) {} after {}s — {} output bytes{}{}",
-                completed.name,
-                completed.task,
-                disposition,
-                completed.elapsed_ms / 1000,
-                completed.output_bytes,
-                availability,
-                tail_section,
-            )
+            .map_or(text, |elided| elided.text);
         }
+        TaskEventPayload::TaskCompleted(completed) => completed,
+    };
+    let cost = haider_tools::provider_request_text_projection_bytes;
+    let has_digest = completed.output_digest.is_some();
+    let body = completed
+        .output_digest
+        .as_deref()
+        .unwrap_or(&completed.tail);
+    let label = if body.trim().is_empty() {
+        ""
+    } else if has_digest {
+        "\noutput digest:\n"
+    } else {
+        "\noutput tail:\n"
+    };
+    let source_complete = if has_digest {
+        completed.output_digest_complete
+    } else {
+        !completed.truncated && completed.output_bytes == body.len() as u64
+    };
+    // New digests reserve a KiB for metadata. Generated metadata can shrink
+    // independently; only a source omission earns the capture's paging hint.
+    let will_clip = cost(body).saturating_add(cost(label) + 256) > TASK_TAIL_BYTES;
+    let mut paging = if completed.artifact.is_some()
+        && !completed.full_output_unavailable
+        && (!source_complete || will_clip)
+    {
+        let captured = completed.output_bytes.min(TASK_OUTPUT_RETAIN_BYTES as u64);
+        format!(
+            "\n{}",
+            haider_tools::task_paging_hint(
+                completed.task.as_str(),
+                captured,
+                completed.output_bytes.saturating_sub(captured)
+            )
+        )
+    } else {
+        String::new()
+    };
+    if cost(&paging) > 512 {
+        paging = "\n[Retained output: call list_tools({\"filter\":\"task_output\"}) first; page this task's capture with task_output.]".into();
     }
+    let body_budget = TASK_TAIL_BYTES.saturating_sub(cost(&paging) + cost(label) + 256);
+    let body = if cost(body) > body_budget || !has_digest && !source_complete && !body.is_empty() {
+        // A full legacy inline body can also be selected from its source.
+        // Older incomplete facts have no original line count; keep that
+        // limitation explicit instead of asserting invented exactness.
+        let mut source = haider_tools::OutputSource::complete(body);
+        source.exact = source_complete && body.len() as u64 == completed.output_bytes;
+        if !source.exact {
+            source.bytes = source
+                .bytes
+                .max(usize::try_from(completed.output_bytes).unwrap_or(usize::MAX));
+            source.lines = 0;
+        }
+        source
+            .cap(
+                body,
+                body_budget,
+                if has_digest {
+                    "background_task_digest_byte_cap"
+                } else {
+                    "background_task_notice"
+                },
+                false,
+            )
+            .text
+    } else {
+        body.to_owned()
+    };
+    let disposition = match &completed.state {
+        TaskTerminalState::Completed {
+            exit_code: Some(code),
+        } => format!("exited with code {code}"),
+        TaskTerminalState::Completed { exit_code: None } => "exited (ended by signal)".into(),
+        TaskTerminalState::Failed { reason } => format!("failed: {reason}"),
+        TaskTerminalState::Killed => "was killed".into(),
+    };
+    let availability = if completed.full_output_unavailable {
+        if has_digest {
+            " (full output unavailable; bounded digest retained below)"
+        } else {
+            " (full output unavailable; bounded tail retained below)"
+        }
+    } else if !has_digest && completed.truncated {
+        " (truncated; full retained output in the task artifact)"
+    } else {
+        ""
+    };
+    let header = format!(
+        "[background task finished] {} ({}) {} after {}s — {} output bytes{}",
+        completed.name,
+        completed.task,
+        disposition,
+        completed.elapsed_ms / 1000,
+        completed.output_bytes,
+        availability
+    );
+    let header_budget = TASK_TAIL_BYTES.saturating_sub(cost(&body) + cost(&paging) + cost(label));
+    let header = if cost(&header) <= header_budget {
+        header
+    } else {
+        // Keep the outcome intact even when legacy names, IDs or reasons
+        // contain enough escaped characters to consume the metadata budget.
+        let status = if matches!(completed.state, TaskTerminalState::Failed { .. }) {
+            "failed"
+        } else {
+            &disposition
+        };
+        let suffix = format!(
+            " {status} after {}s — {} output bytes{availability}",
+            completed.elapsed_ms / 1000,
+            completed.output_bytes
+        );
+        let prefix = "[background task finished] ";
+        let names = bounded_notice_header(
+            &format!("{} ({})", completed.name, completed.task),
+            header_budget.saturating_sub(cost(prefix) + cost(&suffix)),
+        );
+        format!("{prefix}{names}{suffix}")
+    };
+    format!("{header}{label}{body}{paging}")
 }
 
 fn provider_opaque_extension(data: serde_json::Value) -> Option<Block> {

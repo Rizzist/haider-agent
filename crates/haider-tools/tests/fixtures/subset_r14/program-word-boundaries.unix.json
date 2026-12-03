@@ -1,0 +1,486 @@
+{
+  "candidate": "6eee2c8b13a8e408df63b937774f00da38feaf31",
+  "kind": "Native shell program lookup only; no Cargo invocation/build. Original production classifier observations retained as before evidence.",
+  "rows": [
+    {
+      "separator_codepoint": "U+0020",
+      "command": "cargo test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 0,
+          "stdout": "/Users/rizzist/.cargo/bin/cargo\ntest\n",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 0,
+          "stdout": "/Users/rizzist/.cargo/bin/cargo\ntest\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+0009",
+      "command": "cargo\ttest",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 0,
+          "stdout": "/Users/rizzist/.cargo/bin/cargo\ntest\n",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 0,
+          "stdout": "/Users/rizzist/.cargo/bin/cargo\ntest\n",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+00A0",
+      "command": "cargo\u00a0test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+0085",
+      "command": "cargo\u0085test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+1680",
+      "command": "cargo\u1680test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2000",
+      "command": "cargo\u2000test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2001",
+      "command": "cargo\u2001test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2002",
+      "command": "cargo\u2002test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2003",
+      "command": "cargo\u2003test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2004",
+      "command": "cargo\u2004test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2005",
+      "command": "cargo\u2005test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2006",
+      "command": "cargo\u2006test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2007",
+      "command": "cargo\u2007test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2008",
+      "command": "cargo\u2008test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2009",
+      "command": "cargo\u2009test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+200A",
+      "command": "cargo\u200atest",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2028",
+      "command": "cargo\u2028test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+2029",
+      "command": "cargo\u2029test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+202F",
+      "command": "cargo\u202ftest",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+205F",
+      "command": "cargo\u205ftest",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+3000",
+      "command": "cargo\u3000test",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+000B",
+      "command": "cargo\u000btest",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+000C",
+      "command": "cargo\ftest",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    },
+    {
+      "separator_codepoint": "U+000D",
+      "command": "cargo\rtest",
+      "classifier": "Test",
+      "is_test": true,
+      "lookups": [
+        {
+          "shell": "/bin/zsh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "shell": "/bin/sh",
+          "rc": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,386 @@
+[
+  {
+    "name": "direct",
+    "command": "cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/direct.raw",
+    "sha256": "465e1376b9e26bf87047ec734447a65df0ddec602a634c2ebe667e0d5e2a3477",
+    "seconds": 2.511803150177002
+  },
+  {
+    "name": "nice",
+    "command": "nice cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nice.raw",
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab",
+    "seconds": 0.1165621280670166
+  },
+  {
+    "name": "nice-value",
+    "command": "nice -n 5 cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nice-value.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.16017413139343262
+  },
+  {
+    "name": "nice-absolute",
+    "command": "/usr/bin/nice -n 5 cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nice-absolute.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.26649904251098633
+  },
+  {
+    "name": "rustup",
+    "command": "rustup run 1.95.0-aarch64-apple-darwin cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/rustup.raw",
+    "sha256": "d6d248b6f619e855490ea24212d3e8121118653940c3a6e2ed33843913c87a99",
+    "seconds": 0.5807533264160156
+  },
+  {
+    "name": "env-nice",
+    "command": "env RUST_BACKTRACE=0 nice -n 5 cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/env-nice.raw",
+    "sha256": "35f5c2e61e3689df6454132bea3b2df2c8264b15a902ce991ebfe7c01df60158",
+    "seconds": 0.7429602146148682
+  },
+  {
+    "name": "time-nice",
+    "command": "time nice -n 5 cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/time-nice.raw",
+    "sha256": "93068a826698a008f233136ac0a7ec5db97c1e3aafd96f70c30d1ad36ed4f910",
+    "seconds": 0.17435216903686523
+  },
+  {
+    "name": "command-nice",
+    "command": "command nice cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/command-nice.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.1573009490966797
+  },
+  {
+    "name": "compound-nice",
+    "command": "true && nice cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/compound-nice.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.26827192306518555
+  },
+  {
+    "name": "subshell-nice",
+    "command": "(nice cargo test --offline --test custom)",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/subshell-nice.raw",
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab",
+    "seconds": 0.24696683883666992
+  },
+  {
+    "name": "pipeline-nice",
+    "command": "nice cargo test --offline --test custom 2>&1 | cat",
+    "rc": 0,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/pipeline-nice.raw",
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab",
+    "seconds": 0.3271667957305908
+  },
+  {
+    "name": "nice-alias",
+    "command": "nice cargo t --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nice-alias.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.22281599044799805
+  },
+  {
+    "name": "nice-bench",
+    "command": "nice cargo bench --offline --bench custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nice-bench.raw",
+    "sha256": "ee49f59efbd7ba23c2bdb98eb72b41a56c0964ef27e4a1871b17ede9b36096a5",
+    "seconds": 2.5676801204681396
+  },
+  {
+    "name": "nice-success",
+    "command": "PROBE_EXIT=0 nice cargo test --offline --test custom",
+    "rc": 0,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nice-success.raw",
+    "sha256": "f9318d7466695407b4fd86608458ab7de7db39b9357d75c09847537d90eae38a",
+    "seconds": 0.2030482292175293
+  },
+  {
+    "name": "nice-mixed",
+    "command": "cargo check --offline --features bad; nice cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nice-mixed.raw",
+    "sha256": "66789d7685e0a00a7cdfd565f677a2f1ff9ddbfc00db9a2932a2d912952f6f66",
+    "seconds": 0.7494220733642578
+  },
+  {
+    "name": "rustup-mixed",
+    "command": "cargo check --offline --features bad; rustup run 1.95.0-aarch64-apple-darwin cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/rustup-mixed.raw",
+    "sha256": "3fe7ff72777014ce6f3adca9b243fe7a2c4090eeca08955eaa76f46618352d1f",
+    "seconds": 1.301922082901001
+  },
+  {
+    "name": "quoted-substitution",
+    "command": "printf \"%s\\n\" \"$(cargo test --offline --test custom 2>&1)\"",
+    "rc": 0,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/quoted-substitution.raw",
+    "sha256": "f73e7b77641bcfb57508f17e19a8f0d9d45dd270bb3133a5c36009d334e8a002",
+    "seconds": 0.9016199111938477
+  },
+  {
+    "name": "backtick-substitution",
+    "command": "printf \"%s\\n\" \"`cargo test --offline --test custom 2>&1`\"",
+    "rc": 0,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/backtick-substitution.raw",
+    "sha256": "9e6182af35c150ca8a6fbbf16362af34941fc7eede10e44600a96f07d171283e",
+    "seconds": 0.2280750274658203
+  },
+  {
+    "name": "direct-no-run",
+    "command": "cargo test --offline --no-run --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/direct-no-run.raw",
+    "sha256": "19defcbdfaf008177f1eabb50695e56e738c90e8dd9ada816c5f2aefd568f3c2",
+    "seconds": 0.857414960861206
+  },
+  {
+    "name": "env-direct",
+    "command": "env RUST_BACKTRACE=0 cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/env-direct.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.6390199661254883
+  },
+  {
+    "name": "time-direct",
+    "command": "time cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/time-direct.raw",
+    "sha256": "75f8d7e1d539f08047f3cdb59a612e94e0605aef502cdb4f9c49e902ab3f3544",
+    "seconds": 0.36887121200561523
+  },
+  {
+    "name": "compound-direct",
+    "command": "true && cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/compound-direct.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.5017988681793213
+  },
+  {
+    "name": "subshell-direct",
+    "command": "(cargo test --offline --test custom)",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/subshell-direct.raw",
+    "sha256": "1f5374bd4af67e7e17e3a22a0bd0c1a0af70671723586b40b689949f0b3c02ab",
+    "seconds": 0.5104670524597168
+  },
+  {
+    "name": "pipeline-direct",
+    "command": "cargo test --offline --test custom 2>&1 | cat",
+    "rc": 0,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/pipeline-direct.raw",
+    "sha256": "9e6182af35c150ca8a6fbbf16362af34941fc7eede10e44600a96f07d171283e",
+    "seconds": 0.3780238628387451
+  },
+  {
+    "name": "toolchain-direct",
+    "command": "cargo +1.95.0-aarch64-apple-darwin test --offline --test custom",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/toolchain-direct.raw",
+    "sha256": "d01a6fd86a70299f412614d0847c807ba0fc2f66b8f9aaded3a2b965154a65e9",
+    "seconds": 0.06090402603149414
+  },
+  {
+    "name": "global-direct",
+    "command": "cargo --color never --config build.jobs=2 test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/global-direct.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.41736578941345215
+  },
+  {
+    "name": "nohup",
+    "command": "nohup cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/nohup.raw",
+    "sha256": "baed9e00b0d6194ec0ff744b7d80a20a9d3a965650d3d9ac1319205de5aefa4b",
+    "seconds": 0.3218812942504883
+  },
+  {
+    "name": "caffeinate",
+    "command": "caffeinate -i cargo test --offline --test custom",
+    "rc": 9,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/caffeinate.raw",
+    "sha256": "9e6182af35c150ca8a6fbbf16362af34941fc7eede10e44600a96f07d171283e",
+    "seconds": 0.6894490718841553
+  },
+  {
+    "name": "non-test-running",
+    "command": "printf '%s\\n' 'running 1 test'; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-running.raw",
+    "sha256": "da4184836f8aa4ddd0411fba3ed358334a1d2428a00c53c661e3cc28a44d1a4c",
+    "seconds": 1.0082261562347412
+  },
+  {
+    "name": "non-test-summary",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-summary.raw",
+    "sha256": "1d6c7f2f39e3e70f6a3f890b22c2dd45603ea3a0e2f5ac8902430d36889fc53b",
+    "seconds": 0.7575771808624268
+  },
+  {
+    "name": "non-test-doc",
+    "command": "printf '%s\\n' 'Doc-tests r13_class'; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-doc.raw",
+    "sha256": "3f5d258cc40eb27089bde1fd851be651df5a762a6c32452c13714ec93a57d044",
+    "seconds": 1.252018928527832
+  },
+  {
+    "name": "non-test-nextest",
+    "command": "printf '%s\\n' 'Starting 1 test across 1 binary'; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-nextest.raw",
+    "sha256": "580002eaadd6e0216cba38aed146ded19c5747bdf4baa356b9ac61454e4a37c5",
+    "seconds": 0.9780271053314209
+  },
+  {
+    "name": "non-test-running-plural",
+    "command": "printf '%s\\n' 'running 2 tests'; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-running-plural.raw",
+    "sha256": "8d92b7caf7b3e85db699a4fb89f75547fcdbd775d09c0883e8cd7c084b55ed03",
+    "seconds": 0.7850313186645508
+  },
+  {
+    "name": "non-test-doc-indented",
+    "command": "printf '%s\\n' '   Doc-tests r13_class'; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-doc-indented.raw",
+    "sha256": "04809e81220b392d283cae68f4abd01fc42be967776e89f19271a2d835b4b9fe",
+    "seconds": 0.5766518115997314
+  },
+  {
+    "name": "non-test-nextest-plural",
+    "command": "printf '%s\\n' '    Starting 2 tests across 1 binary'; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-nextest-plural.raw",
+    "sha256": "2375d76f949ffe83543a87fbf351fe473c0f523cbbd92c858b23be75b7aa359a",
+    "seconds": 0.6351358890533447
+  },
+  {
+    "name": "non-test-stderr-running",
+    "command": "printf '%s\\n' 'running 1 test' >&2; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-stderr-running.raw",
+    "sha256": "da4184836f8aa4ddd0411fba3ed358334a1d2428a00c53c661e3cc28a44d1a4c",
+    "seconds": 0.9157638549804688
+  },
+  {
+    "name": "non-test-after-running",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'running 1 test'; exit 101",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-after-running.raw",
+    "sha256": "97d52ad759c4e8c74d11202fea2b131d649166debd5dec996eef71825fb38075",
+    "seconds": 0.8349201679229736
+  },
+  {
+    "name": "non-test-stderr-summary",
+    "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;' >&2; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-stderr-summary.raw",
+    "sha256": "1d6c7f2f39e3e70f6a3f890b22c2dd45603ea3a0e2f5ac8902430d36889fc53b",
+    "seconds": 0.9119951725006104
+  },
+  {
+    "name": "non-test-after-summary",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; exit 101",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-after-summary.raw",
+    "sha256": "90b0713e1366a46ba8550c3e7f1e3bdf614d1533d1e1279bbaedefff72ba61f0",
+    "seconds": 0.732440710067749
+  },
+  {
+    "name": "non-test-stderr-doc",
+    "command": "printf '%s\\n' 'Doc-tests r13_class' >&2; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-stderr-doc.raw",
+    "sha256": "3f5d258cc40eb27089bde1fd851be651df5a762a6c32452c13714ec93a57d044",
+    "seconds": 0.8288779258728027
+  },
+  {
+    "name": "non-test-after-doc",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'Doc-tests r13_class'; exit 101",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-after-doc.raw",
+    "sha256": "e9e2912becc56e30385f7b5190ba328c6f1d09a91c64ede1730b06b52f133f04",
+    "seconds": 0.8045132160186768
+  },
+  {
+    "name": "non-test-stderr-nextest",
+    "command": "printf '%s\\n' 'Starting 1 test across 1 binary' >&2; cargo check --offline --features bad",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-stderr-nextest.raw",
+    "sha256": "580002eaadd6e0216cba38aed146ded19c5747bdf4baa356b9ac61454e4a37c5",
+    "seconds": 0.4494297504425049
+  },
+  {
+    "name": "non-test-after-nextest",
+    "command": "cargo check --offline --features bad; printf '%s\\n' 'Starting 1 test across 1 binary'; exit 101",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/non-test-after-nextest.raw",
+    "sha256": "50b93b7927f410b77a0975352a9d71935e8a5c6fae4efac325ce5d20719e974f",
+    "seconds": 0.9770808219909668
+  },
+  {
+    "name": "build-framing-running",
+    "command": "cargo build --offline -q",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/build-framing-running.raw",
+    "sha256": "dd7efc5ab7795baea5206257110db2ffb66a0b1e95e428b76598498183ec57ac",
+    "seconds": 0.8951590061187744
+  },
+  {
+    "name": "build-framing-summary",
+    "command": "cargo build --offline -q",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/build-framing-summary.raw",
+    "sha256": "cb3a288c10a8c332d31be1c38f8e31790ac7f163f6f651ab5a5f942bfd0bd301",
+    "seconds": 1.2106080055236816
+  },
+  {
+    "name": "build-framing-doc",
+    "command": "cargo build --offline -q",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/build-framing-doc.raw",
+    "sha256": "1b0d4b8976fea484efcd00126115b60b7e9bb85662b9a6f53eeb0ccb1d4e00ce",
+    "seconds": 0.9189250469207764
+  },
+  {
+    "name": "build-framing-nextest",
+    "command": "cargo build --offline -q",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/build-framing-nextest.raw",
+    "sha256": "b1bbb142a9c01cacae7f3bdf8413559e24a882c7132da5157daf721370f91664",
+    "seconds": 1.8230700492858887
+  },
+  {
+    "name": "build-framing-plain",
+    "command": "cargo build --offline -q",
+    "rc": 101,
+    "raw": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/42-astra-r13/native-class/build-framing-plain.raw",
+    "sha256": "66228cc112b80538d83d0f26375eec298c436b25a33806fbcbef1e51fcce3c02",
+    "seconds": 0.7799959182739258
+  }
+]

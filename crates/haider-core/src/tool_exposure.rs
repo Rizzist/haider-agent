@@ -612,7 +612,7 @@ impl HarnessActor {
         // Publication cannot precede the durable receipt, including when
         // a store append fails or the daemon restarts at this boundary.
         self.config.promote_committed_tools(&result);
-        let projection = model_tool_result_projection("list_tools", &result);
+        let projection = model_tool_result_projection_for_call("list_tools", &result, &call_id);
         tools.remove(index);
         Ok(Message::tool_result(
             call_id,

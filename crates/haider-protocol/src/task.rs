@@ -111,10 +111,10 @@ pub struct TaskCompleted {
     /// Bounded output tail preview (last [`TASK_TAIL_BYTES`], lossy UTF-8).
     pub tail: String,
     /// Bounded deterministic digest of the secret-redacted retained output:
-    /// the SAME reduced inline view a foreground `process_exec` result would
-    /// show for these bytes (single reduction path), byte-capped to
-    /// [`TASK_TAIL_BYTES`] with the shared head/tail elision. The completion
-    /// event arrives with this digest so the model can decide without a
+    /// shared foreground adapter with the [`TASK_TAIL_BYTES`] budget. Rust
+    /// selects whole diagnostics and shortens failure bodies before the cap;
+    /// other adapters use the shared head/tail elision after reduction.
+    /// The completion event arrives with this digest so the model can decide without a
     /// wake-up read. Absent on legacy facts journaled before the digest and
     /// on tasks that produced no retained output.
     #[serde(default, skip_serializing_if = "Option::is_none")]

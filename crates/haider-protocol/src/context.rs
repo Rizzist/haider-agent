@@ -41,6 +41,21 @@ pub enum ContextSavingsMeasurement {
     ProviderRequestBytesDivFourV1,
 }
 
+/// Original safe source and the union of ranges retained by a renderer.
+/// Generated text has no ranges. This travels with process savings so replay
+/// can derive omissions without trusting serialized envelope sizes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputSourceRanges {
+    pub bytes: usize,
+    pub lines: usize,
+    pub retained_bytes: Vec<std::ops::Range<usize>>,
+    pub retained_lines: Vec<std::ops::Range<usize>>,
+    pub complete: bool,
+}
+
+#[path = "context_source_ranges.rs"]
+mod source_ranges_wire;
+
 /// Byte-level disclosure for one tool-output projection.
 ///
 /// This is a child of [`ContextSavingsEvent`], not an independently additive
@@ -63,6 +78,13 @@ pub struct OutputSavings {
     /// False when a hard/time/enumeration limit proves that more content was
     /// omitted but cannot determine the complete byte count.
     pub omitted_bytes_exact: bool,
+    /// Compact, reversible source proof; kept out of the provider's text.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "source_ranges_wire"
+    )]
+    pub source_ranges: Option<OutputSourceRanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omitted_items_at_least: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,6 +127,7 @@ impl OutputSavings {
             output_bytes,
             omitted_bytes: u64::try_from(omitted_bytes).unwrap_or(u64::MAX),
             omitted_bytes_exact,
+            source_ranges: None,
             omitted_items_at_least: None,
             omitted_item_unit: None,
             source_item_id: None,
@@ -456,6 +479,30 @@ pub fn mark_text_elision(
     )
 }
 
+/// Marks unavailable upstream bytes while preserving all selected content.
+/// The caller has already selected a bounded repair view; the disclosure
+/// belongs after that view so it cannot interrupt an identity or source span.
+#[must_use]
+pub fn mark_text_elision_preserving_content(
+    selected: &str,
+    scope: &str,
+    omitted_bytes_at_least: usize,
+    omitted_bytes_exact: bool,
+) -> ElidedText {
+    account_text_elision(
+        TextProjectionMeasure::with_omitted_bytes(selected, omitted_bytes_at_least),
+        selected,
+        selected
+            .len()
+            .saturating_add(provider_request_text_projection_bytes(scope))
+            .saturating_add(1024),
+        scope,
+        omitted_bytes_exact,
+        false,
+        None,
+    )
+}
+
 /// Marks an upstream enumeration/depth bound whose omitted byte size is
 /// unknown while retaining an honest lower-bound item count.
 #[must_use]
@@ -697,6 +744,63 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn source_ranges_round_trip_without_consuming_the_process_output_budget() {
+        let mut savings = OutputSavings::from_provider_request_bytes(
+            "source-test",
+            100_000,
+            10_000,
+            20_000,
+            true,
+        );
+        savings.source_ranges = Some(OutputSourceRanges {
+            bytes: 100_000,
+            lines: 3000,
+            retained_bytes: (0..1000).map(|i| i * 100..i * 100 + 80).collect(),
+            retained_lines: (0..1000).map(|i| i * 3..i * 3 + 2).collect(),
+            complete: true,
+        });
+        let wire = serde_json::to_vec(&savings).expect("source proof encoding");
+        assert!(
+            wire.len() < 4096,
+            "source proof must leave the body budget intact"
+        );
+        assert_eq!(
+            serde_json::from_slice::<OutputSavings>(&wire).expect("source proof decoding"),
+            savings
+        );
+        let legacy: OutputSavings = serde_json::from_value(serde_json::json!({
+            "scope":"source-test", "input_bytes":0, "output_bytes":0, "omitted_bytes":0,
+            "omitted_bytes_exact":false, "estimated_tokens_before":0, "estimated_tokens_after":0,
+            "estimated_net_tokens_saved":0, "estimated_tokens_saved":0,
+            "measurement":"provider_request_bytes_div_four_v1"
+        }))
+        .expect("legacy record without proof");
+        assert!(legacy.source_ranges.is_none());
+    }
+
+    #[test]
+    fn source_ranges_reject_invalid_or_expanding_wire_proofs() {
+        use base64::Engine as _;
+        use std::io::Write as _;
+        let savings = OutputSavings::from_provider_request_bytes("source-test", 0, 0, 0, false);
+        let mut value = serde_json::to_value(savings).expect("savings");
+        for proof in ["v2:unknown", "v1:not-base64", "v1:YWJj"] {
+            value["source_ranges"] = serde_json::json!(proof);
+            assert!(serde_json::from_value::<OutputSavings>(value.clone()).is_err());
+        }
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder
+            .write_all(&vec![0; source_ranges_wire::MAX_PROOF_BYTES + 1])
+            .expect("test proof");
+        value["source_ranges"] = serde_json::json!(format!(
+            "v1:{}",
+            base64::engine::general_purpose::STANDARD
+                .encode(encoder.finish().expect("compressed proof"))
+        ));
+        assert!(serde_json::from_value::<OutputSavings>(value).is_err());
+    }
 
     #[test]
     fn output_and_conversation_share_one_additive_estimated_stream() {

@@ -115,3 +115,48 @@ The real terminal regression uses throwaway profiles and synthetic secrets:
 `python3 scripts/qa-gate/redaction_tui_regression.py --bin-dir <built-binaries> --evidence-dir <fresh-directory>`.
 It types a real shell command, requires the complete output in a fresh PTY
 frame, checks decoded journal bytes, and records ANSI frames and cleanup.
+
+Shell commands select their output route from the captured output, in the same
+order as the wave. Command names, arguments, wrappers and shell syntax do not
+select test presentation or compiler summaries. Shell-run `cargo test` gets test
+presentation only when the output route selects it. The explicit `test_run` tool
+keeps test presentation because its tool type supplies that intent. Output caps,
+exact omission disclosures and paging hints still apply to each selected route.
+
+## Test runtime
+
+The default tools tests keep deterministic samples of every output family and
+presentation rule. `output_proofs` shares capture loading and exact-byte,
+bounded attribution/presentation caches across its modules. Each fixture's
+three presentations are checked together and reused on repeated assertions.
+Generated default samples distribute all value forms across owners and
+insertion positions, use one separator, and omit padded Cartesian products; focused framing tests retain one large-output control per family and newline. Manifest
+samples keep the smallest and largest LF/CRLF capture from every source family.
+
+Run every exhaustive generated combination, padded input and manifest capture
+with:
+
+```sh
+bash scripts/test-output-heavy.sh
+```
+
+These twenty-five `#[ignore = "heavy: …"]` proofs run in the existing macOS full-tests
+job in `.github/workflows/ci.yml`, after the unchanged default `ci-test.sh`
+command, in their own step with a 40-minute budget. The default tools shard
+retains its 900-second execution limit. The heavy script selects `_heavy`
+tests in `output_proofs` and the exhaustive Cargo-context library proof; it does
+not run unrelated hardware/manual ignores. The default Cargo-context proof
+keeps LF/CRLF and both renderer-size branches from every fixture directory.
+The exhaustive proof checks all manifest entries, reusing rendered results for
+identical input bytes while retaining each entry's assertions.
+On the shared development machine, run the command through `runtime/build-slot.sh`.
+
+The native ambiguity and libtest corpora also share `output_proofs`. Their
+default samples keep min/max LF/CRLF captures from each fixture directory and
+explicit compiler controls; heavy entries retain the full ledgers. The r12
+default ledger keeps every header spelling on small captures, plus min/max
+LF/CRLF cutoff and fresh controls; its heavy entry checks all 700 required views.
+
+The budget module shares this executable too. Its default controls retain the
+8,000-error and snapshot cases and small repeated-name suites; both original
+5,000-failure proofs run in the heavy command.

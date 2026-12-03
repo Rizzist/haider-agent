@@ -1,0 +1,7718 @@
+[
+  {
+    "case": "closed-crlf",
+    "raw": "closed-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([\"R7_CLOSED\"])",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 795,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 809,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1200,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "closed-large-crlf",
+    "raw": "closed-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([\"R7_CLOSED\"])",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1378,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1393,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "closed-large",
+    "raw": "closed-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([\"R7_CLOSED\"])",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1378,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1393,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "closed",
+    "raw": "closed.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([\"R7_CLOSED\"])",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 795,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 809,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1200,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-container-crlf",
+    "raw": "cross-container-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1184,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-container-large-crlf",
+    "raw": "cross-container-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-container-large",
+    "raw": "cross-container-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-container",
+    "raw": "cross-container.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1184,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-raw-crlf",
+    "raw": "cross-raw-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\"###"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 793,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 807,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1198,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-raw-large-crlf",
+    "raw": "cross-raw-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\"###"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1376,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1391,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-raw-large",
+    "raw": "cross-raw-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\"###"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1376,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1391,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-raw",
+    "raw": "cross-raw.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\"###"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 793,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 807,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1198,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-string-crlf",
+    "raw": "cross-string-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1184,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-string-large-crlf",
+    "raw": "cross-string-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-string-large",
+    "raw": "cross-string-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "cross-string",
+    "raw": "cross-string.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_SECOND_VALUE": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1184,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-bracket-crlf",
+    "raw": "end-bracket-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_ENDING": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1182,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-bracket-large-crlf",
+    "raw": "end-bracket-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_ENDING": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-bracket-large",
+    "raw": "end-bracket-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_ENDING": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-bracket",
+    "raw": "end-bracket.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: [R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_ENDING": "]"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1182,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-quote-crlf",
+    "raw": "end-quote-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_ENDING": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1182,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-quote-large-crlf",
+    "raw": "end-quote-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_ENDING": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-quote-large",
+    "raw": "end-quote-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1",
+      "R7_ENDING": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1369,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1384,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "end-quote",
+    "raw": "end-quote.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_FIRST",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1",
+      "R7_ENDING": "\""
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 786,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 800,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1182,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "escaped-crlf",
+    "raw": "escaped-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_ESCAPED\\\"",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 789,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 803,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1188,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "escaped-large-crlf",
+    "raw": "escaped-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_ESCAPED\\\"",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1372,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1387,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "escaped-large",
+    "raw": "escaped-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_ESCAPED\\\"",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1372,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1387,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "escaped",
+    "raw": "escaped.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_ESCAPED\\\"",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 789,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 803,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1188,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-crlf",
+    "raw": "mixed-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 798,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 812,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1206,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-large-crlf",
+    "raw": "mixed-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1332,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1347,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-large",
+    "raw": "mixed-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1332,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1347,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-result-should-crlf",
+    "raw": "mixed-result-should-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1392,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1407,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-result-should",
+    "raw": "mixed-result-should.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1392,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1407,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-test-build-test-crlf",
+    "raw": "mixed-test-build-test-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-test-build-test",
+    "raw": "mixed-test-build-test.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-test-clippy-crlf",
+    "raw": "mixed-test-clippy-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-test-clippy",
+    "raw": "mixed-test-clippy.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-test-doc-build-crlf",
+    "raw": "mixed-test-doc-build-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestmcZyN0/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestmcZyN0/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestmcZyN0/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed-test-doc-build",
+    "raw": "mixed-test-doc-build.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestmcZyN0/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestmcZyN0/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestmcZyN0/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "mixed",
+    "raw": "mixed.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "right: {\n [Some((R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 798,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 812,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1206,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-crlf",
+    "raw": "multiline-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 801,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 815,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1212,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-large-crlf",
+    "raw": "multiline-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1286,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1301,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-large",
+    "raw": "multiline-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1286,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1301,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-result-should-crlf",
+    "raw": "multiline-result-should-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1346,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1361,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-result-should",
+    "raw": "multiline-result-should.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1346,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1361,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-split-crlf",
+    "raw": "multiline-split-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-split",
+    "raw": "multiline-split.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-stderr-crlf",
+    "raw": "multiline-stderr-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1286,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1301,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline-stderr",
+    "raw": "multiline-stderr.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1286,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1301,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "multiline",
+    "raw": "multiline.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left:\n Some([\n  r##\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 801,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 815,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1212,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-crlf",
+    "raw": "nested-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 795,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 809,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1200,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-large-crlf",
+    "raw": "nested-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1378,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1393,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-large",
+    "raw": "nested-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1378,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1393,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-result-should-crlf",
+    "raw": "nested-result-should-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1438,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1453,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-result-should",
+    "raw": "nested-result-should.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1438,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1453,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-split-crlf",
+    "raw": "nested-split-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-split",
+    "raw": "nested-split.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-stderr-crlf",
+    "raw": "nested-stderr-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1378,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1393,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-stderr",
+    "raw": "nested-stderr.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1378,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1393,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-test-build-test-crlf",
+    "raw": "nested-test-build-test-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-test-build-test",
+    "raw": "nested-test-build-test.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-test-clippy-crlf",
+    "raw": "nested-test-clippy-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-test-clippy",
+    "raw": "nested-test-clippy.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-test-doc-build-crlf",
+    "raw": "nested-test-doc-build-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctest7oJCsT/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctest7oJCsT/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctest7oJCsT/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested-test-doc-build",
+    "raw": "nested-test-doc-build.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctest7oJCsT/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctest7oJCsT/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctest7oJCsT/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "nested",
+    "raw": "nested.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: Some([(\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 795,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 809,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1200,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-crlf",
+    "raw": "ordinary-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 922,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 936,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1319,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-large-crlf",
+    "raw": "ordinary-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1370,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1385,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-large",
+    "raw": "ordinary-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1370,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1385,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-result-should-crlf",
+    "raw": "ordinary-result-should-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1430,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1445,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-result-should",
+    "raw": "ordinary-result-should.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1430,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1445,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-test-build-test-crlf",
+    "raw": "ordinary-test-build-test-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-test-build-test",
+    "raw": "ordinary-test-build-test.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-test-clippy-crlf",
+    "raw": "ordinary-test-clippy-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-test-clippy",
+    "raw": "ordinary-test-clippy.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-test-doc-build-crlf",
+    "raw": "ordinary-test-doc-build-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestdinbui/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestdinbui/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestdinbui/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary-test-doc-build",
+    "raw": "ordinary-test-doc-build.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestdinbui/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestdinbui/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestdinbui/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "ordinary",
+    "raw": "ordinary.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "R7 ordinary value",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 922,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 936,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1319,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-byte-crlf",
+    "raw": "raw-byte-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: br##\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 792,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 806,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1194,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-byte-large-crlf",
+    "raw": "raw-byte-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: br##\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1375,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1390,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-byte-large",
+    "raw": "raw-byte-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: br##\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1375,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1390,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-byte",
+    "raw": "raw-byte.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: br##\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 792,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 806,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1194,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-crlf",
+    "raw": "raw-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 792,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 806,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1194,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-large-crlf",
+    "raw": "raw-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1375,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1390,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-large",
+    "raw": "raw-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1375,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1390,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-result-should-crlf",
+    "raw": "raw-result-should-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-result-should",
+    "raw": "raw-result-should.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-split-crlf",
+    "raw": "raw-split-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-split",
+    "raw": "raw-split.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-stderr-crlf",
+    "raw": "raw-stderr-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1375,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1390,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-stderr",
+    "raw": "raw-stderr.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1375,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1390,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-test-build-test-crlf",
+    "raw": "raw-test-build-test-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-test-build-test",
+    "raw": "raw-test-build-test.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo build --offline --features broken; cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 6,
+        "failed": 4,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 566,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 581,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-test-clippy-crlf",
+    "raw": "raw-test-clippy-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-test-clippy",
+    "raw": "raw-test-clippy.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo clippy --offline --features lint -- -D warnings",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 435,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ]
+          },
+          "bytes": 450,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "digest": [
+        "--> src/lib.rs:10:44",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-test-doc-build-crlf",
+    "raw": "raw-test-doc-build-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestrV6hPy/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestrV6hPy/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestrV6hPy/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw-test-doc-build",
+    "raw": "raw-test-doc-build.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ],
+      "src/lib.rs - doc_item (line 1)": [
+        "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestrV6hPy/doctest_bundle_2024.rs:6:1:",
+        "R7_DOC_REPAIR"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1; cargo test --offline --doc; cargo build --offline --features broken",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": [],
+        "src/lib.rs - doc_item (line 1)": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestrV6hPy/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 611,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": [
+              "R7_SECOND_REPAIR",
+              "src/lib.rs:36:9:"
+            ],
+            "src/lib.rs - doc_item (line 1)": [
+              "/var/folders/3b/yr5_mnxd09j_pvlnlcmnlfsc0000gn/T/rustdoctestrV6hPy/doctest_bundle_2024.rs:6:1:",
+              "R7_DOC_REPAIR"
+            ]
+          },
+          "bytes": 626,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": [],
+            "src/lib.rs - doc_item (line 1)": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "digest": [
+        "error[E0425]: cannot find function `r7_missing_call` in this scope",
+        "--> src/lib.rs:8:20",
+        "error: could not compile `astra_r7_review` (lib) due to 1 previous error; 1 warning emitted"
+      ],
+      "test-run": []
+    }
+  },
+  {
+    "case": "raw",
+    "raw": "raw.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: r###\"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 792,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 806,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1194,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-crlf",
+    "raw": "string-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 788,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 802,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1186,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-large-crlf",
+    "raw": "string-large-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1371,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1386,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-large",
+    "raw": "string-large.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_PADDING": "600",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1371,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1386,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-result-should-crlf",
+    "raw": "string-result-should-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1431,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1446,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-result-should",
+    "raw": "string-result-should.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "c_result": [
+        "R7_RESULT_REPAIR",
+        "Error: \"R7_RESULT_REPAIR\""
+      ],
+      "d_should_panic": [
+        "test did not panic as expected at src/lib.rs:45:4"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_RESULT": "1",
+      "R7_SHOULD": "1",
+      "R7_PADDING": "600"
+    },
+    "wave": {
+      "counts": {
+        "passed": 2,
+        "failed": 3,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "c_result": [],
+        "d_should_panic": [
+          "test did not panic as expected at src/lib.rs:45:4"
+        ]
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1431,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": []
+          },
+          "bytes": 1446,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "c_result": [],
+            "d_should_panic": [
+              "test did not panic as expected at src/lib.rs:45:4"
+            ]
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-split-crlf",
+    "raw": "string-split-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-split",
+    "raw": "string-split.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "split"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [
+          "R7_FIRST_REPAIR",
+          "src/lib.rs:30:5:"
+        ],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1379,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1394,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [
+              "R7_FIRST_REPAIR",
+              "src/lib.rs:30:5:"
+            ],
+            "b_second": []
+          },
+          "bytes": 383,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-stderr-crlf",
+    "raw": "string-stderr-crlf.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1371,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1386,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string-stderr",
+    "raw": "string-stderr.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_SECOND": "1",
+      "R7_PADDING": "600",
+      "R7_STREAM": "stderr"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1371,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1386,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 12553,
+          "paging": true
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  },
+  {
+    "case": "string",
+    "raw": "string.raw",
+    "expected": {
+      "a_first": [
+        "R7_FIRST_REPAIR",
+        "src/lib.rs:30:5:"
+      ],
+      "b_second": [
+        "R7_SECOND_REPAIR",
+        "src/lib.rs:36:9:"
+      ]
+    },
+    "command": "cargo test --offline --lib -- --test-threads=1",
+    "values": {
+      "R7_VALUE": "left: \"R7_UNCLOSED",
+      "R7_PADDING": "0",
+      "R7_SECOND": "1"
+    },
+    "wave": {
+      "counts": {
+        "passed": 3,
+        "failed": 2,
+        "ignored": 0
+      },
+      "ambiguity": false,
+      "missing_owner_detail": {
+        "a_first": [],
+        "b_second": []
+      },
+      "misassigned": {},
+      "views": {
+        "foreground": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 788,
+          "paging": false
+        },
+        "digest": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 802,
+          "paging": false
+        },
+        "test-run": {
+          "missing": {
+            "a_first": [],
+            "b_second": []
+          },
+          "bytes": 1186,
+          "paging": false
+        }
+      }
+    },
+    "compiler_views": {
+      "foreground": [],
+      "digest": [],
+      "test-run": []
+    }
+  }
+]

@@ -1,0 +1,3203 @@
+{
+  "native_commands": 21,
+  "inputs": 84,
+  "views": 168,
+  "false_test_totals": [],
+  "invented_compiler_summaries": [
+    {
+      "name": "sh-brace-list-valid",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-list-valid",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-shell.candidate.json"
+    },
+    {
+      "name": "sh-brace-list-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-list-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-shell.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-shell.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-class-glob",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-class-glob",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-shell.candidate.json"
+    },
+    {
+      "name": "sh-class-glob-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-class-glob-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-shell.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-class-glob",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-class-glob",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-shell.candidate.json"
+    },
+    {
+      "name": "bash-class-glob-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-class-glob-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-shell.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-shell.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob-crlf",
+      "group": "expanded-subcommand",
+      "tool": "process_exec",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob-crlf",
+      "group": "expanded-subcommand",
+      "tool": "shell",
+      "view": "digest",
+      "header": [
+        "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-crlf-shell.candidate.json"
+    }
+  ],
+  "attribution_differences": [],
+  "rows": [
+    {
+      "name": "sh-brace-list-valid",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "98fa1eed72435d0bb1a03a8d8962e477f5a3c1c967dbe5f4310c795ff2470af2",
+      "bytes": 6769,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-list-valid",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "98fa1eed72435d0bb1a03a8d8962e477f5a3c1c967dbe5f4310c795ff2470af2",
+      "bytes": 6769,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-shell.candidate.json"
+    },
+    {
+      "name": "sh-brace-list-valid-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "98fa1eed72435d0bb1a03a8d8962e477f5a3c1c967dbe5f4310c795ff2470af2",
+      "bytes": 6769,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-list-valid-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "98fa1eed72435d0bb1a03a8d8962e477f5a3c1c967dbe5f4310c795ff2470af2",
+      "bytes": 6769,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-list-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-shell.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-brace-nested-valid-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-brace-nested-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable",
+      "shell": "/bin/sh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable",
+      "shell": "/bin/sh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-shell.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable-crlf",
+      "shell": "/bin/sh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-quoted-variable-crlf",
+      "shell": "/bin/sh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-quoted-variable-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-class-glob",
+      "shell": "/bin/sh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-class-glob",
+      "shell": "/bin/sh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-shell.candidate.json"
+    },
+    {
+      "name": "sh-class-glob-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-class-glob-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-class-glob-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-single-quote-control",
+      "shell": "/bin/sh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-single-quote-control-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-single-quote-control",
+      "shell": "/bin/sh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-single-quote-control-shell.candidate.json"
+    },
+    {
+      "name": "sh-single-quote-control-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-single-quote-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-single-quote-control-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-single-quote-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-escaped-control",
+      "shell": "/bin/sh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-escaped-control-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-escaped-control",
+      "shell": "/bin/sh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-escaped-control-shell.candidate.json"
+    },
+    {
+      "name": "sh-escaped-control-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-escaped-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-escaped-control-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-escaped-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "sh-literal-braces-control",
+      "shell": "/bin/sh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-literal-braces-control-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-literal-braces-control",
+      "shell": "/bin/sh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-literal-braces-control-shell.candidate.json"
+    },
+    {
+      "name": "sh-literal-braces-control-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-literal-braces-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "sh-literal-braces-control-crlf",
+      "shell": "/bin/sh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/sh-literal-braces-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-list-valid-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-list-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-shell.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-brace-nested-valid-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-brace-nested-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable",
+      "shell": "/bin/bash",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable",
+      "shell": "/bin/bash",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-shell.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable-crlf",
+      "shell": "/bin/bash",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-quoted-variable-crlf",
+      "shell": "/bin/bash",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-quoted-variable-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-class-glob",
+      "shell": "/bin/bash",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-class-glob",
+      "shell": "/bin/bash",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-shell.candidate.json"
+    },
+    {
+      "name": "bash-class-glob-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-class-glob-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-class-glob-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-single-quote-control",
+      "shell": "/bin/bash",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-single-quote-control-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-single-quote-control",
+      "shell": "/bin/bash",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-single-quote-control-shell.candidate.json"
+    },
+    {
+      "name": "bash-single-quote-control-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-single-quote-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-single-quote-control-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-single-quote-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-escaped-control",
+      "shell": "/bin/bash",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-escaped-control-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-escaped-control",
+      "shell": "/bin/bash",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-escaped-control-shell.candidate.json"
+    },
+    {
+      "name": "bash-escaped-control-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-escaped-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-escaped-control-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-escaped-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "bash-literal-braces-control",
+      "shell": "/bin/bash",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-literal-braces-control-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-literal-braces-control",
+      "shell": "/bin/bash",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-literal-braces-control-shell.candidate.json"
+    },
+    {
+      "name": "bash-literal-braces-control-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-literal-braces-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "bash-literal-braces-control-crlf",
+      "shell": "/bin/bash",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/bash-literal-braces-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-list-valid-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--offline} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-list-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-shell.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-brace-nested-valid-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo {test,--{offline,locked}} --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-brace-nested-valid-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable",
+      "shell": "/bin/zsh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable",
+      "shell": "/bin/zsh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-shell.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable-crlf",
+      "shell": "/bin/zsh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-quoted-variable-crlf",
+      "shell": "/bin/zsh",
+      "command": "SUBCOMMAND=test; cargo \"$SUBCOMMAND\" --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-quoted-variable-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob",
+      "shell": "/bin/zsh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob",
+      "shell": "/bin/zsh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 2 of 40 warnings (warning cap 10: 2 listed by location, 38 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 38 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-shell.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-class-glob-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo [t]est --offline --test custom",
+      "expected": "Test-or-Unknown",
+      "group": "expanded-subcommand",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "RustCompiler",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": [
+            "rust: 40 errors (parsed; rustc total unknown), 40 warnings (parsed; rustc total unknown); shown 14 of 40 errors, 0 of 40 warnings (warning cap 10: 0 listed by location, 40 counted); 0 blocks shortened; 26 error bodies omitted (headline/location index retained for 0); 0 warning blocks shortened; 40 warning bodies omitted"
+          ]
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [
+        "digest"
+      ],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-class-glob-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-single-quote-control",
+      "shell": "/bin/zsh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-single-quote-control-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-single-quote-control",
+      "shell": "/bin/zsh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-single-quote-control-shell.candidate.json"
+    },
+    {
+      "name": "zsh-single-quote-control-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-single-quote-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-single-quote-control-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo 'test' --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "6d9520bf61c8b82bcb9dc03fc9d9594d11fa8686d35acf151db146e2c52fb9be",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-single-quote-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-escaped-control",
+      "shell": "/bin/zsh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-escaped-control-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-escaped-control",
+      "shell": "/bin/zsh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-escaped-control-shell.candidate.json"
+    },
+    {
+      "name": "zsh-escaped-control-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "process_exec",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-escaped-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-escaped-control-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo \\test --offline --test custom",
+      "expected": "Test",
+      "group": "control",
+      "rc": 9,
+      "sha256": "5ac378f5c5b664f383b5f9603f96a55da9e5f6704f6624b7c96ff547de7e5541",
+      "bytes": 6631,
+      "real_error": false,
+      "printed_errors": 40,
+      "tool": "shell",
+      "actual": "Test",
+      "adapter": "Test",
+      "wave_adapter": "RustCompiler",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-escaped-control-crlf-shell.candidate.json"
+    },
+    {
+      "name": "zsh-literal-braces-control",
+      "shell": "/bin/zsh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-literal-braces-control-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-literal-braces-control",
+      "shell": "/bin/zsh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-literal-braces-control-shell.candidate.json"
+    },
+    {
+      "name": "zsh-literal-braces-control-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "process_exec",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-literal-braces-control-crlf-process_exec.candidate.json"
+    },
+    {
+      "name": "zsh-literal-braces-control-crlf",
+      "shell": "/bin/zsh",
+      "command": "cargo '{test,}' --offline --test custom",
+      "expected": "Compiler",
+      "group": "control",
+      "rc": 101,
+      "sha256": "0b34aa2fc3246d74f0f7f48139918efcb3e3005e5e05c31bf84d348f57cc8048",
+      "bytes": 217,
+      "real_error": false,
+      "printed_errors": 0,
+      "tool": "shell",
+      "actual": "Compiler",
+      "adapter": "Generic",
+      "wave_adapter": "Generic",
+      "headers": {
+        "candidate": {
+          "foreground": [],
+          "digest": []
+        },
+        "wave": {
+          "foreground": [],
+          "digest": []
+        }
+      },
+      "attribution_equal": true,
+      "false_test_views": [],
+      "invented_compiler_views": [],
+      "evidence": "/Users/rizzist/Developer/haiderharness/state/evidence/973-output-reducers/48-astra-r16/fresh-shell-extra-observations/zsh-literal-braces-control-crlf-shell.candidate.json"
+    }
+  ]
+}
