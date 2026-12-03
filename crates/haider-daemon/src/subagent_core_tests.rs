@@ -8726,3 +8726,168 @@ async fn committed_child_resolves_before_spawn_fact_for_root_and_nested_parent()
     hub.shutdown().await.expect("hub close");
     store.close().await.expect("store close");
 }
+
+#[cfg(unix)]
+#[derive(Default)]
+struct CollectionGateProvider {
+    gate_started: Arc<Notify>,
+    release_gate: Arc<Notify>,
+}
+
+#[cfg(unix)]
+#[async_trait]
+impl Provider for CollectionGateProvider {
+    async fn capabilities(&self) -> CapabilityDoc {
+        FakeProvider::new(Vec::new()).capabilities().await
+    }
+
+    async fn stream_turn(&self, _request: TurnRequest) -> Result<ProviderStream, ProviderError> {
+        let (sender, receiver) = mpsc::channel(4);
+        self.gate_started.notify_one();
+        let release = Arc::clone(&self.release_gate);
+        tokio::spawn(async move {
+            release.notified().await;
+            let _ = sender
+                .send(Ok(haider_protocol::provider::StreamEvent::TextDelta {
+                    text: "collection child completed".into(),
+                }))
+                .await;
+            let _ = sender
+                .send(Ok(haider_protocol::provider::StreamEvent::Finish {
+                    reason: FinishReason::EndTurn,
+                }))
+                .await;
+        });
+        Ok(receiver.into())
+    }
+}
+
+/// An unbounded child wait has no deadline to extend. Its ordinary mirror
+/// already reads the child journal; collection must not scan the child tree
+/// again merely to fill unused quota-wait flags. A bounded wait retains them.
+#[tokio::test]
+#[cfg(unix)]
+async fn unbounded_child_collection_avoids_unused_progress_reads() {
+    for (label, parent_deadline, wait_ms, supervised) in [
+        ("unbounded-progress", false, None, false),
+        ("parent-deadline-progress", true, None, false),
+        ("observation-deadline-progress", false, Some(60_000), false),
+        ("supervised-progress", false, None, true),
+    ] {
+        let bounded = parent_deadline || wait_ms.is_some() || supervised;
+        let root = tempfile::tempdir().expect("temp profile");
+        let store = SqliteStoreHandle::open(root.path()).await.expect("store");
+        let provider = Arc::new(CollectionGateProvider::default());
+        let hub = SessionHub::new(store.clone(), SessionHubConfig::default()).expect("hub");
+        let delegation = if supervised {
+            DelegationHandle::with_wait_budgets(
+                hub.clone(),
+                haider_platform::TEST_WAIT_TIMEOUT,
+                haider_platform::TEST_WAIT_TIMEOUT,
+                Duration::from_secs(1),
+            )
+        } else {
+            DelegationHandle::new(hub.clone())
+        };
+        let manager = WorkerManager::start(
+            hub.clone(),
+            WorkerDependencies {
+                diagnostics: None,
+                provider_factory: Arc::new(FixedProviderFactory {
+                    provider: provider.clone(),
+                }),
+                tool_factory: delegation_tool_factory(),
+                delegation: Some(delegation.clone()),
+                web_search: None,
+            },
+            false,
+        );
+        hub.install_worker_manager(manager.handle())
+            .expect("install manager");
+        let parent_session = SessionId::new(format!("{label}-parent"));
+        let parent_run = RunId::new(format!("{label}-parent-run"));
+        accept_parent(&hub, &parent_session, &parent_run, label).await;
+        let metadata = hub
+            .session_metadata(&parent_session)
+            .await
+            .expect("parent metadata")
+            .expect("parent");
+        let established = delegation
+            .establish(
+                SpawnCoordinates {
+                    parent_session_id: parent_session,
+                    parent_run_id: parent_run,
+                    parent_branch_id: None,
+                    parent_agent_id: None,
+                    tool_item_id: haider_protocol::ids::ItemId::new(format!("{label}-spawn-item")),
+                    call_id: format!("{label}-spawn-call"),
+                    metadata,
+                    agent_type: None,
+                    lockdown: false,
+                    auto_hermetic: false,
+                },
+                SpawnSubagent {
+                    background: false,
+                    wait_ms,
+                    request_budget: None,
+                    task: "collection progress".into(),
+                    prompt: "complete after the test releases the provider".into(),
+                    model: None,
+                    provider: None,
+                    workflow: None,
+                    workflow_trigger: None,
+                    parent_slot: None,
+                    workflow_author: false,
+                    agent_type: None,
+                },
+            )
+            .await
+            .expect("establish child");
+        delegation.launch(&established).await.expect("launch child");
+        timeout(
+            haider_platform::TEST_WAIT_TIMEOUT,
+            provider.gate_started.notified(),
+        )
+        .await
+        .expect("child stream opens");
+        let collector = delegation.clone();
+        let ticket = established.ticket;
+        let deadline = parent_deadline
+            .then(|| tokio::time::Instant::now() + haider_platform::TEST_WAIT_TIMEOUT);
+        let wait = tokio::spawn(async move {
+            collector
+                .collect(&ticket, &CancelToken::new(), deadline)
+                .await
+        });
+        timeout(haider_platform::TEST_WAIT_TIMEOUT, async {
+            while delegation.collection_read_counts().0 < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("collector polls the gated child twice");
+        let (polls, reads) = delegation.collection_read_counts();
+        assert_eq!(
+            reads > 0,
+            bounded,
+            "bounded={bounded}: {polls} polls made {reads} collection progress reads"
+        );
+        provider.release_gate.notify_one();
+        let completion = timeout(haider_platform::TEST_WAIT_TIMEOUT, wait)
+            .await
+            .expect("collector finishes")
+            .expect("collector task")
+            .expect("child report");
+        assert_eq!(completion.chip, haider_protocol::agent::ChipState::Done);
+        assert!(
+            completion
+                .report
+                .summary
+                .contains("collection child completed")
+        );
+        println!("COLLECTION-READS bounded={bounded} polls={polls} progress={reads}");
+        manager.shutdown().await.expect("manager shutdown");
+        hub.shutdown().await.expect("hub shutdown");
+        store.close().await.expect("store close");
+    }
+}

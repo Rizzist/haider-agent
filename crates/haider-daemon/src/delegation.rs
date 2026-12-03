@@ -100,8 +100,17 @@ const MAX_REPORT_BYTES: usize = 16 * 1024;
 const MAX_MESSAGE_PREVIEW_CHARS: usize = 200;
 const HANDOFF_IGNORE: &[u8] = b"*";
 
+#[cfg(test)]
+#[derive(Default)]
+struct CollectionReadProbe {
+    polls: std::sync::atomic::AtomicUsize,
+    progress_reads: std::sync::atomic::AtomicUsize,
+}
+
 #[derive(Clone)]
 pub(crate) struct DelegationHandle {
+    #[cfg(test)]
+    collection_probe: Arc<CollectionReadProbe>,
     #[cfg(test)]
     establishment_fault: bool,
     hub: SessionHub,
@@ -342,6 +351,16 @@ pub(crate) struct EstablishedSpawn {
 }
 
 impl DelegationHandle {
+    #[cfg(all(test, unix))]
+    pub(crate) fn collection_read_counts(&self) -> (usize, usize) {
+        (
+            self.collection_probe.polls.load(AtomicOrdering::SeqCst),
+            self.collection_probe
+                .progress_reads
+                .load(AtomicOrdering::SeqCst),
+        )
+    }
+
     #[cfg(test)]
     pub(crate) fn fail_after_establishment_row(hub: SessionHub) -> Self {
         Self {
@@ -381,6 +400,8 @@ impl DelegationHandle {
         Self {
             #[cfg(test)]
             establishment_fault: false,
+            #[cfg(test)]
+            collection_probe: Arc::default(),
             hub,
             stall_deadline: CHILD_STALL_DEADLINE,
             run_wait_timeout: CHILD_RUN_WAIT_TIMEOUT,
@@ -406,6 +427,8 @@ impl DelegationHandle {
         Self {
             #[cfg(test)]
             establishment_fault: false,
+            #[cfg(test)]
+            collection_probe: Arc::default(),
             hub,
             stall_deadline,
             run_wait_timeout: CHILD_RUN_WAIT_TIMEOUT,
@@ -465,6 +488,8 @@ impl DelegationHandle {
         Self {
             #[cfg(test)]
             establishment_fault: false,
+            #[cfg(test)]
+            collection_probe: Arc::default(),
             hub,
             stall_deadline: CHILD_STALL_DEADLINE,
             run_wait_timeout: CHILD_RUN_WAIT_TIMEOUT,
@@ -487,6 +512,8 @@ impl DelegationHandle {
         Self {
             #[cfg(test)]
             establishment_fault: false,
+            #[cfg(test)]
+            collection_probe: Arc::default(),
             hub,
             stall_deadline,
             run_wait_timeout,
@@ -1648,12 +1675,20 @@ impl DelegationHandle {
         } else {
             None
         };
+        // Unbounded collection has no deadline to extend. Its independent
+        // stall watcher still observes progress; this collector needs the
+        // extra quota/stall scan only when it owns a bounded wait.
+        let observe_progress = budget.is_some();
         let child_parked = Arc::new(AtomicBool::new(false));
         let child_saw_park = Arc::new(AtomicBool::new(false));
         let saw_park_in_wait = Arc::clone(&child_saw_park);
         let parked_in_wait = Arc::clone(&child_parked);
         let wait = async {
             loop {
+                #[cfg(test)]
+                self.collection_probe
+                    .polls
+                    .fetch_add(1, AtomicOrdering::SeqCst);
                 let record = self
                     .hub
                     .delegation(ticket.manifest.agent.clone())
@@ -1726,32 +1761,39 @@ impl DelegationHandle {
                         });
                     }
                 }
-                let progress = self.delegation_progress(&record).await?;
-                parked_in_wait.store(progress.usage_limit_parked, AtomicOrdering::Relaxed);
-                saw_park_in_wait.store(progress.usage_limit_seen, AtomicOrdering::Relaxed);
-                if self.stall_cancel_on_grace
-                    && !progress.human_required
-                    && !progress.usage_limit_parked
-                {
-                    match progress.nudge {
-                        None if self.stall_deadline_elapsed(progress.latest_at_ms) => {
-                            self.nudge(&record).await?;
+                if observe_progress {
+                    #[cfg(test)]
+                    self.collection_probe
+                        .progress_reads
+                        .fetch_add(1, AtomicOrdering::SeqCst);
+                    let progress = self.delegation_progress(&record).await?;
+                    parked_in_wait.store(progress.usage_limit_parked, AtomicOrdering::Relaxed);
+                    saw_park_in_wait.store(progress.usage_limit_seen, AtomicOrdering::Relaxed);
+                    if self.stall_cancel_on_grace
+                        && !progress.human_required
+                        && !progress.usage_limit_parked
+                    {
+                        match progress.nudge {
+                            None if self.stall_deadline_elapsed(progress.latest_at_ms) => {
+                                self.nudge(&record).await?;
+                            }
+                            Some((_, nudge_at_ms))
+                                if self.stall_deadline_elapsed(
+                                    progress.latest_at_ms.max(nudge_at_ms),
+                                ) =>
+                            {
+                                self.cancel_subtree(&record, CancelCause::Stall).await?;
+                            }
+                            _ => {}
                         }
-                        Some((_, nudge_at_ms))
-                            if self
-                                .stall_deadline_elapsed(progress.latest_at_ms.max(nudge_at_ms)) =>
-                        {
-                            self.cancel_subtree(&record, CancelCause::Stall).await?;
-                        }
-                        _ => {}
                     }
-                }
-                #[cfg(all(test, unix))]
-                if self.stall_cancel_on_grace
-                    && progress.human_required
-                    && let Some(clock) = &self.stall_deadline_clock
-                {
-                    clock.observe_park();
+                    #[cfg(all(test, unix))]
+                    if self.stall_cancel_on_grace
+                        && progress.human_required
+                        && let Some(clock) = &self.stall_deadline_clock
+                    {
+                        clock.observe_park();
+                    }
                 }
                 tokio::select! {
                     biased;
