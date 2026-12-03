@@ -1395,13 +1395,43 @@ fn legacy_process_marker_without_source_ranges_is_inexact() {
     );
     let (old_envelope, _) =
         process_savings_preview_for(&long_output, None, long_output.len() + 4000, false);
-    for (preview, scope) in [
-        (old_marker.clone(), "bounded_tool_result"),
-        (old_envelope, "process_provider_projection_byte_cap"),
+    let old_detail = serde_json::from_str::<serde_json::Value>(&old_envelope)
+        .expect("legacy envelope")["context_savings_detail"]
+        .clone();
+    let complete_envelope = serde_json::json!({
+        "status":"completed", "effect_id":"complete-legacy",
+        "command_arg_digest":"blake3:args", "transcript_digest":"blake3:transcript",
+        "output_adapter":"generic", "output":long_output,
+    });
+    let mut null_envelope = complete_envelope.clone();
+    null_envelope["context_savings_detail"] = serde_json::Value::Null;
+    for (preview, scope, truncated) in [
+        (old_marker.clone(), "bounded_tool_result", true),
+        (
+            old_envelope.clone(),
+            "process_provider_projection_byte_cap",
+            true,
+        ),
+        (old_envelope, "process_provider_projection_byte_cap", false),
+        (
+            complete_envelope.to_string(),
+            "process_provider_projection_byte_cap",
+            false,
+        ),
+        (
+            null_envelope.to_string(),
+            "process_provider_projection_byte_cap",
+            false,
+        ),
+        (
+            long_output.clone(),
+            "process_provider_projection_byte_cap",
+            false,
+        ),
     ] {
         for tool in ["process_exec", "exec"] {
             let mut durable = result(preview.clone());
-            durable.truncated = true;
+            durable.truncated = truncated;
             let projection = super::model_tool_result_projection(tool, &durable);
             let marker = current_marker(&projection.preview, scope);
             let savings = projection.savings.expect("legacy savings");
@@ -1419,23 +1449,30 @@ fn legacy_process_marker_without_source_ranges_is_inexact() {
         }
     }
 
-    // Complete inline source is still provable. A literal old marker is data;
-    // it must survive without supplying the new provider-boundary count.
-    let envelope = serde_json::json!({
-        "status":"completed", "effect_id":"complete-legacy",
-        "command_arg_digest":"blake3:args", "transcript_digest":"blake3:transcript",
-        "output_adapter":"generic", "output":long_output,
-    });
-    let projection =
-        super::model_tool_result_projection("process_exec", &result(envelope.to_string()));
-    assert!(projection.preview.contains(&old_marker));
-    let (bytes, lines) = source_counts::assert_source_segments(
-        &long_output,
-        &projection.preview,
-        projection.source.as_ref().expect("complete inline source"),
-    );
-    let savings = projection.savings.expect("complete-source savings");
-    assert_eq!(savings.omitted_bytes, bytes as u64);
-    assert_eq!(savings.omitted_items_at_least, Some(lines as u64));
-    assert!(savings.omitted_bytes_exact);
+    // A full typed capture proves complete inline source. A literal old marker
+    // remains data and never supplies the new provider-boundary count.
+    for detail in 0..3 {
+        let mut envelope = complete_envelope.clone();
+        if detail == 1 {
+            envelope["context_savings_detail"] = serde_json::Value::Null;
+        } else if detail == 2 {
+            envelope["context_savings_detail"] = old_detail.clone();
+        }
+        let mut durable = result(envelope.to_string());
+        durable.declare_truncation(haider_protocol::tool::ToolTruncation::from_bytes(
+            long_output.as_bytes(),
+            0,
+        ));
+        let projection = super::model_tool_result_projection("process_exec", &durable);
+        assert!(projection.preview.contains(&old_marker));
+        let (bytes, lines) = source_counts::assert_source_segments(
+            &long_output,
+            &projection.preview,
+            projection.source.as_ref().expect("complete inline source"),
+        );
+        let savings = projection.savings.expect("complete-source savings");
+        assert_eq!(savings.omitted_bytes, bytes as u64);
+        assert_eq!(savings.omitted_items_at_least, Some(lines as u64));
+        assert!(savings.omitted_bytes_exact);
+    }
 }

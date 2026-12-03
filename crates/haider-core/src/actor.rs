@@ -290,16 +290,15 @@ fn enforce_process_model_cap(
         .saturating_sub(haider_tools::provider_request_text_projection_bytes(
             &footer,
         ));
-    // A legacy incomplete view has no recoverable source provenance here.
-    // A full inline capture is provable even when it carries a typed footer.
-    let complete_source = result.is_none_or(|value| !value.truncated)
-        || result
-            .and_then(|value| value.truncation.as_ref())
-            .is_some_and(|marker| {
-                let full =
-                    haider_protocol::tool::ToolTruncation::from_bytes(original.as_bytes(), 0);
-                marker.original_bytes == full.original_bytes && marker.sha256 == full.sha256
-            });
+    // Legacy preview flags and saved range unions do not locate SOURCE in a
+    // later cut. Only a complete capture matching the typed byte provenance
+    // lets this path build fresh ranges from the visible raw output.
+    let complete_source = result
+        .and_then(|value| value.truncation.as_ref())
+        .is_some_and(|marker| {
+            let full = haider_protocol::tool::ToolTruncation::from_bytes(original.as_bytes(), 0);
+            marker.original_bytes == full.original_bytes && marker.sha256 == full.sha256
+        });
     let source = if complete_source {
         haider_tools::OutputSource::complete(original)
     } else {
