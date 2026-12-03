@@ -10363,11 +10363,16 @@ async fn start_turn(
     // durable rebind sequence still owns the run. Only adopt a fresher
     // sequence when it describes the exact route resolved by this factory.
     config.provider_rebind_seq = run_rebind_seq;
-    if let Some(pair) = lease
+    // Routing and the initial reserve share one turn-setup snapshot.
+    // Request dispatch still reads current quota ownership and account limits.
+    let turn_run_pair = lease
         .hub()
         .run_output_pair(lease.session_id(), &accepted.run_id)
-        .await?
-    {
+        .await?;
+    let quota_budget_owned = turn_run_pair
+        .as_ref()
+        .is_some_and(|pair| pair.quota_budget_owned);
+    if let Some(pair) = turn_run_pair {
         let mut current = route_selection.clone();
         pair.restore_route(&mut current)?;
         if pair.provider == route_selection.provider
@@ -10475,11 +10480,6 @@ async fn start_turn(
             .as_ref()
             .map(|_| std::path::PathBuf::from(&metadata.cwd));
     }
-    let quota_budget_owned = lease
-        .hub()
-        .run_output_pair(lease.session_id(), &accepted.run_id)
-        .await?
-        .is_some_and(|pair| pair.quota_budget_owned);
     config.reserved_output_tokens = if quota_budget_owned {
         1
     } else {
