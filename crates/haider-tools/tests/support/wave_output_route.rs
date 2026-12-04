@@ -66,7 +66,7 @@ fn looks_like_path(line: &str) -> bool {
         && (line.contains('/') || Path::new(line).extension().is_some())
 }
 
-fn strip_ansi(input: &str) -> String {
+pub(super) fn strip_ansi(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0usize;

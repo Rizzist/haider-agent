@@ -829,7 +829,7 @@ pub fn assert_shell_grouping(raw: &str, text: &str, summary: &TestRunSummary, la
         return;
     }
     if let Some(header) = header {
-        let compiler_record = raw.lines().any(|line| {
+        let compiler_record = wave_output_route::strip_ansi(raw).lines().any(|line| {
             let line = line.trim_start();
             if ["error:", "error[", "warning:", "warning["]
                 .iter()

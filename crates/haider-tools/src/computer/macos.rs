@@ -1391,14 +1391,7 @@ impl ComputerBackend for MacOsComputerBackend {
     }
 
     fn presence_point(&self, action: &ComputerAction) -> Option<crate::presence::PresencePoint> {
-        let point = match action {
-            ComputerAction::LeftClick { x, y }
-            | ComputerAction::MouseMove { x, y }
-            | ComputerAction::Inspect { x, y }
-            | ComputerAction::Scroll { x, y, .. } => ScreenPoint { x: *x, y: *y },
-            ComputerAction::LeftClickDrag { to, .. } => *to,
-            _ => return None,
-        };
+        let point = super::presence_action_point(action)?;
         self.map_point(point)
             .ok()
             .map(|quartz| crate::presence::PresencePoint {

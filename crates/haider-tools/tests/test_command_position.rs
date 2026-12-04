@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
-use haider_tools::{OutputAdapter, reduce_command_output, task_completion_digest_for_command};
 use base64::Engine as _;
+use haider_tools::{OutputAdapter, reduce_command_output, task_completion_digest_for_command};
 use sha2::Digest as _;
 #[path = "support/subset_wave.rs"]
 mod subset_wave;

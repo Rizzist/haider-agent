@@ -649,7 +649,7 @@ pub struct SessionProjection {
     /// the first `computer`/`mobile` screen action of the current run,
     /// refreshed by every later one, and retired at run end or after
     /// `CU_PRESENCE_IDLE_SECS` without one (mirroring the daemon's overlay).
-    cu_presence: Option<(CuPresenceSurface, std::time::Instant)>,
+    cu_presence: Option<CuPresenceActivity>,
     /// Unique append authorities for live assistant/reasoning rows. Completed
     /// transcript items retain only their shared reply range.
     reply_writers: std::collections::HashMap<ItemId, haider_protocol::reply::ReplyArenaWriter>,
@@ -745,22 +745,30 @@ pub struct SessionProjection {
     duplicate_items: u64,
 }
 
-/// What a live computer-use session is controlling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CuPresenceSurface {
-    Screen,
-    Phone,
+#[derive(Debug, Clone, Copy)]
+struct CuPresenceActivity {
+    surface: CuPresenceSurface,
+    received_at: std::time::Instant,
+    event_age: std::time::Duration,
+    event_at_ms: Option<u64>,
 }
 
-impl CuPresenceSurface {
-    #[must_use]
-    pub const fn noun(self) -> &'static str {
-        match self {
-            Self::Screen => "screen",
-            Self::Phone => "phone",
+impl CuPresenceActivity {
+    fn age_at(self, now: std::time::Instant) -> std::time::Duration {
+        self.event_age
+            .saturating_add(now.saturating_duration_since(self.received_at))
+    }
+
+    fn is_at_least_as_recent_as(self, previous: Self) -> bool {
+        match (self.event_at_ms, previous.event_at_ms) {
+            (Some(current), Some(previous)) => current >= previous,
+            _ => self.event_age <= previous.age_at(self.received_at),
         }
     }
 }
+
+// Compatibility name for existing TUI consumers; the type is shared.
+pub use haider_protocol::presence::PresenceSurface as CuPresenceSurface;
 
 /// The presence surface a tool call operates, if any. Every `computer`
 /// action counts (the daemon overlay appears for observation too); SMS reads
@@ -911,7 +919,7 @@ impl SessionProjection {
     pub fn apply_raw(&mut self, envelope: &RawEnvelope) -> RawOutcome {
         match self.admit(envelope) {
             Admission::Apply => {
-                self.apply_payload_json(&envelope.payload);
+                self.apply_payload_json_at(&envelope.payload, Some(envelope.committed_at_ms));
                 RawOutcome::Applied
             }
             Admission::Skip => RawOutcome::Applied,
@@ -946,6 +954,10 @@ impl SessionProjection {
     /// Decode one admitted payload into this projection; an undecodable kind
     /// is counted, never fatal (forward-compat law).
     pub fn apply_payload_json(&mut self, payload: &serde_json::Value) {
+        self.apply_payload_json_at(payload, None);
+    }
+
+    fn apply_payload_json_at(&mut self, payload: &serde_json::Value, at_ms: Option<u64>) {
         if self.apply_prompt_retraction(payload) {
             return;
         }
@@ -954,7 +966,10 @@ impl SessionProjection {
             return;
         }
         match serde_json::from_value::<EventPayload>(payload.clone()) {
-            Ok(payload) => self.apply(&payload),
+            Ok(payload) => match at_ms {
+                Some(at_ms) => self.apply_at(&payload, at_ms),
+                None => self.apply(&payload),
+            },
             Err(_)
                 if payload
                     .get("type")
@@ -1061,6 +1076,36 @@ impl SessionProjection {
 
     /// Consume one typed payload (used by tests and the mock client).
     pub fn apply(&mut self, payload: &EventPayload) {
+        self.apply_timed(
+            payload,
+            std::time::Instant::now(),
+            std::time::Duration::ZERO,
+            None,
+        );
+    }
+
+    /// Apply a committed event using its age, including delayed delivery and replay.
+    pub fn apply_at(&mut self, payload: &EventPayload, committed_at_ms: u64) {
+        let now = std::time::Instant::now();
+        let wall = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let event_at_ms = committed_at_ms.min(u64::try_from(wall.as_millis()).unwrap_or(u64::MAX));
+        let age = wall.saturating_sub(std::time::Duration::from_millis(event_at_ms));
+        // Keep age separately so monotonic-clock subtraction cannot turn
+        // an old event into a fresh one near system startup. Clamp future
+        // stamps to the current millisecond so they cannot outrank later
+        // valid events. Equal stamps preserve admitted event order.
+        self.apply_timed(payload, now, age, Some(event_at_ms));
+    }
+
+    fn apply_timed(
+        &mut self,
+        payload: &EventPayload,
+        received_at: std::time::Instant,
+        event_age: std::time::Duration,
+        event_at_ms: Option<u64>,
+    ) {
         self.render_revision = self.render_revision.wrapping_add(1);
         match payload {
             // 954 queue deltas: consumed by the composer's queue panel
@@ -1209,7 +1254,9 @@ impl SessionProjection {
                 peer_kind_label(message.from.kind).to_owned(),
                 message.message.to_owned_string(),
             ),
-            EventPayload::Item(event) => self.apply_item(event),
+            EventPayload::Item(event) => {
+                self.apply_item(event, received_at, event_age, event_at_ms)
+            }
             EventPayload::ToolResult { call_id, result } => self.apply_tool_result(call_id, result),
             EventPayload::Usage(usage) => {
                 self.usage = Some(usage.clone());
@@ -1816,7 +1863,13 @@ impl SessionProjection {
             .map(|(_, node)| node)
     }
 
-    fn apply_item(&mut self, event: &ItemEvent) {
+    fn apply_item(
+        &mut self,
+        event: &ItemEvent,
+        received_at: std::time::Instant,
+        event_age: std::time::Duration,
+        event_at_ms: Option<u64>,
+    ) {
         if self.consume_context_extension(event) {
             return;
         }
@@ -1849,7 +1902,18 @@ impl SessionProjection {
                         self.screen_control_items.insert(item_id.clone());
                     }
                     if let Some(surface) = cu_presence_surface(item) {
-                        self.cu_presence = Some((surface, std::time::Instant::now()));
+                        let activity = CuPresenceActivity {
+                            surface,
+                            received_at,
+                            event_age,
+                            event_at_ms,
+                        };
+                        if self
+                            .cu_presence
+                            .is_none_or(|previous| activity.is_at_least_as_recent_as(previous))
+                        {
+                            self.cu_presence = Some(activity);
+                        }
                     }
                     if let Some(text) = item_reply_text(item) {
                         let mut writer = haider_protocol::reply::ReplyArenaWriter::new();
@@ -2643,8 +2707,8 @@ impl SessionProjection {
     pub fn cu_presence_at(&self, now: std::time::Instant) -> Option<CuPresenceSurface> {
         let idle = std::time::Duration::from_secs(haider_protocol::computer::CU_PRESENCE_IDLE_SECS);
         self.cu_presence
-            .filter(|(_, last)| now.saturating_duration_since(*last) < idle)
-            .map(|(surface, _)| surface)
+            .filter(|activity| activity.age_at(now) < idle)
+            .map(|activity| activity.surface)
     }
 
     /// View-cache invalidation token; no semantic state is derived from it.
