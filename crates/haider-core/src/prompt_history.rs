@@ -5115,7 +5115,8 @@ fn render_journal_with_facts(
                         args
                     };
                     let model_result = pending_tool_results.remove(&call_id).map(|result| {
-                        let (preview, truncated) = model_tool_result_preview_for_call(&name, &result, &call_id);
+                        let (preview, truncated) =
+                            model_tool_result_preview_for_call(&name, &result, &call_id);
                         (result, preview, truncated)
                     });
                     messages.push(Message::assistant(vec![Block::ToolCall {

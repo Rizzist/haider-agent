@@ -15,28 +15,6 @@ fn fixture(name: &str) -> String {
     .expect("Opus regression fixture")
 }
 
-fn assert_compiler_line_accounting(raw: &str, view: &str) {
-    let clean = raw.replace("\x1b[31m", "").replace("\x1b[0m", "");
-    let source: std::collections::HashSet<_> = clean.lines().collect();
-    let omitted: usize = view
-        .lines()
-        .find_map(|line| {
-            line.strip_suffix(" more compiler output lines omitted; page with task_output")
-        })
-        .expect("exact compiler omission count and paging")
-        .parse()
-        .expect("count");
-    let shown = view
-        .lines()
-        .filter(|line| !line.is_empty() && source.contains(line))
-        .count();
-    assert_eq!(
-        shown + omitted,
-        clean.lines().count(),
-        "inexact source line accounting: {view}"
-    );
-}
-
 fn assert_caps(command: &str, raw: &str) -> String {
     subset_wave::assert_presentation_bounds(raw);
     let reduced = reduce_command_output(
@@ -70,10 +48,6 @@ fn assert_caps(command: &str, raw: &str) -> String {
         (digest, &selected_digest.source),
     ] {
         crate::source_counts::assert_source_segments(raw, text, source);
-        if reduced.adapter == haider_tools::OutputAdapter::RustCompiler {
-            assert_compiler_line_accounting(raw, text);
-            continue;
-        }
         let marker: serde_json::Value = text
             .lines()
             .find_map(|line| {
@@ -176,7 +150,6 @@ fn hard_caps_on_eight_thousand_errors_five_thousand_failures_and_snapshot_values
             assert!(provider_request_text_projection_bytes(&raw) > REDUCED_TOOL_OUTPUT_MAX_BYTES);
             let view = assert_caps("cargo check", &raw);
             assert!(view.lines().any(|line| line == "error[E0308]: mismatch 0"));
-            assert_compiler_line_accounting(&raw, &view);
         }
     }
     // Unrecognized output shares the same hard first-send ceiling, without
@@ -316,29 +289,26 @@ fn three_hundred_error_shell_output_keeps_identities_and_exact_omissions() {
         "     Running tests/extra.rs (target/debug/deps/extra)\nrunning 1 test\ntest extra ... FAILED\n\nfailures:\n\n---- extra stdout ----\nthread 'extra' panicked at tests/extra.rs:9:5:\nrepair extra\n\nfailures:\n    extra\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\nerror: test failed, to rerun pass `--test extra`\n",
     ] {
         let combined = raw.clone() + tests;
-        subset_wave::assert_wave(&combined);
+        let summary = subset_wave::assert_wave(&combined);
         let command = if tests.is_empty() {
             "cargo check"
         } else {
             "cargo check; cargo test"
         };
-        let view = reduce_command_output(
+        let reduced = reduce_command_output(
             "process_exec",
             command,
             &combined,
             true,
             REDUCED_TOOL_OUTPUT_MAX_BYTES,
-        )
-        .text;
-        assert!(view.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
-        let used = provider_request_text_projection_bytes(&view);
-        assert!(used <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
-        assert_compiler_line_accounting(&combined, &view);
-        assert!(
-            !view
-                .lines()
-                .any(|line| line.starts_with("rust:") || line.starts_with("cargo test:"))
         );
+        let view = &reduced.text;
+        assert!(view.len() <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+        let used = provider_request_text_projection_bytes(view);
+        assert!(used <= REDUCED_TOOL_OUTPUT_MAX_BYTES);
+        crate::source_counts::assert_source_segments(&combined, view, &reduced.source);
+        subset_wave::assert_shell_grouping(&combined, view, &summary, "300 compiler errors");
+        assert!(!view.lines().any(|line| line.starts_with("cargo test:")));
         for marker in raw
             .lines()
             .filter(|line| line.starts_with("error[") || line.trim_start().starts_with("-->"))
@@ -360,7 +330,7 @@ fn cap_counts_remain_exact_with_escaping_crlf_and_long_unicode_identities() {
     for newline in ["\n", "\r\n"] {
         let raw = (0..100).map(|n| format!("error[E0308]: mismatch {n}\n  --> {path}src/lib.rs:{n}:2\n   | ^^^ wrong type\n   = note: {}\n\n", "body ".repeat(1000))).collect::<String>().replace('\n', newline);
         let view = assert_caps("cargo check", &raw);
-        assert_compiler_line_accounting(&raw, &view);
+        assert!(view.contains("error[E0308]: mismatch"));
     }
 }
 

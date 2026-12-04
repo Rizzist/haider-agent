@@ -155,6 +155,58 @@ verbatim excerpts can retain additional raw lines without assigning a failure
 owner. Attribution improvements are deferred to 974.
 Named slow-test warnings, Cargo target lists and rerun hints survive partial runs.
 
+Diagnostic grouping changes presentation after the wave selects an output
+route. Shell command text does not select a route or establish test attribution.
+Captures accepted by the wave test parser keep the wave's selected presentation
+and compiler context. Compiler-only captures can show repeated diagnostics as one cause and
+numbered location sets. A cause is everything except the location: level, code, message, labels and
+their span roles, children, literal replacements, applicability, macro names
+and unknown metadata. The location is the span coordinates, the source
+excerpt with its highlight columns, and (for human output) gutter numbers and
+caret padding/width. The number of excerpt lines is also location content;
+unknown source-line metadata stays in the key. Group counts include identical copies at
+each site even when their repeated bodies are removed. The warning location cap
+applies to retained sites, while shown diagnostic counts keep their multiplicity. Human labels keep their
+primary/secondary role when drawn below connectors, and each marker run's
+role and the literal spelling of every drawing-only token count as cause. Label text after the one
+space that follows its marker is literal, including leading drawing
+characters and whitespace; each key part is quoted, so no separator inside
+a label or an inline edit can make different causes collide.
+When an annotation contains only drawing characters, its suffix after the first
+marker stays literal, including marker widths, token order and spaces. This
+conservatively keeps ambiguous unlabelled spans separate when their layout differs.
+Later drawing-only rows stay literal from the known span column, including terminal
+labels below connectors. Continuation pipes at known span starts before another
+gutter row remain layout, as does a single continuation pipe.
+Literal diagnostic lines are quoted in their own key records, so text that spells an
+internal span, label, source-line or edit token cannot impersonate that record.
+Gutter-shaped multiline message text before the first source span stays literal,
+including numbers, marker widths, connectors and indentation. Compact human error
+identities select caret labels only from the chosen span's annotation rows.
+Compact JSON warning views and error indexes take their source pointers from
+structured spans, so location-like message, help or replacement text cannot
+substitute for a real primary, child or macro span.
+Pipes and carets inside JSON messages or source excerpts stay optional body text
+when a block must be shortened.
+Suggestion gutters below a
+`help:` stay literal, so repair text is never assumed to be location-derived;
+the one exception is rustc's inline `+`/`~` edit on ASCII, tab-free lines,
+which is keyed on the inserted text like JSON `suggested_replacement`. The
+derived `rendered` field and the diagnostic type tag are ignored. Each group counts every
+diagnostic and lists every span location with that site's own complete excerpt,
+including annotation rows shared with the first site. Oversized groups reserve
+their source pointers before filling the available view budget with excerpts.
+Groups that exceed the view budget point to the paginated capture. Errors
+precede warnings, and a mixed error/warning view lists at most ten warning
+locations. A single JSON diagnostic keeps its raw line. Records with
+duplicate cause metadata remain separate and keep their raw JSON when
+it fits; oversized records retain source identities and point to the capture.
+Duplicate location coordinates and derived display fields remain excluded
+from the cause. Excerpt markers never rewrite literal diagnostic text.
+Decoded JSON strings pass the output redactor before grouping and rendering,
+so JSON escapes and decoded terminal styling cannot reveal a token shape
+that was hidden in the original encoded line.
+
 The 64 KiB foreground output and 4 KiB background-notice caps are hard ceilings,
 including all accounting and elision markers and terminal diagnoses. The worker
 reserves the actor's appended exit/reason line, paging hint and typed truncation
@@ -166,9 +218,20 @@ again for legacy facts. If the remaining identity index
 cannot fit, it keeps the first N remaining identities and an exact
 `K more omitted; page with task_output` line. The capture remains pageable;
 hints instruct the agent to discover `task_output` with `list_tools` first.
-Medium Rust captures stay verbatim when their provider projection fits the cap
-and reduction plus paging/accounting overhead would grow the view.
-Generic and unrecognized adapters keep their
-existing adapter rules.
+Human captures with one repeated error cause and warnings within the source-pointer
+cap keep the error group and complete warning bodies. This applies when warning
+sites have not already been cause-grouped and the capture plus presentation
+reserve fits the view budget. Smaller caller budgets keep their existing
+identity selection. Error-only groups at every capture
+size, small mixed groups, grouped warning locations and exact duplicate accounting
+above the inline retention window also keep their compact views. Other medium
+mixed captures retain the verbatim fallback when their provider projection fits
+the cap and reduction plus paging/accounting overhead would grow the view.
+Partial and mixed test captures keep the wave's attribution and output route;
+a compiler record or test banner does not establish additional test ownership.
+Decoded compact compiler fields and generated annotations carry no original
+source ranges. Omitted bytes and lines come only from the union of retained
+original source ranges, including after later output caps. Other output keeps
+the wave's adapter rules.
 When an oversized generic or legacy view needs a final head/tail cap, the
 presenter measures JSON escaping to fill the available provider byte budget.

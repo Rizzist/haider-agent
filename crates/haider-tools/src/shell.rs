@@ -341,44 +341,55 @@ pub(crate) fn reduce_command_output_with_source_tail(
             savings: None,
         };
     }
-    let selection = match adapter {
-        OutputAdapter::RustCompiler => {
-            // The wave can select this route for diagnostics printed by any
-            // program. Retain bounded text and
-            // never infer compiler counts from arguments or printed examples.
-            if provider_request_text_projection_bytes(&stripped) <= rust_budget {
-                // An unclassified compiler view has no authoritative counts.
-                // Keep complete compiler context when it fits, including
-                // snippets, repeated locations, notes and help text.
-                fitting_compiler_context(&stripped_view)
-            } else {
-                reduce_shell_compiler(&stripped_view, rust_budget)
+    let grouped = (adapter == OutputAdapter::RustCompiler
+        || adapter != OutputAdapter::Test && crate::rust_output::has_grouping_cues(&stripped))
+    .then(|| crate::rust_output::diagnostic_groups(&stripped, rust_budget, max_bytes))
+    .flatten();
+    let compact_rust = grouped.as_ref().is_some_and(|(_, compact)| *compact);
+    let selection = if let Some((grouped, _)) = grouped {
+        // Encoded fields and annotations are generated presentation. Only
+        // structurally selected source spans may contribute omitted counts.
+        OutputText::generated(grouped)
+    } else {
+        match adapter {
+            OutputAdapter::RustCompiler => {
+                // The wave can select this route for diagnostics printed by any
+                // program. Retain bounded text and
+                // never infer compiler counts from arguments or printed examples.
+                if provider_request_text_projection_bytes(&stripped) <= rust_budget {
+                    // An unclassified compiler view has no authoritative counts.
+                    // Keep complete compiler context when it fits, including
+                    // snippets, repeated locations, notes and help text.
+                    fitting_compiler_context(&stripped_view)
+                } else {
+                    reduce_shell_compiler(&stripped_view, rust_budget)
+                }
             }
-        }
-        OutputAdapter::Test => attributed_test.unwrap_or_else(|| {
-            let header = "test output: totals unknown";
-            let body_budget =
-                rust_budget.saturating_sub(provider_request_text_projection_bytes(header) + 2);
-            let body = crate::rust_output::source_render::verbatim_cargo_context(
-                &stripped_view,
-                body_budget,
-            )
-            .unwrap_or_default();
-            [OutputText::from(header), body].join("\n")
-        }),
-        OutputAdapter::GithubJson => reduce_github_json(&stripped_view),
-        OutputAdapter::Git => reduce_git_output(&stripped_view),
-        OutputAdapter::PackageManager => reduce_package_output(&stripped_view),
-        OutputAdapter::StackTrace => reduce_stack_trace(&stripped_view),
-        OutputAdapter::Directory => reduce_directory_output(&stripped),
-        OutputAdapter::Generic => {
-            if stripped
-                .lines()
-                .any(|line| line.starts_with("Diff in ") && line.contains(".rs:"))
-            {
-                stripped_view.clone()
-            } else {
-                reduce_generic_output(&stripped_view, failed)
+            OutputAdapter::Test => attributed_test.unwrap_or_else(|| {
+                let header = "test output: totals unknown";
+                let body_budget =
+                    rust_budget.saturating_sub(provider_request_text_projection_bytes(header) + 2);
+                let body = crate::rust_output::source_render::verbatim_cargo_context(
+                    &stripped_view,
+                    body_budget,
+                )
+                .unwrap_or_default();
+                [OutputText::from(header), body].join("\n")
+            }),
+            OutputAdapter::GithubJson => reduce_github_json(&stripped_view),
+            OutputAdapter::Git => reduce_git_output(&stripped_view),
+            OutputAdapter::PackageManager => reduce_package_output(&stripped_view),
+            OutputAdapter::StackTrace => reduce_stack_trace(&stripped_view),
+            OutputAdapter::Directory => reduce_directory_output(&stripped),
+            OutputAdapter::Generic => {
+                if stripped
+                    .lines()
+                    .any(|line| line.starts_with("Diff in ") && line.contains(".rs:"))
+                {
+                    stripped_view.clone()
+                } else {
+                    reduce_generic_output(&stripped_view, failed)
+                }
             }
         }
     };
@@ -404,7 +415,7 @@ pub(crate) fn reduce_command_output_with_source_tail(
         selected_view = OutputText::generated(format!("{header}\n"));
         selected_view.append(&stripped_view);
         selected_view.text.clone()
-    } else if retention_window {
+    } else if retention_window && !compact_rust {
         selected_view = stripped_view.clone();
         stripped.clone()
     } else {
@@ -459,7 +470,10 @@ pub(crate) fn reduce_command_output_with_source_tail(
             provider_request_text_projection_bytes(&elided.text).saturating_add(2048)
                 < input_projection_bytes
         } else {
-            recognized_test || output != stripped || elided.text.len() < stripped.len()
+            compact_rust
+                || recognized_test
+                || output != stripped
+                || elided.text.len() < stripped.len()
         }
     });
     let mut selected = if semantic_elision.is_some() || additive_header {
@@ -575,6 +589,7 @@ pub(crate) fn reduce_command_output_with_source_tail(
         .as_ref()
         .map_or_else(|| selected.clone(), |elided| elided.text.clone());
     if adapter == OutputAdapter::RustCompiler
+        && !compact_rust
         && source_totals.is_none()
         && input_projection_bytes <= max_bytes
         && provider_request_text_projection_bytes(&reduced) > input_projection_bytes
@@ -611,7 +626,7 @@ const fn output_adapter_name(adapter: OutputAdapter) -> &'static str {
 }
 
 // This only labels already selected test output; it never selects a route.
-fn has_test_framing(output: &str) -> bool {
+pub(crate) fn has_test_framing(output: &str) -> bool {
     output.lines().any(|line| {
         line.starts_with("running ") && (line.ends_with(" test") || line.ends_with(" tests"))
                 || line.starts_with("Doc-tests ")

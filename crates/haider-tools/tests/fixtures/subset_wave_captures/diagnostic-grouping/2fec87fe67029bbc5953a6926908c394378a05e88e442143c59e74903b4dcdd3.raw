@@ -1,0 +1,12 @@
+error: this if-then-else expression returns a bool literal
+ --> main.rs:2:15
+  |
+2 |  let answer = if true { true } else { false };
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: you can reduce it to: `true`
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#needless_bool
+  = note: `-D clippy::needless-bool` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::needless_bool)]`
+
+error: aborting due to 1 previous error
+

@@ -23684,9 +23684,1587 @@
       "sha256": "588b5260059bdbda30f2a00367a1c1e2401a7ae3560e360d67c5bbf37107e2ff",
       "source": "48-astra-r16/large-syntax/missing-command.raw",
       "command": "printf '%s\\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'\ncargo check --offline\ncargo test &&"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8467259b1fad8bd21dffb08edc0fe17da7f64afa646feef70418d954be4fc50a.raw",
+      "sha256": "8467259b1fad8bd21dffb08edc0fe17da7f64afa646feef70418d954be4fc50a",
+      "source": "diagnostic-grouping/background-controls-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/67c6e8c743e5d1559a4325c80ff17c4bb7d11d922218e790d10a5e89d56c7399.raw",
+      "sha256": "67c6e8c743e5d1559a4325c80ff17c4bb7d11d922218e790d10a5e89d56c7399",
+      "source": "diagnostic-grouping/background-controls-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/bd7e2dacf5d5584221c55313bc95a4a82d1a22d9300fbc50d4dfa2c51efcdf8c.raw",
+      "sha256": "bd7e2dacf5d5584221c55313bc95a4a82d1a22d9300fbc50d4dfa2c51efcdf8c",
+      "source": "diagnostic-grouping/continuation-header-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fad375c5178a40ed09c7cdf1c8d068d59363269dbbf2f6a68e6ed9b85cad1afe.raw",
+      "sha256": "fad375c5178a40ed09c7cdf1c8d068d59363269dbbf2f6a68e6ed9b85cad1afe",
+      "source": "diagnostic-grouping/continuation-header-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7875b6db189338ee956168bbb7566ae034fd6242c549eb7e522b2d13bf2fb5c5.raw",
+      "sha256": "7875b6db189338ee956168bbb7566ae034fd6242c549eb7e522b2d13bf2fb5c5",
+      "source": "diagnostic-grouping/continuation-header-1-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f324f6ee4addb52d30e5cc980934b08e29e294036160785ed7e53d2b5e821c66.raw",
+      "sha256": "f324f6ee4addb52d30e5cc980934b08e29e294036160785ed7e53d2b5e821c66",
+      "source": "diagnostic-grouping/continuation-header-1-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8275751d133197e62a1d1b88205d25271550bb1b15aedbe89a83dded77b7e675.raw",
+      "sha256": "8275751d133197e62a1d1b88205d25271550bb1b15aedbe89a83dded77b7e675",
+      "source": "diagnostic-grouping/continuation-header-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/4d7b529aba886a826191d34a317549e5a6f47727f14ade980c52a4ed90a86ab4.raw",
+      "sha256": "4d7b529aba886a826191d34a317549e5a6f47727f14ade980c52a4ed90a86ab4",
+      "source": "diagnostic-grouping/continuation-header-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/beccfcd8fa0e3e3b120f362d1a9054b7106678fa367ed8f404442d281664f0d7.raw",
+      "sha256": "beccfcd8fa0e3e3b120f362d1a9054b7106678fa367ed8f404442d281664f0d7",
+      "source": "diagnostic-grouping/continuation-header-3-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d45d3275c8103843501fd24e790adb3b83e66e466adec1fa48815df36ae24baf.raw",
+      "sha256": "d45d3275c8103843501fd24e790adb3b83e66e466adec1fa48815df36ae24baf",
+      "source": "diagnostic-grouping/continuation-header-3-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/347ffbdf4227bc5a2eb2aa7b3fc799c3551daa13dc521d29f2b6938b4f95c3fe.raw",
+      "sha256": "347ffbdf4227bc5a2eb2aa7b3fc799c3551daa13dc521d29f2b6938b4f95c3fe",
+      "source": "diagnostic-grouping/continuation-json-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/0226d9bd72b9cdb0821d777e912e4c40851544ecb2d7a0fdbcf7a068ea836fa2.raw",
+      "sha256": "0226d9bd72b9cdb0821d777e912e4c40851544ecb2d7a0fdbcf7a068ea836fa2",
+      "source": "diagnostic-grouping/continuation-json-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/45b91a8bb0351e9a1aa4a17535ef43d9970ee0a67ae7bb63374d01db9fab2ea5.raw",
+      "sha256": "45b91a8bb0351e9a1aa4a17535ef43d9970ee0a67ae7bb63374d01db9fab2ea5",
+      "source": "diagnostic-grouping/errors-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b06a46fe8c551270d01f13d3208c4d4f047c1c05253439d2af2c54e4eca1c0be.raw",
+      "sha256": "b06a46fe8c551270d01f13d3208c4d4f047c1c05253439d2af2c54e4eca1c0be",
+      "source": "diagnostic-grouping/errors-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7bb0b304fec1f7a13ed1cf48238bab7104c0f23d8a12dc4f8ace37b2517086d2.raw",
+      "sha256": "7bb0b304fec1f7a13ed1cf48238bab7104c0f23d8a12dc4f8ace37b2517086d2",
+      "source": "diagnostic-grouping/extra-policy-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/0ae6f06ec0df8d112ea67810adcdfeca9fb5e62f535c0796ec0611eb25bc57f5.raw",
+      "sha256": "0ae6f06ec0df8d112ea67810adcdfeca9fb5e62f535c0796ec0611eb25bc57f5",
+      "source": "diagnostic-grouping/extra-policy-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/42cadb75f21c550c19bc330903baf05bacc244abf00f42274cee303503876dad.raw",
+      "sha256": "42cadb75f21c550c19bc330903baf05bacc244abf00f42274cee303503876dad",
+      "source": "diagnostic-grouping/extra-policy-1-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d62bb30d00e0b1052b63bbce9b34d7c2f29b9c1fff8bea104e7473e082662214.raw",
+      "sha256": "d62bb30d00e0b1052b63bbce9b34d7c2f29b9c1fff8bea104e7473e082662214",
+      "source": "diagnostic-grouping/extra-policy-1-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/bef37e8ae0c5b2b06908c7626f7d7639acc46727fe44d398701a1b1f609711f8.raw",
+      "sha256": "bef37e8ae0c5b2b06908c7626f7d7639acc46727fe44d398701a1b1f609711f8",
+      "source": "diagnostic-grouping/extra-policy-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3bc0f5e920b98b5311418770d8bfbe4303a06dfcb607c00a52a4baac9fb6da0b.raw",
+      "sha256": "3bc0f5e920b98b5311418770d8bfbe4303a06dfcb607c00a52a4baac9fb6da0b",
+      "source": "diagnostic-grouping/extra-policy-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/31d04065e811faa1a2d6a043dfcf33b7dbf37dbb82cee42fb7d696a664fb27ac.raw",
+      "sha256": "31d04065e811faa1a2d6a043dfcf33b7dbf37dbb82cee42fb7d696a664fb27ac",
+      "source": "diagnostic-grouping/extra-policy-child-note-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/2d8dbf4d03a59660ef33c4b0645d6df890480b5ea3b6b5c547b9e5ff929c4426.raw",
+      "sha256": "2d8dbf4d03a59660ef33c4b0645d6df890480b5ea3b6b5c547b9e5ff929c4426",
+      "source": "diagnostic-grouping/extra-policy-child-note-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a5945ca6dc8a0652ef064d0e68af2b65d6e4a164f9f8485cd47be5ec12271f39.raw",
+      "sha256": "a5945ca6dc8a0652ef064d0e68af2b65d6e4a164f9f8485cd47be5ec12271f39",
+      "source": "diagnostic-grouping/extra-policy-child-note-1-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/cc16c7f8872c2552c1460f93045043d13be76e18bae17877c72439dffed4d6f0.raw",
+      "sha256": "cc16c7f8872c2552c1460f93045043d13be76e18bae17877c72439dffed4d6f0",
+      "source": "diagnostic-grouping/extra-policy-child-note-1-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/2694123a150eae80b91532a7d8565cba38ac7feb95b6c58052d1009c3246d816.raw",
+      "sha256": "2694123a150eae80b91532a7d8565cba38ac7feb95b6c58052d1009c3246d816",
+      "source": "diagnostic-grouping/extra-policy-child-note-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/44d6aaf09286029540b91a39907543ed931f28e19bbe6167ebd5c97dc721a0e5.raw",
+      "sha256": "44d6aaf09286029540b91a39907543ed931f28e19bbe6167ebd5c97dc721a0e5",
+      "source": "diagnostic-grouping/extra-policy-child-note-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/560a1c02aabaaf6a1f007533778737e6199cf3077c4fe3625160ec92dae6eb60.raw",
+      "sha256": "560a1c02aabaaf6a1f007533778737e6199cf3077c4fe3625160ec92dae6eb60",
+      "source": "diagnostic-grouping/extra-policy-cross-cause-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/49f864f0f964e1710c64e8817abcb574dc2e810a440a46ee0a20742c986f0922.raw",
+      "sha256": "49f864f0f964e1710c64e8817abcb574dc2e810a440a46ee0a20742c986f0922",
+      "source": "diagnostic-grouping/extra-policy-cross-cause-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/041fabc0e45fb2885166dba399be66e02dee8fa4fab50f3ddc2a2bcd5bcaf39f.raw",
+      "sha256": "041fabc0e45fb2885166dba399be66e02dee8fa4fab50f3ddc2a2bcd5bcaf39f",
+      "source": "diagnostic-grouping/extra-policy-cross-cause-1-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b43c1d3390917bc3f476617e4eba36cd905ded43d777709a5c813ef322964a1b.raw",
+      "sha256": "b43c1d3390917bc3f476617e4eba36cd905ded43d777709a5c813ef322964a1b",
+      "source": "diagnostic-grouping/extra-policy-cross-cause-1-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/32b4d21ec399b515d056d37d4e063926312e9f4114ac7e0360a7019e4c523c42.raw",
+      "sha256": "32b4d21ec399b515d056d37d4e063926312e9f4114ac7e0360a7019e4c523c42",
+      "source": "diagnostic-grouping/extra-policy-cross-cause-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/4b0bbf1c02e45744838ec8ab95ec995cf90522229610f7d0e91a1a7bdedb68b3.raw",
+      "sha256": "4b0bbf1c02e45744838ec8ab95ec995cf90522229610f7d0e91a1a7bdedb68b3",
+      "source": "diagnostic-grouping/extra-policy-cross-cause-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7beb64751b238fbc7bc2bb6909f1feff6fb5accb003fbf2cd3bdb0ca90c78337.raw",
+      "sha256": "7beb64751b238fbc7bc2bb6909f1feff6fb5accb003fbf2cd3bdb0ca90c78337",
+      "source": "diagnostic-grouping/extra-policy-warning-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/bb43da6857ebea861381f74d8c2486582022305e985dc4f536bdefd917d62e5b.raw",
+      "sha256": "bb43da6857ebea861381f74d8c2486582022305e985dc4f536bdefd917d62e5b",
+      "source": "diagnostic-grouping/extra-policy-warning-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/66c664d9430d22e9610b90645e135681c5cd7a1f7d79ce29cf0e41d09a6b1ff0.raw",
+      "sha256": "66c664d9430d22e9610b90645e135681c5cd7a1f7d79ce29cf0e41d09a6b1ff0",
+      "source": "diagnostic-grouping/extra-policy-warning-1-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/9e833bfdff419b7d91aa95f4727bb4d97ea98d938ace7c72a80c7594de844b21.raw",
+      "sha256": "9e833bfdff419b7d91aa95f4727bb4d97ea98d938ace7c72a80c7594de844b21",
+      "source": "diagnostic-grouping/extra-policy-warning-1-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/868fa3c76c6e13de94e4b8ef1e49b80e4ac9b04ceafbc0a74d67cfc09467e79d.raw",
+      "sha256": "868fa3c76c6e13de94e4b8ef1e49b80e4ac9b04ceafbc0a74d67cfc09467e79d",
+      "source": "diagnostic-grouping/extra-policy-warning-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/768810259a714fd84359e81df1b0d1709ac62713b8401e9484703e8646491cb3.raw",
+      "sha256": "768810259a714fd84359e81df1b0d1709ac62713b8401e9484703e8646491cb3",
+      "source": "diagnostic-grouping/extra-policy-warning-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/cb1d406a2dd18f65f4abeaefba5312ec78cebeb081817d99b036553356644862.raw",
+      "sha256": "cb1d406a2dd18f65f4abeaefba5312ec78cebeb081817d99b036553356644862",
+      "source": "diagnostic-grouping/extra-summary-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/edf4d4f2a0236307f20fa462442603936a61d0394f8eca33048132fce3ae58fb.raw",
+      "sha256": "edf4d4f2a0236307f20fa462442603936a61d0394f8eca33048132fce3ae58fb",
+      "source": "diagnostic-grouping/extra-summary-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3f09972dd58c4deb310b35b6065668811c61216b703f6cce3c372637cff9354b.raw",
+      "sha256": "3f09972dd58c4deb310b35b6065668811c61216b703f6cce3c372637cff9354b",
+      "source": "diagnostic-grouping/extra-summary-1-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7f5d19678c8218aade559aedc79a289c23013cebb18b249cb66f3c6dae9927f8.raw",
+      "sha256": "7f5d19678c8218aade559aedc79a289c23013cebb18b249cb66f3c6dae9927f8",
+      "source": "diagnostic-grouping/extra-summary-1-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/dbe9de3dcbc565ab2675767f9e3cf3fd7926004344054a22c33f86ce8f13c7c9.raw",
+      "sha256": "dbe9de3dcbc565ab2675767f9e3cf3fd7926004344054a22c33f86ce8f13c7c9",
+      "source": "diagnostic-grouping/extra-summary-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7d6558a82c8cbee8aedd69306aeac92fd2753a2518f4a98fed20f854010c7e8a.raw",
+      "sha256": "7d6558a82c8cbee8aedd69306aeac92fd2753a2518f4a98fed20f854010c7e8a",
+      "source": "diagnostic-grouping/extra-summary-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/eaa4a390ca69e1537c49dec88afa25a7bff69e808f7d5a5c6928ecd848cbf3e7.raw",
+      "sha256": "eaa4a390ca69e1537c49dec88afa25a7bff69e808f7d5a5c6928ecd848cbf3e7",
+      "source": "diagnostic-grouping/help-controls-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/dd1a2c65e42bd0a10541244f962f21ea25df2cafb2e6cd85b9ce506f7d6c4432.raw",
+      "sha256": "dd1a2c65e42bd0a10541244f962f21ea25df2cafb2e6cd85b9ce506f7d6c4432",
+      "source": "diagnostic-grouping/help-controls-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/432cd1a32337e9314061db8b3a6b8fb9fe0054ff6775f565831c7bc985440cce.raw",
+      "sha256": "432cd1a32337e9314061db8b3a6b8fb9fe0054ff6775f565831c7bc985440cce",
+      "source": "diagnostic-grouping/message-negative-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/4ec873d8f6c560d6ad94d5fec499650b3e28f5e51e64cbc71bf1c75b48b20bf3.raw",
+      "sha256": "4ec873d8f6c560d6ad94d5fec499650b3e28f5e51e64cbc71bf1c75b48b20bf3",
+      "source": "diagnostic-grouping/message-negative-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c87dd33ec8a64c44f579515f37163b64290e7ed575759840bb0401146dd19593.raw",
+      "sha256": "c87dd33ec8a64c44f579515f37163b64290e7ed575759840bb0401146dd19593",
+      "source": "diagnostic-grouping/message-negative-1-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3aa2a93a84170dfd6dfe4f37b143864712b2ed06f8b258d5f1dbf90d30d2436d.raw",
+      "sha256": "3aa2a93a84170dfd6dfe4f37b143864712b2ed06f8b258d5f1dbf90d30d2436d",
+      "source": "diagnostic-grouping/message-negative-1-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a8587d4bc4a5ace62db8a70644fa79343305bb3b09dd319240f48f87283e93c4.raw",
+      "sha256": "a8587d4bc4a5ace62db8a70644fa79343305bb3b09dd319240f48f87283e93c4",
+      "source": "diagnostic-grouping/message-negative-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/557597223da8c3fa9469c0ec9cbf65d36051403057a0a59cbe27e12138875ff3.raw",
+      "sha256": "557597223da8c3fa9469c0ec9cbf65d36051403057a0a59cbe27e12138875ff3",
+      "source": "diagnostic-grouping/message-negative-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/51be0e748c6a7cb20e8b823777d98536d4a5ca837b8865a46e1b5b185d163c74.raw",
+      "sha256": "51be0e748c6a7cb20e8b823777d98536d4a5ca837b8865a46e1b5b185d163c74",
+      "source": "diagnostic-grouping/message-negative-3-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e7bac8885cacf8ce2a16d75d57377b015c460a3e9ac43ebe087d9a070b89d5b5.raw",
+      "sha256": "e7bac8885cacf8ce2a16d75d57377b015c460a3e9ac43ebe087d9a070b89d5b5",
+      "source": "diagnostic-grouping/message-negative-3-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e0eb65b8fa75f8136b59272fd351fee7980e77260533ecd54ec2890a8fcb3add.raw",
+      "sha256": "e0eb65b8fa75f8136b59272fd351fee7980e77260533ecd54ec2890a8fcb3add",
+      "source": "diagnostic-grouping/message-negative-4-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d8a935631e7ca6237511adf01a478c1293b1c66f5e0612db8faabf671ec69466.raw",
+      "sha256": "d8a935631e7ca6237511adf01a478c1293b1c66f5e0612db8faabf671ec69466",
+      "source": "diagnostic-grouping/message-negative-4-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/6f93cb4b9426fabea7f480fc937c247251b6793d54d72921c9b94e74f4fdbf4f.raw",
+      "sha256": "6f93cb4b9426fabea7f480fc937c247251b6793d54d72921c9b94e74f4fdbf4f",
+      "source": "diagnostic-grouping/message-prefix-0-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/761031290ca18bf70313fce4029ba148634e51a470e2073b26d871ecadd6334d.raw",
+      "sha256": "761031290ca18bf70313fce4029ba148634e51a470e2073b26d871ecadd6334d",
+      "source": "diagnostic-grouping/message-prefix-0-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/2ce161d922afe7f58abe5e2026c82c02a37b724304e81b06cc929a30353a57b2.raw",
+      "sha256": "2ce161d922afe7f58abe5e2026c82c02a37b724304e81b06cc929a30353a57b2",
+      "source": "diagnostic-grouping/message-prefix-10-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/534c8d68f7a77653f8c28bdc9c69b179545d192ad2a13b94c69f936c2ea1e654.raw",
+      "sha256": "534c8d68f7a77653f8c28bdc9c69b179545d192ad2a13b94c69f936c2ea1e654",
+      "source": "diagnostic-grouping/message-prefix-10-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d644919060e7be472b19e5639185067fda114e8c1e7800081fddeffbfafea7b8.raw",
+      "sha256": "d644919060e7be472b19e5639185067fda114e8c1e7800081fddeffbfafea7b8",
+      "source": "diagnostic-grouping/message-prefix-11-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/dbb97a569e3e886650294ba5fbc9201afe24dcd338636799acc094b7505d4b52.raw",
+      "sha256": "dbb97a569e3e886650294ba5fbc9201afe24dcd338636799acc094b7505d4b52",
+      "source": "diagnostic-grouping/message-prefix-11-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/bb380c6033d0183b41c8e26df2360a861420ac611aec33d7d7cdbdc21374f9be.raw",
+      "sha256": "bb380c6033d0183b41c8e26df2360a861420ac611aec33d7d7cdbdc21374f9be",
+      "source": "diagnostic-grouping/message-prefix-12-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3866cf96d5ada95878ea221a44f16f8c3a7329866fbddeb4b14954fbd8520a76.raw",
+      "sha256": "3866cf96d5ada95878ea221a44f16f8c3a7329866fbddeb4b14954fbd8520a76",
+      "source": "diagnostic-grouping/message-prefix-12-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d892335a333755099bc19b4e01e721f8d618997ee710ece9d05edf0726341549.raw",
+      "sha256": "d892335a333755099bc19b4e01e721f8d618997ee710ece9d05edf0726341549",
+      "source": "diagnostic-grouping/message-prefix-2-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/ce0a9a8fe91eb9b49cff58e2295436c3cd754b7bfb71f1bdabc0e4a37c68320b.raw",
+      "sha256": "ce0a9a8fe91eb9b49cff58e2295436c3cd754b7bfb71f1bdabc0e4a37c68320b",
+      "source": "diagnostic-grouping/message-prefix-2-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/81dcb81422cdb9e72673446576cd3cc8fd5cf3bf9ce26808ff0d1e0e051d9d19.raw",
+      "sha256": "81dcb81422cdb9e72673446576cd3cc8fd5cf3bf9ce26808ff0d1e0e051d9d19",
+      "source": "diagnostic-grouping/message-prefix-3-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1a12475196af409c2d2996bc5af76d5266e6c1fc0656c181706898281eb51197.raw",
+      "sha256": "1a12475196af409c2d2996bc5af76d5266e6c1fc0656c181706898281eb51197",
+      "source": "diagnostic-grouping/message-prefix-3-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fc6d4b5833b634d28d985868377876d3fa3918c6cd173b207020ef7003d47061.raw",
+      "sha256": "fc6d4b5833b634d28d985868377876d3fa3918c6cd173b207020ef7003d47061",
+      "source": "diagnostic-grouping/message-prefix-4-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a525b313f6f2c732d6d5e13e7666abcdf534b195b6e568eb9df783e7bb24ab77.raw",
+      "sha256": "a525b313f6f2c732d6d5e13e7666abcdf534b195b6e568eb9df783e7bb24ab77",
+      "source": "diagnostic-grouping/message-prefix-4-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e9a83680de607ed49f73ba07734d173d0efb216578673d30929a5e6ca65a6046.raw",
+      "sha256": "e9a83680de607ed49f73ba07734d173d0efb216578673d30929a5e6ca65a6046",
+      "source": "diagnostic-grouping/message-prefix-5-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e86c224b96d1263c53e9c052d36e26610fe2409606f93899f95dc113cd0be88a.raw",
+      "sha256": "e86c224b96d1263c53e9c052d36e26610fe2409606f93899f95dc113cd0be88a",
+      "source": "diagnostic-grouping/message-prefix-5-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c95d2534e644bb8c9e2c080a0c88acf051b8e04c80905c6e4c4f4ef03a28a6c1.raw",
+      "sha256": "c95d2534e644bb8c9e2c080a0c88acf051b8e04c80905c6e4c4f4ef03a28a6c1",
+      "source": "diagnostic-grouping/message-prefix-6-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/9ab1b3b8f69a7d1098d480e38fdfc730d690ebbe91d4c984f2938e5b8393e008.raw",
+      "sha256": "9ab1b3b8f69a7d1098d480e38fdfc730d690ebbe91d4c984f2938e5b8393e008",
+      "source": "diagnostic-grouping/message-prefix-6-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/52ce70342904339cc8b412b2fffd68a7354ce14205519d298e50c46bcc11813b.raw",
+      "sha256": "52ce70342904339cc8b412b2fffd68a7354ce14205519d298e50c46bcc11813b",
+      "source": "diagnostic-grouping/message-prefix-7-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a020506eeccc15ef2e28c304aa0d79513da4ff9091e9f4e79160c0176c4396b5.raw",
+      "sha256": "a020506eeccc15ef2e28c304aa0d79513da4ff9091e9f4e79160c0176c4396b5",
+      "source": "diagnostic-grouping/message-prefix-7-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fd69e66374bb6292512706bcd42a9991d83eba0115c0a2d64754c55c7de008c2.raw",
+      "sha256": "fd69e66374bb6292512706bcd42a9991d83eba0115c0a2d64754c55c7de008c2",
+      "source": "diagnostic-grouping/message-prefix-8-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f0e1bab1cff205da9551bbc2c4f0915f6a0bee380f5326a3703985bafea75b08.raw",
+      "sha256": "f0e1bab1cff205da9551bbc2c4f0915f6a0bee380f5326a3703985bafea75b08",
+      "source": "diagnostic-grouping/message-prefix-8-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c84ce7cb049dff363710aa2f630230aadf65fb190604fdc7f99d678182c438f0.raw",
+      "sha256": "c84ce7cb049dff363710aa2f630230aadf65fb190604fdc7f99d678182c438f0",
+      "source": "diagnostic-grouping/message-prefix-9-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/435611e477555d9a14ce63a5f982a54547ca0af1713ce23cc5405e533d92f99f.raw",
+      "sha256": "435611e477555d9a14ce63a5f982a54547ca0af1713ce23cc5405e533d92f99f",
+      "source": "diagnostic-grouping/message-prefix-9-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d386e6d93353879aaaa45168e3b2e21a09b101c3fef8070d274d2c2d52d75cea.raw",
+      "sha256": "d386e6d93353879aaaa45168e3b2e21a09b101c3fef8070d274d2c2d52d75cea",
+      "source": "diagnostic-grouping/note-controls-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8fc9ec1dbbc182cccaf757d2cefdb37a394be202220655a35c936f9a39e510a6.raw",
+      "sha256": "8fc9ec1dbbc182cccaf757d2cefdb37a394be202220655a35c936f9a39e510a6",
+      "source": "diagnostic-grouping/note-controls-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/0259fb5f58c775a4fd718fa29881eee91f0f5979f6a1c519c6977e65eb78f6a7.raw",
+      "sha256": "0259fb5f58c775a4fd718fa29881eee91f0f5979f6a1c519c6977e65eb78f6a7",
+      "source": "diagnostic-grouping/structured-policy-help-0.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/77bec5c527814ddfac6351b1e858c7760f293b9a041177d4a8264673ed03e0de.raw",
+      "sha256": "77bec5c527814ddfac6351b1e858c7760f293b9a041177d4a8264673ed03e0de",
+      "source": "diagnostic-grouping/structured-policy-help-1.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/2158c524d4b3cfa2d8392e6aae9f333e52a6b741556e96b8dabf0ea50caceca2.raw",
+      "sha256": "2158c524d4b3cfa2d8392e6aae9f333e52a6b741556e96b8dabf0ea50caceca2",
+      "source": "diagnostic-grouping/structured-policy-help-2.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d8ae0cf2e614f0e84d31d4e5ea0279502e4cd5b959643210739064897203bb12.raw",
+      "sha256": "d8ae0cf2e614f0e84d31d4e5ea0279502e4cd5b959643210739064897203bb12",
+      "source": "diagnostic-grouping/structured-policy-label-0.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/5be42723b0714632c009e5c41b5d340b7bf2b71a7a30d51aacb13714a41508fe.raw",
+      "sha256": "5be42723b0714632c009e5c41b5d340b7bf2b71a7a30d51aacb13714a41508fe",
+      "source": "diagnostic-grouping/structured-policy-label-1.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/bdbd400dadaea151969cba1da5ed9d0ba782b6c97c1241e8ec93111ddcca02a2.raw",
+      "sha256": "bdbd400dadaea151969cba1da5ed9d0ba782b6c97c1241e8ec93111ddcca02a2",
+      "source": "diagnostic-grouping/structured-policy-label-2.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/23a18e5faa89722a26c9b5dfc7270d2bab09d82c80810cc2ed31d7a3b62f02ad.raw",
+      "sha256": "23a18e5faa89722a26c9b5dfc7270d2bab09d82c80810cc2ed31d7a3b62f02ad",
+      "source": "diagnostic-grouping/structured-policy-message-0.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/177ca9be33c87fcbe7b3d4dfceb1dbbbb29bf202959a7aa639024837d4bba73a.raw",
+      "sha256": "177ca9be33c87fcbe7b3d4dfceb1dbbbb29bf202959a7aa639024837d4bba73a",
+      "source": "diagnostic-grouping/structured-policy-message-1.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7b55c32c6a1c3bfbd68a1de02a340cbe654aecc54e82fd14cd31480aa510a64b.raw",
+      "sha256": "7b55c32c6a1c3bfbd68a1de02a340cbe654aecc54e82fd14cd31480aa510a64b",
+      "source": "diagnostic-grouping/structured-policy-message-2.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8909330916b4532585efd3eb7b8e57fc407154965d35406357f700fb884d28a4.raw",
+      "sha256": "8909330916b4532585efd3eb7b8e57fc407154965d35406357f700fb884d28a4",
+      "source": "diagnostic-grouping/structured-policy-note-0.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/6741fd66f971857558ced90189815f7f3ee14b4dd8d11faf3fe56f74b303a5c0.raw",
+      "sha256": "6741fd66f971857558ced90189815f7f3ee14b4dd8d11faf3fe56f74b303a5c0",
+      "source": "diagnostic-grouping/structured-policy-note-1.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/dc8d48666b9e781bf66065e91da7744787e7e3b04152792dffc0cd19b02e282c.raw",
+      "sha256": "dc8d48666b9e781bf66065e91da7744787e7e3b04152792dffc0cd19b02e282c",
+      "source": "diagnostic-grouping/structured-policy-note-2.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/bf4d8c1d5253874a06af06af615bd19432e19cecec7acce019fa0a52c4306c96.raw",
+      "sha256": "bf4d8c1d5253874a06af06af615bd19432e19cecec7acce019fa0a52c4306c96",
+      "source": "diagnostic-grouping/structured-policy-replacement-0.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fae9eaf66fb16bda201facf06ae2fc0f4034af442df3ec74bd2d79dd19cc80cf.raw",
+      "sha256": "fae9eaf66fb16bda201facf06ae2fc0f4034af442df3ec74bd2d79dd19cc80cf",
+      "source": "diagnostic-grouping/structured-policy-replacement-1.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c88b9c39bd8ce3ec42541147cfd760eb3ad37c1ba7bf1d67b6b885a1a66eea15.raw",
+      "sha256": "c88b9c39bd8ce3ec42541147cfd760eb3ad37c1ba7bf1d67b6b885a1a66eea15",
+      "source": "diagnostic-grouping/structured-policy-replacement-2.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fc053ed8c32d9f79991a6fe426497b56a8c914b2c3c4914053040ecb69679970.raw",
+      "sha256": "fc053ed8c32d9f79991a6fe426497b56a8c914b2c3c4914053040ecb69679970",
+      "source": "diagnostic-grouping/structured-policy-suggestion-0.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f66b240bef82cb9cc49f30b3aef8983b927b202784616b13b26218821fab589d.raw",
+      "sha256": "f66b240bef82cb9cc49f30b3aef8983b927b202784616b13b26218821fab589d",
+      "source": "diagnostic-grouping/structured-policy-suggestion-1.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/271ad66af39f60ed1da1e868e3d7e53723ea383b1f8260a38bc4da57794eb0e3.raw",
+      "sha256": "271ad66af39f60ed1da1e868e3d7e53723ea383b1f8260a38bc4da57794eb0e3",
+      "source": "diagnostic-grouping/structured-policy-suggestion-2.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/deb4ddbadb73fc1c7dc097f11f4d4e970c42b85820bdc68598293f8081cef6d8.raw",
+      "sha256": "deb4ddbadb73fc1c7dc097f11f4d4e970c42b85820bdc68598293f8081cef6d8",
+      "source": "diagnostic-grouping/warning-controls-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d6f8583760fc150aee3f9d6d2ef507f92bbef53e59e97a5659eb27ee4cc8bf2f.raw",
+      "sha256": "d6f8583760fc150aee3f9d6d2ef507f92bbef53e59e97a5659eb27ee4cc8bf2f",
+      "source": "diagnostic-grouping/warning-controls-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f46e122ac0208f4a668c79ff5671704f113062af8c6ab0e5304db316ce59a05d.raw",
+      "sha256": "f46e122ac0208f4a668c79ff5671704f113062af8c6ab0e5304db316ce59a05d",
+      "source": "diagnostic-grouping/warnings-human-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1044c164fceb5dfc69ceafb009ee784e2021869a180b24ce0395890fb8b061e5.raw",
+      "sha256": "1044c164fceb5dfc69ceafb009ee784e2021869a180b24ce0395890fb8b061e5",
+      "source": "diagnostic-grouping/warnings-json-raw.log",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/0a9e143ff93e4836c33f6c179a27d9a610e0799571cea47fdba247f13ab64409.raw",
+      "sha256": "0a9e143ff93e4836c33f6c179a27d9a610e0799571cea47fdba247f13ab64409",
+      "source": "diagnostic-grouping/alpha-clippy.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7d72b0ca6e41124adc819b9801ffff684c3d96d683b1cdd7790c56ae36adf07b.raw",
+      "sha256": "7d72b0ca6e41124adc819b9801ffff684c3d96d683b1cdd7790c56ae36adf07b",
+      "source": "diagnostic-grouping/bravo-clippy.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b6b8fc714e96895281026994485c0855e865f5085c24a93514b6026e10834b04.raw",
+      "sha256": "b6b8fc714e96895281026994485c0855e865f5085c24a93514b6026e10834b04",
+      "source": "diagnostic-grouping/clippy-distinct-pair.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a6d5e958f40e900667f253694be16a9d4cc48dc6d3c36cb5e9990153688c48e4.raw",
+      "sha256": "a6d5e958f40e900667f253694be16a9d4cc48dc6d3c36cb5e9990153688c48e4",
+      "source": "diagnostic-grouping/clippy-group-always-crlf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/65b742c013da2242e3e217cf4109f3cb7d7131e221fac3d3751fdde5fac857ea.raw",
+      "sha256": "65b742c013da2242e3e217cf4109f3cb7d7131e221fac3d3751fdde5fac857ea",
+      "source": "diagnostic-grouping/clippy-group-always-lf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7b56339d3794f10b64f96dff327afde1901db4cd49e00b7c4fd4dc4c994ac0ef.raw",
+      "sha256": "7b56339d3794f10b64f96dff327afde1901db4cd49e00b7c4fd4dc4c994ac0ef",
+      "source": "diagnostic-grouping/clippy-group-always.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f29b344e350e9822f1518f6193110c88727fdb5723410be528271b33f776c1bf.raw",
+      "sha256": "f29b344e350e9822f1518f6193110c88727fdb5723410be528271b33f776c1bf",
+      "source": "diagnostic-grouping/clippy-group-never-crlf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8ede069bdcf95f0b3fe100649a52b6a9308ff6c34e934adfdbc8f81d06acb765.raw",
+      "sha256": "8ede069bdcf95f0b3fe100649a52b6a9308ff6c34e934adfdbc8f81d06acb765",
+      "source": "diagnostic-grouping/clippy-group-never-lf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7e166bc269d2990deb7602af4912874e65a843dec773078ad889f159cc2ac157.raw",
+      "sha256": "7e166bc269d2990deb7602af4912874e65a843dec773078ad889f159cc2ac157",
+      "source": "diagnostic-grouping/clippy-group-never.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7111536a0661f5a8bde8c04fe35cb8d5008535cd07a63faebc06e0661f18d901.raw",
+      "sha256": "7111536a0661f5a8bde8c04fe35cb8d5008535cd07a63faebc06e0661f18d901",
+      "source": "diagnostic-grouping/clippy-warnings-always-crlf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/63d79d22d88e0d175a924c7e97f380052d9e6298e58f0c945a1b74d3c5f4e050.raw",
+      "sha256": "63d79d22d88e0d175a924c7e97f380052d9e6298e58f0c945a1b74d3c5f4e050",
+      "source": "diagnostic-grouping/clippy-warnings-always-lf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8351f2d98033ea56dbbfdbcfc87f3de6e824ea7135fb798513937640c65a80b2.raw",
+      "sha256": "8351f2d98033ea56dbbfdbcfc87f3de6e824ea7135fb798513937640c65a80b2",
+      "source": "diagnostic-grouping/clippy-warnings-always.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d5fd34e1adca1701cf42ba9f56bc1c0e985ce62f6a29a79528918ae352fc5391.raw",
+      "sha256": "d5fd34e1adca1701cf42ba9f56bc1c0e985ce62f6a29a79528918ae352fc5391",
+      "source": "diagnostic-grouping/clippy-warnings-never-crlf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/469ecf1f86c83f48b79df911f35e1485b477a8843d5216a51e2af532ebbe5809.raw",
+      "sha256": "469ecf1f86c83f48b79df911f35e1485b477a8843d5216a51e2af532ebbe5809",
+      "source": "diagnostic-grouping/clippy-warnings-never-lf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/2fec87fe67029bbc5953a6926908c394378a05e88e442143c59e74903b4dcdd3.raw",
+      "sha256": "2fec87fe67029bbc5953a6926908c394378a05e88e442143c59e74903b4dcdd3",
+      "source": "diagnostic-grouping/clippy-warnings-never.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b027f38212ec717f84779e96df23e45313567a2a5c951c4bfb42f0c21f978337.raw",
+      "sha256": "b027f38212ec717f84779e96df23e45313567a2a5c951c4bfb42f0c21f978337",
+      "source": "diagnostic-grouping/must-use-error-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b75f4fecf5c262d805eb60c757be3d30d73bf12834eb18e19ee9f093b610ba60.raw",
+      "sha256": "b75f4fecf5c262d805eb60c757be3d30d73bf12834eb18e19ee9f093b610ba60",
+      "source": "diagnostic-grouping/must-use-error-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/ebcc6f92a2d614a6d036359d2c8c39b32c03025accb258e93f97eb2e016051b2.raw",
+      "sha256": "ebcc6f92a2d614a6d036359d2c8c39b32c03025accb258e93f97eb2e016051b2",
+      "source": "diagnostic-grouping/must-use-warning-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f9cb272d5370563823e6559a7e3b5c963048b8b485494f2a87d1d8d72f292351.raw",
+      "sha256": "f9cb272d5370563823e6559a7e3b5c963048b8b485494f2a87d1d8d72f292351",
+      "source": "diagnostic-grouping/must-use-warning-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/698441c93e9f8fe5fb6349fb22c87006e66a4aba623424b541b250ac0f9be043.raw",
+      "sha256": "698441c93e9f8fe5fb6349fb22c87006e66a4aba623424b541b250ac0f9be043",
+      "source": "diagnostic-grouping/proc-macro-error-0-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/840f623c6edd14c9f3ea135a7760b9d6146eacbf0ba4c761da7953e3388e2a9b.raw",
+      "sha256": "840f623c6edd14c9f3ea135a7760b9d6146eacbf0ba4c761da7953e3388e2a9b",
+      "source": "diagnostic-grouping/proc-macro-error-0-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/669275b670fd08a99f5defd512a5764d7b9c84c78f56e1f0943008f67232878d.raw",
+      "sha256": "669275b670fd08a99f5defd512a5764d7b9c84c78f56e1f0943008f67232878d",
+      "source": "diagnostic-grouping/proc-macro-error-1-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/be3316e84c452fb805e5661bd9713ee508b2e7ff2e738f312991054214ae5737.raw",
+      "sha256": "be3316e84c452fb805e5661bd9713ee508b2e7ff2e738f312991054214ae5737",
+      "source": "diagnostic-grouping/proc-macro-error-1-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/09eb2dbd8b9ca447ae613a1d235da9a748910da7b3b6b617e4e237ce6d4d1843.raw",
+      "sha256": "09eb2dbd8b9ca447ae613a1d235da9a748910da7b3b6b617e4e237ce6d4d1843",
+      "source": "diagnostic-grouping/proc-macro-error-2-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/25c1a6b845131a484583a26389e3846e296688043a5c95dfbc155f946016cf5d.raw",
+      "sha256": "25c1a6b845131a484583a26389e3846e296688043a5c95dfbc155f946016cf5d",
+      "source": "diagnostic-grouping/proc-macro-error-2-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f88566676c63f02b3ee423a8051d2c3bc1a04d7df5326c659a862532fb162f03.raw",
+      "sha256": "f88566676c63f02b3ee423a8051d2c3bc1a04d7df5326c659a862532fb162f03",
+      "source": "diagnostic-grouping/proc-macro-warning-0-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b00690aacd7edba81d9fea2389620f4af1b00d7bb443f782832ba9c47e64a76b.raw",
+      "sha256": "b00690aacd7edba81d9fea2389620f4af1b00d7bb443f782832ba9c47e64a76b",
+      "source": "diagnostic-grouping/proc-macro-warning-0-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f494c07342c38cb4847a80359da011aee8739563ed10136298ed24236ebec8c6.raw",
+      "sha256": "f494c07342c38cb4847a80359da011aee8739563ed10136298ed24236ebec8c6",
+      "source": "diagnostic-grouping/proc-macro-warning-1-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b8b99455cb9a4f78ae24ea467e302dc74cef95f90c85315ef095e2d95fffdef4.raw",
+      "sha256": "b8b99455cb9a4f78ae24ea467e302dc74cef95f90c85315ef095e2d95fffdef4",
+      "source": "diagnostic-grouping/proc-macro-warning-1-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fe6f6c9dfd65d9b271e532d59791965dfea4a68cbd5eb6e93d18f7398c901d18.raw",
+      "sha256": "fe6f6c9dfd65d9b271e532d59791965dfea4a68cbd5eb6e93d18f7398c901d18",
+      "source": "diagnostic-grouping/proc-macro-warning-2-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7bc890259697cb2a2af8f9ddc79c6f439973de7773d5b5bf108a4961122a6f65.raw",
+      "sha256": "7bc890259697cb2a2af8f9ddc79c6f439973de7773d5b5bf108a4961122a6f65",
+      "source": "diagnostic-grouping/proc-macro-warning-2-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/313ac1d0a5c36fb5ece99b8491ea391a0cbd80e01f8c895925a5f2cacf3e8b56.raw",
+      "sha256": "313ac1d0a5c36fb5ece99b8491ea391a0cbd80e01f8c895925a5f2cacf3e8b56",
+      "source": "diagnostic-grouping/rustc-warnings-always-crlf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e5d57c6c1993828d0834e76be151635d3132873e9421e3443428d748e123840f.raw",
+      "sha256": "e5d57c6c1993828d0834e76be151635d3132873e9421e3443428d748e123840f",
+      "source": "diagnostic-grouping/rustc-warnings-always-lf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/9157523ae4d866cd03b712f915879f87e5d417f0799918265dd31d5ffbaf05db.raw",
+      "sha256": "9157523ae4d866cd03b712f915879f87e5d417f0799918265dd31d5ffbaf05db",
+      "source": "diagnostic-grouping/rustc-warnings-always.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a4e5ecc52714d026ebe1367562db3dd1838b71bb64516e7d0b0277d9e1ceb7e5.raw",
+      "sha256": "a4e5ecc52714d026ebe1367562db3dd1838b71bb64516e7d0b0277d9e1ceb7e5",
+      "source": "diagnostic-grouping/rustc-warnings-never-crlf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fc6ec9e52acd02e71db5c004d70e6de311dfdc18723ec2da467cfdff865bd06a.raw",
+      "sha256": "fc6ec9e52acd02e71db5c004d70e6de311dfdc18723ec2da467cfdff865bd06a",
+      "source": "diagnostic-grouping/rustc-warnings-never-lf.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a098b1582667a4c6383dbb66bde9a95bd5210971d6aa2559ed71dd02ae1314ec.raw",
+      "sha256": "a098b1582667a4c6383dbb66bde9a95bd5210971d6aa2559ed71dd02ae1314ec",
+      "source": "diagnostic-grouping/rustc-warnings-never.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/776083c094ec07edab99defee98ff79acf208049011923f1cd664a9d7c4f6887.raw",
+      "sha256": "776083c094ec07edab99defee98ff79acf208049011923f1cd664a9d7c4f6887",
+      "source": "diagnostic-grouping/alias-a.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c0b5b12c8c69add6439798325506ca7e30e2c6d73f649c026fe5168de6dee798.raw",
+      "sha256": "c0b5b12c8c69add6439798325506ca7e30e2c6d73f649c026fe5168de6dee798",
+      "source": "diagnostic-grouping/alias-b.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1bfd17f9c4c69a05b8736056110988ab5c0830b25e4856f107590ddcd0353fdd.raw",
+      "sha256": "1bfd17f9c4c69a05b8736056110988ab5c0830b25e4856f107590ddcd0353fdd",
+      "source": "diagnostic-grouping/message-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/45c28eaf656071fd02f4f35ec6655d0c869da58e716d479d341b22da3f1fb56e.raw",
+      "sha256": "45c28eaf656071fd02f4f35ec6655d0c869da58e716d479d341b22da3f1fb56e",
+      "source": "diagnostic-grouping/message-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/088bea8ab3a030911628e9275570039e3e278ac66c87facf416b486bd9b891a6.raw",
+      "sha256": "088bea8ab3a030911628e9275570039e3e278ac66c87facf416b486bd9b891a6",
+      "source": "diagnostic-grouping/must_use-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/389355889f8d48570025c7e5f14c3b7007e93faa42770aee901777bd7bfa523f.raw",
+      "sha256": "389355889f8d48570025c7e5f14c3b7007e93faa42770aee901777bd7bfa523f",
+      "source": "diagnostic-grouping/must_use-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3f08d9567df89f081151edeb45bdda9cc6cc8ba63e835979504425b24a3fb21e.raw",
+      "sha256": "3f08d9567df89f081151edeb45bdda9cc6cc8ba63e835979504425b24a3fb21e",
+      "source": "diagnostic-grouping/proc_help-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7b7cad465ab5ce5522319c8eda10c8e2e4f62a4e4bd38195c2a692e5c22f67f4.raw",
+      "sha256": "7b7cad465ab5ce5522319c8eda10c8e2e4f62a4e4bd38195c2a692e5c22f67f4",
+      "source": "diagnostic-grouping/proc_help-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b07ae19e88e609aa631b280d769c95b0d79a54b320b44cc5886d34854d95da4b.raw",
+      "sha256": "b07ae19e88e609aa631b280d769c95b0d79a54b320b44cc5886d34854d95da4b",
+      "source": "diagnostic-grouping/proc_note-human.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3efb3f45e780c05b6084d873f43249ff7f1ae246b0a831899d1622a786be117b.raw",
+      "sha256": "3efb3f45e780c05b6084d873f43249ff7f1ae246b0a831899d1622a786be117b",
+      "source": "diagnostic-grouping/proc_note-json.raw",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/105fea2827854d9239c64b58ff5a0ea696735db168a133f34cd1b3bcaef4fecb.raw",
+      "sha256": "105fea2827854d9239c64b58ff5a0ea696735db168a133f34cd1b3bcaef4fecb",
+      "source": "diagnostic-grouping/structured-error-help-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c5a04fce6c6993404821ae4eb2d619fac5a9f6f55c9570515ebb3d995bc419b7.raw",
+      "sha256": "c5a04fce6c6993404821ae4eb2d619fac5a9f6f55c9570515ebb3d995bc419b7",
+      "source": "diagnostic-grouping/structured-error-help-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c3aadb53399129570f286243021fb8fd21ce073251e545f58fc598d923f5a47e.raw",
+      "sha256": "c3aadb53399129570f286243021fb8fd21ce073251e545f58fc598d923f5a47e",
+      "source": "diagnostic-grouping/structured-error-help-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b2dd109a2b02bd8fb8be2ff19f252d0ed49e04966061b4e2d348c895e972f068.raw",
+      "sha256": "b2dd109a2b02bd8fb8be2ff19f252d0ed49e04966061b4e2d348c895e972f068",
+      "source": "diagnostic-grouping/structured-error-help-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c777c1f22269e771fd5e7ad8ce6d797086d623bfe78337e0ec6703c9ae4674b4.raw",
+      "sha256": "c777c1f22269e771fd5e7ad8ce6d797086d623bfe78337e0ec6703c9ae4674b4",
+      "source": "diagnostic-grouping/structured-error-help-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c1be8af3c50820d7f912314a2f4ce4a0426f906d4b4820cc0ae7192763b42933.raw",
+      "sha256": "c1be8af3c50820d7f912314a2f4ce4a0426f906d4b4820cc0ae7192763b42933",
+      "source": "diagnostic-grouping/structured-error-help-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fb6408fe4a6f84c0275751d6fb2327e64b0660467166c0bd61c218fa25562839.raw",
+      "sha256": "fb6408fe4a6f84c0275751d6fb2327e64b0660467166c0bd61c218fa25562839",
+      "source": "diagnostic-grouping/structured-error-help-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b287f6b81ee87d08a09cf2ba95533d4487521f15bca4e1ddd2ec5507b8af6321.raw",
+      "sha256": "b287f6b81ee87d08a09cf2ba95533d4487521f15bca4e1ddd2ec5507b8af6321",
+      "source": "diagnostic-grouping/structured-error-help-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/9d6eb23d66d1d5b37dcdbdd5217d5c32f95ac5274f41e141cb989fe99271af96.raw",
+      "sha256": "9d6eb23d66d1d5b37dcdbdd5217d5c32f95ac5274f41e141cb989fe99271af96",
+      "source": "diagnostic-grouping/structured-error-label-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/ccf4d8ddda3c2dadf035627e74c375c486b744588596f768f0b627c9f5b21509.raw",
+      "sha256": "ccf4d8ddda3c2dadf035627e74c375c486b744588596f768f0b627c9f5b21509",
+      "source": "diagnostic-grouping/structured-error-label-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d6a3f37081644be9de989092a9548e490c14727ebdc7a075e0e42739ea793f61.raw",
+      "sha256": "d6a3f37081644be9de989092a9548e490c14727ebdc7a075e0e42739ea793f61",
+      "source": "diagnostic-grouping/structured-error-label-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1d654231a306172b24bfb15c5d879f81e6c58c04778a7265896b54525183592d.raw",
+      "sha256": "1d654231a306172b24bfb15c5d879f81e6c58c04778a7265896b54525183592d",
+      "source": "diagnostic-grouping/structured-error-label-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/ecaa83fcc325b7c8f6b4aaab8599f01edfd6bceb7e43213b4e9be267a758c35b.raw",
+      "sha256": "ecaa83fcc325b7c8f6b4aaab8599f01edfd6bceb7e43213b4e9be267a758c35b",
+      "source": "diagnostic-grouping/structured-error-label-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/135658f7224f14d69a26c77f55dc073fbf602eb6ebc6efe46ae0107cfd459e43.raw",
+      "sha256": "135658f7224f14d69a26c77f55dc073fbf602eb6ebc6efe46ae0107cfd459e43",
+      "source": "diagnostic-grouping/structured-error-label-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3940cf93ec5f85d3b374e1755f4d711132629d50ff2cea260171c8bfc14c1ade.raw",
+      "sha256": "3940cf93ec5f85d3b374e1755f4d711132629d50ff2cea260171c8bfc14c1ade",
+      "source": "diagnostic-grouping/structured-error-label-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/af9d35b0111b3e4fbed63964b5d143efdeaee991c031194c5077586f1752785f.raw",
+      "sha256": "af9d35b0111b3e4fbed63964b5d143efdeaee991c031194c5077586f1752785f",
+      "source": "diagnostic-grouping/structured-error-label-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/76240d002580ea3bbb0159f2cf6d020b65ef201f6e2e838eb1732ecb455aa653.raw",
+      "sha256": "76240d002580ea3bbb0159f2cf6d020b65ef201f6e2e838eb1732ecb455aa653",
+      "source": "diagnostic-grouping/structured-error-macro-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/58056dacfcafd561a19ffea0597cfdf199d8fe623d9f86ac4f7f59df7ab0f37a.raw",
+      "sha256": "58056dacfcafd561a19ffea0597cfdf199d8fe623d9f86ac4f7f59df7ab0f37a",
+      "source": "diagnostic-grouping/structured-error-macro-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a2621bb53f255d535379a97db6fb8547e0488fa558d990f5d7545883e4120cbd.raw",
+      "sha256": "a2621bb53f255d535379a97db6fb8547e0488fa558d990f5d7545883e4120cbd",
+      "source": "diagnostic-grouping/structured-error-macro-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a30e1156062db7ac80ea60cd6d576b6a285ed0cda8361329478c446408cf2861.raw",
+      "sha256": "a30e1156062db7ac80ea60cd6d576b6a285ed0cda8361329478c446408cf2861",
+      "source": "diagnostic-grouping/structured-error-macro-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/10130716c122de4c7466061243323a8d084b7eb217bdb3634b994375fb822f67.raw",
+      "sha256": "10130716c122de4c7466061243323a8d084b7eb217bdb3634b994375fb822f67",
+      "source": "diagnostic-grouping/structured-error-macro-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/689d960088d10d985f7c4dc6df8ea765ad7248ce0025be10d6fc24108c5d8fc8.raw",
+      "sha256": "689d960088d10d985f7c4dc6df8ea765ad7248ce0025be10d6fc24108c5d8fc8",
+      "source": "diagnostic-grouping/structured-error-macro-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/af8ac26c5384ff404e01191adf2c3cf3bf1777a4dad65f427ea4bf977ce89d62.raw",
+      "sha256": "af8ac26c5384ff404e01191adf2c3cf3bf1777a4dad65f427ea4bf977ce89d62",
+      "source": "diagnostic-grouping/structured-error-macro-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/4d0ac6f40a3d902f64ec1162d217b00548176dd60e8d75f132bafe7b801f50c6.raw",
+      "sha256": "4d0ac6f40a3d902f64ec1162d217b00548176dd60e8d75f132bafe7b801f50c6",
+      "source": "diagnostic-grouping/structured-error-macro-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1f300b5c9c8e331f23d69ff566c4e22bdbe815b212709053e151973f48a44a59.raw",
+      "sha256": "1f300b5c9c8e331f23d69ff566c4e22bdbe815b212709053e151973f48a44a59",
+      "source": "diagnostic-grouping/structured-error-message-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/19c44514c2ff168278d6cf136bf111f4480761be1bbfb953b4431adb723e30a0.raw",
+      "sha256": "19c44514c2ff168278d6cf136bf111f4480761be1bbfb953b4431adb723e30a0",
+      "source": "diagnostic-grouping/structured-error-message-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c29861df157e4ab45d822e2dc20bbde8b97ba0c88c4cc889a6cb1de7dc2e271b.raw",
+      "sha256": "c29861df157e4ab45d822e2dc20bbde8b97ba0c88c4cc889a6cb1de7dc2e271b",
+      "source": "diagnostic-grouping/structured-error-message-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3f55c395d9b883f5445535d0061a3e1dfd814aeef780c385f63ff062cfb5781d.raw",
+      "sha256": "3f55c395d9b883f5445535d0061a3e1dfd814aeef780c385f63ff062cfb5781d",
+      "source": "diagnostic-grouping/structured-error-message-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/2410dce8caeb7e174db99d9fef8a82aa83d1891f5cb55519ddf2955305713e56.raw",
+      "sha256": "2410dce8caeb7e174db99d9fef8a82aa83d1891f5cb55519ddf2955305713e56",
+      "source": "diagnostic-grouping/structured-error-message-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f83d0a16ca5987415ecc0ba57d8d9cbb65de37006f58946353f5fdb464146cb4.raw",
+      "sha256": "f83d0a16ca5987415ecc0ba57d8d9cbb65de37006f58946353f5fdb464146cb4",
+      "source": "diagnostic-grouping/structured-error-message-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/ebf3d3515e64d8cffc4395178126669c852a73c7841cd65897f83f0a088593dd.raw",
+      "sha256": "ebf3d3515e64d8cffc4395178126669c852a73c7841cd65897f83f0a088593dd",
+      "source": "diagnostic-grouping/structured-error-message-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/6a25ed5c759a4bbc0ce4baf19cd2674d14c54f29d48ecd25cf90c058ad6e5d1f.raw",
+      "sha256": "6a25ed5c759a4bbc0ce4baf19cd2674d14c54f29d48ecd25cf90c058ad6e5d1f",
+      "source": "diagnostic-grouping/structured-error-message-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b4037fb9422217b13ed8c185acf56a43955d1915602fb5d62089842fb347f04a.raw",
+      "sha256": "b4037fb9422217b13ed8c185acf56a43955d1915602fb5d62089842fb347f04a",
+      "source": "diagnostic-grouping/structured-error-note-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1cf5ae567b5a02b67681533444d5d986fc3a2773e4667fd5e2c71d05ecfc27a6.raw",
+      "sha256": "1cf5ae567b5a02b67681533444d5d986fc3a2773e4667fd5e2c71d05ecfc27a6",
+      "source": "diagnostic-grouping/structured-error-note-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fb12cf40b94c938b3892eeb3fec7f5f9b298a8488f6e32be9731064263c9271b.raw",
+      "sha256": "fb12cf40b94c938b3892eeb3fec7f5f9b298a8488f6e32be9731064263c9271b",
+      "source": "diagnostic-grouping/structured-error-note-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7d4b06384daa8ba5b194ae23d313c964554e39d1d894d8219374cc2cf9531c31.raw",
+      "sha256": "7d4b06384daa8ba5b194ae23d313c964554e39d1d894d8219374cc2cf9531c31",
+      "source": "diagnostic-grouping/structured-error-note-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/54e6aca0930272519285e048fcd973c6e8def59b781e73d4c06eae4f729db659.raw",
+      "sha256": "54e6aca0930272519285e048fcd973c6e8def59b781e73d4c06eae4f729db659",
+      "source": "diagnostic-grouping/structured-error-note-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f493a716675b39fecca917510ef261f3b7420b1af3304190a97b0d32b18e3a44.raw",
+      "sha256": "f493a716675b39fecca917510ef261f3b7420b1af3304190a97b0d32b18e3a44",
+      "source": "diagnostic-grouping/structured-error-note-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/dc15a2a0607c9d75c5e5eb9fe392264974e7300fe45573b512a5bde87078352d.raw",
+      "sha256": "dc15a2a0607c9d75c5e5eb9fe392264974e7300fe45573b512a5bde87078352d",
+      "source": "diagnostic-grouping/structured-error-note-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/974e3aafbed03398822df9ef5931548ab663f4224d3fbac875dfe64a32bf1868.raw",
+      "sha256": "974e3aafbed03398822df9ef5931548ab663f4224d3fbac875dfe64a32bf1868",
+      "source": "diagnostic-grouping/structured-error-note-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/6a1c4c56d6d9a58cc4aa9cd3538c6fae930865e4fb7602a2bc0a4f9d2b5acf77.raw",
+      "sha256": "6a1c4c56d6d9a58cc4aa9cd3538c6fae930865e4fb7602a2bc0a4f9d2b5acf77",
+      "source": "diagnostic-grouping/structured-error-replacement-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3058aa0e7f32627d982b851b791213030aecd329d4fb16c7890462551ada6c5b.raw",
+      "sha256": "3058aa0e7f32627d982b851b791213030aecd329d4fb16c7890462551ada6c5b",
+      "source": "diagnostic-grouping/structured-error-replacement-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/0174e9ec4db80b9009842ed91fd28d963bba7a4426b9d58e404959580500966f.raw",
+      "sha256": "0174e9ec4db80b9009842ed91fd28d963bba7a4426b9d58e404959580500966f",
+      "source": "diagnostic-grouping/structured-error-replacement-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/aefc01a7aa378538f69d916dedd1014a51054a4bd738b67ab87f675f631c1f9d.raw",
+      "sha256": "aefc01a7aa378538f69d916dedd1014a51054a4bd738b67ab87f675f631c1f9d",
+      "source": "diagnostic-grouping/structured-error-replacement-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/0d27c37fb02cceee86c6d5e2db82b6917311a648c85ef42d7d11e943a34bdfa0.raw",
+      "sha256": "0d27c37fb02cceee86c6d5e2db82b6917311a648c85ef42d7d11e943a34bdfa0",
+      "source": "diagnostic-grouping/structured-error-replacement-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/67ed3134adc6f2afa0d1259a49ff72e078484f6140d10541e00a7e0a09e87b87.raw",
+      "sha256": "67ed3134adc6f2afa0d1259a49ff72e078484f6140d10541e00a7e0a09e87b87",
+      "source": "diagnostic-grouping/structured-error-replacement-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e90b7c6ce3c4869682c178398635195d8feb3a8603b6f31073a33b1ffdea6ce4.raw",
+      "sha256": "e90b7c6ce3c4869682c178398635195d8feb3a8603b6f31073a33b1ffdea6ce4",
+      "source": "diagnostic-grouping/structured-error-replacement-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/22c355de59dfc5ac444d15e8a2dbe0e25cf514aa05ebd2fee89722fbece5f0a7.raw",
+      "sha256": "22c355de59dfc5ac444d15e8a2dbe0e25cf514aa05ebd2fee89722fbece5f0a7",
+      "source": "diagnostic-grouping/structured-error-replacement-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/94ff57c1dfe4ad5a6315f6c07ecd8825471c17cdb6ba44c3d559be350a617bc6.raw",
+      "sha256": "94ff57c1dfe4ad5a6315f6c07ecd8825471c17cdb6ba44c3d559be350a617bc6",
+      "source": "diagnostic-grouping/structured-error-suggestion-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3d99a892e8eb5b188119179a43df3fd20b959f4ba0d7fa5ae2b3a0aa9749c0ed.raw",
+      "sha256": "3d99a892e8eb5b188119179a43df3fd20b959f4ba0d7fa5ae2b3a0aa9749c0ed",
+      "source": "diagnostic-grouping/structured-error-suggestion-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/db71be86b18e094baa065a4f8796c7b5c25f101855ab554f03e9bbe3f35268a6.raw",
+      "sha256": "db71be86b18e094baa065a4f8796c7b5c25f101855ab554f03e9bbe3f35268a6",
+      "source": "diagnostic-grouping/structured-error-suggestion-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/5a7ec75f39bd9325ef40bbabca00028cb71dd4398294c41fa1c6237682aaf860.raw",
+      "sha256": "5a7ec75f39bd9325ef40bbabca00028cb71dd4398294c41fa1c6237682aaf860",
+      "source": "diagnostic-grouping/structured-error-suggestion-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/34980de30db3efc8bacad53cf46428f2105a6070bd47b257ab9f81e32e388919.raw",
+      "sha256": "34980de30db3efc8bacad53cf46428f2105a6070bd47b257ab9f81e32e388919",
+      "source": "diagnostic-grouping/structured-error-suggestion-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/10f363e56cb6fd399d2120fb6b62e6a2d295a214ee9dc4d60a7d8c643b9a04ea.raw",
+      "sha256": "10f363e56cb6fd399d2120fb6b62e6a2d295a214ee9dc4d60a7d8c643b9a04ea",
+      "source": "diagnostic-grouping/structured-error-suggestion-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/39805710b1de647233fcf69b4ed8e104525f9920366746a7e2a0aebe39a76fdf.raw",
+      "sha256": "39805710b1de647233fcf69b4ed8e104525f9920366746a7e2a0aebe39a76fdf",
+      "source": "diagnostic-grouping/structured-error-suggestion-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8d81b6baa0245fc28e37976d58c951a368f2c1a63660cba7fc2b30a3d36b612d.raw",
+      "sha256": "8d81b6baa0245fc28e37976d58c951a368f2c1a63660cba7fc2b30a3d36b612d",
+      "source": "diagnostic-grouping/structured-error-suggestion-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f93a7cfacee69d5884daf76c53aa68216b470b8e6a36d3a894e6dd27707e165c.raw",
+      "sha256": "f93a7cfacee69d5884daf76c53aa68216b470b8e6a36d3a894e6dd27707e165c",
+      "source": "diagnostic-grouping/structured-warning-help-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d9b7edefbab26069fd65e494f3d49d05c5e63a5ca190aae0aa7aae8ae23afe63.raw",
+      "sha256": "d9b7edefbab26069fd65e494f3d49d05c5e63a5ca190aae0aa7aae8ae23afe63",
+      "source": "diagnostic-grouping/structured-warning-help-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/84756495f828173d859c3992a90700110fefac9f31d695b6890fc8a32bc614d0.raw",
+      "sha256": "84756495f828173d859c3992a90700110fefac9f31d695b6890fc8a32bc614d0",
+      "source": "diagnostic-grouping/structured-warning-help-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8e99e8c43b6a54a0ab409f243fd4ff785305c50ed41e92d0e6e9099993ad5b7e.raw",
+      "sha256": "8e99e8c43b6a54a0ab409f243fd4ff785305c50ed41e92d0e6e9099993ad5b7e",
+      "source": "diagnostic-grouping/structured-warning-help-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/118e3857556a795446617ad2e15c378ea52c2890543b36e0a5895f8c18ff2cb9.raw",
+      "sha256": "118e3857556a795446617ad2e15c378ea52c2890543b36e0a5895f8c18ff2cb9",
+      "source": "diagnostic-grouping/structured-warning-help-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/24c76a8ac9965009ceb13581ffc20beef8d625e9c33877a170ed8c7c22fbcdf4.raw",
+      "sha256": "24c76a8ac9965009ceb13581ffc20beef8d625e9c33877a170ed8c7c22fbcdf4",
+      "source": "diagnostic-grouping/structured-warning-help-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/fd4d96d201dc75b009efaa2497dbb877e0d9f4c5658f2e923fdb14d3d76cd216.raw",
+      "sha256": "fd4d96d201dc75b009efaa2497dbb877e0d9f4c5658f2e923fdb14d3d76cd216",
+      "source": "diagnostic-grouping/structured-warning-help-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/94578d7ae71832d2a6e57954ec1a3a480883f41e1af681a83cffdfff39d32d11.raw",
+      "sha256": "94578d7ae71832d2a6e57954ec1a3a480883f41e1af681a83cffdfff39d32d11",
+      "source": "diagnostic-grouping/structured-warning-help-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/eedbc170b6487cd4f4c8aef27e8e07ea390bb0b970957af862b71b7da58889fa.raw",
+      "sha256": "eedbc170b6487cd4f4c8aef27e8e07ea390bb0b970957af862b71b7da58889fa",
+      "source": "diagnostic-grouping/structured-warning-label-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/214f9f1f4e8e121997e4d3aadd7d1a23d86109096d9cb05a525d80c97461d682.raw",
+      "sha256": "214f9f1f4e8e121997e4d3aadd7d1a23d86109096d9cb05a525d80c97461d682",
+      "source": "diagnostic-grouping/structured-warning-label-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/21d6ac9e10c46065e39d850b0480a6b4eac9dfbe4cd5c36647bc06d0082e70a5.raw",
+      "sha256": "21d6ac9e10c46065e39d850b0480a6b4eac9dfbe4cd5c36647bc06d0082e70a5",
+      "source": "diagnostic-grouping/structured-warning-label-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/4cb7f69528c96e06ada5ee1ba82b3ae248f08a96495d1a0777e391ab98b02922.raw",
+      "sha256": "4cb7f69528c96e06ada5ee1ba82b3ae248f08a96495d1a0777e391ab98b02922",
+      "source": "diagnostic-grouping/structured-warning-label-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/262b27f53adf836f6dc883a6450b4b92b34ea3972ca2e08d84d1562ae035236b.raw",
+      "sha256": "262b27f53adf836f6dc883a6450b4b92b34ea3972ca2e08d84d1562ae035236b",
+      "source": "diagnostic-grouping/structured-warning-label-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/8eeb85592931540198a598baefaa11b2196bdc50124d3075b6c10ed399508864.raw",
+      "sha256": "8eeb85592931540198a598baefaa11b2196bdc50124d3075b6c10ed399508864",
+      "source": "diagnostic-grouping/structured-warning-label-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b673e8ac6ed13b0c8458903406e07e9ebb283dfce3848ba4867aad74c9174b21.raw",
+      "sha256": "b673e8ac6ed13b0c8458903406e07e9ebb283dfce3848ba4867aad74c9174b21",
+      "source": "diagnostic-grouping/structured-warning-label-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/53ec34409f6cb3a0bbadafd91e76d75eff345a82ecc8f85b177336f65d449398.raw",
+      "sha256": "53ec34409f6cb3a0bbadafd91e76d75eff345a82ecc8f85b177336f65d449398",
+      "source": "diagnostic-grouping/structured-warning-label-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a539432d3380a5188d3c72fc16bef74d919792a3fb28608493667e6b5a1cb1fe.raw",
+      "sha256": "a539432d3380a5188d3c72fc16bef74d919792a3fb28608493667e6b5a1cb1fe",
+      "source": "diagnostic-grouping/structured-warning-macro-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1c49cf382a25620ed22c9f3e5a7764d88f2fd91af1c34463269e56667abb5e05.raw",
+      "sha256": "1c49cf382a25620ed22c9f3e5a7764d88f2fd91af1c34463269e56667abb5e05",
+      "source": "diagnostic-grouping/structured-warning-macro-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/986d3e095a96a334df3a5122ec3afab8107af13475e06daae36b2cb39be87c4d.raw",
+      "sha256": "986d3e095a96a334df3a5122ec3afab8107af13475e06daae36b2cb39be87c4d",
+      "source": "diagnostic-grouping/structured-warning-macro-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a589355d8da31518dfe9d70066fb4710839d7de2fc459c024512571ada6c588a.raw",
+      "sha256": "a589355d8da31518dfe9d70066fb4710839d7de2fc459c024512571ada6c588a",
+      "source": "diagnostic-grouping/structured-warning-macro-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/9a2d5e1b8f0c8774f85e4ff0769a0dc3fe65375ec0a8fad392662adf1157b466.raw",
+      "sha256": "9a2d5e1b8f0c8774f85e4ff0769a0dc3fe65375ec0a8fad392662adf1157b466",
+      "source": "diagnostic-grouping/structured-warning-macro-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c265132709412e7a62e0e5673958b8a2368d4617521b8f76480a9b3e3dd0a16a.raw",
+      "sha256": "c265132709412e7a62e0e5673958b8a2368d4617521b8f76480a9b3e3dd0a16a",
+      "source": "diagnostic-grouping/structured-warning-macro-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d8d0cfcd839a0227dfc157be7758ee15aae30767aa146ec7f34752520385ae60.raw",
+      "sha256": "d8d0cfcd839a0227dfc157be7758ee15aae30767aa146ec7f34752520385ae60",
+      "source": "diagnostic-grouping/structured-warning-macro-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c444d5f0eaf83e93a40af59bfc5238906b5a1ad4c133aff2b2f80133c06d1c14.raw",
+      "sha256": "c444d5f0eaf83e93a40af59bfc5238906b5a1ad4c133aff2b2f80133c06d1c14",
+      "source": "diagnostic-grouping/structured-warning-macro-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/31b33fb16af1eddee65d38d2c077592413c6e2700df023e14cb5d0e5ac2b9098.raw",
+      "sha256": "31b33fb16af1eddee65d38d2c077592413c6e2700df023e14cb5d0e5ac2b9098",
+      "source": "diagnostic-grouping/structured-warning-message-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/142ff8f058f79f0db0faecd22bd2ab2990a942de6579362b5036a715e10c2217.raw",
+      "sha256": "142ff8f058f79f0db0faecd22bd2ab2990a942de6579362b5036a715e10c2217",
+      "source": "diagnostic-grouping/structured-warning-message-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/2a9ee5e719b6084cf898e8480ed2e0b6a68295acd7d64c74384d783851c495aa.raw",
+      "sha256": "2a9ee5e719b6084cf898e8480ed2e0b6a68295acd7d64c74384d783851c495aa",
+      "source": "diagnostic-grouping/structured-warning-message-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/c471b1a9296d6ffc67324a3b2c1dae775e4f6ec1df35f5716fba38bcddaae3d0.raw",
+      "sha256": "c471b1a9296d6ffc67324a3b2c1dae775e4f6ec1df35f5716fba38bcddaae3d0",
+      "source": "diagnostic-grouping/structured-warning-message-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/f271847dd6e85198d236b88762bf6475fba9354c9bdf423e6d393c86d16aa603.raw",
+      "sha256": "f271847dd6e85198d236b88762bf6475fba9354c9bdf423e6d393c86d16aa603",
+      "source": "diagnostic-grouping/structured-warning-message-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/3140f4b0f3ab79d0cccd8a8496954a5ef22b701e1d11962530e9d8a73170ac6c.raw",
+      "sha256": "3140f4b0f3ab79d0cccd8a8496954a5ef22b701e1d11962530e9d8a73170ac6c",
+      "source": "diagnostic-grouping/structured-warning-message-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/6d0c2a274c14522fbcd76780d4c1a577782f3a80c7948b75df88d97e311957ef.raw",
+      "sha256": "6d0c2a274c14522fbcd76780d4c1a577782f3a80c7948b75df88d97e311957ef",
+      "source": "diagnostic-grouping/structured-warning-message-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/ac2d2daa2581c2a023f92f0e4316c2ee3079951a2ddc088cbd0bd24dfe7c7555.raw",
+      "sha256": "ac2d2daa2581c2a023f92f0e4316c2ee3079951a2ddc088cbd0bd24dfe7c7555",
+      "source": "diagnostic-grouping/structured-warning-message-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/b13579914842c86c68f731ca686762966ee9bc2f71569f041b24dbeee027bf50.raw",
+      "sha256": "b13579914842c86c68f731ca686762966ee9bc2f71569f041b24dbeee027bf50",
+      "source": "diagnostic-grouping/structured-warning-note-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/6f361c4f0878c0e12faf9bccb15aec7946e62841c5486d52242500b5aff6cd26.raw",
+      "sha256": "6f361c4f0878c0e12faf9bccb15aec7946e62841c5486d52242500b5aff6cd26",
+      "source": "diagnostic-grouping/structured-warning-note-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/dda2581814462b30bdc740afd06ab10c73afd4ede6f36efe066be27bc2f915b3.raw",
+      "sha256": "dda2581814462b30bdc740afd06ab10c73afd4ede6f36efe066be27bc2f915b3",
+      "source": "diagnostic-grouping/structured-warning-note-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/bd6178a2671fa0425480c319ece974534c3871ec58a0ec65b2d90c9e97a43949.raw",
+      "sha256": "bd6178a2671fa0425480c319ece974534c3871ec58a0ec65b2d90c9e97a43949",
+      "source": "diagnostic-grouping/structured-warning-note-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/92fd9807fbbc600e61a79ae9f6e05826605734456a275f5aadc548efe5f26a8a.raw",
+      "sha256": "92fd9807fbbc600e61a79ae9f6e05826605734456a275f5aadc548efe5f26a8a",
+      "source": "diagnostic-grouping/structured-warning-note-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/72fcf2ef77331712e7c217045d9e4ae72134bab31f94c6d48da8028516a5f6cf.raw",
+      "sha256": "72fcf2ef77331712e7c217045d9e4ae72134bab31f94c6d48da8028516a5f6cf",
+      "source": "diagnostic-grouping/structured-warning-note-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/4ee4c01a3db85bbd39554bdec7504be94e38e51861b34c4b0c544bfaebb77e00.raw",
+      "sha256": "4ee4c01a3db85bbd39554bdec7504be94e38e51861b34c4b0c544bfaebb77e00",
+      "source": "diagnostic-grouping/structured-warning-note-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e82819f9d9aae6bbd47b763a4ea166cb22c3b89deef579ac091f7d2a58aa4bdf.raw",
+      "sha256": "e82819f9d9aae6bbd47b763a4ea166cb22c3b89deef579ac091f7d2a58aa4bdf",
+      "source": "diagnostic-grouping/structured-warning-note-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/be5da94dbfe7d5bf0e8ed990f98b01428f6e8d09fd6b82a29369ca4ff0c444c3.raw",
+      "sha256": "be5da94dbfe7d5bf0e8ed990f98b01428f6e8d09fd6b82a29369ca4ff0c444c3",
+      "source": "diagnostic-grouping/structured-warning-replacement-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/03966a84e86574592165d1d1b38fcc969d85ee31f4ef9521c2fd5a5fac7776f2.raw",
+      "sha256": "03966a84e86574592165d1d1b38fcc969d85ee31f4ef9521c2fd5a5fac7776f2",
+      "source": "diagnostic-grouping/structured-warning-replacement-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/a1c95e3e1b3ddbd5d59fc03f9a8270d46b90f9411323b11de439be1838adc953.raw",
+      "sha256": "a1c95e3e1b3ddbd5d59fc03f9a8270d46b90f9411323b11de439be1838adc953",
+      "source": "diagnostic-grouping/structured-warning-replacement-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/5f9b4960146b7f1d2393e5f2152d3b8f83aaf99f5966273062013e6fbf925244.raw",
+      "sha256": "5f9b4960146b7f1d2393e5f2152d3b8f83aaf99f5966273062013e6fbf925244",
+      "source": "diagnostic-grouping/structured-warning-replacement-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/03f7ac8fa1c0e0f120bc82c4b1b5f09f5ca74f0ee4ea7aef4ae38406508e7bb8.raw",
+      "sha256": "03f7ac8fa1c0e0f120bc82c4b1b5f09f5ca74f0ee4ea7aef4ae38406508e7bb8",
+      "source": "diagnostic-grouping/structured-warning-replacement-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/1d6a6fa141568bd6a3d334ed096b2c32728d85e7c9621d5a13b917a6c3303258.raw",
+      "sha256": "1d6a6fa141568bd6a3d334ed096b2c32728d85e7c9621d5a13b917a6c3303258",
+      "source": "diagnostic-grouping/structured-warning-replacement-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e45e9065dcf3b5759ce9428aba0bac3e434f13eb250b5888542a741a22dcf5e2.raw",
+      "sha256": "e45e9065dcf3b5759ce9428aba0bac3e434f13eb250b5888542a741a22dcf5e2",
+      "source": "diagnostic-grouping/structured-warning-replacement-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/00ea2c269535796666b2a07e32982fa6911bac51fa5d6824d75ab1652a604153.raw",
+      "sha256": "00ea2c269535796666b2a07e32982fa6911bac51fa5d6824d75ab1652a604153",
+      "source": "diagnostic-grouping/structured-warning-replacement-reference-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/7ee1aa99a8c13c522fdcf265e21b2908dfb426794bcadf907665968aaf3f9d6b.raw",
+      "sha256": "7ee1aa99a8c13c522fdcf265e21b2908dfb426794bcadf907665968aaf3f9d6b",
+      "source": "diagnostic-grouping/structured-warning-suggestion-anchor-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/35ed4b983623d043dd6643b97eff5509153b496ab960735f7f97a0f5a118051c.raw",
+      "sha256": "35ed4b983623d043dd6643b97eff5509153b496ab960735f7f97a0f5a118051c",
+      "source": "diagnostic-grouping/structured-warning-suggestion-anchor-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/cbd0b819089aa565652e31c42579eac3a8e6df84cd9bd94ab9cbb8a9e9fdea8d.raw",
+      "sha256": "cbd0b819089aa565652e31c42579eac3a8e6df84cd9bd94ab9cbb8a9e9fdea8d",
+      "source": "diagnostic-grouping/structured-warning-suggestion-anchor-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/029a853d4e1491300cc3e1e0431b79671bed975b48592b8ae9a6024e4e168e57.raw",
+      "sha256": "029a853d4e1491300cc3e1e0431b79671bed975b48592b8ae9a6024e4e168e57",
+      "source": "diagnostic-grouping/structured-warning-suggestion-anchor-single-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/946bf579a0156c79607407099d263cc6b316dad8f5dcf8771d64950041b81ce4.raw",
+      "sha256": "946bf579a0156c79607407099d263cc6b316dad8f5dcf8771d64950041b81ce4",
+      "source": "diagnostic-grouping/structured-warning-suggestion-reference-continuation-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/054c9a3d3f30a1d38846389e635d65c40edde3a38c6384b29ff378c2a4e95b88.raw",
+      "sha256": "054c9a3d3f30a1d38846389e635d65c40edde3a38c6384b29ff378c2a4e95b88",
+      "source": "diagnostic-grouping/structured-warning-suggestion-reference-continuation-rustc-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/d72cdfee90ca38e8d2d0e9afd9f9eaea71e684658335e6155a525e748b2dffa6.raw",
+      "sha256": "d72cdfee90ca38e8d2d0e9afd9f9eaea71e684658335e6155a525e748b2dffa6",
+      "source": "diagnostic-grouping/structured-warning-suggestion-reference-single-cargo-background.input",
+      "command": "cargo test"
+    },
+    {
+      "raw": "subset_wave_captures/diagnostic-grouping/e3f2ffdd2bfb6e36629d4fd430faa022d7511a52abc918a430a28de791c3bb6a.raw",
+      "sha256": "e3f2ffdd2bfb6e36629d4fd430faa022d7511a52abc918a430a28de791c3bb6a",
+      "source": "diagnostic-grouping/structured-warning-suggestion-reference-single-rustc-background.input",
+      "command": "cargo test"
     }
   ],
   "test_command_views": 8874,
   "command_views": 10820,
-  "command_note": "Commands are presentation scenarios for each input; historical rows without an execution ledger are deliberately exercised as cargo test, including compiler-only prefixes. Unclassified-fixture annotations project every remaining .raw/.log/.txt fixture through an unmodeled program; they do not claim a new native invocation."
+  "command_note": "Commands are presentation scenarios for each input; historical rows without an execution ledger are deliberately exercised as cargo test, including compiler-only prefixes. Unclassified-fixture annotations project every remaining .raw/.log/.txt fixture through an unmodeled program; they do not claim a new native invocation. Diagnostic grouping captures also use cargo test as a presentation scenario, preserving their recorded source names and original bytes."
 }

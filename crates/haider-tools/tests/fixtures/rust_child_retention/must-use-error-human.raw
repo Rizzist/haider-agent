@@ -1,0 +1,40 @@
+error: unused return value of `value` that must be used
+ --> main.rs:4:2
+  |
+4 |  value();
+  |  ^^^^^^^
+  |
+  = note: `-D literal_detail` implied by `-D warnings`
+  = note: `-D unused-must-use` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(unused_must_use)]`
+help: use `let _ = ...` to ignore the resulting value
+  |
+4 |  let _ = value();
+  |  +++++++
+
+error: unused return value of `value` that must be used
+ --> main.rs:5:2
+  |
+5 |  value();
+  |  ^^^^^^^
+  |
+  = note: `-D literal_detail` implied by `-D warnings`
+help: use `let _ = ...` to ignore the resulting value
+  |
+5 |  let _ = value();
+  |  +++++++
+
+error: unused return value of `value` that must be used
+ --> main.rs:6:2
+  |
+6 |  value();
+  |  ^^^^^^^
+  |
+  = note: `-D literal_detail` implied by `-D warnings`
+help: use `let _ = ...` to ignore the resulting value
+  |
+6 |  let _ = value();
+  |  +++++++
+
+error: aborting due to 3 previous errors
+

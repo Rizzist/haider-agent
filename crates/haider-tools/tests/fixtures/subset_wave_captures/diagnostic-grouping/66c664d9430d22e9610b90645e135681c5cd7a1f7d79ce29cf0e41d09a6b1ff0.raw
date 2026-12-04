@@ -1,0 +1,31 @@
+warning: use of deprecated function `old1`: literal cause
+         = note: `-D literal_detail` implied by `-D warnings`
+ --> main.rs:7:13
+  |
+7 | fn main() { old1(); old2(); old3(); old3(); }
+  |             ^^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated function `old2`: literal cause
+         = note: `-D literal_detail` implied by `-D warnings`
+         = note: `-D literal_detail` implied by `-D warnings`
+ --> main.rs:7:21
+  |
+7 | fn main() { old1(); old2(); old3(); old3(); }
+  |                     ^^^^
+
+warning: use of deprecated function `old3`: common
+ --> main.rs:7:29
+  |
+7 | fn main() { old1(); old2(); old3(); old3(); }
+  |                             ^^^^
+
+warning: use of deprecated function `old3`: common
+ --> main.rs:7:37
+  |
+7 | fn main() { old1(); old2(); old3(); old3(); }
+  |                                     ^^^^
+
+warning: 4 warnings emitted
+

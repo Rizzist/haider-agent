@@ -1,5 +1,8 @@
 #![allow(clippy::expect_used)]
 
+#[path = "support/compact_view.rs"]
+mod compact_view;
+
 use base64::Engine as _;
 use haider_protocol::context::ContextSavingsMeasurement;
 use haider_tools::reduce_command_output;
@@ -46,7 +49,7 @@ fn rust_reducer_keeps_distinct_sites_with_identical_headlines() {
 }
 
 #[test]
-fn warning_only_shell_output_keeps_the_wave_route_and_source_blocks() {
+fn warning_only_shell_output_keeps_the_wave_route_and_groups_matching_causes() {
     let mut output = "   Checking dependency v0.1.0\n".repeat(120);
     let repeated = "warning: unused variable: `value`\n  --> src/lib.rs:2:9\n   |\n2  | let value = 1;\n   |     ^^^^^ help: if this is intentional, prefix it with an underscore\n";
     output.push_str(repeated);
@@ -61,16 +64,24 @@ fn warning_only_shell_output_keeps_the_wave_route_and_source_blocks() {
         haider_tools::REDUCED_TOOL_OUTPUT_MAX_BYTES,
     );
     assert_eq!(reduced.adapter, OutputAdapter::Generic);
-    assert!(!reduced.text.contains("identical duplicate blocks removed"));
+    assert!(
+        reduced
+            .text
+            .contains("1 identical duplicate blocks removed")
+    );
     assert_eq!(
         reduced
             .text
             .matches("warning: unused variable: `value`")
             .count(),
-        3
+        1
     );
+    assert!(reduced.text.contains("same cause: 3 diagnostics"));
     assert!(reduced.text.contains("src/lib.rs:2:9"));
     assert!(reduced.text.contains("src/lib.rs:8:9"));
+    let decoded = compact_view::text(&reduced.text);
+    assert!(decoded.contains("2  | let value = 1;"));
+    assert!(decoded.contains("8  | let value = 2;"));
 }
 
 #[test]

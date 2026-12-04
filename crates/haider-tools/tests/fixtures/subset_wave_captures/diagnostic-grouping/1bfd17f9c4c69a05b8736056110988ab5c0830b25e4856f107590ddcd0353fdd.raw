@@ -1,0 +1,20 @@
+error: literal intro
+       [same policy line 1 as cause 2]
+       [cause 2]
+       literal end
+ --> main.rs:1:1
+  |
+1 | compile_error!(include_str!("literal.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: literal intro
+       [same policy line 1 as cause 2]
+       [cause 2]
+       literal end
+ --> main.rs:2:1
+  |
+2 | compile_error!(include_str!("literal.txt"));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 2 previous errors
+

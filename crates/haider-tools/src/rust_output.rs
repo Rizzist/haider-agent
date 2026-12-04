@@ -6,9 +6,9 @@ use crate::test_summary::parse_cargo;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
+mod group_render;
 pub(crate) mod source_render;
 
-const WARNING_LOCATION_CAP: usize = 10;
 const FAILURE_BODY_BYTES: usize = 4096;
 const TEST_CARGO_CONTEXT_BYTES: usize = 8192;
 
@@ -44,22 +44,6 @@ fn headline(line: &str, source_location_follows: bool) -> Option<Level> {
     }
 }
 
-fn diagnostic_spans(lines: &[&str]) -> Vec<bool> {
-    let mut spans = vec![false; lines.len()];
-    let mut span = false;
-    for (index, line) in lines.iter().enumerate().rev() {
-        spans[index] = span;
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("-->") || trimmed.starts_with(":::") {
-            span = true;
-        } else if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
-            span = false;
-        }
-    }
-    spans
-}
-
-/// Cargo's aggregate target failure is a test verdict, not a rustc error.
 fn cargo_targets_failed(line: &str) -> bool {
     line.trim().strip_prefix("error: ").is_some_and(|rest| {
         let mut words = rest.split_whitespace();
@@ -126,21 +110,6 @@ pub(crate) fn progress(line: &str) -> bool {
         || line == "warning: build failed, waiting for other jobs to finish..."
 }
 
-fn trailer(line: &str) -> bool {
-    let line = line.trim_start();
-    line.starts_with("Some errors have detailed explanations:")
-        || line.starts_with("For more information about this error, try")
-        || line.starts_with("For more information about an error, try")
-}
-
-fn boilerplate(line: &str) -> bool {
-    let line = line.trim_start();
-    line.starts_with(
-        "= help: for further information visit https://rust-lang.github.io/rust-clippy/",
-    ) || (line.starts_with("= note: `-D ") && line.contains("implied by `-D warnings`"))
-        || line.starts_with("= help: to override `-D warnings` add `#[allow(")
-}
-
 fn reported_count(line: &str, suffix: &str) -> Option<usize> {
     line.split_whitespace()
         .collect::<Vec<_>>()
@@ -153,14 +122,6 @@ fn reported_count(line: &str, suffix: &str) -> Option<usize> {
         })
 }
 
-fn add_count(total: &mut usize, overflow: &mut bool, count: usize) {
-    if let Some(sum) = total.checked_add(count) {
-        *total = sum;
-    } else {
-        *overflow = true;
-    }
-}
-
 /// Matches the process adapter's content route for Rust compiler output.
 pub(crate) fn has_compiler_output(input: &str) -> bool {
     let lower = input.to_ascii_lowercase();
@@ -170,14 +131,57 @@ pub(crate) fn has_compiler_output(input: &str) -> bool {
         || (lower.contains("warning:") && input.contains(".rs:") && input.contains(" --> "))
 }
 
-/// Returns `None` when no Rust diagnostic was parsed, so content detection can
-/// fall back to the previous generic or non-Rust route without losing output.
+/// Returns `None` when no Rust diagnostic was parsed.
 // Retained as the reducer hook shared with the dependent Rust diagnostic lanes.
-// Shell presentation selects source text without generating these summaries.
+// Shell presentation applies its wave attribution guard before using grouping.
 #[allow(dead_code)]
 pub(crate) fn reduce_compiler(input: &str, budget: usize) -> Option<String> {
-    source_render::reduce_compiler(&crate::output_text::OutputText::source(input), budget)
-        .map(|view| view.text)
+    group_render::reduce_compiler(input, budget)
+}
+
+pub(crate) fn has_grouping_cues(input: &str) -> bool {
+    group_render::has_grouping_cues(input)
+}
+
+/// Presentation only: ownership and routing remain with the wave parser.
+pub(crate) fn diagnostic_groups(
+    input: &str,
+    budget: usize,
+    raw_budget: usize,
+) -> Option<(String, bool)> {
+    // Test sections can print arbitrary diagnostics. The wave owns those bytes;
+    // grouping must not turn them into compiler facts or change failure owners.
+    // Without a final tally the wave can still recognize test framing. Keep
+    // that presentation rather than grouping examples printed by a test.
+    // Compiler message continuations remain literal data, including banners.
+    if input
+        .lines()
+        .any(|line| crate::shell::has_test_framing(line.trim_start()))
+    {
+        let rows: Vec<_> = input.lines().collect();
+        let messages = crate::rust_diagnostic_group::human_message_rows(&rows);
+        if rows
+            .iter()
+            .zip(messages)
+            .any(|(line, message)| !message && crate::shell::has_test_framing(line.trim_start()))
+        {
+            return None;
+        }
+    }
+    if crate::summarize_test_output(input).format != crate::TestOutputFormat::Unknown {
+        return None;
+    }
+    if provider_request_text_projection_bytes(input) <= raw_budget
+        && crate::rust_diagnostic_group::has_ambiguous_json(input)
+    {
+        return None;
+    }
+    let view = group_render::reduce_compiler_view(input, budget)?;
+    if view.requires_raw_warnings {
+        return None;
+    }
+    (view.compact || view.grouped || view.reorders_errors || view.shares_children)
+        .then_some((view.text, view.compact))
 }
 
 fn important_test_line(line: &str) -> bool {

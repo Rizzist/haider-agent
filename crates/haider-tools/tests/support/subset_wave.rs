@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
 #[path = "wave_output_route.rs"]
-mod wave_output_route;
+pub mod wave_output_route;
 use haider_tools::{OutputAdapter, TestCounts, TestFailure, TestOutputFormat, TestRunSummary};
 struct ParsedTestOutput {
     counts: Option<TestCounts>,
@@ -766,7 +766,8 @@ impl Default for FixtureGuard {
 }
 
 // Rendered-output invariant independent of production section boundaries.
-// A test-command view never adds a compiler count, even for mixed commands.
+// Wave-attributed test output never adds a compiler count. Compiler-only
+// output may use diagnostic grouping, independent of the recorded command.
 #[allow(dead_code)]
 pub fn assert_compiler_regions(raw: &str, label: &str) -> usize {
     assert_test_command_regions("cargo test", raw, label)
@@ -799,10 +800,7 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
             haider_tools::provider_request_text_projection_bytes(text) <= cap,
             "{label}: output cap"
         );
-        assert!(
-            !text.lines().any(|line| line.starts_with("rust:")),
-            "{label}: invented compiler summary"
-        );
+        assert_shell_grouping(raw, text, &summary, label);
     }
     let public = render_test_run_output(
         &summary,
@@ -821,6 +819,47 @@ pub fn assert_test_command_regions(command: &str, raw: &str, label: &str) -> usi
         "{label}: typed test presentation"
     );
     3
+}
+
+#[allow(dead_code)]
+pub fn assert_shell_grouping(raw: &str, text: &str, summary: &TestRunSummary, label: &str) {
+    let header = text.lines().find(|line| line.starts_with("rust:"));
+    if summary.format != TestOutputFormat::Unknown {
+        assert!(header.is_none(), "{label}: compiler summary in test output");
+        return;
+    }
+    if let Some(header) = header {
+        let compiler_record = wave_output_route::strip_ansi(raw).lines().any(|line| {
+            let line = line.trim_start();
+            if ["error:", "error[", "warning:", "warning["]
+                .iter()
+                .any(|prefix| line.starts_with(*prefix))
+            {
+                return true;
+            }
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                return false;
+            };
+            let message = value
+                .get("message")
+                .filter(|value| value.is_object())
+                .unwrap_or(&value);
+            matches!(
+                message.get("level").and_then(|value| value.as_str()),
+                Some("error" | "warning")
+            )
+        });
+        assert!(
+            compiler_record,
+            "{label}: compiler summary without diagnostics"
+        );
+        if header.contains("repeated diagnostics grouped") {
+            assert!(
+                text.contains("same cause:") || text.contains("task_output"),
+                "{label}: grouping has neither a cause nor paging"
+            );
+        }
+    }
 }
 
 #[allow(dead_code)]
