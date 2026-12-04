@@ -21,7 +21,7 @@ PHASES = (
     "client_control", "turn_control", "turn_setup", "lockdown_bind_activate", "store_access",
     "submit", "rpc", "tool_dispatch", "completion_render", "spawn",
     "runtime_init", "socket_handshake", "directory_prep", "store_open",
-    "capability_catalog", "tool_catalog", "lockdown_snapshot", "provider_selection", "provider_assembly", "provider_view_compile",
+    "capability_catalog", "tool_cache_build", "tool_catalog", "lockdown_snapshot", "provider_selection", "provider_assembly", "provider_view_compile",
     "provider_view_request", "prompt_history_replay", "stream_decode",
     "run_status", "store_other", "observe_admission", "allocator_relief",
     "event_encode", "event_decode", "store_hook_dispatch", "store_reply_projection", "store_run_journal", "store_projection_checkpoint",
@@ -34,7 +34,7 @@ PHASES = (
 )
 COLD_PHASES = (
     "spawn", "dynamic_link", "runtime_init", "store_open", "directory_prep",
-    "socket_handshake", "capability_catalog", "lockdown_bind_activate",
+    "socket_handshake", "capability_catalog", "tool_cache_build", "lockdown_bind_activate",
     "first_request", "teardown",
 )
 ALL_PHASES = (*PHASES, "teardown", "daemon_reaped_children")

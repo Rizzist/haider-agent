@@ -117,14 +117,21 @@ fn orchestration_catalog_matches_initial_profile_and_durable_promotions() {
     let dependencies = DaemonDependencies::default()
         .with_tool_exposure(Some(Vec::new()))
         .with_tool_capability_profile(haider_core::ToolCapabilityProfile::Coding);
-    let initial =
-        orchestration_entry_child_tools(dependencies.tool_factory.as_ref(), None, None, &[], false);
+    let initial = orchestration_entry_child_tools(
+        dependencies.tool_factory.as_ref(),
+        dependencies.tool_factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     assert!(initial.iter().any(|name| name == "fs_read"));
     assert!(initial.iter().any(|name| name == "process_exec"));
     assert!(!initial.iter().any(|name| name == "test_run"));
 
     let promoted = orchestration_entry_child_tools(
         dependencies.tool_factory.as_ref(),
+        dependencies.tool_factory.tool_capability_profile(),
         None,
         None,
         &["test_run".into()],
@@ -137,7 +144,14 @@ fn fs_read_script(path: &str) -> String {
     let entry = registered_tool_by_name("fs_read").expect("fs_read registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     serde_json::json!({
@@ -228,7 +242,14 @@ fn fs_read_group_script(first_path: &str, second_path: &str) -> String {
     let entry = registered_tool_by_name("fs_read").expect("fs_read registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     let value_type = serde_json::json!({
@@ -383,7 +404,14 @@ fn two_process_exec_script(first: &str, second: &str) -> String {
     let entry = registered_tool_by_name("process_exec").expect("process_exec registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     let mut nodes = Vec::new();
@@ -1180,7 +1208,14 @@ fn chained_tool_script(
     let entry = registered_tool_by_name(tool).expect("registry entry");
     let wrapper_digest = orchestration_wrapper_digest(entry);
     let factory = BrokerToolFactory::with_mobile_backend(Arc::new(FakeMobileBackend::default()));
-    let child_tools = orchestration_entry_child_tools(&factory, None, None, &[], false);
+    let child_tools = orchestration_entry_child_tools(
+        &factory,
+        factory.tool_capability_profile(),
+        None,
+        None,
+        &[],
+        false,
+    );
     let catalog_digest =
         orchestration_catalog_digest_for_names(registered_tools(), Some(&child_tools));
     let mut nodes = Vec::new();
