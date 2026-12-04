@@ -4087,16 +4087,6 @@ async fn explicitly_stopping_parent_and_child_cancels_the_usage_park() {
             reason: haider_protocol::state::WaitReason::UsageLimit { .. }
         })
     ));
-    delegation
-        .stop_subagent_tree(
-            crate::delegation::SubagentTreeRoot::Run {
-                session_id: harness.parent_session.clone(),
-                run_id: harness.parent_run.clone(),
-            },
-            "usage-park-stop-all",
-        )
-        .await
-        .expect("headless stop-all sweeps its parked child");
     let request_json = serde_json::json!({
         "session_id": harness.parent_session,
         "worker_generation": harness.store.worker_generation(),
@@ -4117,6 +4107,18 @@ async fn explicitly_stopping_parent_and_child_cancels_the_usage_park() {
         })
         .await
         .expect("stop parent and its parked child");
+    // Match headless.run.stop: persist the main cancellation before stopping
+    // children, whose settlement can otherwise resume and finish the parent.
+    delegation
+        .stop_subagent_tree(
+            crate::delegation::SubagentTreeRoot::Run {
+                session_id: harness.parent_session.clone(),
+                run_id: harness.parent_run.clone(),
+            },
+            "usage-park-stop-all",
+        )
+        .await
+        .expect("headless stop-all sweeps its parked child");
     wait_for_state(&harness.store, &harness.parent_session, |state| {
         *state == RunState::Cancelled
     })
