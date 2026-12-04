@@ -1035,6 +1035,11 @@ fn public_and_source_exceptions_require_the_whole_atom() {
     ];
     for prefix in [
         "MyAppConvertToDictionaryValue",
+        "&EffectClass::UsageResetApply",
+        "&&EffectClass::UsageResetApply",
+        "*EffectClass::UsageResetApply",
+        "&**EffectClass::UsageResetApply",
+        "&CaféRuntime.NetworkAuthenticationException",
         "01234567-89ab-cdef-0123-456789abcdef",
         "/app/node_modules/@quill-public/client/core.js:123:45",
         "/workspace/packages/@quill-public/client/src/index.ts:12:3",
@@ -1069,6 +1074,9 @@ fn public_and_source_exceptions_require_the_whole_atom() {
     let overlong = format!("MyAppConvertToDictionaryValue{}", "模块".repeat(24));
     assert!(!super::is_code_identifier(&overlong));
     assert!(!super::redact_output_text(&overlong).contains("MyAppConvertToDictionaryValue"));
+    let overlong = format!("{}EffectClass::UsageResetApply", "&".repeat(104));
+    assert!(!super::is_code_identifier(&overlong));
+    assert!(!super::redact_output_text(&overlong).contains("EffectClass::UsageResetApply"));
     for value in [
         "/workspace/packages/username@quill-public/client/index.ts",
         "/workspace/packages/@Qr8OpaqueScope9/client/index.ts",

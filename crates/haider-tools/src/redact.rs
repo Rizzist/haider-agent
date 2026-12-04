@@ -1237,6 +1237,13 @@ fn is_identifier(value: &str) -> bool {
 /// and credential context, known secret patterns, PEM state, and the lockdown
 /// classifier all still win before this exemption is consulted.
 fn is_code_identifier(value: &str) -> bool {
+    // Borrow/dereference operators belong to a complete source expression.
+    // Only leading operators are grammar; an opaque continuation still makes
+    // the whole atom ineligible. Bound the original atom before stripping.
+    if value.len() > 128 {
+        return false;
+    }
+    let value = value.trim_start_matches(['&', '*']);
     let Some(shape) = code_identifier_shape(value) else {
         return false;
     };

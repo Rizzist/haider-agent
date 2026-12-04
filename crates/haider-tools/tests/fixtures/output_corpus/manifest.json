@@ -2346,7 +2346,7 @@
       },
       {
         "kind": "help",
-        "line": "      = help: for further information visit [REDACTED:high_entropy]#needless_borrow",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -2508,7 +2508,7 @@
       },
       {
         "kind": "help",
-        "line": "     = help: for further information visit [REDACTED:high_entropy]#too_many_arguments",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -2574,7 +2574,7 @@
       },
       {
         "kind": "help",
-        "line": "   = help: for further information visit [REDACTED:high_entropy]#assertions_on_constants",
+        "line": "   = help: for further information visit [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -2794,7 +2794,7 @@
       },
       {
         "kind": "help",
-        "line": "    = help: for further information visit [REDACTED:high_entropy]#useless_conversion",
+        "line": "    = help: for further information visit [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -3378,7 +3378,7 @@
       },
       {
         "kind": "help",
-        "line": "      = help: for further information visit [REDACTED:high_entropy]#collapsible_if",
+        "line": "      = help: for further information visit [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -3438,7 +3438,7 @@
       },
       {
         "kind": "help",
-        "line": "     = help: for further information visit [REDACTED:high_entropy]#cloned_ref_to_slice_refs",
+        "line": "     = help: for further information visit [REDACTED:high_entropy]",
         "class": "must"
       },
       {
@@ -3841,7 +3841,7 @@
       },
       {
         "kind": "help",
-        "line": "  = help: for further information visit [REDACTED:high_entropy]#ptr_arg",
+        "line": "  = help: for further information visit [REDACTED:high_entropy]",
         "class": "must"
       },
       {

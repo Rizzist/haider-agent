@@ -86,6 +86,8 @@ fn round8_scheme_whitespace_and_shape() {
             for value in [
                 "Qr6Nonce9",
                 "MyAppConvertToDictionaryValue",
+                "&EffectClass::UsageResetApply",
+                "&**EffectClass::UsageResetApply",
                 "CaféRuntime.NetworkAuthenticationException",
                 "CaféRuntimeNetworkAuthenticationException",
                 "ΔοκιμήRuntime.NetworkAuthenticationException",
@@ -125,6 +127,11 @@ fn round8_exceptions_own_whole_atoms() {
         "Source ÜbersetzungRuntime.NetworkAuthenticationException failed.",
         "Source ΔοκιμήRuntime.NetworkAuthenticationException failed.",
         "Source 模块Runtime.NetworkAuthenticationException failed.",
+        "Pattern &EffectClass::UsageResetApply is not covered.",
+        "Pattern &&EffectClass::UsageResetApply is not covered.",
+        "Pattern *EffectClass::UsageResetApply is not covered.",
+        "Pattern &**EffectClass::UsageResetApply is not covered.",
+        "Pattern &CaféRuntime.NetworkAuthenticationException is not covered.",
         "Source CaféRuntime.NetworkAuthenticationException१२३४ failed.",
         "Model publishers/anthropic/models/claude-opus-4@20250514 failed.",
         "Package packages/@quill-public/client-runtime-network@next.canary failed.",
@@ -155,6 +162,11 @@ fn round8_exceptions_own_whole_atoms() {
         }
     }
     for prefix in [
+        "&EffectClass::UsageResetApply",
+        "&&EffectClass::UsageResetApply",
+        "*EffectClass::UsageResetApply",
+        "&**EffectClass::UsageResetApply",
+        "&CaféRuntime.NetworkAuthenticationException",
         "pkg@1.0.0-alpha.beta",
         "gpt-4o@azure.openai",
         "packages/@quill-public/client-runtime-network@next.canary",
@@ -266,6 +278,9 @@ fn round8_exceptions_own_whole_atoms() {
     for prefix in [
         "req_K8vQ2zP9mX4tR7cN6sD3hL5wF0jB1aY8",
         "MyAppConvertToDictionaryValue",
+        "&EffectClass::UsageResetApply",
+        "&**EffectClass::UsageResetApply",
+        "&CaféRuntime.NetworkAuthenticationException",
         "CaféRuntime.NetworkAuthenticationException",
         "ΔοκιμήRuntime.NetworkAuthenticationException",
     ] {
@@ -298,6 +313,20 @@ fn round8_exceptions_own_whole_atoms() {
             let output = local(classify, &input);
             assert!(!output.contains(prefix), "{input} -> {output}");
             assert!(output.contains(route), "{input} -> {output}");
+        }
+    }
+    let overlong = format!("{}EffectClass::UsageResetApply", "&".repeat(104));
+    for (encoding, spelling) in spellings(&overlong).into_iter().enumerate() {
+        for classify in CLASSIFIERS {
+            let output = local(classify, &spelling);
+            assert!(
+                output.contains("[REDACTED:high_entropy]"),
+                "{spelling}: {output}"
+            );
+            assert!(
+                !output.contains(&spellings("EffectClass::UsageResetApply")[encoding]),
+                "{spelling}: {output}"
+            );
         }
     }
     // Formatting controls are removed before matching. A complete resulting
